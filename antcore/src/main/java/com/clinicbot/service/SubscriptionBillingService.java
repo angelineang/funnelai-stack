@@ -57,19 +57,21 @@ public class SubscriptionBillingService {
         try {
             Stripe.apiKey = paymentProperties.getStripe().getSecretKey();
             String priceId = priceForPlan(plan);
-            SessionCreateParams params = SessionCreateParams.builder()
+            SessionCreateParams.Builder params = SessionCreateParams.builder()
                     .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
-                    .setSuccessUrl(paymentProperties.getStripe().getSuccessUrl() + "?tenant=" + tenant.getCode())
+                    .setSuccessUrl(paymentProperties.getStripe().getSuccessUrl())
                     .setCancelUrl(paymentProperties.getStripe().getCancelUrl())
-                    .setCustomerEmail(tenant.getBillingEmail())
                     .putMetadata("tenant_code", tenant.getCode())
                     .putMetadata("plan", plan.name())
                     .addLineItem(SessionCreateParams.LineItem.builder()
                             .setPrice(priceId)
                             .setQuantity(1L)
-                            .build())
-                    .build();
-            Session session = Session.create(params);
+                            .build());
+            String email = tenant.getBillingEmail();
+            if (email != null && email.contains("@") && !email.endsWith(".local")) {
+                params.setCustomerEmail(email);
+            }
+            Session session = Session.create(params.build());
             out.put("provider", "STRIPE");
             out.put("checkoutUrl", session.getUrl());
             out.put("sessionId", session.getId());
@@ -78,6 +80,43 @@ public class SubscriptionBillingService {
         } catch (Exception e) {
             log.error("Stripe checkout failed", e);
             throw new IllegalStateException("Unable to create checkout", e);
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> confirmCheckout(String sessionId) {
+        if (sessionId == null || sessionId.trim().length() == 0) {
+            throw new IllegalArgumentException("Checkout session is missing");
+        }
+        if (!hasStripeSecret()) {
+            throw new IllegalStateException("Stripe test key is not configured");
+        }
+        try {
+            Stripe.apiKey = paymentProperties.getStripe().getSecretKey();
+            Session session = Session.retrieve(sessionId.trim());
+            String tenantCode = session.getMetadata() == null ? null : session.getMetadata().get("tenant_code");
+            String planName = session.getMetadata() == null ? null : session.getMetadata().get("plan");
+            if (tenantCode == null || planName == null) {
+                throw new IllegalArgumentException("Checkout session is missing the company");
+            }
+            if (!"complete".equals(session.getStatus())) {
+                throw new IllegalStateException("Checkout is not complete");
+            }
+            markActiveFromWebhook(tenantCode, session.getCustomer(), session.getSubscription(), SubscriptionPlan.valueOf(planName));
+            Tenant tenant = tenantRepository.findByCode(tenantCode)
+                    .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
+            Map<String, Object> out = status(tenant);
+            out.put("provider", "STRIPE");
+            out.put("charged", Boolean.TRUE);
+            out.put("message", planName + " is active. The test card was accepted.");
+            return out;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Stripe confirm failed", e);
+            throw new IllegalStateException("Unable to confirm checkout", e);
         }
     }
 

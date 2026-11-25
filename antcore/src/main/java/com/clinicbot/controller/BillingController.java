@@ -44,6 +44,11 @@ public class BillingController {
         return subscriptionBillingService.createCheckout(tenantCode, plan);
     }
 
+    @GetMapping("/confirm")
+    public Map<String, Object> confirm(@RequestParam("session_id") String sessionId) {
+        return subscriptionBillingService.confirmCheckout(sessionId);
+    }
+
     @GetMapping("/success")
     public Map<String, Object> success(@RequestParam(required = false) String tenant) {
         Map<String, Object> out = new HashMap<String, Object>();

@@ -670,7 +670,18 @@ function Billing({ company, t }: { company: string; t: Record<string, string> })
     { id: "AGENCY", price: "$499" }
   ];
   useEffect(() => {
-    api("/api/billing/" + company).then(setStatus).catch((err) => setError(String(err.message || err)));
+    const sessionId = new URLSearchParams(window.location.search).get("session_id");
+    if (!sessionId) {
+      api("/api/billing/" + company).then(setStatus).catch((err) => setError(String(err.message || err)));
+      return;
+    }
+    api("/api/billing/confirm?session_id=" + encodeURIComponent(sessionId))
+      .then((body) => {
+        setMessage(body.message || "Plan is active.");
+        setStatus(body);
+        window.history.replaceState({}, "", window.location.pathname);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Checkout confirm failed"));
   }, [company]);
 
   return (
@@ -692,6 +703,10 @@ function Billing({ company, t }: { company: string; t: Record<string, string> })
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ tenantCode: company, plan: plan.id })
                 });
+                if (body.checkoutUrl) {
+                  window.location.href = body.checkoutUrl;
+                  return;
+                }
                 setMessage(body.message || `${plan.id} is active for 30 days. No card was charged.`);
                 setStatus(await api("/api/billing/" + company));
               } catch (err) {

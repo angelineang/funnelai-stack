@@ -63,8 +63,8 @@ payment:
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:sk_test_changeme}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:whsec_changeme}
-    success-url: ${STRIPE_SUCCESS_URL:http://localhost:8080/billing/success}
-    cancel-url: ${STRIPE_CANCEL_URL:http://localhost:8080/billing/cancel}
+    success-url: ${STRIPE_SUCCESS_URL:http://43.106.97.36/?billing=success&session_id={CHECKOUT_SESSION_ID}}
+    cancel-url: ${STRIPE_CANCEL_URL:http://43.106.97.36/?billing=cancel}
     # Create these Price IDs once in Stripe Dashboard (free to create)
     price-starter: ${STRIPE_PRICE_STARTER:price_starter}
     price-growth: ${STRIPE_PRICE_GROWTH:price_growth}
