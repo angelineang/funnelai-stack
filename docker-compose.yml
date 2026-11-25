@@ -1,0 +1,52 @@
+name: funnelai
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-clinicbot}
+      POSTGRES_USER: ${POSTGRES_USER:-clinicbot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  antcore:
+    build: ./antcore
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-clinicbot}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-clinicbot}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      APP_MOCK_AI: ${APP_MOCK_AI:-false}
+      APP_MOCK_META: ${APP_MOCK_META:-false}
+      APP_MOCK_PAYMENT: ${APP_MOCK_PAYMENT:-false}
+      APP_MOCK_SOCIAL: ${APP_MOCK_SOCIAL:-false}
+      APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-http://43.106.97.36}
+      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:-}
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-}
+      META_PAGE_ACCESS_TOKEN: ${META_PAGE_ACCESS_TOKEN:-}
+      META_PAGE_ID: ${META_PAGE_ID:-}
+      META_IG_BUSINESS_ID: ${META_IG_BUSINESS_ID:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_STARTER: ${STRIPE_PRICE_STARTER:-}
+      STRIPE_PRICE_GROWTH: ${STRIPE_PRICE_GROWTH:-}
+      STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  funnelai:
+    build: ./funnelai
+    ports:
+      - "80:80"
+    depends_on:
+      - antcore
+    restart: unless-stopped
+
+volumes:
+  pgdata:

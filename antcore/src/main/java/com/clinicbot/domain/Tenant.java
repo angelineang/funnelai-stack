@@ -1,0 +1,187 @@
+package com.clinicbot.domain;
+
+import org.hibernate.annotations.Type;
+
+import javax.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "tenant")
+public class Tenant {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true, length = 64)
+    private String code;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    /** Clinic WhatsApp business number / Meta phone number id mapping key */
+    @Column(name = "whatsapp_from", nullable = false, unique = true, length = 64)
+    private String whatsappFrom;
+
+    @Column(name = "meta_phone_number_id", length = 64)
+    private String metaPhoneNumberId;
+
+    @Column(nullable = false, length = 16)
+    private String locale = "en";
+
+    @Type(type = "text")
+    @Column(name = "persona_prompt", nullable = false)
+    private String personaPrompt;
+
+    @Column(name = "emotion_enabled", nullable = false)
+    private boolean emotionEnabled = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "llm_mode", nullable = false, length = 16)
+    private LlmMode llmMode = LlmMode.PLATFORM;
+
+    @Column(name = "llm_model", length = 64)
+    private String llmModel;
+
+    @Column(name = "token_quota_month", nullable = false)
+    private int tokenQuotaMonth = 500000;
+
+    @Column(name = "kb_index", nullable = false, length = 128)
+    private String kbIndex;
+
+    @Column(name = "qa_index", nullable = false, length = 128)
+    private String qaIndex;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subscription_plan", nullable = false, length = 16)
+    private SubscriptionPlan subscriptionPlan = SubscriptionPlan.TRIAL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subscription_status", nullable = false, length = 16)
+    private SubscriptionStatus subscriptionStatus = SubscriptionStatus.TRIALING;
+
+    @Column(name = "stripe_customer_id", length = 128)
+    private String stripeCustomerId;
+
+    @Column(name = "stripe_subscription_id", length = 128)
+    private String stripeSubscriptionId;
+
+    @Column(name = "subscription_ends_at")
+    private Instant subscriptionEndsAt;
+
+    @Column(name = "billing_email", length = 255)
+    private String billingEmail;
+
+    /** JSON map of stack role to engine id. Empty means the platform default. */
+    @Type(type = "text")
+    @Column(name = "engine_stack")
+    private String engineStack;
+
+    /** Industry template id. Null means the loaded Beauty and wellness demo. */
+    @Column(name = "industry_template", length = 32)
+    private String industryTemplate;
+
+    /** JSON array of staff strategy prompts for this company. */
+    @Type(type = "text")
+    @Column(name = "funnel_strategies")
+    private String funnelStrategies;
+
+    /** Null on rows created before these columns means the skill default (qualify and book on). */
+    @Column(name = "skill_qualify")
+    private Boolean skillQualify = Boolean.TRUE;
+
+    @Column(name = "skill_book")
+    private Boolean skillBook = Boolean.TRUE;
+
+    @Column(name = "skill_follow_up")
+    private Boolean skillFollowUp = Boolean.FALSE;
+
+    @Column(name = "skill_handoff")
+    private Boolean skillHandoff = Boolean.FALSE;
+
+    /** Which stored follow-ups would be spoken. A call is not placed from these flags. */
+    @Column(name = "voice_cold")
+    private Boolean voiceCold = Boolean.FALSE;
+
+    @Column(name = "voice_post_treatment")
+    private Boolean voicePostTreatment = Boolean.FALSE;
+
+    @Column(name = "voice_win_back")
+    private Boolean voiceWinBack = Boolean.FALSE;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt = Instant.now();
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getCode() { return code; }
+    public void setCode(String code) { this.code = code; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+    public String getWhatsappFrom() { return whatsappFrom; }
+    public void setWhatsappFrom(String whatsappFrom) { this.whatsappFrom = whatsappFrom; }
+    public String getMetaPhoneNumberId() { return metaPhoneNumberId; }
+    public void setMetaPhoneNumberId(String metaPhoneNumberId) { this.metaPhoneNumberId = metaPhoneNumberId; }
+    public String getLocale() { return locale; }
+    public void setLocale(String locale) { this.locale = locale; }
+    public String getPersonaPrompt() { return personaPrompt; }
+    public void setPersonaPrompt(String personaPrompt) { this.personaPrompt = personaPrompt; }
+    public boolean isEmotionEnabled() { return emotionEnabled; }
+    public void setEmotionEnabled(boolean emotionEnabled) { this.emotionEnabled = emotionEnabled; }
+    public LlmMode getLlmMode() { return llmMode; }
+    public void setLlmMode(LlmMode llmMode) { this.llmMode = llmMode; }
+    public String getLlmModel() { return llmModel; }
+    public void setLlmModel(String llmModel) { this.llmModel = llmModel; }
+    public int getTokenQuotaMonth() { return tokenQuotaMonth; }
+    public void setTokenQuotaMonth(int tokenQuotaMonth) { this.tokenQuotaMonth = tokenQuotaMonth; }
+    public String getKbIndex() { return kbIndex; }
+    public void setKbIndex(String kbIndex) { this.kbIndex = kbIndex; }
+    public String getQaIndex() { return qaIndex; }
+    public void setQaIndex(String qaIndex) { this.qaIndex = qaIndex; }
+    public SubscriptionPlan getSubscriptionPlan() { return subscriptionPlan; }
+    public void setSubscriptionPlan(SubscriptionPlan subscriptionPlan) { this.subscriptionPlan = subscriptionPlan; }
+    public SubscriptionStatus getSubscriptionStatus() { return subscriptionStatus; }
+    public void setSubscriptionStatus(SubscriptionStatus subscriptionStatus) { this.subscriptionStatus = subscriptionStatus; }
+    public String getStripeCustomerId() { return stripeCustomerId; }
+    public void setStripeCustomerId(String stripeCustomerId) { this.stripeCustomerId = stripeCustomerId; }
+    public String getStripeSubscriptionId() { return stripeSubscriptionId; }
+    public void setStripeSubscriptionId(String stripeSubscriptionId) { this.stripeSubscriptionId = stripeSubscriptionId; }
+    public Instant getSubscriptionEndsAt() { return subscriptionEndsAt; }
+    public void setSubscriptionEndsAt(Instant subscriptionEndsAt) { this.subscriptionEndsAt = subscriptionEndsAt; }
+    public String getBillingEmail() { return billingEmail; }
+    public void setBillingEmail(String billingEmail) { this.billingEmail = billingEmail; }
+    public String getEngineStack() { return engineStack; }
+    public void setEngineStack(String engineStack) { this.engineStack = engineStack; }
+    public String getIndustryTemplate() {
+        return industryTemplate == null || industryTemplate.trim().isEmpty() ? "beauty" : industryTemplate;
+    }
+    public void setIndustryTemplate(String industryTemplate) { this.industryTemplate = industryTemplate; }
+    public String getFunnelStrategies() { return funnelStrategies; }
+    public void setFunnelStrategies(String funnelStrategies) { this.funnelStrategies = funnelStrategies; }
+    public boolean isSkillQualify() { return skillQualify == null || skillQualify.booleanValue(); }
+    public void setSkillQualify(boolean skillQualify) { this.skillQualify = Boolean.valueOf(skillQualify); }
+    public boolean isSkillBook() { return skillBook == null || skillBook.booleanValue(); }
+    public void setSkillBook(boolean skillBook) { this.skillBook = Boolean.valueOf(skillBook); }
+    public boolean isSkillFollowUp() { return skillFollowUp != null && skillFollowUp.booleanValue(); }
+    public void setSkillFollowUp(boolean skillFollowUp) { this.skillFollowUp = Boolean.valueOf(skillFollowUp); }
+    public boolean isSkillHandoff() { return skillHandoff != null && skillHandoff.booleanValue(); }
+    public void setSkillHandoff(boolean skillHandoff) { this.skillHandoff = Boolean.valueOf(skillHandoff); }
+    public boolean isVoiceCold() { return voiceCold != null && voiceCold.booleanValue(); }
+    public void setVoiceCold(boolean voiceCold) { this.voiceCold = Boolean.valueOf(voiceCold); }
+    public boolean isVoicePostTreatment() { return voicePostTreatment != null && voicePostTreatment.booleanValue(); }
+    public void setVoicePostTreatment(boolean voicePostTreatment) { this.voicePostTreatment = Boolean.valueOf(voicePostTreatment); }
+    public boolean isVoiceWinBack() { return voiceWinBack != null && voiceWinBack.booleanValue(); }
+    public void setVoiceWinBack(boolean voiceWinBack) { this.voiceWinBack = Boolean.valueOf(voiceWinBack); }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public boolean hasActiveSubscription() {
+        return subscriptionStatus == SubscriptionStatus.TRIALING
+                || subscriptionStatus == SubscriptionStatus.ACTIVE;
+    }
+}

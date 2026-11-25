@@ -1,0 +1,1167 @@
+import { FormEvent, useEffect, useState } from "react";
+
+type Page =
+  | "dashboard"
+  | "engine"
+  | "funnel"
+  | "social"
+  | "child"
+  | "crm"
+  | "market"
+  | "analytics"
+  | "billing";
+
+type Lang = "en" | "ms";
+
+const copy: Record<Lang, Record<string, string>> = {
+  en: {
+    login: "Sign in",
+    email: "Company email",
+    password: "Password",
+    enter: "Sign in",
+    hint: "Use the email and password stored for your company. Alibaba Cloud hosts the server. Google sign-in is not used.",
+    sample: "Sample: billing@demo-clinic.local / demo-clinic",
+    dashboard: "Dashboard",
+    engine: "AI Engine Hub",
+    funnel: "Funnel Builder",
+    social: "Social Publisher",
+    child: "AI Chatbot & Voice",
+    crm: "CRM & Integrations",
+    market: "Human Marketplace",
+    analytics: "Analytics & Reports",
+    billing: "Settings & Billing",
+    later: "Later",
+    leads: "Prospects",
+    actions: "AI actions",
+    revenue: "Revenue",
+    activity: "Activity",
+    schedule: "Schedule post",
+    caption: "Caption",
+    campaign: "Campaign",
+    ask: "Ask the AI child",
+    question: "Question",
+    send: "Send",
+    save: "Save",
+    persona: "Persona",
+    upload: "Upload a .txt knowledge file",
+    checkout: "Start checkout",
+    logout: "Leave",
+    when: "Scheduled time",
+    media: "Media URL",
+    igMedia: "Instagram requires a media URL.",
+    posts: "Posts",
+    autoPost: "Auto-post",
+    autoPostOff: "Auto-post is not live.",
+    autoReply: "AI auto-reply",
+    autoReplyOff: "Auto-reply is not connected.",
+    oneReply: "One reply through the AI child",
+    notConnected: "Not connected",
+    r1schedule: "R1 schedule",
+    inactive: "Inactive",
+    active: "Active",
+    reach: "Reach",
+    ctr: "CTR",
+    cost: "Cost",
+    noAd: "Reach, CTR, and cost stay 0 until an ad account exists.",
+    strategies: "Strategies",
+    generate: "Generate new strategy",
+    prompt: "Staff prompt",
+    notLoaded: "This template is not loaded yet.",
+    fromKnowledge: "Loaded from this company's knowledge.",
+    staffSaved: "Saved for this company and stage. No model was called and no price was added.",
+    noEvents: "No events are stored for this stage.",
+    channels: "Channels",
+    stageTofu: "TOFU Awareness",
+    stageMofu: "MOFU Consideration",
+    stageBofu: "BOFU Decision",
+    stagePost: "Post-sale Retention",
+    stageAdvocacy: "Advocacy Referral",
+    groupCrm: "CRM",
+    groupChat: "Chat",
+    groupAds: "Advertising",
+    groupCommerce: "Commerce",
+    connect: "Connect",
+    connected: "Connected",
+    crmNote: "This system is not connected.",
+    funnelIntro: "Beauty & Wellness is the loaded demo. Other templates save the choice and do not add strategies or prices.",
+    socialIntro: "Facebook and Instagram are scheduled. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, and Telegram are saved and not sent.",
+    notSent: "Not sent",
+    notSentDetail: "Not sent. No provider key is stored, so this network was not called.",
+    marketIntro: "Sample people from the client mock. Source: sample. Hire Now saves a request for this company.",
+    noPayment: "No payment was taken.",
+    hireNow: "Hire Now",
+    unavailable: "Currently unavailable",
+    hireSaved: "Hire request saved.",
+    requests: "Hire requests",
+    rating: "Rating",
+    skills: "Skills",
+    perHour: "/hr",
+    spoken: "Spoken follow-ups",
+    voiceCold: "Cold re-engagement",
+    voicePost: "Post-treatment follow-up",
+    voiceWin: "Long-lost win-back",
+    placeCall: "Place a call",
+    noVoiceKey: "No voice provider key is stored. A call is not sent.",
+    videoTitle: "Video title",
+    videoPrompt: "Video prompt",
+    createVideo: "Save video job",
+    videoJobs: "Video jobs",
+    videoNote: "Google Veo, Runway, Kling, and Sora have no key. Status stays not connected. No video file is created."
+  },
+  ms: {
+    login: "Log masuk",
+    email: "E-mel syarikat",
+    password: "Kata laluan",
+    enter: "Log masuk",
+    hint: "Guna e-mel dan kata laluan syarikat anda. Alibaba Cloud hanya hos pelayan. Log masuk Google tidak digunakan.",
+    sample: "Contoh: billing@demo-clinic.local / demo-clinic",
+    dashboard: "Papan pemuka",
+    engine: "Enjin AI",
+    funnel: "Pembina corong",
+    social: "Penerbit sosial",
+    child: "Chatbot AI & suara",
+    crm: "CRM & integrasi",
+    market: "Pasaran manusia",
+    analytics: "Analitik & laporan",
+    billing: "Tetapan & bil",
+    later: "Kemudian",
+    leads: "Prospek",
+    actions: "Tindakan AI",
+    revenue: "Hasil",
+    activity: "Aktiviti",
+    schedule: "Jadual siaran",
+    caption: "Kapsyen",
+    campaign: "Kempen",
+    ask: "Tanya anak AI",
+    question: "Soalan",
+    send: "Hantar",
+    save: "Simpan",
+    persona: "Persona",
+    upload: "Muat naik fail pengetahuan .txt",
+    checkout: "Mula pembayaran",
+    logout: "Keluar",
+    when: "Masa jadual",
+    media: "URL media",
+    igMedia: "Instagram memerlukan URL media.",
+    posts: "Siaran",
+    autoPost: "Auto-siaran",
+    autoPostOff: "Auto-siaran belum hidup.",
+    autoReply: "Balasan auto AI",
+    autoReplyOff: "Balasan auto tidak disambung.",
+    oneReply: "Satu balasan melalui anak AI",
+    notConnected: "Tidak disambung",
+    r1schedule: "Jadual R1",
+    inactive: "Tidak aktif",
+    active: "Aktif",
+    reach: "Jangkauan",
+    ctr: "CTR",
+    cost: "Kos",
+    noAd: "Jangkauan, CTR, dan kos kekal 0 sehingga akaun iklan wujud.",
+    strategies: "Strategi",
+    generate: "Jana strategi baharu",
+    prompt: "Arahan kakitangan",
+    notLoaded: "Templat ini belum dimuatkan.",
+    fromKnowledge: "Dimuat dari pengetahuan syarikat ini.",
+    staffSaved: "Disimpan untuk syarikat dan peringkat ini. Tiada model dipanggil dan tiada harga ditambah.",
+    noEvents: "Tiada peristiwa disimpan untuk peringkat ini.",
+    channels: "Saluran",
+    stageTofu: "TOFU Kesedaran",
+    stageMofu: "MOFU Pertimbangan",
+    stageBofu: "BOFU Keputusan",
+    stagePost: "Selepas jualan Pengekalan",
+    stageAdvocacy: "Advokasi Rujukan",
+    groupCrm: "CRM",
+    groupChat: "Sembang",
+    groupAds: "Iklan",
+    groupCommerce: "Dagangan",
+    connect: "Sambung",
+    connected: "Disambung",
+    crmNote: "Sistem ini tidak disambung.",
+    funnelIntro: "Kecantikan & kesejahteraan ialah demo yang dimuat. Templat lain menyimpan pilihan dan tidak menambah strategi atau harga.",
+    socialIntro: "Facebook dan Instagram dijadualkan. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, dan Telegram disimpan dan tidak dihantar.",
+    notSent: "Tidak dihantar",
+    notSentDetail: "Tidak dihantar. Tiada kunci pembekal disimpan, jadi rangkaian ini tidak dipanggil.",
+    marketIntro: "Orang contoh dari mock klien. Sumber: sample. Hire Now menyimpan permintaan untuk syarikat ini.",
+    noPayment: "Tiada bayaran diambil.",
+    hireNow: "Upah sekarang",
+    unavailable: "Tidak tersedia",
+    hireSaved: "Permintaan upah disimpan.",
+    requests: "Permintaan upah",
+    rating: "Penilaian",
+    skills: "Kemahiran",
+    perHour: "/jam",
+    spoken: "Susulan yang ditutur",
+    voiceCold: "Penglibatan semula prospek sejuk",
+    voicePost: "Susulan selepas rawatan",
+    voiceWin: "Pelanggan lama yang hilang",
+    placeCall: "Buat panggilan",
+    noVoiceKey: "Tiada kunci pembekal suara disimpan. Panggilan tidak dihantar.",
+    videoTitle: "Tajuk video",
+    videoPrompt: "Arahan video",
+    createVideo: "Simpan kerja video",
+    videoJobs: "Kerja video",
+    videoNote: "Google Veo, Runway, Kling, dan Sora tiada kunci. Status kekal tidak disambung. Tiada fail video dicipta."
+  }
+};
+
+const nav: { id: Page; key: string; r1: boolean }[] = [
+  { id: "dashboard", key: "dashboard", r1: true },
+  { id: "engine", key: "engine", r1: true },
+  { id: "funnel", key: "funnel", r1: true },
+  { id: "social", key: "social", r1: true },
+  { id: "child", key: "child", r1: true },
+  { id: "crm", key: "crm", r1: true },
+  { id: "market", key: "market", r1: true },
+  { id: "analytics", key: "analytics", r1: true },
+  { id: "billing", key: "billing", r1: true }
+];
+
+async function api(path: string, options?: RequestInit) {
+  const response = await fetch(path, options);
+  const text = await response.text();
+  let body: any = {};
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      if (!response.ok) {
+        throw new Error(response.statusText || "Request failed");
+      }
+      throw new Error("Unexpected response");
+    }
+  }
+  if (!response.ok) {
+    throw new Error(body.message || body.error || response.statusText || "Request failed");
+  }
+  return body;
+}
+
+export default function App() {
+  const [lang, setLang] = useState<Lang>("en");
+  const [company, setCompany] = useState(sessionStorage.getItem("company") || "");
+  const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
+  const [page, setPage] = useState<Page>("dashboard");
+  const t = copy[lang];
+
+  if (!company) {
+    return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name) => { setCompany(code); setCompanyName(name); }} />;
+  }
+
+  return (
+    <div className="min-h-screen flex">
+      <aside className="w-60 shrink-0 border-r border-slate-800 bg-slate-950 p-4">
+        <div className="mb-6 text-lg font-semibold text-teal-300">FunnelAI</div>
+        <div className="mb-4 text-xs text-slate-400">{companyName || company}</div>
+        {nav.map((item) => (
+          <button
+            key={item.id}
+            className={`mb-1 block w-full rounded px-3 py-2 text-left text-sm ${
+              page === item.id ? "bg-teal-900 text-white" : "text-slate-300 hover:bg-slate-900"
+            }`}
+            onClick={() => setPage(item.id)}
+          >
+            {t[item.key]}
+            {!item.r1 && <span className="ml-2 text-xs text-amber-300">{t.later}</span>}
+          </button>
+        ))}
+        <div className="mt-6 flex gap-2">
+          <button className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
+          <button className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
+        </div>
+        <button
+          className="mt-4 text-xs text-slate-400"
+          onClick={() => {
+            sessionStorage.removeItem("company");
+            sessionStorage.removeItem("companyName");
+            setCompany("");
+            setCompanyName("");
+          }}
+        >
+          {t.logout}
+        </button>
+      </aside>
+      <main className="flex-1 p-6">
+        {page === "dashboard" && <Dashboard company={company} t={t} />}
+        {page === "engine" && <EngineHub company={company} t={t} />}
+        {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
+        {page === "social" && <Social company={company} t={t} lang={lang} />}
+        {page === "child" && <Child company={company} t={t} />}
+        {page === "crm" && <Crm t={t} />}
+        {page === "market" && <Marketplace company={company} t={t} />}
+        {page === "analytics" && <Analytics company={company} t={t} />}
+        {page === "billing" && <Billing company={company} t={t} />}
+      </main>
+    </div>
+  );
+}
+
+function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (code: string, name: string) => void; lang: Lang; setLang: (l: Lang) => void }) {
+  const [email, setEmail] = useState("billing@demo-clinic.local");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    try {
+      const session = await api("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      sessionStorage.setItem("company", session.company);
+      sessionStorage.setItem("companyName", session.name || "");
+      onIn(session.company, session.name || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot reach antcore");
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mx-auto mt-24 max-w-md rounded-xl border border-slate-800 bg-slate-950 p-6">
+      <div className="text-lg font-semibold text-teal-300">FunnelAI</div>
+      <h1 className="mt-4 text-xl font-semibold">{t.login}</h1>
+      <p className="mt-2 text-sm text-slate-400">{t.hint}</p>
+      <label className="mt-4 block text-sm">{t.email}</label>
+      <input className="mt-1 w-full rounded bg-slate-900 p-2" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <label className="mt-3 block text-sm">{t.password}</label>
+      <input className="mt-1 w-full rounded bg-slate-900 p-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      <div className="mt-4 flex gap-2">
+        <button className="rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950" type="submit">{t.enter}</button>
+        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang(lang === "en" ? "ms" : "en")}>{lang === "en" ? "BM" : "EN"}</button>
+      </div>
+      <p className="mt-4 text-xs text-slate-500">{t.sample}</p>
+    </form>
+  );
+}
+
+function Dashboard({ company, t }: { company: string; t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+  if (error) return <p className="text-red-300">{error}</p>;
+  if (!data) return <p>Loading…</p>;
+  const counts = data.funnel?.counts || {};
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
+      <div className="mt-4 grid grid-cols-3 gap-3">
+        <Card label={t.leads} value={data.leadCount} />
+        <Card label={t.actions} value={data.aiActions} />
+        <Card label={t.revenue} value={data.revenue} />
+      </div>
+      <div className="mt-4 grid grid-cols-5 gap-2 text-sm">
+        {Object.keys(counts).map((step) => (
+          <div key={step} className="rounded bg-slate-900 p-3">{step}<div className="text-lg">{counts[step]}</div></div>
+        ))}
+      </div>
+      <h2 className="mt-6 text-lg">{t.activity}</h2>
+      <ul className="mt-2 space-y-2 text-sm">
+        {(data.activity || []).map((row: any, i: number) => (
+          <li key={i} className="rounded bg-slate-900 p-2">{row.type} · {row.who || "—"} · {row.text || ""}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const platformLabel: Record<string, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  xhs: "XHS / Redbook",
+  telegram: "Telegram",
+  "facebook-groups": "Facebook Groups",
+  linkedin: "LinkedIn",
+  x: "X",
+  "youtube-shorts": "YouTube Shorts",
+  "google-business": "Google Business"
+};
+
+const fallbackPlatforms = [
+  { id: "facebook", code: "FACEBOOK", state: "r1-schedule", schedulable: true, recordOnly: false },
+  { id: "instagram", code: "INSTAGRAM", state: "r1-schedule", schedulable: true, recordOnly: false },
+  { id: "tiktok", code: "TIKTOK", state: "not-connected", schedulable: true, recordOnly: true },
+  { id: "xhs", code: "XHS", state: "not-connected", schedulable: true, recordOnly: true },
+  { id: "telegram", code: "TELEGRAM", state: "not-connected", schedulable: true, recordOnly: true },
+  { id: "facebook-groups", code: "FACEBOOK_GROUPS", state: "not-connected", schedulable: false, recordOnly: false },
+  { id: "linkedin", code: "LINKEDIN", state: "not-connected", schedulable: true, recordOnly: true },
+  { id: "x", code: "X", state: "not-connected", schedulable: false, recordOnly: false },
+  { id: "youtube-shorts", code: "YOUTUBE_SHORTS", state: "not-connected", schedulable: true, recordOnly: true },
+  { id: "google-business", code: "GOOGLE_BUSINESS", state: "not-connected", schedulable: true, recordOnly: true }
+];
+
+function Social({ company, t, lang }: { company: string; t: Record<string, string>; lang: Lang }) {
+  const [caption, setCaption] = useState("");
+  const [campaign, setCampaign] = useState("");
+  const [platform, setPlatform] = useState("FACEBOOK");
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [locale, setLocale] = useState(lang === "ms" ? "ms" : "en");
+  const [posts, setPosts] = useState<any[]>([]);
+  const [platforms, setPlatforms] = useState<any[]>(fallbackPlatforms);
+  const [replyText, setReplyText] = useState("");
+  const [reply, setReply] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const days = lang === "ms" ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  async function load() {
+    const body = await api("/api/social/" + company);
+    setPosts(body.posts || []);
+    if (body.platforms && body.platforms.some((row: any) => row.code)) setPlatforms(body.platforms);
+  }
+  useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
+
+  async function schedule(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (platform === "INSTAGRAM" && !mediaUrl.trim()) {
+      setError(t.igMedia);
+      return;
+    }
+    try {
+      const payload: Record<string, string> = {
+        tenantCode: company,
+        platform,
+        caption,
+        campaign,
+        locale
+      };
+      if (mediaUrl.trim()) payload.mediaUrl = mediaUrl.trim();
+      if (scheduledAt) payload.scheduledAt = new Date(scheduledAt).toISOString();
+      const saved = await api("/api/social/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (saved.status === "NOT_SENT") setNote(t.notSentDetail);
+      setCaption("");
+      setMediaUrl("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Schedule failed");
+    }
+  }
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.social}</h1>
+      <p className="mt-1 text-sm text-slate-400">{t.socialIntro}</p>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <form onSubmit={schedule} className="space-y-2">
+          <select className="w-full rounded bg-slate-900 p-2" value={platform} onChange={(e) => setPlatform(e.target.value)}>
+            {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
+              <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
+            ))}
+          </select>
+          <label className="block text-sm">{t.when}</label>
+          <input className="w-full rounded bg-slate-900 p-2" type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+          <label className="block text-sm">{t.media}{platform === "INSTAGRAM" ? " *" : ""}</label>
+          <input className="w-full rounded bg-slate-900 p-2" placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
+          <select className="w-full rounded bg-slate-900 p-2" value={locale} onChange={(e) => setLocale(e.target.value)}>
+            <option value="en">EN</option>
+            <option value="ms">BM</option>
+          </select>
+          <input className="w-full rounded bg-slate-900 p-2" placeholder={t.campaign} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
+          <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.caption} value={caption} onChange={(e) => setCaption(e.target.value)} />
+          <button className="rounded bg-teal-600 px-4 py-2">{t.schedule}</button>
+        </form>
+        <div>
+          <h2 className="text-sm text-slate-300">Platforms</h2>
+          <ul className="mt-2 space-y-2 text-sm">
+            {platforms.map((row) => (
+              <li key={row.id} className="flex items-center justify-between rounded bg-slate-900 px-3 py-2">
+                <span>{platformLabel[row.id] || row.id}</span>
+                {row.state === "r1-schedule" ? (
+                  <span className="text-xs text-teal-300">{t.r1schedule}</span>
+                ) : row.recordOnly ? (
+                  <span className="text-xs text-amber-200">{t.notSent}</span>
+                ) : (
+                  <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setNote((platformLabel[row.id] || row.id) + " — " + t.notConnected)}>
+                    {t.connect}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {note && <p className="mt-2 text-sm text-slate-300">{note}</p>}
+        </div>
+      </div>
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      <h2 className="mt-6 text-lg">{t.posts}</h2>
+      <ul className="mt-2 space-y-2 text-sm">
+        {posts.map((post) => (
+          <li key={post.id} className="rounded bg-slate-900 p-3">
+            <div>{post.platform} · {post.status === "NOT_SENT" ? t.notSent : (post.status || "").toLowerCase()} · {post.scheduledAt || "—"} · {post.utmCampaign || "—"}</div>
+            {post.mediaUrl && <div className="text-slate-400">{post.mediaUrl}</div>}
+            {post.status === "NOT_SENT" && <div className="text-amber-200">{t.notSentDetail}</div>}
+            {post.status !== "NOT_SENT" && post.errorMessage && <div className="text-red-300">{post.errorMessage}</div>}
+          </li>
+        ))}
+        {posts.length === 0 && <li className="text-slate-500">0</li>}
+      </ul>
+      <h2 className="mt-6 text-lg">{t.autoPost}</h2>
+      <p className="text-sm text-slate-400">{t.autoPostOff}</p>
+      <div className="mt-2 grid grid-cols-7 gap-2 text-center text-xs text-slate-500">
+        {days.map((day) => (
+          <div key={day} className="rounded bg-slate-900 p-2">{day}<div>{t.inactive}</div></div>
+        ))}
+      </div>
+      <h2 className="mt-6 text-lg">{t.autoReply}</h2>
+      <p className="text-sm text-slate-400">{t.autoReplyOff}</p>
+      <form
+        className="mt-4 max-w-xl space-y-2"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const body = await api("/api/social/reply", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tenantCode: company, platform, text: replyText })
+          });
+          setReply(body.answer || "");
+        }}
+      >
+        <p className="text-sm text-slate-400">{t.oneReply}</p>
+        <textarea className="w-full rounded bg-slate-900 p-2" placeholder="Comment or DM" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+        <button className="rounded bg-slate-700 px-4 py-2">{t.send}</button>
+        {reply && <p className="rounded bg-slate-900 p-3">{reply}</p>}
+      </form>
+    </section>
+  );
+}
+
+function Child({ company, t }: { company: string; t: Record<string, string> }) {
+  const [child, setChild] = useState<any>(null);
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [callNote, setCallNote] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/api/child/" + company).then(setChild).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  if (!child) return error ? <p className="text-red-300">{error}</p> : <p>Loading…</p>;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const saved = await api("/api/child/" + company, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        persona: child.persona,
+        qualify: String(child.qualify),
+        book: String(child.book),
+        followUp: String(child.followUp),
+        handoff: String(child.handoff),
+        voiceCold: String(!!child.voiceCold),
+        voicePostTreatment: String(!!child.voicePostTreatment),
+        voiceWinBack: String(!!child.voiceWinBack)
+      })
+    });
+    setChild(saved);
+  }
+
+  return (
+    <section className="grid gap-6 md:grid-cols-2">
+      <form onSubmit={save} className="space-y-2">
+        <h1 className="text-2xl font-semibold">{t.child}</h1>
+        <p className="text-sm text-slate-400">{t.noVoiceKey}</p>
+        <label className="block text-sm">{t.persona}</label>
+        <textarea className="h-28 w-full rounded bg-slate-900 p-2" value={child.persona || ""} onChange={(e) => setChild({ ...child, persona: e.target.value })} />
+        {(["qualify", "book", "followUp", "handoff"] as const).map((skill) => (
+          <label key={skill} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!child[skill]} onChange={(e) => setChild({ ...child, [skill]: e.target.checked })} />
+            {skill}
+          </label>
+        ))}
+        <h2 className="pt-2 text-sm">{t.spoken}</h2>
+        {([
+          ["voiceCold", t.voiceCold],
+          ["voicePostTreatment", t.voicePost],
+          ["voiceWinBack", t.voiceWin]
+        ] as const).map(([key, label]) => (
+          <label key={key} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!child[key]} onChange={(e) => setChild({ ...child, [key]: e.target.checked })} />
+            {label}
+          </label>
+        ))}
+        <button className="rounded bg-teal-600 px-4 py-2" type="submit">{t.save}</button>
+        <button
+          className="ml-2 rounded bg-slate-700 px-4 py-2"
+          type="button"
+          onClick={async () => {
+            const body = await api("/api/voice/" + company + "/call", { method: "POST" });
+            setCallNote(body.sent ? "" : t.noVoiceKey);
+          }}
+        >
+          {t.placeCall}
+        </button>
+        {callNote && <p className="text-sm text-amber-200">{callNote}</p>}
+      </form>
+      <form
+        className="space-y-2"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const body = await api("/api/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tenantCode: company, waUser: "60110001111", question })
+          });
+          setAnswer((body.emotion ? "[" + body.emotion + "] " : "") + (body.answer || ""));
+        }}
+      >
+        <h2 className="text-lg">{t.ask}</h2>
+        <textarea className="h-28 w-full rounded bg-slate-900 p-2" placeholder={t.question} value={question} onChange={(e) => setQuestion(e.target.value)} />
+        <button className="rounded bg-slate-700 px-4 py-2">{t.send}</button>
+        {answer && <p className="rounded bg-slate-900 p-3 text-sm">{answer}</p>}
+        <label className="mt-4 block text-sm">{t.upload}</label>
+        <input
+          type="file"
+          accept=".txt"
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const form = new FormData();
+            form.set("tenantCode", company);
+            form.set("title", file.name);
+            form.set("file", file);
+            await api("/api/ingest/file", { method: "POST", body: form });
+          }}
+        />
+      </form>
+    </section>
+  );
+}
+
+function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+  if (error) return <p className="text-red-300">{error}</p>;
+  if (!data) return <p>Loading…</p>;
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.analytics}</h1>
+      <div className="mt-4 grid grid-cols-4 gap-3">
+        <Card label="Impressions" value={data.impressions} />
+        <Card label="Clicks" value={data.clicks} />
+        <Card label={t.leads} value={data.leadCount} />
+        <Card label={t.revenue} value={data.revenue} />
+      </div>
+      <p className="mt-4 text-sm text-slate-400">{data.note}</p>
+    </section>
+  );
+}
+
+function Billing({ company, t }: { company: string; t: Record<string, string> }) {
+  const [status, setStatus] = useState<any>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const plans = [
+    { id: "STARTER", price: "$79" },
+    { id: "GROWTH", price: "$199" },
+    { id: "AGENCY", price: "$499" }
+  ];
+  useEffect(() => {
+    api("/api/billing/" + company).then(setStatus).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.billing}</h1>
+      {status && <p className="mt-2 text-sm text-slate-300">Current: {status.plan} · {status.status} · bot {status.botAllowed ? "on" : "off"}</p>}
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        {plans.map((plan) => (
+          <button
+            key={plan.id}
+            type="button"
+            className="rounded border border-slate-700 bg-slate-900 p-4 text-left"
+            onClick={async () => {
+              setMessage("");
+              setError("");
+              try {
+                const body = await api("/api/billing/checkout", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ tenantCode: company, plan: plan.id })
+                });
+                setMessage(body.message || `${plan.id} is active for 30 days. No card was charged.`);
+                setStatus(await api("/api/billing/" + company));
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Checkout failed");
+              }
+            }}
+          >
+            <div className="text-lg">{plan.id}</div>
+            <div className="text-teal-300">{plan.price}/mo</div>
+          </button>
+        ))}
+      </div>
+      {message && <p className="mt-4 text-sm text-emerald-300">{message}</p>}
+      {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
+    </section>
+  );
+}
+
+function EngineHub({ company, t }: { company: string; t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  const [picking, setPicking] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [videoTitle, setVideoTitle] = useState("");
+  const [videoPrompt, setVideoPrompt] = useState("");
+  const [jobs, setJobs] = useState<any[]>([]);
+
+  useEffect(() => {
+    api("/api/engines/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+    api("/api/video/" + company).then((body) => setJobs(body.jobs || [])).catch(() => setJobs([]));
+  }, [company]);
+
+  async function assign(role: string, engineId: string) {
+    setError("");
+    setNote("");
+    try {
+      const next = await api("/api/engines/" + company, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, engineId })
+      });
+      setData(next);
+      setPicking("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot change engine");
+    }
+  }
+
+  if (error && !data) return <p className="text-red-300">{error}</p>;
+  if (!data) return <p>Loading…</p>;
+
+  const engines = data.engines || [];
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">AI Engine Hub</h1>
+      <p className="mt-1 text-sm text-slate-400">Bring your own AI and assign it to a layer. OpenAI is the live engine. Video and voice engines are listed and stay unconnected.</p>
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">Your AI stack</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-3">
+          {(data.roles || []).map((role: any) => {
+            const choices = engines.filter((engine: any) => engine.group === role.group && engine.connected);
+            return (
+              <div key={role.id} className="rounded-lg border border-slate-800 bg-[#101626] p-3">
+                <div className="text-xs uppercase tracking-wide text-slate-500">{role.label}</div>
+                <div className="mt-2 text-emerald-300">{role.engineName || "None connected"}</div>
+                <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
+                <button className="mt-3 text-xs text-emerald-400" type="button" onClick={() => setPicking(picking === role.id ? "" : role.id)}>
+                  Change engine
+                </button>
+                {picking === role.id && (
+                  <div className="mt-2 space-y-1">
+                    {choices.length === 0 && <p className="text-xs text-slate-500">No connected engine for this layer.</p>}
+                    {choices.map((engine: any) => (
+                      <button key={engine.id} type="button" className="block w-full rounded bg-slate-900 px-2 py-1 text-left text-xs" onClick={() => assign(role.id, engine.id)}>
+                        {engine.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <EngineList title="LLM engines" engines={engines.filter((engine: any) => engine.group === "llm")} onConnect={setNote} />
+        <div className="space-y-3">
+          <EngineList title="Video generation engines" engines={engines.filter((engine: any) => engine.group === "video")} onConnect={setNote} />
+          <EngineList title="Voice & audio engines" engines={engines.filter((engine: any) => engine.group === "voice")} onConnect={setNote} />
+        </div>
+      </div>
+      <form
+        className="mt-4 max-w-xl space-y-2"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setError("");
+          try {
+            const saved = await api("/api/video", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ tenantCode: company, title: videoTitle, prompt: videoPrompt })
+            });
+            setJobs((rows) => [saved, ...rows.filter((row) => row.id !== saved.id)]);
+            setVideoTitle("");
+            setVideoPrompt("");
+            setNote(t.videoNote);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Cannot save video job");
+          }
+        }}
+      >
+        <h2 className="text-lg">{t.videoJobs}</h2>
+        <p className="text-sm text-slate-400">{t.videoNote}</p>
+        <input className="w-full rounded bg-slate-900 p-2" placeholder={t.videoTitle} value={videoTitle} onChange={(e) => setVideoTitle(e.target.value)} />
+        <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.videoPrompt} value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} />
+        <button className="rounded bg-teal-600 px-4 py-2" type="submit">{t.createVideo}</button>
+      </form>
+      <ul className="mt-3 max-w-xl space-y-2 text-sm">
+        {jobs.map((job) => (
+          <li key={job.id} className="rounded bg-slate-900 p-3">
+            <div>{job.title}</div>
+            <div className="text-slate-400">{job.prompt}</div>
+            <div className="text-amber-200">{t.notConnected}</div>
+          </li>
+        ))}
+        {jobs.length === 0 && <li className="text-slate-500">0</li>}
+      </ul>
+      {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+    </section>
+  );
+}
+
+function EngineList({ title, engines, onConnect }: { title: string; engines: any[]; onConnect: (note: string) => void }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <h2 className="text-sm text-slate-300">{title}</h2>
+      <ul className="mt-3 space-y-2">
+        {engines.map((engine) => (
+          <li key={engine.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
+            <div>
+              <div>{engine.name}</div>
+              <div className="text-xs text-slate-500">{engine.vendor}</div>
+            </div>
+            {engine.connected ? (
+              <span className="text-xs text-emerald-400">Connected</span>
+            ) : (
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-300" onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
+                Connect
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const stageKey: Record<string, string> = {
+  TOFU: "stageTofu",
+  MOFU: "stageMofu",
+  BOFU: "stageBofu",
+  POST: "stagePost",
+  ADVOCACY: "stageAdvocacy"
+};
+
+const templateBm: Record<string, string> = {
+  beauty: "Kecantikan & kesejahteraan",
+  fnb: "F&B / Restoran",
+  healthcare: "Penjagaan kesihatan / Pergigian",
+  education: "Pendidikan / Tuisyen",
+  realestate: "Hartanah",
+  ecommerce: "E-dagang",
+  automotive: "Automotif",
+  professional: "Perkhidmatan profesional"
+};
+
+const channelLabel: Record<string, string> = {
+  whatsapp: "WhatsApp",
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  xhs: "XHS / Redbook",
+  telegram: "Telegram",
+  linkedin: "LinkedIn",
+  youtube: "YouTube",
+  "google-business": "Google Business"
+};
+
+function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string, string>; lang: Lang }) {
+  const [data, setData] = useState<any>(null);
+  const [stage, setStage] = useState("TOFU");
+  const [prompt, setPrompt] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/api/funnel/" + company + "/builder").then(setData).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  if (error && !data) return <p className="text-red-300">{error}</p>;
+  if (!data) return <p>Loading…</p>;
+
+  const selected = (data.stages || []).find((row: any) => row.id === stage) || data.stages?.[0];
+  const staff = (data.strategies || []).filter((row: any) => row.stage === stage && row.template === data.template);
+
+  async function chooseTemplate(template: string) {
+    setError("");
+    try {
+      setData(await api("/api/funnel/" + company + "/template", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ template })
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot save template");
+    }
+  }
+
+  async function generate(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    try {
+      setData(await api("/api/funnel/" + company + "/strategy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage, prompt })
+      }));
+      setPrompt("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot save strategy");
+    }
+  }
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.funnel}</h1>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.funnelIntro}</p>
+      <label className="mt-4 block text-sm">Template</label>
+      <select
+        className="mt-1 rounded bg-slate-900 p-2"
+        value={data.template}
+        onChange={(e) => chooseTemplate(e.target.value)}
+      >
+        {(data.templates || []).map((row: any) => (
+          <option key={row.id} value={row.id}>{lang === "ms" ? (templateBm[row.id] || row.name) : row.name}</option>
+        ))}
+      </select>
+      {!data.loaded && (
+        <p className="mt-2 text-sm text-amber-200">{data.templateName}. {t.notLoaded}</p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(data.stages || []).map((row: any) => (
+          <button
+            key={row.id}
+            type="button"
+            className={`rounded px-3 py-2 text-sm ${stage === row.id ? "bg-teal-800" : "bg-slate-900"}`}
+            onClick={() => setStage(row.id)}
+          >
+            {t[stageKey[row.id]] || row.id}
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+          {(selected.events || []).map((event: any) => (
+            <div key={event.step} className="rounded bg-slate-900 p-3">{event.step}<div className="text-lg">{event.count}</div></div>
+          ))}
+          {!selected.recorded && <div className="rounded bg-slate-900 p-3 md:col-span-2">{t.noEvents}</div>}
+          <div className="rounded bg-slate-900 p-3">{t.reach}<div className="text-lg">{selected.reach}</div></div>
+          <div className="rounded bg-slate-900 p-3">{t.ctr}<div className="text-lg">{selected.ctr}</div></div>
+          <div className="rounded bg-slate-900 p-3">{t.cost}<div className="text-lg">{selected.cost}</div></div>
+        </div>
+      )}
+      <p className="mt-2 text-xs text-slate-500">{t.noAd}</p>
+      <h2 className="mt-6 text-lg">{t.strategies}</h2>
+      {data.loaded && (
+        <ul className="mt-2 space-y-2 text-sm">
+          {(data.knowledge || []).map((row: any) => (
+            <li key={row.title} className="rounded bg-slate-900 p-3">
+              <div>{row.title}</div>
+              <div className="text-xs text-slate-400">{t.fromKnowledge}</div>
+            </li>
+          ))}
+          {(data.knowledge || []).length === 0 && <li className="text-slate-500">0</li>}
+        </ul>
+      )}
+      <ul className="mt-2 space-y-2 text-sm">
+        {staff.map((row: any, index: number) => (
+          <li key={index} className="rounded bg-slate-900 p-3">
+            <div>{row.title}</div>
+            <div className="text-xs text-slate-400">{t.staffSaved}</div>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={generate} className="mt-4 max-w-xl space-y-2">
+        <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        <button className="rounded bg-teal-600 px-4 py-2">{t.generate}</button>
+      </form>
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      <h2 className="mt-6 text-lg">{t.channels}</h2>
+      <ul className="mt-2 space-y-2 text-sm">
+        {(data.channels || []).map((row: any) => (
+          <li key={row.id} className="flex justify-between rounded bg-slate-900 px-3 py-2">
+            <span>{channelLabel[row.id] || row.id}</span>
+            <span className={row.active ? "text-teal-300" : "text-slate-500"}>{row.active ? t.active : t.inactive}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Crm({ t }: { t: Record<string, string> }) {
+  const [note, setNote] = useState("");
+  const groups: { title: string; rows: { name: string; state: "connected" | "r1-schedule" | "connect" }[] }[] = [
+    {
+      title: t.groupCrm,
+      rows: [
+        { name: "Automa", state: "connect" },
+        { name: "HubSpot", state: "connect" },
+        { name: "GoHighLevel", state: "connect" },
+        { name: "Salesforce", state: "connect" },
+        { name: "Zoho", state: "connect" }
+      ]
+    },
+    {
+      title: t.groupChat,
+      rows: [
+        { name: "ManyChat", state: "connect" },
+        { name: "WhatsApp Business", state: "connected" },
+        { name: "Telegram Bot", state: "connect" },
+        { name: "LINE", state: "connect" },
+        { name: "WeChat", state: "connect" }
+      ]
+    },
+    {
+      title: t.groupAds,
+      rows: [
+        { name: "Meta Ads", state: "connect" },
+        { name: "Facebook Page", state: "r1-schedule" },
+        { name: "Instagram", state: "r1-schedule" },
+        { name: "Google Ads", state: "connect" },
+        { name: "TikTok Ads", state: "connect" },
+        { name: "Google Search Console", state: "connect" },
+        { name: "Google Analytics", state: "connect" }
+      ]
+    },
+    {
+      title: t.groupCommerce,
+      rows: [
+        { name: "Shopify", state: "connect" },
+        { name: "WooCommerce", state: "connect" },
+        { name: "Calendly", state: "connect" },
+        { name: "Fresha", state: "connect" },
+        { name: "Lazada/Shopee", state: "connect" }
+      ]
+    }
+  ];
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.crm}</h1>
+      <p className="mt-1 text-sm text-slate-400">WhatsApp is the live inbox. Facebook Page and Instagram are R1 schedule only.</p>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {groups.map((group) => (
+          <div key={group.title} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+            <h2 className="text-sm text-slate-300">{group.title}</h2>
+            <ul className="mt-3 space-y-2 text-sm">
+              {group.rows.map((row) => (
+                <li key={row.name} className="flex items-center justify-between rounded bg-slate-900 px-3 py-2">
+                  <span>{row.name}</span>
+                  {row.state === "connected" && <span className="text-xs text-emerald-300">{t.connected}</span>}
+                  {row.state === "r1-schedule" && <span className="text-xs text-teal-300">{t.r1schedule}</span>}
+                  {row.state === "connect" && (
+                    <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setNote(row.name + " — " + t.crmNote)}>
+                      {t.connect}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
+    </section>
+  );
+}
+
+function Marketplace({ company, t }: { company: string; t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+
+  async function load() {
+    setData(await api("/api/marketplace/" + company));
+  }
+  useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
+
+  if (error && !data) return <p className="text-red-300">{error}</p>;
+  if (!data) return <p>Loading…</p>;
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.market}</h1>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.marketIntro} {t.noPayment}</p>
+      <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {(data.listings || []).map((person: any) => (
+          <article key={person.code} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+            <div className="text-lg">{person.name}</div>
+            <div className="text-sm text-slate-400">{person.role}</div>
+            <div className="mt-2 text-sm">{t.rating} {person.rating} · RM {person.pricePerHourRm}{t.perHour}</div>
+            <div className="mt-2 text-xs text-slate-500">{t.skills}</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {(person.skills || []).map((skill: string) => (
+                <span key={skill} className="rounded bg-slate-900 px-2 py-1 text-xs">{skill}</span>
+              ))}
+            </div>
+            <div className="mt-2 text-xs text-slate-500">{(person.languages || []).join(" · ")} · {person.source}</div>
+            {person.available ? (
+              <button
+                type="button"
+                className="mt-3 w-full rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950"
+                onClick={async () => {
+                  setError("");
+                  try {
+                    await api("/api/marketplace/hire", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ tenantCode: company, listingCode: person.code })
+                    });
+                    setNote(person.name + " — " + t.hireSaved + " " + t.noPayment);
+                    await load();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Cannot save hire");
+                  }
+                }}
+              >
+                {t.hireNow}
+              </button>
+            ) : (
+              <button type="button" className="mt-3 w-full rounded bg-slate-800 px-3 py-2 text-sm text-slate-400" disabled>
+                {t.unavailable}
+              </button>
+            )}
+          </article>
+        ))}
+      </div>
+      {(data.listings || []).length === 0 && <p className="mt-4 text-sm text-slate-500">0</p>}
+      {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      <h2 className="mt-6 text-lg">{t.requests}</h2>
+      <ul className="mt-2 space-y-2 text-sm">
+        {(data.requests || []).map((row: any) => (
+          <li key={row.id} className="rounded bg-slate-900 p-3">
+            {row.name} · {row.status} · {t.noPayment}
+          </li>
+        ))}
+        {(data.requests || []).length === 0 && <li className="text-slate-500">0</li>}
+      </ul>
+    </section>
+  );
+}
+
+function Card({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="rounded-xl bg-slate-900 p-4">
+      <div className="text-xs uppercase text-slate-400">{label}</div>
+      <div className="mt-1 text-2xl">{value}</div>
+    </div>
+  );
+}

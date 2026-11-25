@@ -1,0 +1,181 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.AzureProperties;
+import com.clinicbot.config.OpenAiProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+/**
+ * Chat + embeddings.
+ * Priority: mock (local demo) -> Azure OpenAI if endpoint+key are set -> public OpenAI API.
+ */
+@Service
+public class OpenAiClientService {
+
+    private static final Logger log = LoggerFactory.getLogger(OpenAiClientService.class);
+
+    private final RestTemplate restTemplate;
+    private final OpenAiProperties openAiProperties;
+    private final AzureProperties azureProperties;
+    private final AppProperties appProperties;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public OpenAiClientService(RestTemplate restTemplate,
+                               OpenAiProperties openAiProperties,
+                               AzureProperties azureProperties,
+                               AppProperties appProperties) {
+        this.restTemplate = restTemplate;
+        this.openAiProperties = openAiProperties;
+        this.azureProperties = azureProperties;
+        this.appProperties = appProperties;
+    }
+
+    public String provider() {
+        if (appProperties.getMockAi().isEnabled()) {
+            return "MOCK";
+        }
+        if (azureProperties.isOpenAiConfigured()) {
+            return "AZURE";
+        }
+        return "OPENAI";
+    }
+
+    public float[] embed(String text) {
+        if ("MOCK".equals(provider())) {
+            return mockEmbed(text);
+        }
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("input", text);
+            String url;
+            HttpHeaders headers;
+            if ("AZURE".equals(provider())) {
+                AzureProperties.Openai az = azureProperties.getOpenai();
+                url = trimSlash(az.getEndpoint())
+                        + "/openai/deployments/" + az.getEmbedDeployment()
+                        + "/embeddings?api-version=" + az.getApiVersion();
+                headers = azureHeaders(az.getApiKey());
+            } else {
+                body.put("model", openAiProperties.getEmbedModel());
+                url = trimSlash(openAiProperties.getBaseUrl()) + "/embeddings";
+                headers = openAiHeaders();
+            }
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode arr = objectMapper.readTree(response.getBody()).path("data").path(0).path("embedding");
+            float[] out = new float[arr.size()];
+            for (int i = 0; i < arr.size(); i++) {
+                out[i] = (float) arr.get(i).asDouble();
+            }
+            return out;
+        } catch (Exception e) {
+            log.error("embed failed via {}, falling back to mock", provider(), e);
+            return mockEmbed(text);
+        }
+    }
+
+    public LlmResult chat(String systemPrompt, String userPrompt) {
+        if ("MOCK".equals(provider())) {
+            String answer = "[MOCK AI] " + userPrompt;
+            if (answer.length() > 280) {
+                answer = answer.substring(0, 280) + "...";
+            }
+            return new LlmResult(answer, 0);
+        }
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            ArrayNode messages = body.putArray("messages");
+            ObjectNode sys = messages.addObject();
+            sys.put("role", "system");
+            sys.put("content", systemPrompt);
+            ObjectNode user = messages.addObject();
+            user.put("role", "user");
+            user.put("content", userPrompt);
+
+            String url;
+            HttpHeaders headers;
+            if ("AZURE".equals(provider())) {
+                AzureProperties.Openai az = azureProperties.getOpenai();
+                url = trimSlash(az.getEndpoint())
+                        + "/openai/deployments/" + az.getChatDeployment()
+                        + "/chat/completions?api-version=" + az.getApiVersion();
+                headers = azureHeaders(az.getApiKey());
+            } else {
+                body.put("model", openAiProperties.getChatModel());
+                url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+                headers = openAiHeaders();
+            }
+
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            String content = root.path("choices").path(0).path("message").path("content").asText("");
+            int tokens = root.path("usage").path("total_tokens").asInt(0);
+            return new LlmResult(content, tokens);
+        } catch (Exception e) {
+            log.error("chat failed via {}", provider(), e);
+            return new LlmResult("Sorry, I am temporarily unavailable. / Maaf, sistem sementara tidak tersedia.", 0);
+        }
+    }
+
+    private HttpHeaders azureHeaders(String apiKey) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("api-key", apiKey);
+        return headers;
+    }
+
+    private HttpHeaders openAiHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(openAiProperties.getApiKey());
+        return headers;
+    }
+
+    private String trimSlash(String url) {
+        if (url == null) {
+            return "";
+        }
+        if (url.endsWith("/")) {
+            return url.substring(0, url.length() - 1);
+        }
+        return url;
+    }
+
+    private float[] mockEmbed(String text) {
+        float[] v = new float[32];
+        if (text == null) {
+            return v;
+        }
+        int h = text.toLowerCase().hashCode();
+        for (int i = 0; i < v.length; i++) {
+            v[i] = ((h >> (i % 24)) & 0xff) / 255.0f;
+        }
+        return v;
+    }
+
+    public static class LlmResult {
+        private final String content;
+        private final int tokens;
+
+        public LlmResult(String content, int tokens) {
+            this.content = content;
+            this.tokens = tokens;
+        }
+
+        public String getContent() { return content; }
+        public int getTokens() { return tokens; }
+    }
+}

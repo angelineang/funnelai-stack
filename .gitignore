@@ -1,0 +1,11 @@
+.env
+**/.env
+**/.env.*
+!**/.env.example
+**/application.properties
+**/node_modules/
+**/target/
+**/dist/
+.idea/
+*.log
+.DS_Store

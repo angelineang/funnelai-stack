@@ -1,0 +1,16 @@
+target/
+.idea/
+# Local secrets. Keep API keys out of git.
+application.properties
+src/main/resources/application.properties
+**/.env
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store

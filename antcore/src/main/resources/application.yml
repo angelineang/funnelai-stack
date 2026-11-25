@@ -1,0 +1,100 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: clinic-whatsapp-bot
+  datasource:
+    # Local Postgres (clinicbot-pg). Prod: Neon / Supabase (see application-prod.yml)
+    url: jdbc:postgresql://localhost:5432/clinicbot
+    username: clinicbot
+    password: clinicbot
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQL10Dialect
+  h2:
+    console:
+      enabled: false
+      path: /h2-console
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+
+# --- Cheap AI path: OpenAI API directly (gpt-4o-mini) ---
+# Azure OpenAI optional later when you scale
+openai:
+  base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+  chat-model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+  embed-model: ${OPENAI_EMBED_MODEL:text-embedding-3-small}
+
+azure:
+  openai:
+    endpoint: ${AZURE_OPENAI_ENDPOINT:}
+    api-key: ${AZURE_OPENAI_API_KEY:}
+    api-version: 2024-06-01
+    chat-deployment: gpt-4o-mini
+    embed-deployment: text-embedding-3-small
+  search:
+    # Prefer free Azure AI Search tier OR in-app/pgvector mock for $50 budget
+    endpoint: ${AZURE_SEARCH_ENDPOINT:}
+    api-key: ${AZURE_SEARCH_API_KEY:}
+    api-version: 2024-07-01
+
+meta:
+  whatsapp:
+    api-base: https://graph.facebook.com/v21.0
+    verify-token: ${META_VERIFY_TOKEN:clinic-bot-verify}
+    access-token: ${META_ACCESS_TOKEN:changeme}
+    app-secret: ${META_APP_SECRET:changeme}
+    phone-number-id: ${META_PHONE_NUMBER_ID:changeme}
+  # Facebook / Instagram Graph for social auto-poster
+  graph:
+    page-access-token: ${META_PAGE_ACCESS_TOKEN:changeme}
+    page-id: ${META_PAGE_ID:changeme}
+    instagram-business-id: ${META_IG_BUSINESS_ID:}
+
+payment:
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY:sk_test_changeme}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:whsec_changeme}
+    success-url: ${STRIPE_SUCCESS_URL:http://localhost:8080/billing/success}
+    cancel-url: ${STRIPE_CANCEL_URL:http://localhost:8080/billing/cancel}
+    # Create these Price IDs once in Stripe Dashboard (free to create)
+    price-starter: ${STRIPE_PRICE_STARTER:price_starter}
+    price-growth: ${STRIPE_PRICE_GROWTH:price_growth}
+    price-pro: ${STRIPE_PRICE_PRO:price_pro}
+  billplz:
+    enabled: false
+    api-key: ${BILLPLZ_API_KEY:}
+    collection-id: ${BILLPLZ_COLLECTION_ID:}
+
+app:
+  rag:
+    top-k: 5
+    # QA cache is pure cosine. BM25 is not mixed into this decision.
+    cache-min-score: 0.92
+    # hybrid: final = cosine + 0.25 * (bm25 / maxBm25) only when cosine > 0.05.
+    # HNSW/pgvector is skipped: clinicbot-pg (postgres:16) has no vector extension, so embeddings stay JSON.
+    hybrid: true
+  # All mocks ON by default = $0 local demo
+  mock-ai:
+    enabled: ${APP_MOCK_AI:true}
+  mock-meta:
+    enabled: ${APP_MOCK_META:true}
+  mock-payment:
+    enabled: ${APP_MOCK_PAYMENT:true}
+  mock-social:
+    enabled: ${APP_MOCK_SOCIAL:true}
+  public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
+  default-locale: en
+  supported-locales: en,ms
+
+logging:
+  level:
+    com.clinicbot: INFO

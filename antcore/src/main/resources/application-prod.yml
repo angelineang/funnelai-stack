@@ -1,0 +1,33 @@
+# Target ~USD 50/month stack:
+# - Hosting: Railway / Render / Fly.io (~$5–15)
+# - Postgres: Neon free or Supabase free
+# - AI: OpenAI gpt-4o-mini + embeddings (~$10–25 with QA cache)
+# - Search: in-memory/pgvector first; Azure AI Search free tier if needed
+# - Meta WhatsApp Cloud API: Meta conversation fees (usage)
+# - Stripe: $0 platform fee (Stripe takes % of clinic subscription payments)
+
+spring:
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/clinicbot}
+    username: ${DATABASE_USER:clinicbot}
+    password: ${DATABASE_PASSWORD:clinicbot}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQL10Dialect
+  h2:
+    console:
+      enabled: false
+
+app:
+  mock-ai:
+    enabled: false
+  mock-meta:
+    enabled: false
+  mock-payment:
+    enabled: false
+  mock-social:
+    enabled: false

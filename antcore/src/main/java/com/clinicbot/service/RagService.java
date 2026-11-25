@@ -1,0 +1,335 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.*;
+import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.KnowledgeChunkRepository;
+import com.clinicbot.repository.PgVectorSql;
+import com.clinicbot.repository.QaCacheEntryRepository;
+import com.clinicbot.repository.UnansweredRepository;
+import com.clinicbot.util.Bm25;
+import com.clinicbot.util.VectorUtils;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+@Service
+public class RagService {
+
+    /** Same gate as before: a keyword-only chunk cannot enter the ask context. */
+    private static final double MIN_COSINE = 0.05d;
+    /** final = cosine + BM25_WEIGHT * (bm25 / maxBm25 in the cosine-qualified set). */
+    private static final double BM25_WEIGHT = 0.25d;
+    /** HNSW candidate pool. BM25 still re-ranks this set down to topK. */
+    private static final int HNSW_LIMIT = 20;
+
+    private final OpenAiClientService openAiClientService;
+    private final EmotionService emotionService;
+    private final LocaleService localeService;
+    private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final QaCacheEntryRepository qaCacheEntryRepository;
+    private final ChatLogRepository chatLogRepository;
+    private final UnansweredRepository unansweredRepository;
+    private final AppProperties appProperties;
+    private final PgVectorSql pgVectorSql;
+
+    public RagService(OpenAiClientService openAiClientService,
+                      EmotionService emotionService,
+                      LocaleService localeService,
+                      KnowledgeChunkRepository knowledgeChunkRepository,
+                      QaCacheEntryRepository qaCacheEntryRepository,
+                      ChatLogRepository chatLogRepository,
+                      UnansweredRepository unansweredRepository,
+                      AppProperties appProperties,
+                      PgVectorSql pgVectorSql) {
+        this.openAiClientService = openAiClientService;
+        this.emotionService = emotionService;
+        this.localeService = localeService;
+        this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.qaCacheEntryRepository = qaCacheEntryRepository;
+        this.chatLogRepository = chatLogRepository;
+        this.unansweredRepository = unansweredRepository;
+        this.appProperties = appProperties;
+        this.pgVectorSql = pgVectorSql;
+    }
+
+    @Transactional
+    public AskResult ask(Tenant tenant, String waUser, String question) {
+        float[] vector = openAiClientService.embed(question);
+        String emotion = tenant.isEmotionEnabled() ? emotionService.classify(question) : "neutral";
+
+        CachedHit cacheHit = findCacheHit(tenant.getId(), vector);
+        if (cacheHit != null) {
+            cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
+            qaCacheEntryRepository.save(cacheHit.entry);
+            saveLog(tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion, true, 0);
+            return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false);
+        }
+
+        List<String> chunks = topChunks(tenant.getId(), vector, question);
+        String locale = tenant.getLocale() == null ? "en" : tenant.getLocale();
+        String system = buildSystemPrompt(tenant, emotion, locale);
+        String userPrompt = buildUserPrompt(chunks, question);
+        OpenAiClientService.LlmResult llm = openAiClientService.chat(system, userPrompt);
+
+        boolean lowConfidence = chunks.isEmpty();
+        if (lowConfidence) {
+            saveUnanswered(tenant.getId(), question);
+        } else {
+            saveQaCache(tenant.getId(), question, llm.getContent(), vector);
+        }
+
+        saveLog(tenant.getId(), waUser, question, llm.getContent(), emotion, false, llm.getTokens());
+        return new AskResult(llm.getContent(), emotion, false, llm.getTokens(), lowConfidence);
+    }
+
+    @Transactional
+    public void ingest(Tenant tenant, String title, String content, String source) {
+        float[] vector = openAiClientService.embed(title + "\n" + content);
+        KnowledgeChunk chunk = new KnowledgeChunk();
+        chunk.setTenantId(tenant.getId());
+        chunk.setTitle(title);
+        chunk.setContent(content);
+        chunk.setSource(source);
+        chunk.setEmbeddingJson(VectorUtils.toJson(vector));
+        KnowledgeChunk saved = knowledgeChunkRepository.saveAndFlush(chunk);
+        pgVectorSql.writeChunkEmbedding(saved.getId(), vector);
+    }
+
+    private CachedHit findCacheHit(Long tenantId, float[] vector) {
+        if (pgVectorSql.hasCacheVectors(tenantId, vector)) {
+            try {
+                return findCacheHitHnsw(tenantId, vector);
+            } catch (DataAccessException ex) {
+                return findCacheHitExact(tenantId, vector);
+            }
+        }
+        return findCacheHitExact(tenantId, vector);
+    }
+
+    /**
+     * Nearest qa_cache row by cosine distance. Hit only when similarity is at least
+     * cache-min-score and the row is not expired. BM25 is not mixed in.
+     */
+    private CachedHit findCacheHitHnsw(Long tenantId, float[] vector) {
+        double min = appProperties.getRag().getCacheMinScore();
+        List<PgVectorSql.CacheHit> hits = pgVectorSql.nearestCache(tenantId, vector, HNSW_LIMIT);
+        for (int i = 0; i < hits.size(); i++) {
+            PgVectorSql.CacheHit hit = hits.get(i);
+            QaCacheEntry entry = qaCacheEntryRepository.findById(hit.getId()).orElse(null);
+            if (entry == null) {
+                continue;
+            }
+            if (entry.getExpiresAt() != null && entry.getExpiresAt().isBefore(Instant.now())) {
+                continue;
+            }
+            if (hit.getSimilarity() >= min) {
+                return new CachedHit(entry, hit.getSimilarity());
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private CachedHit findCacheHitExact(Long tenantId, float[] vector) {
+        double min = appProperties.getRag().getCacheMinScore();
+        QaCacheEntry best = null;
+        double bestScore = -1.0d;
+        for (QaCacheEntry entry : qaCacheEntryRepository.findByTenantId(tenantId)) {
+            if (entry.getExpiresAt() != null && entry.getExpiresAt().isBefore(Instant.now())) {
+                continue;
+            }
+            double score = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(entry.getEmbeddingJson()));
+            if (score > bestScore) {
+                bestScore = score;
+                best = entry;
+            }
+        }
+        if (best != null && bestScore >= min) {
+            return new CachedHit(best, bestScore);
+        }
+        return null;
+    }
+
+    /**
+     * HNSW nearest 20 for this tenant, then the existing gate and BM25 re-rank.
+     * Falls back to exact cosine over embedding JSON when no vector rows exist.
+     */
+    private List<String> topChunks(Long tenantId, float[] vector, String question) {
+        int topK = appProperties.getRag().getTopK();
+        List<Candidate> candidates = loadCandidates(tenantId, vector);
+        if (appProperties.getRag().isHybrid() && !candidates.isEmpty()) {
+            applyBm25(candidates, question);
+        }
+        Collections.sort(candidates, new Comparator<Candidate>() {
+            @Override
+            public int compare(Candidate o1, Candidate o2) {
+                return Double.compare(o2.score, o1.score);
+            }
+        });
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < candidates.size() && i < topK; i++) {
+            if (candidates.get(i).cosine > MIN_COSINE) {
+                out.add(candidates.get(i).content);
+            }
+        }
+        return out;
+    }
+
+    private List<Candidate> loadCandidates(Long tenantId, float[] vector) {
+        if (pgVectorSql.hasChunkVectors(tenantId, vector)) {
+            try {
+                List<PgVectorSql.ChunkHit> hits = pgVectorSql.nearestChunks(tenantId, vector, HNSW_LIMIT);
+                List<Candidate> candidates = new ArrayList<Candidate>();
+                for (int i = 0; i < hits.size(); i++) {
+                    PgVectorSql.ChunkHit hit = hits.get(i);
+                    if (hit.getSimilarity() > MIN_COSINE) {
+                        candidates.add(new Candidate(hit.getContent(), hit.getSimilarity()));
+                    }
+                }
+                return candidates;
+            } catch (DataAccessException ex) {
+                return exactCandidates(tenantId, vector);
+            }
+        }
+        return exactCandidates(tenantId, vector);
+    }
+
+    private List<Candidate> exactCandidates(Long tenantId, float[] vector) {
+        List<Candidate> candidates = new ArrayList<Candidate>();
+        for (KnowledgeChunk chunk : knowledgeChunkRepository.findByTenantId(tenantId)) {
+            double cosine = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(chunk.getEmbeddingJson()));
+            if (cosine > MIN_COSINE) {
+                candidates.add(new Candidate(chunk.getContent(), cosine));
+            }
+        }
+        return candidates;
+    }
+
+    private void applyBm25(List<Candidate> candidates, String question) {
+        List<String> texts = new ArrayList<String>();
+        for (int i = 0; i < candidates.size(); i++) {
+            String content = candidates.get(i).content;
+            texts.add(content == null ? "" : content);
+        }
+        double[] bm25 = Bm25.scores(texts, question);
+        double maxBm25 = 0.0d;
+        for (int i = 0; i < bm25.length; i++) {
+            if (bm25[i] > maxBm25) {
+                maxBm25 = bm25[i];
+            }
+        }
+        for (int i = 0; i < candidates.size(); i++) {
+            double normalized = maxBm25 == 0.0d ? 0.0d : bm25[i] / maxBm25;
+            candidates.get(i).score = candidates.get(i).cosine + BM25_WEIGHT * normalized;
+        }
+    }
+
+    private String buildSystemPrompt(Tenant tenant, String emotion, String locale) {
+        String bookingCta = localeService.msg("bot.booking.cta", locale);
+        return tenant.getPersonaPrompt()
+                + "\nEmotion=" + emotion
+                + "\nReply in locale=" + locale + " (en or Bahasa Malaysia)."
+                + "\nUse CONTEXT only. Keep 2-5 WhatsApp lines."
+                + "\nIf suitable, gently include: " + bookingCta;
+    }
+
+    private String buildUserPrompt(List<String> chunks, String question) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CONTEXT:\n");
+        if (chunks.isEmpty()) {
+            sb.append("(empty)\n");
+        } else {
+            for (String c : chunks) {
+                sb.append("- ").append(c).append("\n");
+            }
+        }
+        sb.append("\nUser: ").append(question);
+        return sb.toString();
+    }
+
+    private void saveQaCache(Long tenantId, String question, String answer, float[] vector) {
+        QaCacheEntry entry = new QaCacheEntry();
+        entry.setTenantId(tenantId);
+        entry.setQuestion(question);
+        entry.setAnswer(answer);
+        entry.setEmbeddingJson(VectorUtils.toJson(vector));
+        entry.setExpiresAt(Instant.now().plus(30, ChronoUnit.DAYS));
+        QaCacheEntry saved = qaCacheEntryRepository.saveAndFlush(entry);
+        pgVectorSql.writeCacheEmbedding(saved.getId(), vector);
+    }
+
+    private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens) {
+        ChatLog log = new ChatLog();
+        log.setTenantId(tenantId);
+        log.setWaUser(waUser);
+        log.setQuestion(q);
+        log.setAnswer(a);
+        log.setEmotion(emotion);
+        log.setCacheHit(cacheHit);
+        log.setTokensUsed(tokens);
+        chatLogRepository.save(log);
+    }
+
+    private void saveUnanswered(Long tenantId, String question) {
+        Unanswered existing = unansweredRepository.findByTenantIdAndQuestionIgnoreCase(tenantId, question).orElse(null);
+        if (existing == null) {
+            Unanswered u = new Unanswered();
+            u.setTenantId(tenantId);
+            u.setQuestion(question);
+            unansweredRepository.save(u);
+        } else {
+            existing.setHitCount(existing.getHitCount() + 1);
+            existing.setLastAskedAt(Instant.now());
+            unansweredRepository.save(existing);
+        }
+    }
+
+    private static class CachedHit {
+        private final QaCacheEntry entry;
+        private final double score;
+        private CachedHit(QaCacheEntry entry, double score) {
+            this.entry = entry;
+            this.score = score;
+        }
+    }
+
+    private static class Candidate {
+        private final String content;
+        private final double cosine;
+        private double score;
+
+        private Candidate(String content, double cosine) {
+            this.content = content;
+            this.cosine = cosine;
+            this.score = cosine;
+        }
+    }
+
+    public static class AskResult {
+        private final String answer;
+        private final String emotion;
+        private final boolean cacheHit;
+        private final int tokensUsed;
+        private final boolean lowConfidence;
+        public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence) {
+            this.answer = answer;
+            this.emotion = emotion;
+            this.cacheHit = cacheHit;
+            this.tokensUsed = tokensUsed;
+            this.lowConfidence = lowConfidence;
+        }
+        public String getAnswer() { return answer; }
+        public String getEmotion() { return emotion; }
+        public boolean isCacheHit() { return cacheHit; }
+        public int getTokensUsed() { return tokensUsed; }
+        public boolean isLowConfidence() { return lowConfidence; }
+    }
+}

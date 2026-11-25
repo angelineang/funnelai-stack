@@ -1,0 +1,13 @@
+package com.clinicbot.repository;
+
+import com.clinicbot.domain.Tenant;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+
+public interface TenantRepository extends JpaRepository<Tenant, Long> {
+    Optional<Tenant> findByWhatsappFrom(String whatsappFrom);
+    Optional<Tenant> findByMetaPhoneNumberId(String metaPhoneNumberId);
+    Optional<Tenant> findByCode(String code);
+    Optional<Tenant> findByStripeCustomerId(String stripeCustomerId);
+}
