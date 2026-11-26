@@ -16,7 +16,18 @@ public class EmotionService {
         if (containsAny(t, "expensive", "mahal", "cheap", "murah", "promo", "price", "harga")) {
             return "price_sensitive";
         }
-        if (containsAny(t, "angry", "marah", "nobody reply", "lambat", "frustrated")) {
+        if (containsAny(t,
+                "fuck", "fucking", "what the fuck", "wat the fuck", "wtf",
+                "shit", "bullshit", "damn", "scam", "sue", "report you",
+                "worst", "useless", "stupid", "idiot",
+                "complaint", "complain", "complaint u",
+                "bodoh", "sial", "babi", "pukimak", "cibai")) {
+            return "angry";
+        }
+        if (containsAny(t,
+                "angry", "marah", "nobody reply", "lambat", "frustrated",
+                "annoyed", "fed up", "so slow", "waiting", "too long",
+                "again and again", "still waiting", "tak puas", "kenapa lama", "fedup")) {
             return "frustrated";
         }
         if (containsAny(t, "excited", "wedding", "holiday", "tak sabar", "gembira")) {

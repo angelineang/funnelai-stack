@@ -234,11 +234,28 @@ public class RagService {
 
     private String buildSystemPrompt(Tenant tenant, String emotion, String locale) {
         String bookingCta = localeService.msg("bot.booking.cta", locale);
-        return tenant.getPersonaPrompt()
+        String prompt = tenant.getPersonaPrompt()
                 + "\nEmotion=" + emotion
+                + toneInstruction(emotion)
                 + "\nReply in locale=" + locale + " (en or Bahasa Malaysia)."
-                + "\nUse CONTEXT only. Keep 2-5 WhatsApp lines."
-                + "\nIf suitable, gently include: " + bookingCta;
+                + "\nUse CONTEXT only. Keep 2-5 WhatsApp lines.";
+        if (!"angry".equals(emotion)) {
+            prompt = prompt + "\nIf suitable, gently include: " + bookingCta;
+        }
+        return prompt;
+    }
+
+    /** Tone only. Retrieval is unchanged. Angry is checked before frustrated in EmotionService. */
+    private String toneInstruction(String emotion) {
+        if ("angry".equals(emotion)) {
+            return "\nTone: short and calm. Apologize once. No sales pitch and no extra treatment suggestion. "
+                    + "Ask one question so the clinic can follow up. Do not promise a medical result.";
+        }
+        if ("frustrated".equals(emotion)) {
+            return "\nTone: be patient. Offer one option. Acknowledge the wait or the repeat problem. "
+                    + "Do not invent a price.";
+        }
+        return "";
     }
 
     private String buildUserPrompt(List<String> chunks, String question) {

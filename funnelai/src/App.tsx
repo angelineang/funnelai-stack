@@ -46,6 +46,8 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "Upload a .txt knowledge file",
     checkout: "Start checkout",
     logout: "Leave",
+    collapse: "Collapse",
+    expand: "Menu",
     when: "Scheduled time",
     media: "Media URL",
     igMedia: "Instagram requires a media URL.",
@@ -140,6 +142,8 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "Muat naik fail pengetahuan .txt",
     checkout: "Mula pembayaran",
     logout: "Keluar",
+    collapse: "Tutup",
+    expand: "Menu",
     when: "Masa jadual",
     media: "URL media",
     igMedia: "Instagram memerlukan URL media.",
@@ -216,6 +220,97 @@ const nav: { id: Page; key: string; r1: boolean }[] = [
   { id: "billing", key: "billing", r1: true }
 ];
 
+function NavGlyph({ id }: { id: Page }) {
+  const common = {
+    className: "h-5 w-5",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const
+  };
+  switch (id) {
+    case "dashboard":
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+      );
+    case "engine":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1" />
+        </svg>
+      );
+    case "funnel":
+      return (
+        <svg {...common}>
+          <path d="M3 4h18l-6 8v6l-6 2v-8L3 4z" />
+        </svg>
+      );
+    case "social":
+      return (
+        <svg {...common}>
+          <circle cx="6" cy="12" r="2" />
+          <circle cx="16" cy="7" r="2" />
+          <circle cx="16" cy="17" r="2" />
+          <path d="M8 11.2 14 8.2M8 12.8 14 15.8" />
+        </svg>
+      );
+    case "child":
+      return (
+        <svg {...common}>
+          <path d="M5 6h14v9H8l-3 3V6z" />
+        </svg>
+      );
+    case "crm":
+      return (
+        <svg {...common}>
+          <path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1" />
+          <path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1" />
+        </svg>
+      );
+    case "market":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="2.5" />
+          <circle cx="16" cy="9" r="2" />
+          <path d="M4 18c.6-2.5 2.5-4 5-4s4.4 1.5 5 4M14 14c1.6 0 3 .8 3.6 2.5" />
+        </svg>
+      );
+    case "analytics":
+      return (
+        <svg {...common}>
+          <path d="M4 19V5M4 19h16" />
+          <path d="M8 16v-4M12 16V8M16 16v-6" />
+        </svg>
+      );
+    case "billing":
+      return (
+        <svg {...common}>
+          <rect x="3" y="6" width="18" height="12" rx="2" />
+          <path d="M3 10h18" />
+        </svg>
+      );
+  }
+}
+
+function MenuGlyph() {
+  return (
+    <span className="flex flex-col gap-1" aria-hidden="true">
+      <span className="block h-0.5 w-4 bg-current" />
+      <span className="block h-0.5 w-4 bg-current" />
+      <span className="block h-0.5 w-4 bg-current" />
+    </span>
+  );
+}
+
 async function api(path: string, options?: RequestInit) {
   const response = await fetch(path, options);
   const text = await response.text();
@@ -241,46 +336,114 @@ export default function App() {
   const [company, setCompany] = useState(sessionStorage.getItem("company") || "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
   const [page, setPage] = useState<Page>("dashboard");
+  const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
+
+  function choosePage(id: Page) {
+    setPage(id);
+    if (window.innerWidth < 768) setNavOpen(false);
+  }
+
+  function leave() {
+    sessionStorage.removeItem("company");
+    sessionStorage.removeItem("companyName");
+    setCompany("");
+    setCompanyName("");
+  }
 
   if (!company) {
     return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name) => { setCompany(code); setCompanyName(name); }} />;
   }
 
+  const itemClass = (id: Page, collapsed: boolean) =>
+    `mb-1 rounded text-sm ${collapsed ? "flex w-10 items-center justify-center py-2" : "block w-full break-words px-3 py-2 text-left"} ${
+      page === id ? "bg-teal-900 text-white" : "text-slate-300 hover:bg-slate-900"
+    }`;
+
   return (
-    <div className="min-h-screen flex">
-      <aside className="w-60 shrink-0 border-r border-slate-800 bg-slate-950 p-4">
-        <div className="mb-6 text-lg font-semibold text-teal-300">FunnelAI</div>
-        <div className="mb-4 text-xs text-slate-400">{companyName || company}</div>
-        {nav.map((item) => (
-          <button
-            key={item.id}
-            className={`mb-1 block w-full rounded px-3 py-2 text-left text-sm ${
-              page === item.id ? "bg-teal-900 text-white" : "text-slate-300 hover:bg-slate-900"
-            }`}
-            onClick={() => setPage(item.id)}
-          >
-            {t[item.key]}
-            {!item.r1 && <span className="ml-2 text-xs text-amber-300">{t.later}</span>}
-          </button>
-        ))}
-        <div className="mt-6 flex gap-2">
-          <button className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
-          <button className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
-        </div>
+    <div className="flex min-h-screen">
+      {navOpen && (
         <button
-          className="mt-4 text-xs text-slate-400"
-          onClick={() => {
-            sessionStorage.removeItem("company");
-            sessionStorage.removeItem("companyName");
-            setCompany("");
-            setCompanyName("");
-          }}
-        >
-          {t.logout}
-        </button>
+          type="button"
+          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          aria-label={t.collapse}
+          onClick={() => setNavOpen(false)}
+        />
+      )}
+      <aside
+        className={
+          navOpen
+            ? "fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-950 p-4 md:static md:z-auto"
+            : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start border-r border-slate-800 bg-slate-950 py-3"
+        }
+      >
+        {navOpen ? (
+          <>
+            <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
+              <div className="text-lg font-semibold text-teal-300">FunnelAI</div>
+              <button
+                type="button"
+                className="rounded bg-slate-800 px-2 py-1 text-xs"
+                aria-expanded={true}
+                aria-label={t.collapse}
+                onClick={() => setNavOpen(false)}
+              >
+                {t.collapse}
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="mb-4 break-words text-xs text-slate-400">{companyName || company}</div>
+              {nav.map((item) => (
+                <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
+                  {t[item.key]}
+                  {!item.r1 && <span className="ml-2 text-xs text-amber-300">{t.later}</span>}
+                </button>
+              ))}
+              <div className="mt-6 flex gap-2">
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
+              </div>
+              <button type="button" className="mt-4 text-left text-xs text-slate-400" onClick={leave}>
+                {t.logout}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100"
+              aria-expanded={false}
+              aria-label={t.expand}
+              onClick={() => setNavOpen(true)}
+            >
+              <MenuGlyph />
+            </button>
+            <div className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto">
+              {nav.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={itemClass(item.id, true)}
+                  aria-label={t[item.key]}
+                  title={t[item.key]}
+                  onClick={() => choosePage(item.id)}
+                >
+                  <NavGlyph id={item.id} />
+                </button>
+              ))}
+              <div className="mt-4 flex flex-col gap-1">
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
+              </div>
+              <button type="button" className="mt-3 w-10 break-words text-center text-xs leading-tight text-slate-400" aria-label={t.logout} title={t.logout} onClick={leave}>
+                {t.logout}
+              </button>
+            </div>
+          </>
+        )}
       </aside>
-      <main className="flex-1 p-6">
+      <main className="min-w-0 flex-1 p-4 md:p-6">
         {page === "dashboard" && <Dashboard company={company} t={t} />}
         {page === "engine" && <EngineHub company={company} t={t} />}
         {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
@@ -348,20 +511,20 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   return (
     <section>
       <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
-      <div className="mt-4 grid grid-cols-3 gap-3">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card label={t.leads} value={data.leadCount} />
         <Card label={t.actions} value={data.aiActions} />
         <Card label={t.revenue} value={data.revenue} />
       </div>
-      <div className="mt-4 grid grid-cols-5 gap-2 text-sm">
+      <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
         {Object.keys(counts).map((step) => (
-          <div key={step} className="rounded bg-slate-900 p-3">{step}<div className="text-lg">{counts[step]}</div></div>
+          <div key={step} className="min-w-0 break-words rounded bg-slate-900 p-3">{step}<div className="text-lg">{counts[step]}</div></div>
         ))}
       </div>
       <h2 className="mt-6 text-lg">{t.activity}</h2>
-      <ul className="mt-2 space-y-2 text-sm">
+      <ul className="mt-2 w-full space-y-2 text-sm">
         {(data.activity || []).map((row: any, i: number) => (
-          <li key={i} className="rounded bg-slate-900 p-2">{row.type} · {row.who || "—"} · {row.text || ""}</li>
+          <li key={i} className="w-full break-words rounded bg-slate-900 p-3">{row.type} · {row.who || "—"} · {row.text || ""}</li>
         ))}
       </ul>
     </section>
@@ -1174,8 +1337,8 @@ function Marketplace({ company, t }: { company: string; t: Record<string, string
 
 function Card({ label, value }: { label: string; value: number | string }) {
   return (
-    <div className="rounded-xl bg-slate-900 p-4">
-      <div className="text-xs uppercase text-slate-400">{label}</div>
+    <div className="min-w-0 rounded-xl bg-slate-900 p-4">
+      <div className="break-words text-xs uppercase text-slate-400">{label}</div>
       <div className="mt-1 text-2xl">{value}</div>
     </div>
   );
