@@ -62,10 +62,19 @@ public class RagService {
 
     @Transactional
     public AskResult ask(Tenant tenant, String waUser, String question) {
-        float[] vector = openAiClientService.embed(question);
-        String emotion = tenant.isEmotionEnabled() ? emotionService.classify(question) : "neutral";
+        return ask(tenant, waUser, question, null, true);
+    }
 
-        CachedHit cacheHit = findCacheHit(tenant.getId(), vector);
+    /**
+     * extraInstructions carry per-conversation rules (booking, verified promotions, known customer details).
+     * The answer cache is neither read nor written when allowCache is false.
+     */
+    @Transactional
+    public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions, boolean allowCache) {
+        float[] vector = openAiClientService.embed(question);
+        String emotion = emotionOf(tenant, question);
+
+        CachedHit cacheHit = allowCache ? findCacheHit(tenant.getId(), vector) : null;
         if (cacheHit != null) {
             cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
             qaCacheEntryRepository.save(cacheHit.entry);
@@ -76,18 +85,31 @@ public class RagService {
         List<String> chunks = topChunks(tenant.getId(), vector, question);
         String locale = tenant.getLocale() == null ? "en" : tenant.getLocale();
         String system = buildSystemPrompt(tenant, emotion, locale);
+        if (extraInstructions != null && !extraInstructions.isEmpty()) {
+            system = system + "\n" + extraInstructions;
+        }
         String userPrompt = buildUserPrompt(chunks, question);
         OpenAiClientService.LlmResult llm = openAiClientService.chat(system, userPrompt);
 
         boolean lowConfidence = chunks.isEmpty();
         if (lowConfidence) {
             saveUnanswered(tenant.getId(), question);
-        } else {
+        } else if (allowCache) {
             saveQaCache(tenant.getId(), question, llm.getContent(), vector);
         }
 
         saveLog(tenant.getId(), waUser, question, llm.getContent(), emotion, false, llm.getTokens());
         return new AskResult(llm.getContent(), emotion, false, llm.getTokens(), lowConfidence);
+    }
+
+    public String emotionOf(Tenant tenant, String question) {
+        return tenant.isEmotionEnabled() ? emotionService.classify(question) : "neutral";
+    }
+
+    /** Stores a message the bot did not answer with RAG, such as a handover. */
+    @Transactional
+    public void logOnly(Tenant tenant, String waUser, String question, String answer, String emotion) {
+        saveLog(tenant.getId(), waUser, question, answer == null ? "" : answer, emotion, false, 0);
     }
 
     @Transactional
@@ -336,17 +358,67 @@ public class RagService {
         private final boolean cacheHit;
         private final int tokensUsed;
         private final boolean lowConfidence;
+        private final String leadType;
+        private final boolean handover;
+        private final List<String> tags;
+        private final boolean botPaused;
+
         public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence) {
+            this(answer, emotion, cacheHit, tokensUsed, lowConfidence, null, false, Collections.<String>emptyList(), false);
+        }
+
+        public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence,
+                         String leadType, boolean handover, List<String> tags, boolean botPaused) {
             this.answer = answer;
             this.emotion = emotion;
             this.cacheHit = cacheHit;
             this.tokensUsed = tokensUsed;
             this.lowConfidence = lowConfidence;
+            this.leadType = leadType;
+            this.handover = handover;
+            this.tags = tags == null ? Collections.<String>emptyList() : tags;
+            this.botPaused = botPaused;
         }
+
+        public static AskResult paused(String answer, String emotion, Lead lead) {
+            return fromLead(answer, emotion, false, 0, false, lead, true);
+        }
+
+        public static AskResult fromLead(String answer, String emotion, boolean cacheHit, int tokensUsed,
+                                         boolean lowConfidence, Lead lead) {
+            return fromLead(answer, emotion, cacheHit, tokensUsed, lowConfidence, lead, false);
+        }
+
+        private static AskResult fromLead(String answer, String emotion, boolean cacheHit, int tokensUsed,
+                                          boolean lowConfidence, Lead lead, boolean botPaused) {
+            String type = lead != null && lead.getLeadType() != null ? lead.getLeadType().name() : null;
+            boolean hand = lead != null && lead.isHandover();
+            List<String> tagList = tagsOf(lead);
+            return new AskResult(answer, emotion, cacheHit, tokensUsed, lowConfidence, type, hand, tagList, botPaused);
+        }
+
+        private static List<String> tagsOf(Lead lead) {
+            if (lead == null || lead.getCrmTags() == null || lead.getCrmTags().trim().isEmpty()) {
+                return Collections.emptyList();
+            }
+            List<String> out = new ArrayList<String>();
+            for (String part : lead.getCrmTags().split(",")) {
+                String t = part.trim();
+                if (!t.isEmpty()) {
+                    out.add(t);
+                }
+            }
+            return out;
+        }
+
         public String getAnswer() { return answer; }
         public String getEmotion() { return emotion; }
         public boolean isCacheHit() { return cacheHit; }
         public int getTokensUsed() { return tokensUsed; }
         public boolean isLowConfidence() { return lowConfidence; }
+        public String getLeadType() { return leadType; }
+        public boolean isHandover() { return handover; }
+        public List<String> getTags() { return tags; }
+        public boolean isBotPaused() { return botPaused; }
     }
 }

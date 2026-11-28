@@ -1,0 +1,113 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.LeadType;
+import com.clinicbot.domain.Promotion;
+import com.clinicbot.util.Keywords;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ConversationRulesTest {
+
+    private final HandoverRules handover = new HandoverRules();
+    private final LeadQualifier qualifier = new LeadQualifier();
+    private final CrmTagger tagger = new CrmTagger();
+    private final CustomerProfileExtractor extractor = new CustomerProfileExtractor(null);
+
+    @Test
+    void handoverTriggersFromClientBrief() {
+        assertEquals(HandoverRules.PRICE_NEGOTIATION, handover.detect("Can less? Other clinic cheaper", "neutral"));
+        assertEquals(HandoverRules.COMPLICATION, handover.detect("After treatment my face still swollen and painful", "neutral"));
+        assertEquals(HandoverRules.COMPLAINT, handover.detect("I want to make a complaint", "neutral"));
+        assertEquals(HandoverRules.REFUND, handover.detect("I want a refund", "neutral"));
+        assertEquals(HandoverRules.EMERGENCY, handover.detect("cannot breathe after the injection", "neutral"));
+        assertEquals(HandoverRules.PREGNANCY, handover.detect("Saya mengandung, boleh buat botox?", "neutral"));
+        assertEquals(HandoverRules.PRESCRIPTION, handover.detect("Can I get Ozempic from you?", "neutral"));
+        assertEquals(HandoverRules.LEGAL, handover.detect("I will call my lawyer", "neutral"));
+        assertEquals(HandoverRules.COMPLEX_HISTORY, handover.detect("I have diabetes and lupus, can I do laser?", "neutral"));
+        assertEquals(HandoverRules.COMPLAINT, handover.detect("wat the fuck", "angry"));
+    }
+
+    @Test
+    void ordinaryQuestionsStayWithTheBot() {
+        assertNull(handover.detect("What is Rejuran?", "neutral"));
+        assertNull(handover.detect("Is consultation free?", "neutral"));
+        assertNull(handover.detect("I have an issue choosing between filler and booster", "neutral"));
+    }
+
+    @Test
+    void customerTypeFollowsReadiness() {
+        assertEquals(LeadType.COLD, qualifier.classify("What is Profhilo?", false));
+        assertEquals(LeadType.WARM, qualifier.classify("How much is the chemical peel?", false));
+        assertEquals(LeadType.HOT, qualifier.classify("I want an appointment on Saturday", false));
+        assertEquals(LeadType.URGENT, qualifier.classify("my face is bleeding", true));
+    }
+
+    @Test
+    void tagsComeOnlyFromTheClientList() {
+        Set<String> tags = tagger.tags("I have melasma and acne, my BNI friend referred me", false);
+        assertTrue(tags.contains("Melasma"));
+        assertTrue(tags.contains("Acne"));
+        assertTrue(tags.contains("BNI"));
+        assertTrue(tags.contains("Referral"));
+        assertFalse(tags.contains("VIP"));
+        assertTrue(CrmTagger.ALLOWED.containsAll(tags));
+    }
+
+    @Test
+    void profileFallbackOnlyKeepsWhatWasSaid() {
+        Map<String, String> found = extractor.fallback("Hi, my name is Aina, 32 years old, first time here");
+        assertEquals("Aina", found.get("name"));
+        assertEquals("32", found.get("age"));
+        assertEquals("first", found.get("visitType"));
+        assertNull(found.get("budget"));
+    }
+
+    @Test
+    void modelJsonIsReadWithNullsDropped() {
+        Map<String, String> out = new java.util.LinkedHashMap<String, String>();
+        assertTrue(extractor.parseInto("{\"name\":\"Mei\",\"budget\":null,\"treatment\":\"Rejuran\"}", out));
+        assertEquals("Mei", out.get("name"));
+        assertEquals("Rejuran", out.get("treatment"));
+        assertFalse(out.containsKey("budget"));
+    }
+
+    @Test
+    void bookingNeedsAllSixFields() {
+        BookingRequest b = new BookingRequest();
+        b.setName("Aina");
+        b.setPhone("60123456789");
+        assertEquals(4, ConversationService.missingBookingFields(b).size());
+        b.setTreatment("Rejuran");
+        b.setPreferredDate("Saturday");
+        b.setPreferredTime("3pm");
+        b.setVisitType("first");
+        assertTrue(ConversationService.missingBookingFields(b).isEmpty());
+    }
+
+    @Test
+    void keywordsMatchWholeWordsOnly() {
+        assertTrue(Keywords.any("can i sue the clinic", "sue"));
+        assertFalse(Keywords.any("I have an issue choosing filler", "sue"));
+        assertTrue(Keywords.any("there is pus near the site", "pus"));
+        assertFalse(Keywords.any("campus tour tomorrow", "pus"));
+    }
+
+    @Test
+    void promotionRunsOnlyWhenActiveAndInDate() {
+        Promotion p = new Promotion();
+        p.setActive(true);
+        p.setStartsOn(LocalDate.of(2026, 11, 1));
+        p.setEndsOn(LocalDate.of(2026, 11, 30));
+        assertTrue(p.runsOn(LocalDate.of(2026, 11, 15)));
+        assertFalse(p.runsOn(LocalDate.of(2026, 10, 31)));
+        assertFalse(p.runsOn(LocalDate.of(2026, 12, 1)));
+        p.setActive(false);
+        assertFalse(p.runsOn(LocalDate.of(2026, 11, 15)));
+    }
+}

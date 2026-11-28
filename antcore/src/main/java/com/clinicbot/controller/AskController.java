@@ -58,6 +58,10 @@ public class AskController {
         out.put("answer", result.getAnswer());
         out.put("emotion", result.getEmotion());
         out.put("cacheHit", result.isCacheHit());
+        out.put("leadType", result.getLeadType());
+        out.put("handover", result.isHandover());
+        out.put("tags", result.getTags());
+        out.put("botPaused", result.isBotPaused());
         return out;
     }
 

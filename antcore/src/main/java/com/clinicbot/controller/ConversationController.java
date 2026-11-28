@@ -1,0 +1,243 @@
+package com.clinicbot.controller;
+
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.KnowledgeChunk;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.Promotion;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.KnowledgeChunkRepository;
+import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.repository.QaCacheEntryRepository;
+import com.clinicbot.service.ConversationService;
+import com.clinicbot.service.TenantService;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api")
+public class ConversationController {
+
+    private final TenantService tenantService;
+    private final ConversationService conversationService;
+    private final BookingRequestRepository bookingRequestRepository;
+    private final PromotionRepository promotionRepository;
+    private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final QaCacheEntryRepository qaCacheEntryRepository;
+
+    public ConversationController(TenantService tenantService,
+                                  ConversationService conversationService,
+                                  BookingRequestRepository bookingRequestRepository,
+                                  PromotionRepository promotionRepository,
+                                  KnowledgeChunkRepository knowledgeChunkRepository,
+                                  QaCacheEntryRepository qaCacheEntryRepository) {
+        this.tenantService = tenantService;
+        this.conversationService = conversationService;
+        this.bookingRequestRepository = bookingRequestRepository;
+        this.promotionRepository = promotionRepository;
+        this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.qaCacheEntryRepository = qaCacheEntryRepository;
+    }
+
+    /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
+    @PostMapping("/leads/{tenantCode}/{waUser}/handover")
+    public Map<String, Object> handover(@PathVariable String tenantCode, @PathVariable String waUser,
+                                        @RequestBody Map<String, Object> body) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        boolean active = Boolean.parseBoolean(String.valueOf(body.get("active")));
+        return LeadViews.lead(conversationService.setHandover(tenant, waUser, active));
+    }
+
+    @GetMapping("/inbox/{tenantCode}")
+    public Map<String, Object> inbox(@PathVariable String tenantCode,
+                                     @RequestParam String waUser) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
+        for (ChatLog log : conversationService.inbox(tenant, waUser)) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", log.getId());
+            row.put("question", log.getQuestion());
+            row.put("answer", log.getAnswer());
+            row.put("emotion", log.getEmotion());
+            boolean staff = (log.getAnswer() != null && log.getAnswer().startsWith("[staff]"))
+                    || "[staff]".equals(log.getQuestion())
+                    || "staff".equals(log.getEmotion());
+            row.put("staff", staff);
+            row.put("createdAt", log.getCreatedAt());
+            messages.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("waUser", waUser);
+        out.put("messages", messages);
+        BookingRequest booking = conversationService.latestBooking(tenant, waUser);
+        if (booking != null) {
+            out.put("booking", LeadViews.booking(booking));
+        }
+        return out;
+    }
+
+    /** Staff reply on the same clinic Meta WhatsApp number (coexistence). Body: waUser, text. */
+    @PostMapping("/inbox/{tenantCode}/reply")
+    public Map<String, Object> staffReply(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        String waUser = body.get("waUser");
+        String text = body.get("text");
+        if (waUser == null || waUser.trim().isEmpty()) {
+            throw new IllegalArgumentException("waUser is required");
+        }
+        Lead lead = conversationService.staffReply(tenant, waUser.trim(), text);
+        Map<String, Object> out = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
+        out.put("status", "sent");
+        return out;
+    }
+
+    /** Resume the bot for this customer on the same clinic number. Body: waUser. */
+    @PostMapping("/inbox/{tenantCode}/handover/clear")
+    public Map<String, Object> clearHandover(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        String waUser = body.get("waUser");
+        if (waUser == null || waUser.trim().isEmpty()) {
+            throw new IllegalArgumentException("waUser is required");
+        }
+        return LeadViews.lead(conversationService.clearHandover(tenant, waUser.trim()));
+    }
+
+    @GetMapping("/bookings/{tenantCode}")
+    public Map<String, Object> bookings(@PathVariable String tenantCode) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (BookingRequest b : bookingRequestRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            rows.add(LeadViews.booking(b));
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("bookings", rows);
+        return out;
+    }
+
+    @GetMapping("/promotions/{tenantCode}")
+    public Map<String, Object> promotions(@PathVariable String tenantCode) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        LocalDate today = LocalDate.now();
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (Promotion p : promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            Map<String, Object> row = LeadViews.promotion(p);
+            row.put("runningToday", p.runsOn(today));
+            rows.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("today", today);
+        out.put("promotions", rows);
+        return out;
+    }
+
+    /** Body: title, details, startsOn (yyyy-mm-dd, optional), endsOn (yyyy-mm-dd, optional). */
+    @PostMapping("/promotions/{tenantCode}")
+    public Map<String, Object> addPromotion(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        String title = body.get("title");
+        if (title == null || title.trim().isEmpty()) {
+            throw new IllegalArgumentException("Promotion title is required");
+        }
+        Promotion p = new Promotion();
+        p.setTenantId(tenant.getId());
+        p.setTitle(title.trim());
+        p.setDetails(body.get("details"));
+        p.setStartsOn(date(body.get("startsOn")));
+        p.setEndsOn(date(body.get("endsOn")));
+        if (p.getStartsOn() != null && p.getEndsOn() != null && p.getEndsOn().isBefore(p.getStartsOn())) {
+            throw new IllegalArgumentException("End date is before start date");
+        }
+        return LeadViews.promotion(promotionRepository.save(p));
+    }
+
+    /** Body: {"active": false} deactivates a verified promo. */
+    @PatchMapping("/promotions/{tenantCode}/{id}")
+    public Map<String, Object> patchPromotion(@PathVariable String tenantCode, @PathVariable Long id,
+                                              @RequestBody Map<String, Object> body) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Promotion p = promotionRepository.findByIdAndTenantId(id, tenant.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Promotion not found"));
+        if (body.containsKey("active")) {
+            p.setActive(Boolean.parseBoolean(String.valueOf(body.get("active"))));
+        }
+        if (body.containsKey("title") && body.get("title") != null) {
+            String title = String.valueOf(body.get("title")).trim();
+            if (!title.isEmpty()) {
+                p.setTitle(title);
+            }
+        }
+        if (body.containsKey("details")) {
+            p.setDetails(body.get("details") == null ? null : String.valueOf(body.get("details")));
+        }
+        return LeadViews.promotion(promotionRepository.save(p));
+    }
+
+    @DeleteMapping("/promotions/{tenantCode}/{id}")
+    public Map<String, Object> deletePromotion(@PathVariable String tenantCode, @PathVariable Long id) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Promotion p = promotionRepository.findByIdAndTenantId(id, tenant.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Promotion not found"));
+        promotionRepository.delete(p);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("status", "deleted");
+        return out;
+    }
+
+    @GetMapping("/knowledge/{tenantCode}")
+    public Map<String, Object> knowledge(@PathVariable String tenantCode) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (KnowledgeChunk c : knowledgeChunkRepository.findByTenantId(tenant.getId())) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", c.getId());
+            row.put("title", c.getTitle());
+            row.put("source", c.getSource());
+            rows.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("chunks", rows);
+        return out;
+    }
+
+    /** Removing knowledge also clears cached answers, which may quote it. */
+    @Transactional
+    @DeleteMapping("/knowledge/{tenantCode}/{id}")
+    public Map<String, Object> deleteKnowledge(@PathVariable String tenantCode, @PathVariable Long id) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        KnowledgeChunk chunk = knowledgeChunkRepository.findByIdAndTenantId(id, tenant.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Knowledge chunk not found"));
+        knowledgeChunkRepository.delete(chunk);
+        int cleared = qaCacheEntryRepository.deleteByTenant(tenant.getId());
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("status", "deleted");
+        out.put("cacheCleared", cleared);
+        return out;
+    }
+
+    @Transactional
+    @DeleteMapping("/knowledge/{tenantCode}/cache")
+    public Map<String, Object> clearCache(@PathVariable String tenantCode) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("cacheCleared", qaCacheEntryRepository.deleteByTenant(tenant.getId()));
+        return out;
+    }
+
+    private static LocalDate date(String s) {
+        if (s == null || s.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(s.trim());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Dates must be yyyy-mm-dd");
+        }
+    }
+}

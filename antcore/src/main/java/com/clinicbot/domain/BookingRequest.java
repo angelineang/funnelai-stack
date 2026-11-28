@@ -1,0 +1,81 @@
+package com.clinicbot.domain;
+
+import javax.persistence.*;
+import java.time.Instant;
+
+/** A request for a slot. The receptionist confirms it; the bot never does. */
+@Entity
+@Table(name = "booking_request", indexes = {
+        @Index(name = "idx_booking_tenant_wa", columnList = "tenant_id,wa_user")
+})
+public class BookingRequest {
+
+    public static final String COLLECTING = "COLLECTING";
+    public static final String SENT_TO_RECEPTIONIST = "SENT_TO_RECEPTIONIST";
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
+
+    @Column(name = "wa_user", nullable = false, length = 64)
+    private String waUser;
+
+    @Column(length = 128)
+    private String name;
+
+    @Column(length = 64)
+    private String phone;
+
+    @Column(length = 255)
+    private String treatment;
+
+    @Column(name = "preferred_date", length = 64)
+    private String preferredDate;
+
+    @Column(name = "preferred_time", length = 64)
+    private String preferredTime;
+
+    @Column(name = "visit_type", length = 16)
+    private String visitType;
+
+    @Column(nullable = false, length = 32)
+    private String status = COLLECTING;
+
+    /** whatsapp when the receptionist number got a message, else dashboard. */
+    @Column(name = "notified_via", length = 16)
+    private String notifiedVia;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt = Instant.now();
+
+    @Column(name = "sent_at")
+    private Instant sentAt;
+
+    public Long getId() { return id; }
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+    public String getWaUser() { return waUser; }
+    public void setWaUser(String waUser) { this.waUser = waUser; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getTreatment() { return treatment; }
+    public void setTreatment(String treatment) { this.treatment = treatment; }
+    public String getPreferredDate() { return preferredDate; }
+    public void setPreferredDate(String preferredDate) { this.preferredDate = preferredDate; }
+    public String getPreferredTime() { return preferredTime; }
+    public void setPreferredTime(String preferredTime) { this.preferredTime = preferredTime; }
+    public String getVisitType() { return visitType; }
+    public void setVisitType(String visitType) { this.visitType = visitType; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public String getNotifiedVia() { return notifiedVia; }
+    public void setNotifiedVia(String notifiedVia) { this.notifiedVia = notifiedVia; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getSentAt() { return sentAt; }
+    public void setSentAt(Instant sentAt) { this.sentAt = sentAt; }
+}

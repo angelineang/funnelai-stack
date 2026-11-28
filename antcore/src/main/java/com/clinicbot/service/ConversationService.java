@@ -1,0 +1,510 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadType;
+import com.clinicbot.domain.Promotion;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.util.Keywords;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Booking, promotions, handover helpers, and staff inbox for one-number WhatsApp coexistence.
+ */
+@Service
+public class ConversationService {
+
+    private static final List<String> BOOKING_FIELDS = Arrays.asList(
+            "name", "phone", "treatment", "preferredDate", "preferredTime", "visitType");
+
+    private final LeadRepository leadRepository;
+    private final BookingRequestRepository bookingRequestRepository;
+    private final PromotionRepository promotionRepository;
+    private final ChatLogRepository chatLogRepository;
+    private final MetaWhatsAppService metaWhatsAppService;
+    private final LocaleService localeService;
+    private final CustomerProfileExtractor customerProfileExtractor;
+    private final LeadQualifier leadQualifier;
+    private final HandoverRules handoverRules;
+    private final CrmTagger crmTagger;
+
+    public ConversationService(LeadRepository leadRepository,
+                               BookingRequestRepository bookingRequestRepository,
+                               PromotionRepository promotionRepository,
+                               ChatLogRepository chatLogRepository,
+                               MetaWhatsAppService metaWhatsAppService,
+                               LocaleService localeService,
+                               CustomerProfileExtractor customerProfileExtractor,
+                               LeadQualifier leadQualifier,
+                               HandoverRules handoverRules,
+                               CrmTagger crmTagger) {
+        this.leadRepository = leadRepository;
+        this.bookingRequestRepository = bookingRequestRepository;
+        this.promotionRepository = promotionRepository;
+        this.chatLogRepository = chatLogRepository;
+        this.metaWhatsAppService = metaWhatsAppService;
+        this.localeService = localeService;
+        this.customerProfileExtractor = customerProfileExtractor;
+        this.leadQualifier = leadQualifier;
+        this.handoverRules = handoverRules;
+        this.crmTagger = crmTagger;
+    }
+
+    public HandoverRules handoverRules() {
+        return handoverRules;
+    }
+
+    public static List<String> missingBookingFields(BookingRequest b) {
+        List<String> missing = new ArrayList<String>();
+        if (b == null) {
+            return new ArrayList<String>(BOOKING_FIELDS);
+        }
+        if (blank(b.getName())) missing.add("name");
+        if (blank(b.getPhone())) missing.add("phone");
+        if (blank(b.getTreatment())) missing.add("treatment");
+        if (blank(b.getPreferredDate())) missing.add("preferredDate");
+        if (blank(b.getPreferredTime())) missing.add("preferredTime");
+        if (blank(b.getVisitType())) missing.add("visitType");
+        return missing;
+    }
+
+    /** Merge profile fields, CRM tags, and lead type. Does not set handover (inbound does). */
+    @Transactional
+    public Lead enrichLead(Lead lead, String text, String emotion) {
+        Map<String, String> extracted = customerProfileExtractor.extract(text);
+        mergeProfile(lead, extracted);
+        boolean existing = "existing".equalsIgnoreCase(lead.getVisitType());
+        Set<String> tags = crmTagger.tags(text, existing);
+        lead.setCrmTags(mergeTags(lead.getCrmTags(), tags));
+
+        String reason = handoverRules.detect(text, emotion);
+        boolean medical = handoverRules.isMedical(reason) || handoverRules.isMedical(lead.getHandoverReason());
+        LeadType type = leadQualifier.classify(text, medical || lead.isHandover() && handoverRules.isMedical(lead.getHandoverReason()));
+        lead.setLeadType(stronger(lead.getLeadType(), type));
+        if (extracted.get("treatment") != null) {
+            lead.setInterestTreatment(extracted.get("treatment"));
+        }
+        lead.setLastMessageAt(Instant.now());
+        return leadRepository.save(lead);
+    }
+
+    @Transactional
+    public Lead markHandover(Tenant tenant, Lead lead, String reason) {
+        lead.setHandover(true);
+        lead.setHandoverReason(reason);
+        lead.setHandoverAt(Instant.now());
+        if (handoverRules.isMedical(reason)) {
+            lead.setLeadType(LeadType.URGENT);
+        }
+        lead.setLastMessageAt(Instant.now());
+        return leadRepository.save(lead);
+    }
+
+    @Transactional
+    public Lead setHandover(Tenant tenant, String waUser, boolean active) {
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
+                .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
+        if (active) {
+            return markHandover(tenant, lead,
+                    lead.getHandoverReason() != null ? lead.getHandoverReason() : HandoverRules.COMPLAINT);
+        }
+        lead.setHandover(false);
+        lead.setHandoverReason(null);
+        lead.setHandoverAt(null);
+        lead.setLastMessageAt(Instant.now());
+        return leadRepository.save(lead);
+    }
+
+    public List<ChatLog> chatHistory(Tenant tenant, String waUser) {
+        return chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser);
+    }
+
+    public List<ChatLog> inbox(Tenant tenant, String waUser) {
+        return chatHistory(tenant, waUser);
+    }
+
+    public Lead clearHandover(Tenant tenant, String waUser) {
+        return setHandover(tenant, waUser, false);
+    }
+
+    public BookingRequest latestBooking(Tenant tenant, String waUser) {
+        return bookingRequestRepository
+                .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), waUser)
+                .orElse(null);
+    }
+
+    @Transactional
+    public Lead staffReply(Tenant tenant, String waUser, String text) {
+        if (text == null || text.trim().isEmpty()) {
+            throw new IllegalArgumentException("Reply text is required");
+        }
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
+                .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
+        metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text.trim());
+        ChatLog log = new ChatLog();
+        log.setTenantId(tenant.getId());
+        log.setWaUser(waUser);
+        log.setQuestion("[staff]");
+        log.setAnswer("[staff] " + text.trim());
+        log.setEmotion("staff");
+        log.setCacheHit(false);
+        log.setTokensUsed(0);
+        chatLogRepository.save(log);
+        if (!lead.isHandover()) {
+            return markHandover(tenant, lead, HandoverRules.COMPLAINT);
+        }
+        lead.setLastMessageAt(Instant.now());
+        return leadRepository.save(lead);
+    }
+
+    public String clinicPhoneNumberId(Tenant tenant) {
+        if (tenant.getMetaPhoneNumberId() != null && !tenant.getMetaPhoneNumberId().trim().isEmpty()) {
+            return tenant.getMetaPhoneNumberId().trim();
+        }
+        if (tenant.getWhatsappFrom() != null && !tenant.getWhatsappFrom().trim().isEmpty()) {
+            return tenant.getWhatsappFrom().trim();
+        }
+        throw new IllegalStateException("Clinic Meta phone_number_id is not configured");
+    }
+
+    public Map<String, String> extractProfile(String text) {
+        return customerProfileExtractor.extract(text);
+    }
+
+    public boolean asksPromo(String text) {
+        if (text == null) {
+            return false;
+        }
+        String t = text.toLowerCase();
+        return Keywords.any(t, "promo", "promotion", "promosi", "discount", "diskaun", "trial", "first trial",
+                "offer", "tawaran", "package deal", "special price");
+    }
+
+    public List<Promotion> activePromotions(Tenant tenant) {
+        LocalDate today = LocalDate.now();
+        List<Promotion> out = new ArrayList<Promotion>();
+        for (Promotion p : promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (p.runsOn(today)) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    public String promoCheckLine(Tenant tenant) {
+        String line = localeService.msg("promo.check", tenant.getLocale());
+        if (line == null || line.equals("promo.check")) {
+            return "Let me check the latest promotion for you.";
+        }
+        return line;
+    }
+
+    public String customerHandoverMessage(Tenant tenant, String reason) {
+        String key = "handover.general";
+        if (HandoverRules.EMERGENCY.equals(reason)) {
+            key = "handover.emergency";
+        } else if (HandoverRules.PREGNANCY.equals(reason)) {
+            key = "handover.pregnancy";
+        } else if (handoverRules.isMedical(reason)) {
+            key = "handover.medical";
+        }
+        return localeService.msg(key, tenant.getLocale());
+    }
+
+    public String bookingReceivedMessage(Tenant tenant) {
+        String line = localeService.msg("booking.received", tenant.getLocale());
+        if (line == null || line.equals("booking.received")) {
+            return "I've noted your booking request. Our team will confirm the appointment with you here shortly — the slot is not confirmed yet.";
+        }
+        return line;
+    }
+
+    public boolean skipCache(boolean asksPromo, boolean bookingInPlay, Lead lead) {
+        if (asksPromo || bookingInPlay) {
+            return true;
+        }
+        return lead != null && (blank(lead.getName()) || blank(lead.getVisitType()));
+    }
+
+    public void notifyStaff(Tenant tenant, String body) {
+        sendReceptionistAlert(tenant, body);
+    }
+
+    public boolean sendReceptionistAlert(Tenant tenant, String body) {
+        String dest = tenant.getReceptionistWhatsapp();
+        if (dest == null || dest.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), dest.trim(), body);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Transactional
+    public BookingRequest syncBooking(Tenant tenant, Lead lead, String question, Map<String, String> extracted) {
+        if (!leadQualifier.wantsBooking(question) && !hasOpenBooking(tenant, lead.getWaUser())) {
+            return null;
+        }
+        BookingRequest booking = bookingRequestRepository
+                .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), lead.getWaUser())
+                .orElse(null);
+        if (booking == null || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
+            if (!leadQualifier.wantsBooking(question)) {
+                return booking;
+            }
+            booking = new BookingRequest();
+            booking.setTenantId(tenant.getId());
+            booking.setWaUser(lead.getWaUser());
+            booking.setStatus(BookingRequest.COLLECTING);
+        }
+        if (blank(booking.getPhone())) {
+            booking.setPhone(lead.getPhone() != null ? lead.getPhone() : lead.getWaUser());
+        }
+        if (blank(booking.getName()) && !blank(lead.getName())) {
+            booking.setName(lead.getName());
+        }
+        if (blank(booking.getVisitType()) && !blank(lead.getVisitType())) {
+            booking.setVisitType(lead.getVisitType());
+        }
+        if (blank(booking.getTreatment()) && !blank(lead.getInterestTreatment())) {
+            booking.setTreatment(lead.getInterestTreatment());
+        }
+        if (blank(booking.getPreferredDate()) && !blank(lead.getPreferredDay())) {
+            booking.setPreferredDate(lead.getPreferredDay());
+        }
+        if (blank(booking.getPreferredTime()) && !blank(lead.getPreferredTime())) {
+            booking.setPreferredTime(lead.getPreferredTime());
+        }
+        applyExtracted(booking, extracted);
+        booking = bookingRequestRepository.save(booking);
+
+        if (missingBookingFields(booking).isEmpty() && BookingRequest.COLLECTING.equals(booking.getStatus())) {
+            String body = "Booking request (not confirmed)\n"
+                    + "Customer: " + lead.getWaUser() + "\n"
+                    + "Name: " + safe(booking.getName()) + "\n"
+                    + "Phone: " + safe(booking.getPhone()) + "\n"
+                    + "Treatment: " + safe(booking.getTreatment()) + "\n"
+                    + "Date: " + safe(booking.getPreferredDate()) + "\n"
+                    + "Time: " + safe(booking.getPreferredTime()) + "\n"
+                    + "Visit: " + safe(booking.getVisitType());
+            if (sendReceptionistAlert(tenant, body)) {
+                booking.setNotifiedVia("whatsapp");
+            } else {
+                booking.setNotifiedVia("dashboard");
+            }
+            booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+            booking.setSentAt(Instant.now());
+            booking = bookingRequestRepository.save(booking);
+        }
+        return booking;
+    }
+
+    public String buildExtraInstructions(Tenant tenant, Lead lead, BookingRequest booking,
+                                         List<Promotion> activePromos, boolean asksPromo) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Coexistence: the customer stays on this clinic WhatsApp number. "
+                + "Never ask them to message another number. Never invent prices or discounts.\n");
+        sb.append("Known customer profile (only stated facts): ").append(profileLine(lead)).append("\n");
+        List<String> ask = missingProfileHints(lead);
+        if (!ask.isEmpty()) {
+            sb.append("Ask at most 1–2 of these missing details if natural: ").append(join(ask)).append(".\n");
+        }
+        if (asksPromo) {
+            if (activePromos == null || activePromos.isEmpty()) {
+                sb.append("No verified promotion is active today. Reply with exactly: ")
+                        .append(promoCheckLine(tenant)).append("\n");
+            } else {
+                sb.append("Verified promotions active today (confirm only these):\n");
+                appendPromos(sb, activePromos);
+            }
+        } else if (activePromos != null && !activePromos.isEmpty()) {
+            sb.append("If they ask about a promo, only confirm from this verified list:\n");
+            appendPromos(sb, activePromos);
+        } else {
+            sb.append("No verified promotion is active today. If they ask about a promo or trial price, say exactly: ")
+                    .append(promoCheckLine(tenant)).append("\n");
+        }
+        if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
+            List<String> missing = missingBookingFields(booking);
+            sb.append("Booking request in progress. Never tell the customer the slot is confirmed. ");
+            if (missing.isEmpty()) {
+                sb.append(bookingReceivedMessage(tenant)).append("\n");
+            } else {
+                sb.append("Still need: ").append(join(missing)).append(". Ask for at most two of these now.\n");
+            }
+        } else if (booking != null && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
+            sb.append("A booking request was sent to the receptionist. Remind them the appointment is not confirmed yet ")
+                    .append("and staff will confirm in this same chat.\n");
+        } else if (leadQualifier.wantsBooking(lead.getPreferredSlot()) || lead.getStatus() != null
+                && "BOOKING_REQUESTED".equals(lead.getStatus().name())) {
+            sb.append("Customer wants an appointment. Collect name, phone, treatment, preferred date, "
+                    + "preferred time, and first/existing visit. Never confirm a slot yourself.\n");
+        }
+        return sb.toString();
+    }
+
+    private void appendPromos(StringBuilder sb, List<Promotion> promos) {
+        for (Promotion p : promos) {
+            sb.append("- ").append(p.getTitle());
+            if (p.getDetails() != null && !p.getDetails().isEmpty()) {
+                sb.append(": ").append(p.getDetails());
+            }
+            sb.append("\n");
+        }
+    }
+
+    private boolean hasOpenBooking(Tenant tenant, String waUser) {
+        BookingRequest booking = bookingRequestRepository
+                .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), waUser)
+                .orElse(null);
+        return booking != null && BookingRequest.COLLECTING.equals(booking.getStatus());
+    }
+
+    private void applyExtracted(BookingRequest booking, Map<String, String> extracted) {
+        if (extracted == null) {
+            return;
+        }
+        if (!blank(extracted.get("name"))) booking.setName(extracted.get("name"));
+        if (!blank(extracted.get("phone"))) booking.setPhone(extracted.get("phone"));
+        if (!blank(extracted.get("treatment"))) booking.setTreatment(extracted.get("treatment"));
+        if (!blank(extracted.get("preferredDay"))) booking.setPreferredDate(extracted.get("preferredDay"));
+        if (!blank(extracted.get("preferredDate"))) booking.setPreferredDate(extracted.get("preferredDate"));
+        if (!blank(extracted.get("preferredTime"))) booking.setPreferredTime(extracted.get("preferredTime"));
+        if (!blank(extracted.get("visitType"))) booking.setVisitType(extracted.get("visitType"));
+    }
+
+    private void mergeProfile(Lead lead, Map<String, String> extracted) {
+        if (extracted == null || extracted.isEmpty()) {
+            return;
+        }
+        if (extracted.get("name") != null) lead.setName(extracted.get("name"));
+        if (extracted.get("phone") != null) lead.setPhone(extracted.get("phone"));
+        if (extracted.get("age") != null) lead.setAge(extracted.get("age"));
+        if (extracted.get("gender") != null) lead.setGender(extracted.get("gender"));
+        if (extracted.get("location") != null) lead.setLocation(extracted.get("location"));
+        if (extracted.get("occupation") != null) lead.setOccupation(extracted.get("occupation"));
+        if (extracted.get("mainConcern") != null) lead.setMainConcern(extracted.get("mainConcern"));
+        if (extracted.get("budget") != null) lead.setBudget(extracted.get("budget"));
+        if (extracted.get("preferredDay") != null) lead.setPreferredDay(extracted.get("preferredDay"));
+        if (extracted.get("preferredTime") != null) lead.setPreferredTime(extracted.get("preferredTime"));
+        if (extracted.get("referralSource") != null) lead.setReferralSource(extracted.get("referralSource"));
+        if (extracted.get("visitType") != null) lead.setVisitType(extracted.get("visitType"));
+        if (extracted.get("previousTreatments") != null) lead.setPreviousTreatments(extracted.get("previousTreatments"));
+        if (extracted.get("treatment") != null) lead.setInterestTreatment(extracted.get("treatment"));
+    }
+
+    private static String mergeTags(String existingCsv, Set<String> add) {
+        Set<String> all = new LinkedHashSet<String>();
+        if (existingCsv != null && !existingCsv.trim().isEmpty()) {
+            for (String part : existingCsv.split(",")) {
+                String t = part.trim();
+                if (!t.isEmpty()) {
+                    all.add(t);
+                }
+            }
+        }
+        if (add != null) {
+            all.addAll(add);
+        }
+        if (all.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String t : all) {
+            if (sb.length() > 0) {
+                sb.append(",");
+            }
+            sb.append(t);
+        }
+        return sb.toString();
+    }
+
+    private static LeadType stronger(LeadType current, LeadType next) {
+        if (current == null) {
+            return next;
+        }
+        if (next == null) {
+            return current;
+        }
+        return next.ordinal() >= current.ordinal() ? next : current;
+    }
+
+    private static String profileLine(Lead lead) {
+        StringBuilder sb = new StringBuilder();
+        appendPair(sb, "name", lead.getName());
+        appendPair(sb, "age", lead.getAge());
+        appendPair(sb, "gender", lead.getGender());
+        appendPair(sb, "location", lead.getLocation());
+        appendPair(sb, "occupation", lead.getOccupation());
+        appendPair(sb, "concern", lead.getMainConcern());
+        appendPair(sb, "budget", lead.getBudget());
+        appendPair(sb, "day", lead.getPreferredDay());
+        appendPair(sb, "time", lead.getPreferredTime());
+        appendPair(sb, "referral", lead.getReferralSource());
+        appendPair(sb, "visit", lead.getVisitType());
+        appendPair(sb, "previous", lead.getPreviousTreatments());
+        appendPair(sb, "interest", lead.getInterestTreatment());
+        return sb.length() == 0 ? "(none yet)" : sb.toString();
+    }
+
+    private static List<String> missingProfileHints(Lead lead) {
+        List<String> missing = new ArrayList<String>();
+        if (blank(lead.getName())) missing.add("name");
+        if (blank(lead.getVisitType())) missing.add("first or existing visit");
+        if (blank(lead.getMainConcern()) && blank(lead.getInterestTreatment())) {
+            missing.add("main concern or treatment interest");
+        }
+        if (blank(lead.getPreferredDay())) missing.add("preferred day");
+        if (blank(lead.getPreferredTime())) missing.add("preferred time");
+        if (missing.size() > 2) {
+            return missing.subList(0, 2);
+        }
+        return missing;
+    }
+
+    private static void appendPair(StringBuilder sb, String key, String value) {
+        if (!blank(value)) {
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(key).append("=").append(value);
+        }
+    }
+
+    private static String join(List<String> parts) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(parts.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private static String safe(String s) {
+        return blank(s) ? "-" : s.trim();
+    }
+}

@@ -112,9 +112,15 @@ public class Tenant {
     @Column(name = "voice_win_back")
     private Boolean voiceWinBack = Boolean.FALSE;
 
+    /** WhatsApp number that receives booking requests and handover alerts. Empty means dashboard only. */
+    @Column(name = "receptionist_whatsapp", length = 32)
+    private String receptionistWhatsapp;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    public String getReceptionistWhatsapp() { return receptionistWhatsapp; }
+    public void setReceptionistWhatsapp(String receptionistWhatsapp) { this.receptionistWhatsapp = receptionistWhatsapp; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getCode() { return code; }

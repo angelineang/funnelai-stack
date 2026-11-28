@@ -85,6 +85,19 @@ const copy: Record<Lang, Record<string, string>> = {
     connect: "Connect",
     connected: "Connected",
     crmNote: "This system is not connected.",
+    crmLeads: "WhatsApp leads",
+    crmChat: "Same-number chat",
+    crmReply: "Staff reply",
+    crmResume: "Resume bot",
+    crmHandover: "Handover",
+    crmPromos: "Verified promotions",
+    crmAddPromo: "Add promotion",
+    crmTitle: "Title",
+    crmDetails: "Details",
+    crmStarts: "Starts",
+    crmEnds: "Ends",
+    crmNoLead: "Select a lead to open the clinic WhatsApp thread.",
+    crmBotPaused: "Bot paused — staff continue this chat on the clinic number.",
     funnelIntro: "Beauty & Wellness is the loaded demo. Other templates save the choice and do not add strategies or prices.",
     socialIntro: "Facebook and Instagram are scheduled. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, and Telegram are saved and not sent.",
     notSent: "Not sent",
@@ -108,7 +121,23 @@ const copy: Record<Lang, Record<string, string>> = {
     videoPrompt: "Video prompt",
     createVideo: "Save video job",
     videoJobs: "Video jobs",
-    videoNote: "Google Veo, Runway, Kling, and Sora have no key. Status stays not connected. No video file is created."
+    videoNote: "Google Veo, Runway, Kling, and Sora have no key. Status stays not connected. No video file is created.",
+    crmInbox: "WhatsApp inbox",
+    crmInboxIntro: "Customers message the clinic number. Staff reply here through the same Meta number. The bot pauses on handover.",
+    selectLead: "Select a lead",
+    replyPlaceholder: "Reply as clinic (same WhatsApp number)",
+    resumeBot: "Resume bot",
+    handoverBadge: "Handover",
+    promotions: "Verified promotions",
+    promoTitle: "Title",
+    promoDetails: "Details",
+    promoStarts: "Starts",
+    promoEnds: "Ends",
+    addPromo: "Add promotion",
+    deactivate: "Deactivate",
+    noLeads: "No leads yet.",
+    leadType: "Type",
+    tags: "Tags"
   },
   ms: {
     login: "Log masuk",
@@ -204,7 +233,23 @@ const copy: Record<Lang, Record<string, string>> = {
     videoPrompt: "Arahan video",
     createVideo: "Simpan kerja video",
     videoJobs: "Kerja video",
-    videoNote: "Google Veo, Runway, Kling, dan Sora tiada kunci. Status kekal tidak disambung. Tiada fail video dicipta."
+    videoNote: "Google Veo, Runway, Kling, dan Sora tiada kunci. Status kekal tidak disambung. Tiada fail video dicipta.",
+    crmInbox: "Peti masuk WhatsApp",
+    crmInboxIntro: "Pelanggan mesej nombor klinik. Staf balas di sini melalui nombor Meta yang sama. Bot berhenti semasa serahan.",
+    selectLead: "Pilih prospek",
+    replyPlaceholder: "Balas sebagai klinik (nombor WhatsApp sama)",
+    resumeBot: "Sambung semula bot",
+    handoverBadge: "Serahan",
+    promotions: "Promosi disahkan",
+    promoTitle: "Tajuk",
+    promoDetails: "Butiran",
+    promoStarts: "Mula",
+    promoEnds: "Tamat",
+    addPromo: "Tambah promosi",
+    deactivate: "Nyahaktif",
+    noLeads: "Tiada prospek lagi.",
+    leadType: "Jenis",
+    tags: "Tag"
   }
 };
 
@@ -449,7 +494,7 @@ export default function App() {
         {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
         {page === "social" && <Social company={company} t={t} lang={lang} />}
         {page === "child" && <Child company={company} t={t} />}
-        {page === "crm" && <Crm t={t} />}
+        {page === "crm" && <Crm company={company} t={t} />}
         {page === "market" && <Marketplace company={company} t={t} />}
         {page === "analytics" && <Analytics company={company} t={t} />}
         {page === "billing" && <Billing company={company} t={t} />}
@@ -1183,79 +1228,212 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
   );
 }
 
-function Crm({ t }: { t: Record<string, string> }) {
+function Crm({ company, t }: { company: string; t: Record<string, string> }) {
+  const [leads, setLeads] = useState<any[]>([]);
+  const [selected, setSelected] = useState<any>(null);
+  const [messages, setMessages] = useState<any[]>([]);
+  const [reply, setReply] = useState("");
+  const [promos, setPromos] = useState<any[]>([]);
+  const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "" });
+  const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const groups: { title: string; rows: { name: string; state: "connected" | "r1-schedule" | "connect" }[] }[] = [
-    {
-      title: t.groupCrm,
-      rows: [
-        { name: "Automa", state: "connect" },
-        { name: "HubSpot", state: "connect" },
-        { name: "GoHighLevel", state: "connect" },
-        { name: "Salesforce", state: "connect" },
-        { name: "Zoho", state: "connect" }
-      ]
-    },
-    {
-      title: t.groupChat,
-      rows: [
-        { name: "ManyChat", state: "connect" },
-        { name: "WhatsApp Business", state: "connected" },
-        { name: "Telegram Bot", state: "connect" },
-        { name: "LINE", state: "connect" },
-        { name: "WeChat", state: "connect" }
-      ]
-    },
-    {
-      title: t.groupAds,
-      rows: [
-        { name: "Meta Ads", state: "connect" },
-        { name: "Facebook Page", state: "r1-schedule" },
-        { name: "Instagram", state: "r1-schedule" },
-        { name: "Google Ads", state: "connect" },
-        { name: "TikTok Ads", state: "connect" },
-        { name: "Google Search Console", state: "connect" },
-        { name: "Google Analytics", state: "connect" }
-      ]
-    },
-    {
-      title: t.groupCommerce,
-      rows: [
-        { name: "Shopify", state: "connect" },
-        { name: "WooCommerce", state: "connect" },
-        { name: "Calendly", state: "connect" },
-        { name: "Fresha", state: "connect" },
-        { name: "Lazada/Shopee", state: "connect" }
-      ]
+
+  async function loadLeads() {
+    const data = await api("/api/leads/" + company);
+    setLeads(data.leads || []);
+  }
+  async function loadPromos() {
+    const data = await api("/api/promotions/" + company);
+    setPromos(data.promotions || []);
+  }
+  async function loadInbox(waUser: string) {
+    const data = await api("/api/inbox/" + company + "?waUser=" + encodeURIComponent(waUser));
+    setMessages(data.messages || []);
+  }
+
+  useEffect(() => {
+    Promise.all([loadLeads(), loadPromos()]).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  async function chooseLead(lead: any) {
+    setSelected(lead);
+    setError("");
+    try {
+      await loadInbox(lead.waUser);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
-  ];
+  }
+
+  async function sendReply() {
+    if (!selected || !reply.trim()) return;
+    setError("");
+    try {
+      await api("/api/inbox/" + company + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selected.waUser, text: reply.trim() })
+      });
+      setReply("");
+      await loadInbox(selected.waUser);
+      await loadLeads();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function resumeBot() {
+    if (!selected) return;
+    setError("");
+    try {
+      const lead = await api("/api/inbox/" + company + "/handover/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selected.waUser })
+      });
+      setSelected({ ...selected, ...lead });
+      await loadLeads();
+      setNote(t.resumeBot);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function addPromo() {
+    if (!promoForm.title.trim()) return;
+    setError("");
+    try {
+      await api("/api/promotions/" + company, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(promoForm)
+      });
+      setPromoForm({ title: "", details: "", startsOn: "", endsOn: "" });
+      await loadPromos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function deactivatePromo(id: number) {
+    setError("");
+    try {
+      await api("/api/promotions/" + company + "/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: false })
+      });
+      await loadPromos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   return (
     <section>
       <h1 className="text-2xl font-semibold">{t.crm}</h1>
-      <p className="mt-1 text-sm text-slate-400">WhatsApp is the live inbox. Facebook Page and Instagram are R1 schedule only.</p>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        {groups.map((group) => (
-          <div key={group.title} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
-            <h2 className="text-sm text-slate-300">{group.title}</h2>
-            <ul className="mt-3 space-y-2 text-sm">
-              {group.rows.map((row) => (
-                <li key={row.name} className="flex items-center justify-between rounded bg-slate-900 px-3 py-2">
-                  <span>{row.name}</span>
-                  {row.state === "connected" && <span className="text-xs text-emerald-300">{t.connected}</span>}
-                  {row.state === "r1-schedule" && <span className="text-xs text-teal-300">{t.r1schedule}</span>}
-                  {row.state === "connect" && (
-                    <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setNote(row.name + " — " + t.crmNote)}>
-                      {t.connect}
-                    </button>
+      <p className="mt-1 text-sm text-slate-400">{t.crmInboxIntro}</p>
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <h2 className="text-sm text-slate-300">{t.leads}</h2>
+          <ul className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto text-sm">
+            {leads.length === 0 && <li className="text-slate-500">{t.noLeads}</li>}
+            {leads.map((lead) => (
+              <li key={lead.waUser}>
+                <button
+                  type="button"
+                  className={"w-full rounded px-3 py-2 text-left " + (selected?.waUser === lead.waUser ? "bg-slate-800" : "bg-slate-900")}
+                  onClick={() => chooseLead(lead)}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{lead.name || lead.waUser}</span>
+                    {lead.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}</span>}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">{t.leadType}: {lead.leadType || "—"} · {lead.status}</div>
+                  {(lead.tags || []).length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {(lead.tags || []).map((tag: string) => (
+                        <span key={tag} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{tag}</span>
+                      ))}
+                    </div>
                   )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 xl:col-span-2">
+          <h2 className="text-sm text-slate-300">{t.crmInbox}</h2>
+          {!selected ? (
+            <p className="mt-3 text-sm text-slate-500">{t.selectLead}</p>
+          ) : (
+            <>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span>{selected.name || selected.waUser}</span>
+                {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
+                {selected.handover && (
+                  <button type="button" className="rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950" onClick={resumeBot}>
+                    {t.resumeBot}
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded bg-slate-900 p-3 text-sm">
+                {messages.map((m) => (
+                  <div key={m.id} className="border-b border-slate-800 pb-2 last:border-0">
+                    {m.question && m.question !== "[staff]" && <div className="text-slate-300">Customer: {m.question}</div>}
+                    {m.answer && <div className={m.staff ? "text-teal-300" : "text-slate-400"}>{m.staff ? "Staff" : "Bot"}: {String(m.answer).replace(/^\[staff\]\s*/, "")}</div>}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <input
+                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                  placeholder={t.replyPlaceholder}
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
+                />
+                <button type="button" className="rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={sendReply}>
+                  {t.send}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-      {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">{t.promotions}</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {promos.map((promo) => (
+            <li key={promo.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-900 px-3 py-2">
+              <div>
+                <div className="font-medium">{promo.title} {!promo.active && <span className="text-xs text-slate-500">({t.inactive})</span>}</div>
+                <div className="text-xs text-slate-400">{promo.details}</div>
+                <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.runningToday ? " · today" : ""}</div>
+              </div>
+              {promo.active && (
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => deactivatePromo(promo.id)}>
+                  {t.deactivate}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoTitle} value={promoForm.title} onChange={(e) => setPromoForm({ ...promoForm, title: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={promoForm.details} onChange={(e) => setPromoForm({ ...promoForm, details: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={promoForm.endsOn} onChange={(e) => setPromoForm({ ...promoForm, endsOn: e.target.value })} />
+        </div>
+        <button type="button" className="mt-3 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={addPromo}>
+          {t.addPromo}
+        </button>
+      </div>
     </section>
   );
 }

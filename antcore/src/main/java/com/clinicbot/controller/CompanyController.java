@@ -1,5 +1,6 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
@@ -7,12 +8,14 @@ import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.FunnelTrackingService;
 import com.clinicbot.service.TenantService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,17 +28,20 @@ public class CompanyController {
     private final ChatLogRepository chatLogRepository;
     private final FunnelEventRepository funnelEventRepository;
     private final FunnelTrackingService funnelTrackingService;
+    private final ConversationService conversationService;
 
     public CompanyController(TenantService tenantService,
                              LeadRepository leadRepository,
                              ChatLogRepository chatLogRepository,
                              FunnelEventRepository funnelEventRepository,
-                             FunnelTrackingService funnelTrackingService) {
+                             FunnelTrackingService funnelTrackingService,
+                             ConversationService conversationService) {
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
         this.chatLogRepository = chatLogRepository;
         this.funnelEventRepository = funnelEventRepository;
         this.funnelTrackingService = funnelTrackingService;
+        this.conversationService = conversationService;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -43,17 +49,14 @@ public class CompanyController {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
-            Map<String, Object> row = new HashMap<String, Object>();
-            row.put("phone", lead.getPhone());
-            row.put("waUser", lead.getWaUser());
-            row.put("status", lead.getStatus().name());
-            row.put("interest", lead.getInterestTreatment());
-            row.put("campaign", lead.getCampaign());
-            row.put("preferredSlot", lead.getPreferredSlot());
-            row.put("lastMessageAt", lead.getLastMessageAt());
+            Map<String, Object> row = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
+            BookingRequest booking = conversationService.latestBooking(tenant, lead.getWaUser());
+            if (booking != null) {
+                row.put("booking", LeadViews.booking(booking));
+            }
             rows.add(row);
         }
-        Map<String, Object> out = new HashMap<String, Object>();
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("leads", rows);
         return out;
     }
@@ -115,6 +118,10 @@ public class CompanyController {
         if (body.get("voiceWinBack") != null) {
             tenant.setVoiceWinBack(Boolean.parseBoolean(body.get("voiceWinBack")));
         }
+        if (body.containsKey("receptionistWhatsapp")) {
+            String raw = body.get("receptionistWhatsapp");
+            tenant.setReceptionistWhatsapp(raw == null || raw.trim().isEmpty() ? null : raw.trim());
+        }
         return childView(tenantService.save(tenant));
     }
 
@@ -130,6 +137,7 @@ public class CompanyController {
         out.put("voiceCold", tenant.isVoiceCold());
         out.put("voicePostTreatment", tenant.isVoicePostTreatment());
         out.put("voiceWinBack", tenant.isVoiceWinBack());
+        out.put("receptionistWhatsapp", tenant.getReceptionistWhatsapp());
         out.put("voiceKeyStored", Boolean.FALSE);
         out.put("voiceNote", "No voice provider key is stored. A call is not sent.");
         return out;

@@ -41,6 +41,57 @@ public class Lead {
     @Column(name = "converted", nullable = false)
     private boolean converted = false;
 
+    @Column(length = 16)
+    private String age;
+
+    @Column(length = 32)
+    private String gender;
+
+    @Column(length = 128)
+    private String location;
+
+    @Column(length = 128)
+    private String occupation;
+
+    @Column(name = "main_concern", length = 500)
+    private String mainConcern;
+
+    @Column(length = 64)
+    private String budget;
+
+    @Column(name = "preferred_day", length = 64)
+    private String preferredDay;
+
+    @Column(name = "preferred_time", length = 64)
+    private String preferredTime;
+
+    @Column(name = "referral_source", length = 128)
+    private String referralSource;
+
+    /** first or existing */
+    @Column(name = "visit_type", length = 16)
+    private String visitType;
+
+    @Column(name = "previous_treatments", length = 500)
+    private String previousTreatments;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lead_type", length = 16)
+    private LeadType leadType;
+
+    /** Comma-separated values from CrmTagger.ALLOWED. */
+    @Column(name = "crm_tags", length = 500)
+    private String crmTags;
+
+    @Column(name = "handover")
+    private Boolean handover = Boolean.FALSE;
+
+    @Column(name = "handover_reason", length = 32)
+    private String handoverReason;
+
+    @Column(name = "handover_at")
+    private Instant handoverAt;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 
@@ -67,6 +118,38 @@ public class Lead {
     public void setPreferredSlot(String preferredSlot) { this.preferredSlot = preferredSlot; }
     public boolean isConverted() { return converted; }
     public void setConverted(boolean converted) { this.converted = converted; }
+    public String getAge() { return age; }
+    public void setAge(String age) { this.age = age; }
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+    public String getLocation() { return location; }
+    public void setLocation(String location) { this.location = location; }
+    public String getOccupation() { return occupation; }
+    public void setOccupation(String occupation) { this.occupation = occupation; }
+    public String getMainConcern() { return mainConcern; }
+    public void setMainConcern(String mainConcern) { this.mainConcern = mainConcern; }
+    public String getBudget() { return budget; }
+    public void setBudget(String budget) { this.budget = budget; }
+    public String getPreferredDay() { return preferredDay; }
+    public void setPreferredDay(String preferredDay) { this.preferredDay = preferredDay; }
+    public String getPreferredTime() { return preferredTime; }
+    public void setPreferredTime(String preferredTime) { this.preferredTime = preferredTime; }
+    public String getReferralSource() { return referralSource; }
+    public void setReferralSource(String referralSource) { this.referralSource = referralSource; }
+    public String getVisitType() { return visitType; }
+    public void setVisitType(String visitType) { this.visitType = visitType; }
+    public String getPreviousTreatments() { return previousTreatments; }
+    public void setPreviousTreatments(String previousTreatments) { this.previousTreatments = previousTreatments; }
+    public LeadType getLeadType() { return leadType; }
+    public void setLeadType(LeadType leadType) { this.leadType = leadType; }
+    public String getCrmTags() { return crmTags; }
+    public void setCrmTags(String crmTags) { this.crmTags = crmTags; }
+    public boolean isHandover() { return Boolean.TRUE.equals(handover); }
+    public void setHandover(boolean handover) { this.handover = handover; }
+    public String getHandoverReason() { return handoverReason; }
+    public void setHandoverReason(String handoverReason) { this.handoverReason = handoverReason; }
+    public Instant getHandoverAt() { return handoverAt; }
+    public void setHandoverAt(Instant handoverAt) { this.handoverAt = handoverAt; }
     public Instant getLastMessageAt() { return lastMessageAt; }
     public void setLastMessageAt(Instant lastMessageAt) { this.lastMessageAt = lastMessageAt; }
     public Instant getCreatedAt() { return createdAt; }

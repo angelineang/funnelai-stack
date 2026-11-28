@@ -2,10 +2,12 @@ package com.clinicbot.service;
 
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadStatus;
+import com.clinicbot.domain.LeadType;
 import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialPostRepository;
+import com.clinicbot.util.Keywords;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,13 +19,16 @@ public class LeadConversionService {
     private final LeadRepository leadRepository;
     private final FunnelTrackingService funnelTrackingService;
     private final SocialPostRepository socialPostRepository;
+    private final LeadQualifier leadQualifier;
 
     public LeadConversionService(LeadRepository leadRepository,
                                  FunnelTrackingService funnelTrackingService,
-                                 SocialPostRepository socialPostRepository) {
+                                 SocialPostRepository socialPostRepository,
+                                 LeadQualifier leadQualifier) {
         this.leadRepository = leadRepository;
         this.funnelTrackingService = funnelTrackingService;
         this.socialPostRepository = socialPostRepository;
+        this.leadQualifier = leadQualifier;
     }
 
     @Transactional
@@ -35,6 +40,7 @@ public class LeadConversionService {
             lead.setWaUser(waUser);
             lead.setPhone(waUser);
             lead.setStatus(LeadStatus.NEW);
+            lead.setLeadType(LeadType.COLD);
             funnelTrackingService.trackEngage(tenant, waUser, null, null, tenant.getLocale());
         } else {
             if (lead.getStatus() == LeadStatus.NEW) {
@@ -47,14 +53,21 @@ public class LeadConversionService {
             lead.setStatus(LeadStatus.INTERESTED);
             lead.setInterestTreatment(guessTreatment(question));
             funnelTrackingService.trackInterest(tenant, waUser, lead.getInterestTreatment(), tenant.getLocale());
+            if (lead.getLeadType() == null || lead.getLeadType() == LeadType.COLD) {
+                lead.setLeadType(LeadType.WARM);
+            }
         }
-        if (looksBooking(question)) {
+        // Funnel BOOKING event = interest to book, not appointment confirmation.
+        if (leadQualifier.wantsBooking(question) || looksBooking(question)) {
             lead.setStatus(LeadStatus.BOOKING_REQUESTED);
             if (question != null && !question.trim().isEmpty()) {
                 String slot = question.trim();
                 lead.setPreferredSlot(slot.length() > 120 ? slot.substring(0, 120) : slot);
             }
             funnelTrackingService.trackBooking(tenant, waUser, lead.getInterestTreatment(), tenant.getLocale());
+            if (lead.getLeadType() != LeadType.URGENT) {
+                lead.setLeadType(LeadType.HOT);
+            }
         }
         String campaign = matchCampaign(tenant.getId(), question);
         if (campaign != null) {
@@ -62,6 +75,11 @@ public class LeadConversionService {
         }
 
         return leadRepository.save(lead);
+    }
+
+    public boolean isHandover(Long tenantId, String waUser) {
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenantId, waUser).orElse(null);
+        return lead != null && lead.isHandover();
     }
 
     @Transactional
@@ -90,16 +108,14 @@ public class LeadConversionService {
     private boolean looksInterested(String q) {
         if (q == null) return false;
         String t = q.toLowerCase();
-        return t.contains("price") || t.contains("harga") || t.contains("promo")
-                || t.contains("hydrafacial") || t.contains("laser") || t.contains("rawatan")
-                || t.contains("treatment") || t.contains("berapa");
+        return Keywords.any(t, "price", "harga", "promo", "hydrafacial", "laser", "rawatan",
+                "treatment", "berapa", "cost", "package", "pakej");
     }
 
     private boolean looksBooking(String q) {
         if (q == null) return false;
         String t = q.toLowerCase();
-        return t.contains("book") || t.contains("tempah") || t.contains("appointment")
-                || t.contains("slot") || t.contains("available") || t.contains("bila boleh");
+        return Keywords.any(t, "book", "tempah", "appointment", "slot", "available", "bila boleh");
     }
 
     private String guessTreatment(String q) {
@@ -107,6 +123,7 @@ public class LeadConversionService {
         if (t.contains("hydra")) return "Hydrafacial";
         if (t.contains("pico")) return "Pico laser";
         if (t.contains("botox")) return "Botox";
+        if (t.contains("rejuran")) return "Rejuran";
         return "General";
     }
 }
