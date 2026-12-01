@@ -5,7 +5,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Customer-answer chat. Embeddings stay on OpenAI.
- * Claude or Gemini on the chat role wins, then the brain role.
+ * Claude, Gemini, or DeepSeek on the chat role wins, then the brain role.
  * openai or empty uses OpenAI. Failures do not fall back.
  */
 @Service
@@ -15,15 +15,18 @@ public class LlmChatService {
     private final OpenAiClientService openAiClientService;
     private final AnthropicClientService anthropicClientService;
     private final GeminiClientService geminiClientService;
+    private final DeepSeekClientService deepSeekClientService;
 
     public LlmChatService(EngineStackService engineStackService,
                           OpenAiClientService openAiClientService,
                           AnthropicClientService anthropicClientService,
-                          GeminiClientService geminiClientService) {
+                          GeminiClientService geminiClientService,
+                          DeepSeekClientService deepSeekClientService) {
         this.engineStackService = engineStackService;
         this.openAiClientService = openAiClientService;
         this.anthropicClientService = anthropicClientService;
         this.geminiClientService = geminiClientService;
+        this.deepSeekClientService = deepSeekClientService;
     }
 
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt) {
@@ -33,6 +36,9 @@ public class LlmChatService {
         }
         if ("gemini".equals(engine)) {
             return geminiClientService.chat(systemPrompt, userPrompt);
+        }
+        if ("deepseek".equals(engine)) {
+            return deepSeekClientService.chat(systemPrompt, userPrompt);
         }
         if ("openai".equals(engine)) {
             return openAiClientService.chat(systemPrompt, userPrompt);

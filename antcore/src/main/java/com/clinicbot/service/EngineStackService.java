@@ -2,6 +2,7 @@ package com.clinicbot.service;
 
 import com.clinicbot.config.AnthropicProperties;
 import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.DeepSeekProperties;
 import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.domain.Tenant;
@@ -37,6 +38,7 @@ public class EngineStackService {
     private final AppProperties appProperties;
     private final AnthropicProperties anthropicProperties;
     private final GeminiProperties geminiProperties;
+    private final DeepSeekProperties deepSeekProperties;
 
     public EngineStackService(TenantRepository tenantRepository,
                               TenantService tenantService,
@@ -45,7 +47,8 @@ public class EngineStackService {
                               ObjectMapper objectMapper,
                               AppProperties appProperties,
                               AnthropicProperties anthropicProperties,
-                              GeminiProperties geminiProperties) {
+                              GeminiProperties geminiProperties,
+                              DeepSeekProperties deepSeekProperties) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.openAiClientService = openAiClientService;
@@ -54,20 +57,21 @@ public class EngineStackService {
         this.appProperties = appProperties;
         this.anthropicProperties = anthropicProperties;
         this.geminiProperties = geminiProperties;
+        this.deepSeekProperties = deepSeekProperties;
     }
 
     /**
-     * Customer answers follow Chat when it is Claude or Gemini, otherwise Brain.
+     * Customer answers follow Chat when it is Claude, Gemini, or DeepSeek, otherwise Brain.
      * openai or blank on both roles stays on the OpenAI chat client.
      */
     public String completionEngine(Tenant tenant) {
         ObjectNode saved = tenant == null ? objectMapper.createObjectNode() : readStack(tenant);
         String chat = saved.path("chat").asText("").trim();
         String brain = saved.path("brain").asText("").trim();
-        if (isClaudeOrGemini(chat)) {
+        if (isProviderEngine(chat)) {
             return chat;
         }
-        if (isClaudeOrGemini(brain)) {
+        if (isProviderEngine(brain)) {
             return brain;
         }
         if (chat.isEmpty() || "openai".equals(chat)) {
@@ -143,6 +147,7 @@ public class EngineStackService {
         boolean mockOn = appProperties.getMockAi().isEnabled();
         boolean claudeOn = !mockOn && hasText(anthropicProperties.getApiKey());
         boolean geminiOn = !mockOn && hasText(geminiProperties.getApiKey());
+        boolean deepseekOn = !mockOn && hasText(deepSeekProperties.getApiKey());
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
         engines.add(engine("openai", "ChatGPT / GPT-4o", "OpenAI", "llm", platformOn,
                 platformOn ? "Live model " + model : "Key is not stored yet."));
@@ -152,7 +157,9 @@ public class EngineStackService {
         engines.add(engine("gemini", "Gemini", "Google", "llm", geminiOn, geminiOn
                 ? "Live model " + geminiProperties.getModel()
                 : disconnectNote(mockOn)));
-        engines.add(engine("deepseek", "DeepSeek", "DeepSeek", "llm", false, "Key is not stored yet."));
+        engines.add(engine("deepseek", "DeepSeek", "DeepSeek", "llm", deepseekOn, deepseekOn
+                ? "Live model " + deepSeekProperties.getModel()
+                : disconnectNote(mockOn)));
         engines.add(engine("qwen", "Qwen", "Alibaba", "llm", false, "Key is not stored yet."));
         engines.add(engine("llama", "Llama", "Meta", "llm", false, "Key is not stored yet."));
         engines.add(engine("veo", "Google Veo", "Google", "video", false, "Key is not stored yet."));
@@ -176,6 +183,8 @@ public class EngineStackService {
             model = anthropicProperties.getModel();
         } else if ("gemini".equals(engineId)) {
             model = geminiProperties.getModel();
+        } else if ("deepseek".equals(engineId)) {
+            model = deepSeekProperties.getModel();
         }
         if (model == null) {
             return "";
@@ -198,8 +207,8 @@ public class EngineStackService {
         return value != null && !value.trim().isEmpty();
     }
 
-    private static boolean isClaudeOrGemini(String engineId) {
-        return "claude".equals(engineId) || "gemini".equals(engineId);
+    private static boolean isProviderEngine(String engineId) {
+        return "claude".equals(engineId) || "gemini".equals(engineId) || "deepseek".equals(engineId);
     }
 
     private static Map<String, Object> engine(String id, String name, String vendor, String group,

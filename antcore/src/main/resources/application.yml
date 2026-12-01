@@ -44,6 +44,11 @@ gemini:
   model: ${GEMINI_MODEL:gemini-3.8-flash}
   max-tokens: ${GEMINI_MAX_TOKENS:1024}
 
+deepseek:
+  api-key: ${DEEPSEEK_API_KEY:}
+  model: ${DEEPSEEK_MODEL:deepseek-chat}
+  max-tokens: ${DEEPSEEK_MAX_TOKENS:1024}
+
 azure:
   openai:
     endpoint: ${AZURE_OPENAI_ENDPOINT:}
