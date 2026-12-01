@@ -33,6 +33,17 @@ openai:
   chat-model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
   embed-model: ${OPENAI_EMBED_MODEL:text-embedding-3-small}
 
+# Chat only. Embeddings stay on OpenAI. Keys come from the environment, never from this file.
+anthropic:
+  api-key: ${ANTHROPIC_API_KEY:}
+  model: ${ANTHROPIC_MODEL:claude-3-5-haiku-20241022}
+  max-tokens: ${ANTHROPIC_MAX_TOKENS:1024}
+
+gemini:
+  api-key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-3.8-flash}
+  max-tokens: ${GEMINI_MAX_TOKENS:1024}
+
 azure:
   openai:
     endpoint: ${AZURE_OPENAI_ENDPOINT:}

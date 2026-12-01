@@ -1,0 +1,104 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AnthropicProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestTemplate;
+
+/**
+ * Anthropic Messages API. No fallback to OpenAI.
+ */
+@Service
+public class AnthropicClientService {
+
+    private static final Logger log = LoggerFactory.getLogger(AnthropicClientService.class);
+    private static final String MESSAGES_URL = "https://api.anthropic.com/v1/messages";
+
+    private final RestTemplate restTemplate;
+    private final AnthropicProperties properties;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public AnthropicClientService(RestTemplate restTemplate, AnthropicProperties properties) {
+        this.restTemplate = restTemplate;
+        this.properties = properties;
+    }
+
+    public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt) {
+        if (!hasText(properties.getApiKey())) {
+            return failed("Claude chat failed: ANTHROPIC_API_KEY is missing.");
+        }
+        String model = properties.getModel() == null ? "" : properties.getModel().trim();
+        if (model.isEmpty()) {
+            return failed("Claude chat failed: model is not set.");
+        }
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", model);
+            int maxTokens = properties.getMaxTokens() > 0 ? properties.getMaxTokens() : 1024;
+            body.put("max_tokens", maxTokens);
+            if (hasText(systemPrompt)) {
+                body.put("system", systemPrompt);
+            }
+            ArrayNode messages = body.putArray("messages");
+            ObjectNode user = messages.addObject();
+            user.put("role", "user");
+            user.put("content", userPrompt == null ? "" : userPrompt);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("x-api-key", properties.getApiKey().trim());
+            headers.set("anthropic-version", "2023-06-01");
+
+            ResponseEntity<String> response = restTemplate.exchange(
+                    MESSAGES_URL, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            String text = readText(root.path("content"));
+            if (!hasText(text)) {
+                return failed("Claude chat failed: the response had no text.");
+            }
+            int tokens = root.path("usage").path("input_tokens").asInt(0)
+                    + root.path("usage").path("output_tokens").asInt(0);
+            return new OpenAiClientService.LlmResult(text, tokens);
+        } catch (HttpStatusCodeException ex) {
+            log.error("Claude chat failed, HTTP {}", ex.getRawStatusCode());
+            return failed("Claude chat failed: HTTP " + ex.getRawStatusCode() + ".");
+        } catch (Exception ex) {
+            log.error("Claude chat failed: {}", ex.getClass().getSimpleName());
+            return failed("Claude chat failed: the provider did not respond.");
+        }
+    }
+
+    private static String readText(JsonNode content) {
+        if (content.isTextual()) {
+            return content.asText("");
+        }
+        StringBuilder text = new StringBuilder();
+        if (content.isArray()) {
+            for (JsonNode block : content) {
+                if ("text".equals(block.path("type").asText("text"))) {
+                    text.append(block.path("text").asText(""));
+                }
+            }
+        }
+        return text.toString();
+    }
+
+    private static OpenAiClientService.LlmResult failed(String message) {
+        return new OpenAiClientService.LlmResult(message, 0, true);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+}

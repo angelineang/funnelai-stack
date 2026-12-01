@@ -31,6 +31,7 @@ public class RagService {
     private static final int HNSW_LIMIT = 20;
 
     private final OpenAiClientService openAiClientService;
+    private final LlmChatService llmChatService;
     private final EmotionService emotionService;
     private final LocaleService localeService;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
@@ -41,6 +42,7 @@ public class RagService {
     private final PgVectorSql pgVectorSql;
 
     public RagService(OpenAiClientService openAiClientService,
+                      LlmChatService llmChatService,
                       EmotionService emotionService,
                       LocaleService localeService,
                       KnowledgeChunkRepository knowledgeChunkRepository,
@@ -50,6 +52,7 @@ public class RagService {
                       AppProperties appProperties,
                       PgVectorSql pgVectorSql) {
         this.openAiClientService = openAiClientService;
+        this.llmChatService = llmChatService;
         this.emotionService = emotionService;
         this.localeService = localeService;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
@@ -89,12 +92,12 @@ public class RagService {
             system = system + "\n" + extraInstructions;
         }
         String userPrompt = buildUserPrompt(chunks, question);
-        OpenAiClientService.LlmResult llm = openAiClientService.chat(system, userPrompt);
+        OpenAiClientService.LlmResult llm = llmChatService.chat(tenant, system, userPrompt);
 
-        boolean lowConfidence = chunks.isEmpty();
-        if (lowConfidence) {
+        boolean lowConfidence = chunks.isEmpty() || llm.isError();
+        if (chunks.isEmpty()) {
             saveUnanswered(tenant.getId(), question);
-        } else if (allowCache) {
+        } else if (allowCache && !llm.isError()) {
             saveQaCache(tenant.getId(), question, llm.getContent(), vector);
         }
 

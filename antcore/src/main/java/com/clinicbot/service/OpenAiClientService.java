@@ -169,13 +169,20 @@ public class OpenAiClientService {
     public static class LlmResult {
         private final String content;
         private final int tokens;
+        private final boolean error;
 
         public LlmResult(String content, int tokens) {
+            this(content, tokens, false);
+        }
+
+        public LlmResult(String content, int tokens, boolean error) {
             this.content = content;
             this.tokens = tokens;
+            this.error = error;
         }
 
         public String getContent() { return content; }
         public int getTokens() { return tokens; }
+        public boolean isError() { return error; }
     }
 }

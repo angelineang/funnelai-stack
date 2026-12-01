@@ -1,5 +1,8 @@
 package com.clinicbot.service;
 
+import com.clinicbot.config.AnthropicProperties;
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
@@ -31,17 +34,46 @@ public class EngineStackService {
     private final OpenAiClientService openAiClientService;
     private final OpenAiProperties openAiProperties;
     private final ObjectMapper objectMapper;
+    private final AppProperties appProperties;
+    private final AnthropicProperties anthropicProperties;
+    private final GeminiProperties geminiProperties;
 
     public EngineStackService(TenantRepository tenantRepository,
                               TenantService tenantService,
                               OpenAiClientService openAiClientService,
                               OpenAiProperties openAiProperties,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper,
+                              AppProperties appProperties,
+                              AnthropicProperties anthropicProperties,
+                              GeminiProperties geminiProperties) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.openAiClientService = openAiClientService;
         this.openAiProperties = openAiProperties;
         this.objectMapper = objectMapper;
+        this.appProperties = appProperties;
+        this.anthropicProperties = anthropicProperties;
+        this.geminiProperties = geminiProperties;
+    }
+
+    /**
+     * Customer answers follow Chat when it is Claude or Gemini, otherwise Brain.
+     * openai or blank on both roles stays on the OpenAI chat client.
+     */
+    public String completionEngine(Tenant tenant) {
+        ObjectNode saved = tenant == null ? objectMapper.createObjectNode() : readStack(tenant);
+        String chat = saved.path("chat").asText("").trim();
+        String brain = saved.path("brain").asText("").trim();
+        if (isClaudeOrGemini(chat)) {
+            return chat;
+        }
+        if (isClaudeOrGemini(brain)) {
+            return brain;
+        }
+        if (chat.isEmpty() || "openai".equals(chat)) {
+            return "openai";
+        }
+        return chat;
     }
 
     @Transactional
@@ -99,8 +131,8 @@ public class EngineStackService {
         }
         saved.put(roleId, engineId);
         tenant.setEngineStack(saved.toString());
-        if ("brain".equals(roleId)) {
-            tenant.setLlmModel(openAiProperties.getChatModel());
+        if ("brain".equals(roleId) || "chat".equals(roleId)) {
+            tenant.setLlmModel(storedModel(engineId));
         }
         tenantRepository.save(tenant);
         return stack(tenantCode);
@@ -108,11 +140,18 @@ public class EngineStackService {
 
     private List<Map<String, Object>> catalog(boolean platformOn) {
         String model = openAiProperties.getChatModel();
+        boolean mockOn = appProperties.getMockAi().isEnabled();
+        boolean claudeOn = !mockOn && hasText(anthropicProperties.getApiKey());
+        boolean geminiOn = !mockOn && hasText(geminiProperties.getApiKey());
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
         engines.add(engine("openai", "ChatGPT / GPT-4o", "OpenAI", "llm", platformOn,
                 platformOn ? "Live model " + model : "Key is not stored yet."));
-        engines.add(engine("claude", "Claude", "Anthropic", "llm", false, "Key is not stored yet."));
-        engines.add(engine("gemini", "Gemini", "Google", "llm", false, "Key is not stored yet."));
+        engines.add(engine("claude", "Claude", "Anthropic", "llm", claudeOn, claudeOn
+                ? "Live model " + anthropicProperties.getModel()
+                : disconnectNote(mockOn)));
+        engines.add(engine("gemini", "Gemini", "Google", "llm", geminiOn, geminiOn
+                ? "Live model " + geminiProperties.getModel()
+                : disconnectNote(mockOn)));
         engines.add(engine("deepseek", "DeepSeek", "DeepSeek", "llm", false, "Key is not stored yet."));
         engines.add(engine("qwen", "Qwen", "Alibaba", "llm", false, "Key is not stored yet."));
         engines.add(engine("llama", "Llama", "Meta", "llm", false, "Key is not stored yet."));
@@ -129,6 +168,38 @@ public class EngineStackService {
     private boolean openAiLive() {
         String provider = openAiClientService.provider();
         return "OPENAI".equals(provider) || "AZURE".equals(provider);
+    }
+
+    private String storedModel(String engineId) {
+        String model = openAiProperties.getChatModel();
+        if ("claude".equals(engineId)) {
+            model = anthropicProperties.getModel();
+        } else if ("gemini".equals(engineId)) {
+            model = geminiProperties.getModel();
+        }
+        if (model == null) {
+            return "";
+        }
+        String trimmed = model.trim();
+        if (trimmed.length() > 64) {
+            return trimmed.substring(0, 64);
+        }
+        return trimmed;
+    }
+
+    private static String disconnectNote(boolean mockOn) {
+        if (mockOn) {
+            return "Mock AI is on, so this engine stays disconnected.";
+        }
+        return "The server key is missing.";
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static boolean isClaudeOrGemini(String engineId) {
+        return "claude".equals(engineId) || "gemini".equals(engineId);
     }
 
     private static Map<String, Object> engine(String id, String name, String vendor, String group,

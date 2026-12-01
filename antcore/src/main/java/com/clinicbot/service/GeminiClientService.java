@@ -1,0 +1,108 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.GeminiProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestTemplate;
+
+/**
+ * Google Gemini generateContent. No fallback to OpenAI.
+ * Default model gemini-3.8-flash (gemini-2.0-flash shut down 2026-06-01).
+ */
+@Service
+public class GeminiClientService {
+
+    private static final Logger log = LoggerFactory.getLogger(GeminiClientService.class);
+    private static final String GENERATE_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/";
+
+    private final RestTemplate restTemplate;
+    private final GeminiProperties properties;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public GeminiClientService(RestTemplate restTemplate, GeminiProperties properties) {
+        this.restTemplate = restTemplate;
+        this.properties = properties;
+    }
+
+    public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt) {
+        if (!hasText(properties.getApiKey())) {
+            return failed("Gemini chat failed: GEMINI_API_KEY is missing.");
+        }
+        String model = properties.getModel() == null ? "" : properties.getModel().trim();
+        if (model.isEmpty()) {
+            return failed("Gemini chat failed: model is not set.");
+        }
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            if (hasText(systemPrompt)) {
+                ObjectNode system = body.putObject("systemInstruction");
+                ArrayNode systemParts = system.putArray("parts");
+                systemParts.addObject().put("text", systemPrompt);
+            }
+            ArrayNode contents = body.putArray("contents");
+            ObjectNode turn = contents.addObject();
+            turn.put("role", "user");
+            turn.putArray("parts").addObject().put("text", userPrompt == null ? "" : userPrompt);
+            int maxTokens = properties.getMaxTokens() > 0 ? properties.getMaxTokens() : 1024;
+            body.putObject("generationConfig").put("maxOutputTokens", maxTokens);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("x-goog-api-key", properties.getApiKey().trim());
+
+            String url = GENERATE_URL + model + ":generateContent";
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            if (root.hasNonNull("error")) {
+                log.error("Gemini chat failed: response error object");
+                return failed("Gemini chat failed: the provider rejected the request.");
+            }
+            String text = readText(root.path("candidates").path(0).path("content").path("parts"));
+            if (!hasText(text)) {
+                return failed("Gemini chat failed: the response had no text.");
+            }
+            int tokens = root.path("usageMetadata").path("totalTokenCount").asInt(0);
+            return new OpenAiClientService.LlmResult(text, tokens);
+        } catch (HttpStatusCodeException ex) {
+            log.error("Gemini chat failed, HTTP {}", ex.getRawStatusCode());
+            return failed("Gemini chat failed: HTTP " + ex.getRawStatusCode() + ".");
+        } catch (Exception ex) {
+            log.error("Gemini chat failed: {}", ex.getClass().getSimpleName());
+            return failed("Gemini chat failed: the provider did not respond.");
+        }
+    }
+
+    private static String readText(JsonNode parts) {
+        StringBuilder text = new StringBuilder();
+        if (parts.isArray()) {
+            for (JsonNode part : parts) {
+                if (part.path("thought").asBoolean(false)) {
+                    continue;
+                }
+                text.append(part.path("text").asText(""));
+            }
+        }
+        return text.toString();
+    }
+
+    private static OpenAiClientService.LlmResult failed(String message) {
+        return new OpenAiClientService.LlmResult(message, 0, true);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+}
