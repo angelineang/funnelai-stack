@@ -80,6 +80,7 @@ public class DemoDataLoader implements CommandLineRunner {
             portalAuthService.ensureNuvoLogo(existing);
             marketplaceService.ensureSample(existing);
             fillSampleLead();
+            ensurePeople();
             return;
         }
         Tenant t = tenantService.createClinic(
@@ -106,6 +107,35 @@ public class DemoDataLoader implements CommandLineRunner {
         marketplaceService.ensureSample(t);
         log.info("Seeded demo-clinic tenant id={}", t.getId());
         fillSampleLead();
+        ensurePeople();
+    }
+
+    /** Nuvo Clinic sign-in, and the AntCore admin sign-ins. */
+    private void ensurePeople() {
+        Tenant nuvo = tenantRepository.findByCode("demo-clinic").orElse(null);
+        if (nuvo != null) {
+            if (nuvo.getName() == null || "Demo Aesthetic Clinic".equals(nuvo.getName())) {
+                nuvo.setName("Nuvo Clinic");
+                tenantRepository.save(nuvo);
+            }
+            portalAuthService.ensureNuvoLogo(nuvo);
+            portalAuthService.ensureAccount(nuvo, "rannielim", "Rannie Lim", "password@123");
+        }
+        Tenant antcore = tenantRepository.findByCode("antcore").orElse(null);
+        if (antcore == null) {
+            antcore = tenantService.createClinic(
+                    "antcore",
+                    "AntCore AI",
+                    "antcore-platform",
+                    "en",
+                    "darryllim",
+                    "You are the AntCore AI platform assistant. Be short and clear."
+            );
+        }
+        portalAuthService.ensureAntcoreLogo(antcore);
+        portalAuthService.ensureAccount(antcore, "darryllim", "Darryl Lim", "password@123");
+        portalAuthService.ensureAccount(antcore, "angelineang", "Angeline Ang", "password@123");
+        portalAuthService.ensureAdmin("darryllim");
     }
 
     /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */

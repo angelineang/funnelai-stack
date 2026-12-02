@@ -43,6 +43,33 @@ public class PortalAuthService {
         this.appProperties = appProperties;
     }
 
+    /** Creates or updates a sign-in. Owner access is granted when the user has no role yet. */
+    @Transactional
+    public void ensureAccount(Tenant tenant, String login, String displayName, String password) {
+        if (tenant == null || login == null || login.trim().isEmpty()) {
+            return;
+        }
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
+        if (user == null) {
+            user = new PortalUser();
+            user.setEmail(login.trim());
+        }
+        user.setTenant(tenant);
+        user.setDisplayName(displayName);
+        user.setPasswordHash(encoder.encode(password));
+        portalUserRepository.save(user);
+        portalAccessService.ensure(tenant);
+    }
+
+    @Transactional
+    public void ensureAdmin(String login) {
+        if (login == null) {
+            return;
+        }
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
+        portalAccessService.grantAdmin(user);
+    }
+
     @Transactional
     public void ensureSampleOwner(Tenant tenant) {
         if (portalUserRepository.findByEmailIgnoreCase(SAMPLE_EMAIL).isPresent()) {
@@ -86,6 +113,18 @@ public class PortalAuthService {
     public int idleMinutes() {
         int minutes = appProperties.getSession().getIdleMinutes();
         return minutes < 0 ? 0 : minutes;
+    }
+
+    @Transactional
+    public PortalUser requireAdmin(String authorization) {
+        if (!keepAlive(authorization)) {
+            throw new PortalForbiddenException("Sign in again.");
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null || !portalAccessService.isAdmin(user)) {
+            throw new PortalForbiddenException("Only an admin can open user configuration.");
+        }
+        return user;
     }
 
     /** Clears the sign-in. A missing token is already signed out. */
@@ -133,6 +172,35 @@ public class PortalAuthService {
             portalUserRepository.save(user);
         }
         return true;
+    }
+
+    /** Puts the AntCore wordmark on the platform company once. An uploaded logo is left as it is. */
+    @Transactional
+    public void ensureAntcoreLogo(Tenant tenant) {
+        if (tenant == null || (tenant.getLogoBase64() != null && !tenant.getLogoBase64().isEmpty())) {
+            return;
+        }
+        InputStream in = PortalAuthService.class.getResourceAsStream("/antcore-logo.png");
+        if (in == null) {
+            return;
+        }
+        try {
+            byte[] bytes = readAll(in);
+            if (bytes.length == 0 || bytes.length > 2 * 1024 * 1024 || imageMime(bytes) == null) {
+                return;
+            }
+            tenant.setLogoMime("image/png");
+            tenant.setLogoBase64(Base64.getEncoder().encodeToString(bytes));
+            tenantRepository.save(tenant);
+        } catch (IOException ignored) {
+            return;
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                return;
+            }
+        }
     }
 
     /** Puts the Nuvo mark on demo-clinic once. A logo the company uploaded is left as it is. */

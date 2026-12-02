@@ -12,14 +12,15 @@ type Page =
   | "promoSchedule"
   | "market"
   | "analytics"
-  | "billing";
+  | "billing"
+  | "users";
 
 type Lang = "en" | "ms" | "zh";
 
 const copy: Record<Lang, Record<string, string>> = {
   en: {
     login: "Sign in",
-    email: "Company email",
+    email: "Username",
     password: "Password",
     enter: "Sign in",
     hint: "Use the email and password stored for your company. Alibaba Cloud hosts the server. Google sign-in is not used.",
@@ -36,6 +37,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "Human Marketplace",
     analytics: "Analytics & Reports",
     billing: "Settings & Billing",
+    users: "Users",
     later: "Later",
     leads: "Prospects",
     actions: "AI actions",
@@ -252,11 +254,24 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsDownload: "Download",
     analyticsSeo: "Google SEO Performance",
     analyticsSeoOff: "Google Search Console is not connected.",
-    analyticsSeoKeywords: "Keywords tracked"
+    analyticsSeoKeywords: "Keywords tracked",
+    usersTitle: "User configuration",
+    usersCompany: "Company",
+    usersRole: "Role",
+    usersPermission: "Permission",
+    usersCreate: "Create user",
+    usersCode: "Code",
+    usersName: "Name",
+    usersLogin: "Login",
+    usersPassword: "Password",
+    usersSave: "Save",
+    usersSaved: "Saved.",
+    usersLocked: "Owner and admin keep every page.",
+    usersEmpty: "Nothing here yet."
   },
   ms: {
     login: "Log masuk",
-    email: "E-mel syarikat",
+    email: "Nama pengguna",
     password: "Kata laluan",
     enter: "Log masuk",
     hint: "Guna e-mel dan kata laluan syarikat anda. Alibaba Cloud hanya hos pelayan. Log masuk Google tidak digunakan.",
@@ -273,6 +288,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "Pasaran manusia",
     analytics: "Analitik & laporan",
     billing: "Tetapan & bil",
+    users: "Pengguna",
     later: "Kemudian",
     leads: "Prospek",
     actions: "Tindakan AI",
@@ -476,11 +492,24 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsDownload: "Muat turun",
     analyticsSeo: "Prestasi SEO Google",
     analyticsSeoOff: "Google Search Console tidak disambung.",
-    analyticsSeoKeywords: "Kata kunci dijejak"
+    analyticsSeoKeywords: "Kata kunci dijejak",
+    usersTitle: "Konfigurasi pengguna",
+    usersCompany: "Syarikat",
+    usersRole: "Peranan",
+    usersPermission: "Kebenaran",
+    usersCreate: "Cipta pengguna",
+    usersCode: "Kod",
+    usersName: "Nama",
+    usersLogin: "Log masuk",
+    usersPassword: "Kata laluan",
+    usersSave: "Simpan",
+    usersSaved: "Disimpan.",
+    usersLocked: "Pemilik dan admin kekal dengan setiap halaman.",
+    usersEmpty: "Tiada apa-apa lagi."
   },
   zh: {
     login: "登录",
-    email: "公司邮箱",
+    email: "用户名",
     password: "密码",
     enter: "登录",
     hint: "请使用为贵公司保存的邮箱和密码。服务器由阿里云托管。不使用 Google 登录。",
@@ -497,6 +526,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "人才市场",
     analytics: "分析与报表",
     billing: "设置与账单",
+    users: "用户",
     later: "稍后",
     leads: "潜在客户",
     actions: "AI 操作",
@@ -713,7 +743,20 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsDownload: "下载",
     analyticsSeo: "Google SEO 表现",
     analyticsSeoOff: "尚未连接 Google Search Console。",
-    analyticsSeoKeywords: "已跟踪的关键词"
+    analyticsSeoKeywords: "已跟踪的关键词",
+    usersTitle: "用户配置",
+    usersCompany: "公司",
+    usersRole: "角色",
+    usersPermission: "权限",
+    usersCreate: "创建用户",
+    usersCode: "代码",
+    usersName: "姓名",
+    usersLogin: "登录名",
+    usersPassword: "密码",
+    usersSave: "保存",
+    usersSaved: "已保存。",
+    usersLocked: "拥有者和管理员保留全部页面。",
+    usersEmpty: "这里还没有内容。"
   }
 };
 
@@ -729,7 +772,8 @@ const nav: { id: Page; key: string; r1: boolean }[] = [
   { id: "promoSchedule", key: "promoSchedule", r1: true },
   { id: "market", key: "market", r1: true },
   { id: "analytics", key: "analytics", r1: true },
-  { id: "billing", key: "billing", r1: true }
+  { id: "billing", key: "billing", r1: true },
+  { id: "users", key: "users", r1: true }
 ];
 
 function NavGlyph({ id }: { id: Page }) {
@@ -829,6 +873,14 @@ function NavGlyph({ id }: { id: Page }) {
         <svg {...common}>
           <rect x="3" y="6" width="18" height="12" rx="2" />
           <path d="M3 10h18" />
+        </svg>
+      );
+    case "users":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="3" />
+          <path d="M3.5 19c.8-3 2.8-4.5 5.5-4.5S14.2 16 15 19" />
+          <path d="M17 8h4M19 6v4" />
         </svg>
       );
   }
@@ -1077,17 +1129,22 @@ export default function App() {
           <>
             <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {mark ? (
-                  <img src={mark} alt="" className="h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
+                {company === "antcore" && mark ? (
+                  <img src={mark} alt={companyName} className="h-12 max-w-[12rem] object-contain object-left" />
                 ) : (
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
-                    {(companyName || "F").trim().charAt(0).toUpperCase() || "F"}
-                  </span>
+                  <>
+                    {mark ? (
+                      <img src={mark} alt="" className="h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
+                    ) : (
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
+                        {(companyName || "F").trim().charAt(0).toUpperCase() || "F"}
+                      </span>
+                    )}
+                    <div className="min-w-0 leading-tight">
+                      <div className="break-words text-base font-semibold text-teal-300">{companyName || "FunnelAI"}</div>
+                    </div>
+                  </>
                 )}
-                <div className="min-w-0 leading-tight">
-                  <div className="text-base font-semibold text-teal-300">FunnelAI</div>
-                  <div className="text-[10px] font-medium uppercase tracking-wide text-slate-400">PRO PLATFORM</div>
-                </div>
               </div>
               <button
                 type="button"
@@ -1172,6 +1229,7 @@ export default function App() {
         {page === "market" && <Marketplace company={company} t={t} />}
         {page === "analytics" && <Analytics company={company} t={t} />}
         {page === "billing" && <Billing company={company} t={t} />}
+        {page === "users" && <UserConfig t={t} />}
       </main>
     </div>
   );
@@ -1216,7 +1274,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       <p className="mt-2 text-sm text-slate-400">{t.hint}</p>
       {idle && <p className="mt-2 text-sm text-amber-200">{t.idleSignedOut}</p>}
       <label className="mt-4 block text-sm">{t.email}</label>
-      <input className="mt-1 w-full rounded bg-slate-900 p-2" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <input className="mt-1 w-full rounded bg-slate-900 p-2" type="text" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
       <label className="mt-3 block text-sm">{t.password}</label>
       <input className="mt-1 w-full rounded bg-slate-900 p-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
@@ -1228,6 +1286,146 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       </div>
       <p className="mt-4 text-xs text-slate-500">{t.sample}</p>
     </form>
+  );
+}
+
+function UserConfig({ t }: { t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [companyCode, setCompanyCode] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [roleCompany, setRoleCompany] = useState("");
+  const [roleCode, setRoleCode] = useState("");
+  const [roleName, setRoleName] = useState("");
+  const [selectedRole, setSelectedRole] = useState<number | "">("");
+  const [checks, setChecks] = useState<string[]>([]);
+  const [login, setLogin] = useState("");
+  const [person, setPerson] = useState("");
+  const [password, setPassword] = useState("");
+  const [userCompany, setUserCompany] = useState("");
+  const [userRole, setUserRole] = useState("");
+
+  async function load() {
+    setData(await api("/api/admin/directory"));
+  }
+  useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
+
+  const companies = data?.companies || [];
+  const roles = data?.roles || [];
+  const permissions = data?.permissions || [];
+  const users = data?.users || [];
+  const role = roles.find((row: any) => row.id === selectedRole);
+  const companyRoles = roles.filter((row: any) => row.company === userCompany);
+
+  async function save(path: string, body: unknown, clear: () => void) {
+    setError("");
+    setNote("");
+    try {
+      await api(path, {
+        method: path.indexOf("/permissions") >= 0 ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      clear();
+      setNote(t.usersSaved);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    }
+  }
+
+  return (
+    <section className="space-y-8">
+      <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      {note && <p className="text-sm text-teal-300">{note}</p>}
+
+      <div>
+        <h2 className="text-lg">{t.usersCompany}</h2>
+        <ul className="mt-2 space-y-1 text-sm text-slate-300">
+          {companies.map((row: any) => <li key={row.code}>{row.name} · {row.code}</li>)}
+          {companies.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
+        </ul>
+        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
+          <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
+          <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
+          <button className="w-fit rounded bg-teal-600 px-4 py-2" type="submit">{t.usersSave}</button>
+        </form>
+      </div>
+
+      <div>
+        <h2 className="text-lg">{t.usersRole}</h2>
+        <ul className="mt-2 space-y-1 text-sm text-slate-300">
+          {roles.map((row: any) => <li key={row.id}>{row.companyName} · {row.name} ({row.code})</li>)}
+          {roles.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
+        </ul>
+        <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); save("/api/admin/roles", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCode(""); setRoleName(""); }); }}>
+          <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
+            <option value="">{t.usersCompany}</option>
+            {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+          </select>
+          <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
+          <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
+          <button className="w-fit rounded bg-teal-600 px-4 py-2" type="submit">{t.usersSave}</button>
+        </form>
+      </div>
+
+      <div>
+        <h2 className="text-lg">{t.usersPermission}</h2>
+        <select className="mt-2 rounded bg-slate-900 p-2" value={selectedRole} onChange={(e) => {
+          const id = Number(e.target.value);
+          setSelectedRole(e.target.value === "" ? "" : id);
+          const next = roles.find((row: any) => row.id === id);
+          setChecks(next && Array.isArray(next.permissions) ? next.permissions.slice() : []);
+        }}>
+          <option value="">{t.usersRole}</option>
+          {roles.map((row: any) => <option key={row.id} value={row.id}>{row.companyName} · {row.name}</option>)}
+        </select>
+        {role && (
+          <div className="mt-3 space-y-2">
+            {role.locked && <p className="text-sm text-slate-400">{t.usersLocked}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {permissions.map((item: any) => (
+                <label key={item.code} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={role.locked || checks.indexOf(item.code) >= 0}
+                    disabled={role.locked}
+                    onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
+                  />
+                  {t[item.code] || item.code}
+                </label>
+              ))}
+            </div>
+            {!role.locked && (
+              <button type="button" className="rounded bg-teal-600 px-4 py-2" onClick={() => save("/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => undefined)}>{t.usersSave}</button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <h2 className="text-lg">{t.usersCreate}</h2>
+        <ul className="mt-2 space-y-1 text-sm text-slate-300">
+          {users.map((row: any) => <li key={row.login}>{row.name} · {row.login} · {row.companyName} · {(row.roles || []).join(", ")}</li>)}
+        </ul>
+        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); }); }}>
+          <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
+          <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
+          <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
+            <option value="">{t.usersCompany}</option>
+            {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+          </select>
+          <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
+            <option value="">{t.usersRole}</option>
+            {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
+          </select>
+          <button className="w-fit rounded bg-teal-600 px-4 py-2" type="submit">{t.usersSave}</button>
+        </form>
+      </div>
+    </section>
   );
 }
 

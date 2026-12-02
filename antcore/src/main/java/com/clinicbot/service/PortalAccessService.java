@@ -113,7 +113,34 @@ public class PortalAccessService {
                 ordered.add(code);
             }
         }
+        if (isAdmin(user)) {
+            ordered.add("users");
+        }
         return ordered;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isAdmin(PortalUser user) {
+        if (user == null) {
+            return false;
+        }
+        for (String code : roleCodes(user)) {
+            if ("admin".equals(code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** System admin. This role can open user configuration. Owner and staff cannot. */
+    @Transactional
+    public void grantAdmin(PortalUser user) {
+        if (user == null || user.getTenant() == null) {
+            return;
+        }
+        ensure(user.getTenant());
+        PortalRole admin = ensureRole(user.getTenant(), "admin", "Admin", true);
+        grantRole(user.getId(), admin.getId());
     }
 
     @Transactional(readOnly = true)
