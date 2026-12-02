@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Fragment, useEffect, useState } from "react";
 
 type Page =
   | "dashboard"
@@ -220,6 +220,9 @@ const copy: Record<Lang, Record<string, string>> = {
     conversionBasis: "Converted / leads",
     aiToday: "AI actions today",
     funnelPerformance: "Full funnel performance",
+    funnelEmpty: "No one is in this step yet.",
+    funnelWhen: "When",
+    funnelNote: "Note",
     funnelAware: "Saw our offer",
     funnelEngage: "Started WhatsApp chat",
     funnelInterest: "Asked about a treatment",
@@ -438,6 +441,9 @@ const copy: Record<Lang, Record<string, string>> = {
     conversionBasis: "Yang bertukar / prospek",
     aiToday: "Tindakan AI hari ini",
     funnelPerformance: "Prestasi corong penuh",
+    funnelEmpty: "Tiada sesiapa dalam langkah ini.",
+    funnelWhen: "Masa",
+    funnelNote: "Nota",
     funnelAware: "Tengok tawaran kami",
     funnelEngage: "Mula chat WhatsApp",
     funnelInterest: "Tanya tentang rawatan",
@@ -669,6 +675,9 @@ const copy: Record<Lang, Record<string, string>> = {
     conversionBasis: "已转化 / 潜在客户",
     aiToday: "今日 AI 操作",
     funnelPerformance: "完整漏斗表现",
+    funnelEmpty: "这一步还没有人。",
+    funnelWhen: "时间",
+    funnelNote: "备注",
     funnelAware: "看到了我们的优惠",
     funnelEngage: "开始了 WhatsApp 对话",
     funnelInterest: "询问了某项护理",
@@ -1127,30 +1136,12 @@ function shown(value: unknown) {
 function Dashboard({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const [showBookings, setShowBookings] = useState(false);
-  const [bookings, setBookings] = useState<any[] | null>(null);
-  const [bookingError, setBookingError] = useState("");
-  const [openBooking, setOpenBooking] = useState<number | string | null>(null);
+  const [step, setStep] = useState("");
+  const [openRow, setOpenRow] = useState<number | null>(null);
 
   useEffect(() => {
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
-
-  async function toggleBookings() {
-    if (showBookings) {
-      setShowBookings(false);
-      return;
-    }
-    setShowBookings(true);
-    setBookingError("");
-    try {
-      const body = await api("/api/bookings/" + company);
-      setBookings(body.bookings || []);
-    } catch (err) {
-      setBookings([]);
-      setBookingError(err instanceof Error ? err.message : String(err));
-    }
-  }
 
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
@@ -1158,18 +1149,15 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   const labels = data.funnel?.labels || {};
   const activity = data.activity || [];
   const platforms = data.platforms || [];
+  const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
+  const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
   const leads = Number(data.leadCount);
   const conversion = !Number.isFinite(leads) || leads <= 0
     ? 0
     : (Number.isFinite(Number(data.conversionPercent)) ? String(data.conversionPercent) + "%" : 0);
   return (
     <section>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
-        <button type="button" className="rounded bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950" onClick={toggleBookings}>
-          {t.bookings}
-        </button>
-      </div>
+      <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label={t.totalLeads} value={data.leadCount} />
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} />
@@ -1182,13 +1170,71 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
       </div>
       <h2 className="mt-6 text-lg">{t.funnelPerformance}</h2>
       <div className="mt-2 grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
-        {Object.keys(counts).map((step) => (
-          <div key={step} className="min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3">
-            {t[funnelCopyKey(step)] || labels[step] || step}
-            <div className="text-lg">{counts[step]}</div>
-          </div>
+        {Object.keys(counts).map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={step === id}
+            className={`min-w-0 break-words rounded-xl border p-3 text-left ${step === id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-[#101624]"}`}
+            onClick={() => {
+              setOpenRow(null);
+              setStep(step === id ? "" : id);
+            }}
+          >
+            {t[funnelCopyKey(id)] || labels[id] || id}
+            <div className="text-lg">{counts[id]}</div>
+          </button>
         ))}
       </div>
+      {step && (
+        <div className="mt-4 overflow-x-auto">
+          <h3 className="text-sm text-slate-300">{stepTitle}</h3>
+          {people.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.funnelEmpty}</p>}
+          {people.length > 0 && (
+            <table className="mt-2 w-full min-w-[40rem] border-collapse text-left text-sm">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th className="px-3 py-2 font-medium">{t.bookingName}</th>
+                  <th className="px-3 py-2 font-medium">{t.bookingContact}</th>
+                  <th className="px-3 py-2 font-medium">{t.funnelWhen}</th>
+                  <th className="px-3 py-2 font-medium">{t.funnelNote}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {people.map((row: any, i: number) => (
+                  <Fragment key={i}>
+                    <tr
+                      className="cursor-pointer border-t border-slate-800 bg-slate-900"
+                      onClick={() => setOpenRow(openRow === i ? null : i)}
+                    >
+                      <td className="px-3 py-2">{shown(row.name)}</td>
+                      <td className="px-3 py-2">{shown(row.contact)}</td>
+                      <td className="px-3 py-2">{shown(row.time)}</td>
+                      <td className="px-3 py-2">{shown(row.note || row.preferredDate)}</td>
+                    </tr>
+                    {openRow === i && (
+                      <tr className="border-t border-slate-800 bg-slate-950">
+                        <td className="px-3 py-3" colSpan={4}>
+                          <dl className="grid gap-2 text-xs sm:grid-cols-2">
+                            <div><dt className="text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(row.ic)}</dd></div>
+                            <div><dt className="text-slate-500">{t.bookingDate}</dt><dd className="break-words">{shown(row.preferredDate)}</dd></div>
+                            <div><dt className="text-slate-500">{t.bookingConcern}</dt><dd className="break-words">{shown(row.mainConcern)}</dd></div>
+                            <div><dt className="text-slate-500">{t.bookingOccupation}</dt><dd className="break-words">{shown(row.occupation)}</dd></div>
+                            <div><dt className="text-slate-500">{t.bookingBudget}</dt><dd className="break-words">{shown(row.budget)}</dd></div>
+                            <div><dt className="text-slate-500">{t.bookingFound}</dt><dd className="break-words">{shown(row.referralSource)}</dd></div>
+                            <div><dt className="text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(row.visitType)}</dd></div>
+                            <div className="sm:col-span-2"><dt className="text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(row.previousTreatments)}</dd></div>
+                          </dl>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
       <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (
@@ -1200,69 +1246,31 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
           </li>
         ))}
       </ul>
-      {showBookings && (
-        <div className="mt-6">
-          <h2 className="text-lg">{t.bookings}</h2>
-          {bookingError && <p className="mt-2 text-sm text-red-300">{bookingError}</p>}
-          {bookings == null && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
-          {bookings != null && bookings.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.bookingEmpty}</p>}
-          {bookings != null && bookings.length > 0 && (
-            <div className="mt-2 overflow-x-auto">
-              <div className="grid min-w-[36rem] grid-cols-4 gap-2 px-3 text-xs text-slate-500">
-                <span>{t.bookingName}</span>
-                <span>{t.bookingContact}</span>
-                <span>{t.bookingIc}</span>
-                <span>{t.bookingDate}</span>
-              </div>
-              <ul className="mt-1 space-y-2 text-sm">
-                {bookings.map((row, i) => {
-                  const key = row.id != null ? row.id : i;
-                  const open = openBooking === key;
-                  return (
-                    <li key={key} className="rounded bg-slate-900">
-                      <button
-                        type="button"
-                        className="grid min-w-[36rem] w-full grid-cols-4 gap-2 break-words px-3 py-2 text-left"
-                        aria-expanded={open}
-                        onClick={() => setOpenBooking(open ? null : key)}
-                      >
-                        <span>{shown(row.name)}</span>
-                        <span>{shown(row.contact)}</span>
-                        <span>{shown(row.ic)}</span>
-                        <span>{shown(row.preferredDate)}</span>
-                      </button>
-                      {open && (
-                        <dl className="grid gap-2 border-t border-slate-800 px-3 py-3 text-xs sm:grid-cols-2">
-                          <div><dt className="text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(row.ic)}</dd></div>
-                          <div><dt className="text-slate-500">{t.bookingConcern}</dt><dd className="break-words">{shown(row.mainConcern)}</dd></div>
-                          <div><dt className="text-slate-500">{t.bookingOccupation}</dt><dd className="break-words">{shown(row.occupation)}</dd></div>
-                          <div><dt className="text-slate-500">{t.bookingBudget}</dt><dd className="break-words">{shown(row.budget)}</dd></div>
-                          <div><dt className="text-slate-500">{t.bookingFound}</dt><dd className="break-words">{shown(row.referralSource)}</dd></div>
-                          <div><dt className="text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(row.visitType)}</dd></div>
-                          <div className="sm:col-span-2"><dt className="text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(row.previousTreatments)}</dd></div>
-                        </dl>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
       <h2 className="mt-6 text-lg">{t.activity}</h2>
-      <ul className="mt-2 w-full space-y-2 text-sm">
-        {activity.map((row: any, i: number) => (
-          <li key={i} className="w-full break-words rounded bg-slate-900 p-3">
-            <div className="text-xs text-slate-500">{t.activityName} · {t.activityContact} · {t.activityTime}</div>
-            <div>{shown(row.name)} · {shown(row.contact)} · {shown(row.time)}</div>
-            <div className="mt-1 text-xs text-slate-500">{t.activityAnswer}</div>
-            <div className="whitespace-pre-wrap">{shown(row.answer)}</div>
-            <div className="mt-1 text-xs text-slate-500">{t.activityQuestion}</div>
-            <div className="whitespace-pre-wrap text-slate-300">{shown(row.question)}</div>
-          </li>
-        ))}
-      </ul>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
+          <thead>
+            <tr className="text-xs text-slate-500">
+              <th className="px-3 py-2 font-medium">{t.activityName}</th>
+              <th className="px-3 py-2 font-medium">{t.activityContact}</th>
+              <th className="px-3 py-2 font-medium">{t.activityTime}</th>
+              <th className="px-3 py-2 font-medium">{t.activityQuestion}</th>
+              <th className="px-3 py-2 font-medium">{t.activityAnswer}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {activity.map((row: any, i: number) => (
+              <tr key={i} className="border-t border-slate-800 align-top">
+                <td className="px-3 py-2">{shown(row.name)}</td>
+                <td className="px-3 py-2">{shown(row.contact)}</td>
+                <td className="px-3 py-2">{shown(row.time)}</td>
+                <td className="whitespace-pre-wrap px-3 py-2 text-slate-300">{shown(row.question)}</td>
+                <td className="whitespace-pre-wrap px-3 py-2">{shown(row.answer)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

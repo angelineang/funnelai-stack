@@ -3,10 +3,12 @@ package com.clinicbot.controller;
 import com.clinicbot.config.MetaProperties;
 import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.service.ConversationService;
@@ -34,6 +36,7 @@ public class CompanyController {
     private final ConversationService conversationService;
     private final SocialPostRepository socialPostRepository;
     private final MetaProperties metaProperties;
+    private final FunnelEventRepository funnelEventRepository;
 
     public CompanyController(TenantService tenantService,
                              LeadRepository leadRepository,
@@ -41,7 +44,8 @@ public class CompanyController {
                              FunnelTrackingService funnelTrackingService,
                              ConversationService conversationService,
                              SocialPostRepository socialPostRepository,
-                             MetaProperties metaProperties) {
+                             MetaProperties metaProperties,
+                             FunnelEventRepository funnelEventRepository) {
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
         this.chatLogRepository = chatLogRepository;
@@ -49,6 +53,7 @@ public class CompanyController {
         this.conversationService = conversationService;
         this.socialPostRepository = socialPostRepository;
         this.metaProperties = metaProperties;
+        this.funnelEventRepository = funnelEventRepository;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -96,6 +101,7 @@ public class CompanyController {
         out.put("funnel", funnel);
         out.put("platforms", platforms(tenant, chats.size()));
         out.put("activity", activity(chats, leads));
+        out.put("funnelPeople", funnelPeople(tenant, leads));
         return out;
     }
 
@@ -229,6 +235,74 @@ public class CompanyController {
         }
         String trimmed = value.trim();
         return trimmed.length() > 0 && !"changeme".equalsIgnoreCase(trimmed);
+    }
+
+    /** People behind each funnel count. At most 40 recent events per step. */
+    private List<Map<String, Object>> funnelPeople(Tenant tenant, List<Lead> leads) {
+        Map<String, Lead> byWa = new HashMap<String, Lead>();
+        for (Lead lead : leads) {
+            if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
+                byWa.put(lead.getWaUser(), lead);
+            }
+        }
+        Map<String, Integer> seen = new HashMap<String, Integer>();
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (FunnelEvent event : funnelEventRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (event.getStep() == null) {
+                continue;
+            }
+            String step = event.getStep().name();
+            int count = seen.containsKey(step) ? seen.get(step).intValue() : 0;
+            if (count >= 40) {
+                continue;
+            }
+            seen.put(step, Integer.valueOf(count + 1));
+            Lead lead = event.getWaUser() == null ? null : byWa.get(event.getWaUser());
+            BookingRequest booking = null;
+            if ("BOOKING".equals(step) && event.getWaUser() != null) {
+                booking = conversationService.latestBooking(tenant, event.getWaUser());
+            }
+            rows.add(funnelPerson(event, lead, booking));
+        }
+        return rows;
+    }
+
+    private static Map<String, Object> funnelPerson(FunnelEvent event, Lead lead, BookingRequest booking) {
+        Map<String, Object> row = booking == null
+                ? new LinkedHashMap<String, Object>()
+                : LeadViews.bookingDetail(booking, lead);
+        row.put("step", event.getStep().name());
+        row.put("time", event.getCreatedAt() == null ? null : event.getCreatedAt().toString());
+        if (booking == null) {
+            String name = lead != null && lead.getName() != null && !lead.getName().trim().isEmpty()
+                    ? lead.getName().trim()
+                    : event.getWaUser();
+            if (name == null || name.trim().isEmpty()) {
+                name = event.getUtmSource();
+            }
+            String contact = lead != null && lead.getPhone() != null && !lead.getPhone().trim().isEmpty()
+                    ? lead.getPhone().trim()
+                    : event.getWaUser();
+            row.put("name", name);
+            row.put("contact", contact);
+            row.put("ic", lead == null ? null : lead.getIc());
+            row.put("mainConcern", lead == null ? null : lead.getMainConcern());
+            row.put("occupation", lead == null ? null : lead.getOccupation());
+            row.put("budget", lead == null ? null : lead.getBudget());
+            row.put("referralSource", lead == null ? null : lead.getReferralSource());
+            row.put("visitType", lead == null ? null : lead.getVisitType());
+            row.put("previousTreatments", lead == null ? null : lead.getPreviousTreatments());
+            row.put("preferredDate", lead == null ? null : lead.getPreferredDay());
+        }
+        String note = event.getTreatment();
+        if (note == null || note.trim().isEmpty()) {
+            note = event.getUtmCampaign();
+        }
+        if (note == null || note.trim().isEmpty()) {
+            note = event.getUtmSource();
+        }
+        row.put("note", note);
+        return row;
     }
 
     private List<Map<String, Object>> activity(List<ChatLog> chats, List<Lead> leads) {
