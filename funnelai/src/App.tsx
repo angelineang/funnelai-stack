@@ -1109,6 +1109,41 @@ function useActionLock() {
   return { busy, start, finish, held };
 }
 
+function fieldKey(parts: Array<string | number | boolean | null | undefined>) {
+  return parts.map((part) => (part == null ? "" : String(part))).join("\n");
+}
+
+function personaKey(row: any) {
+  return fieldKey([
+    row?.persona || "",
+    !!row?.qualify,
+    !!row?.book,
+    !!row?.followUp,
+    !!row?.handoff,
+    !!row?.voiceCold,
+    !!row?.voicePostTreatment,
+    !!row?.voiceWinBack
+  ]);
+}
+
+function permKey(codes: string[]) {
+  return codes.map((code) => String(code)).sort().join("\n");
+}
+
+function tagKey(rows: any[]) {
+  return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
+}
+
+function intakeKey(questions: any[], rules: any[]) {
+  const questionText = questions.map((row) => [row?.id || "", row?.field || "", row?.label || "", row?.required ? "1" : "0"].join("\t")).join("\n");
+  const ruleText = rules.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.required !== false ? "1" : "0", row?.medical ? "1" : "0"].join("\t")).join("\n");
+  return questionText + "\n--\n" + ruleText;
+}
+
+function promoScheduleKey(form: { id: number | null; promotionId: string; mode: string; dayOfMonth: string; intervalDays: string; runOn: string; enabled: boolean }) {
+  return fieldKey([form.id ?? "", form.promotionId, form.mode, form.dayOfMonth, form.intervalDays, form.runOn, form.enabled]);
+}
+
 function BusySpinner({ onDark }: { onDark?: boolean }) {
   return (
     <span
@@ -1543,8 +1578,11 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
   const [idle] = useState(sessionStorage.getItem("idleNotice") === "1");
   useEffect(() => { sessionStorage.removeItem("idleNotice"); }, []);
 
+  const loginReady = email.trim() !== "" && password.trim() !== "";
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!loginReady) return;
     if (!action.start("login")) return;
     setError("");
     try {
@@ -1584,7 +1622,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       <input className="mt-1 w-full rounded bg-slate-900 p-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       <div className="mt-4 flex gap-2">
-        <button className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} type="submit" disabled={action.busy !== ""}>
+        <button className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} type="submit" disabled={!loginReady || action.busy !== ""}>
           {action.busy === "login" && <BusySpinner />}
           {action.busy === "login" ? t.actionSigningIn : t.enter}
           {action.busy === "login" && <SavingDots />}
@@ -1615,7 +1653,12 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const [password, setPassword] = useState("");
   const [userCompany, setUserCompany] = useState("");
   const [userRole, setUserRole] = useState("");
+  const [permSnap, setPermSnap] = useState("");
   const action = useActionLock();
+  const companyDirty = companyCode.trim() !== "" && companyName.trim() !== "";
+  const roleDirty = roleCompany.trim() !== "" && roleCode.trim() !== "" && roleName.trim() !== "";
+  const userDirty = login.trim() !== "" && person.trim() !== "" && password.trim() !== "" && userCompany.trim() !== "" && userRole.trim() !== "";
+  const permDirty = permKey(checks) !== permSnap;
 
   async function load() {
     setData(await api("/api/admin/directory"));
@@ -1668,10 +1711,10 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           ))}
           {companies.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
         </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("company", "/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
+        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyDirty || action.busy !== ""}>
             {action.busy === "company" && <BusySpinner onDark />}
             {action.busy === "company" ? t.knowledgeSaving : t.usersSave}
             {action.busy === "company" && <SavingDots />}
@@ -1686,14 +1729,14 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           {roles.map((row: any) => <li key={row.id}>{row.companyName} · {row.name} ({row.code})</li>)}
           {roles.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
         </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); save("role", "/api/admin/roles", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCode(""); setRoleName(""); }); }}>
+        <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); }); }}>
           <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
             <option value="">{t.usersCompany}</option>
             {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
           </select>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
-          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleDirty || action.busy !== ""}>
             {action.busy === "role" && <BusySpinner onDark />}
             {action.busy === "role" ? t.knowledgeSaving : t.usersSave}
             {action.busy === "role" && <SavingDots />}
@@ -1708,7 +1751,9 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           const id = Number(e.target.value);
           setSelectedRole(e.target.value === "" ? "" : id);
           const next = roles.find((row: any) => row.id === id);
-          setChecks(next && Array.isArray(next.permissions) ? next.permissions.slice() : []);
+          const nextChecks = next && Array.isArray(next.permissions) ? next.permissions.slice() : [];
+          setChecks(nextChecks);
+          setPermSnap(permKey(nextChecks));
         }}>
           <option value="">{t.usersRole}</option>
           {roles.map((row: any) => <option key={row.id} value={row.id}>{row.companyName} · {row.name}</option>)}
@@ -1731,7 +1776,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             </div>
             {!role.locked && (
               <>
-                <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} disabled={action.busy !== ""} onClick={() => save("permissions", "/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => undefined)}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
                   {action.busy === "permissions" && <BusySpinner onDark />}
                   {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
                   {action.busy === "permissions" && <SavingDots />}
@@ -1756,7 +1801,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             </li>
           ))}
         </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("user", "/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); }); }}>
+        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -1768,7 +1813,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             <option value="">{t.usersRole}</option>
             {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
           </select>
-          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userDirty || action.busy !== ""}>
             {action.busy === "user" && <BusySpinner onDark />}
             {action.busy === "user" ? t.knowledgeSaving : t.usersSave}
             {action.busy === "user" && <SavingDots />}
@@ -2303,6 +2348,23 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const action = useActionLock();
+  const scheduleInitial = useRef({
+    platform: "FACEBOOK",
+    scheduledAt: "",
+    mediaUrl: "",
+    locale: lang === "ms" ? "ms" : lang === "zh" ? "zh" : "en",
+    campaign: "",
+    caption: ""
+  });
+  const scheduleDirty = fieldKey([platform, scheduledAt, mediaUrl, locale, campaign, caption]) !== fieldKey([
+    scheduleInitial.current.platform,
+    scheduleInitial.current.scheduledAt,
+    scheduleInitial.current.mediaUrl,
+    scheduleInitial.current.locale,
+    scheduleInitial.current.campaign,
+    scheduleInitial.current.caption
+  ]);
+  const replyDirty = replyText.trim() !== "";
   const days = lang === "ms"
     ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"]
     : lang === "zh"
@@ -2318,6 +2380,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
 
   async function schedule(event: FormEvent) {
     event.preventDefault();
+    if (!scheduleDirty) return;
     setError("");
     if (platform === "INSTAGRAM" && !mediaUrl.trim()) {
       setError(t.igMedia);
@@ -2340,8 +2403,13 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
         body: JSON.stringify(payload)
       });
       if (saved.status === "NOT_SENT") setNote(t.notSentDetail);
-      setCaption("");
-      setMediaUrl("");
+      const initial = scheduleInitial.current;
+      setPlatform(initial.platform);
+      setScheduledAt(initial.scheduledAt);
+      setMediaUrl(initial.mediaUrl);
+      setLocale(initial.locale);
+      setCampaign(initial.campaign);
+      setCaption(initial.caption);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Schedule failed");
@@ -2352,6 +2420,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
 
   async function sendOneReply(event: FormEvent) {
     event.preventDefault();
+    if (!replyDirty) return;
     if (!action.start("reply")) return;
     setError("");
     try {
@@ -2390,7 +2459,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
           </select>
           <input className="w-full rounded bg-slate-900 p-2" placeholder={t.campaign} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
           <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.caption} value={caption} onChange={(e) => setCaption(e.target.value)} />
-          <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
             {action.busy === "schedule" && <BusySpinner onDark />}
             {action.busy === "schedule" ? t.actionWorking : t.schedule}
             {action.busy === "schedule" && <SavingDots />}
@@ -2443,7 +2512,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
       <form className="mt-4 max-w-xl space-y-2" onSubmit={sendOneReply}>
         <p className="text-sm text-slate-400">{t.oneReply}</p>
         <textarea className="w-full rounded bg-slate-900 p-2" placeholder="Comment or DM" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-        <button className={"inline-flex items-center gap-2 rounded bg-slate-700 px-4 py-2 disabled:opacity-70 " + hoverSlateMid} type="submit" disabled={action.busy !== ""}>
+        <button className={"inline-flex items-center gap-2 rounded bg-slate-700 px-4 py-2 disabled:opacity-70 " + hoverSlateMid} type="submit" disabled={!replyDirty || action.busy !== ""}>
           {action.busy === "reply" && <BusySpinner onDark />}
           {action.busy === "reply" ? t.actionWorking : t.send}
           {action.busy === "reply" && <SavingDots />}
@@ -2461,16 +2530,23 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
   const [answer, setAnswer] = useState("");
   const [callNote, setCallNote] = useState("");
   const [error, setError] = useState("");
+  const [personaSnap, setPersonaSnap] = useState("");
   const action = useActionLock();
+  const personaDirty = !!child && personaKey(child) !== personaSnap;
+  const questionDirty = question.trim() !== "";
 
   useEffect(() => {
-    api("/api/child/" + company).then(setChild).catch((err) => setError(String(err.message || err)));
+    api("/api/child/" + company).then((body) => {
+      setChild(body);
+      setPersonaSnap(personaKey(body));
+    }).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
   if (!child) return error ? <p className="text-red-300">{error}</p> : <p>Loading…</p>;
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!personaDirty) return;
     if (!action.start("save")) return;
     setError("");
     try {
@@ -2489,6 +2565,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
       })
     });
     setChild(saved);
+    setPersonaSnap(personaKey(saved));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2535,7 +2612,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
             </label>
           ))}
           <div className="flex flex-wrap gap-2">
-            <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
+            <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!personaDirty || action.busy !== ""}>
               {action.busy === "save" && <BusySpinner onDark />}
               {action.busy === "save" ? t.knowledgeSaving : t.save}
               {action.busy === "save" && <SavingDots />}
@@ -2569,6 +2646,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
           className="space-y-3 rounded-xl border border-slate-800 bg-[#0c1222] p-4"
           onSubmit={async (event) => {
             event.preventDefault();
+            if (!questionDirty) return;
             if (!action.start("ask")) return;
             setError("");
             try {
@@ -2587,7 +2665,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
         >
           <h2 className="text-base font-medium text-white">{t.ask}</h2>
           <textarea className="h-28 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" placeholder={t.question} value={question} onChange={(e) => setQuestion(e.target.value)} />
-          <button className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm disabled:opacity-70 " + hoverSlate} type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm disabled:opacity-70 " + hoverSlate} type="submit" disabled={!questionDirty || action.busy !== ""}>
             {action.busy === "ask" && <BusySpinner onDark />}
             {action.busy === "ask" ? t.actionWorking : t.send}
             {action.busy === "ask" && <SavingDots />}
@@ -3086,6 +3164,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
         className="mt-4 max-w-xl space-y-2"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (videoTitle.trim() === "" && videoPrompt.trim() === "") return;
           if (!action.start("video")) return;
           setError("");
           try {
@@ -3109,7 +3188,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
         <p className="text-sm text-slate-400">{t.videoNote}</p>
         <input className="w-full rounded bg-slate-900 p-2" placeholder={t.videoTitle} value={videoTitle} onChange={(e) => setVideoTitle(e.target.value)} />
         <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.videoPrompt} value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} />
-        <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
+        <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={(videoTitle.trim() === "" && videoPrompt.trim() === "") || action.busy !== ""}>
           {action.busy === "video" && <BusySpinner onDark />}
           {action.busy === "video" ? t.knowledgeSaving : t.createVideo}
           {action.busy === "video" && <SavingDots />}
@@ -3330,6 +3409,8 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
 
   async function generate(event: FormEvent) {
     event.preventDefault();
+    const strategyDirty = prompt.trim() !== "";
+    if (!strategyDirty) return;
     if (!action.start("generate")) return;
     setError("");
     try {
@@ -3391,7 +3472,7 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
           </ul>
           <form onSubmit={generate} className="mt-4 space-y-2">
             <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-            <button className={"flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70 " + hoverSlate} type="submit" disabled={action.busy !== ""}>
+            <button className={"flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70 " + hoverSlate} type="submit" disabled={prompt.trim() === "" || action.busy !== ""}>
               {action.busy === "generate" ? <BusySpinner onDark /> : <span aria-hidden="true">✦</span>}
               {action.busy === "generate" ? t.actionWorking : t.generate}
               {action.busy === "generate" && <SavingDots />}
@@ -3469,7 +3550,11 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
+  const [tagSnap, setTagSnap] = useState("");
   const action = useActionLock();
+  const tagDirty = tagKey(tagRows) !== tagSnap;
+  const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn]) !== fieldKey(["", "", "", ""]);
+  const replyDirty = reply.trim() !== "";
 
   async function loadLeads() {
     const data = await api("/api/leads/" + company);
@@ -3481,7 +3566,9 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   }
   async function loadTags() {
     const data = await api("/api/settings/tags/" + company);
-    setTagRows(data.tags || []);
+    const tags = data.tags || [];
+    setTagRows(tags);
+    setTagSnap(tagKey(tags));
   }
   async function loadInbox(waUser: string) {
     const data = await api("/api/inbox/" + company + "?waUser=" + encodeURIComponent(waUser));
@@ -3543,7 +3630,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   }
 
   async function addPromo() {
-    if (!promoForm.title.trim()) return;
+    if (!promoDirty) return;
     if (!action.start("promo")) return;
     setError("");
     try {
@@ -3583,6 +3670,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   }
 
   async function saveTags() {
+    if (!tagDirty) return;
     if (!action.start("tags")) return;
     setError("");
     setNote("");
@@ -3601,7 +3689,9 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
             }))
         })
       });
-      setTagRows(data.tags || []);
+      const tags = data.tags || [];
+      setTagRows(tags);
+      setTagSnap(tagKey(tags));
       setNote(t.saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -3685,7 +3775,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                   onChange={(e) => setReply(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
                 />
-                <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={sendReply}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!replyDirty || action.busy !== ""} onClick={sendReply}>
                   {action.busy === "reply" && <BusySpinner />}
                   {action.busy === "reply" ? t.actionWorking : t.send}
                   {action.busy === "reply" && <SavingDots />}
@@ -3722,7 +3812,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
             </li>
           ))}
         </ul>
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={saveTags}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!tagDirty || action.busy !== ""} onClick={saveTags}>
           {action.busy === "tags" && <BusySpinner />}
           {action.busy === "tags" ? t.knowledgeSaving : t.save}
           {action.busy === "tags" && <SavingDots />}
@@ -3756,7 +3846,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={promoForm.endsOn} onChange={(e) => setPromoForm({ ...promoForm, endsOn: e.target.value })} />
         </div>
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={addPromo}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!promoDirty || action.busy !== ""} onClick={addPromo}>
           {action.busy === "promo" && <BusySpinner />}
           {action.busy === "promo" ? t.actionWorking : t.addPromo}
           {action.busy === "promo" && <SavingDots />}
@@ -3899,13 +3989,18 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
   const [rules, setRules] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [intakeSnap, setIntakeSnap] = useState(intakeKey([], []));
   const action = useActionLock();
+  const intakeDirty = intakeKey(questions, rules) !== intakeSnap;
 
   useEffect(() => {
     api("/api/settings/intake/" + company)
       .then((data) => {
-        setQuestions(data.questions || []);
-        setRules(data.handoverRules || []);
+        const nextQuestions = data.questions || [];
+        const nextRules = data.handoverRules || [];
+        setQuestions(nextQuestions);
+        setRules(nextRules);
+        setIntakeSnap(intakeKey(nextQuestions, nextRules));
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [company]);
@@ -3918,6 +4013,7 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
   }
 
   async function save() {
+    if (!intakeDirty) return;
     if (!action.start("save")) return;
     setError("");
     setNote("");
@@ -3930,8 +4026,11 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
           handoverRules: rules.filter((row) => String(row.label || "").trim() && String(row.phrases || "").trim())
         })
       });
-      setQuestions(data.questions || []);
-      setRules(data.handoverRules || []);
+      const nextQuestions = data.questions || [];
+      const nextRules = data.handoverRules || [];
+      setQuestions(nextQuestions);
+      setRules(nextRules);
+      setIntakeSnap(intakeKey(nextQuestions, nextRules));
       setNote(t.saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -4000,7 +4099,7 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
         </ul>
       </div>
 
-      <button type="button" className={"mt-4 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={save}>
+      <button type="button" className={"mt-4 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!intakeDirty || action.busy !== ""} onClick={save}>
         {action.busy === "save" && <BusySpinner />}
         {action.busy === "save" ? t.knowledgeSaving : t.save}
         {action.busy === "save" && <SavingDots />}
@@ -4024,6 +4123,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   const [rows, setRows] = useState<any[]>([]);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [textSnap, setTextSnap] = useState("\n");
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -4033,6 +4133,8 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const knowledgeLock = useRef("");
   const upgrade = useActionLock();
+  const textNow = title + "\n" + content;
+  const textDirty = (title.trim() !== "" || content.trim() !== "") && textNow !== textSnap;
 
   async function load() {
     const data = await api("/api/knowledge/" + company);
@@ -4053,7 +4155,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   }, [company]);
 
   async function saveText() {
-    if (knowledgeLock.current || upgrade.held()) return;
+    if (!textDirty || knowledgeLock.current || upgrade.held()) return;
     knowledgeLock.current = "text";
     setError("");
     setNote("");
@@ -4065,6 +4167,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
         body: JSON.stringify({ tenantCode: company, title, content, source: "manual" })
       });
       setContent("");
+      setTextSnap(title + "\n");
       setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
       await load();
     } catch (err) {
@@ -4208,7 +4311,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={saving !== "" || deletingId !== null || upgrade.busy !== ""} onClick={saveText}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!textDirty || saving !== "" || deletingId !== null || upgrade.busy !== ""} onClick={saveText}>
           {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
           {saving === "text" && <SavingDots />}
@@ -4271,6 +4374,8 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
   const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const [form, setForm] = useState(empty);
+  const [scheduleSnap, setScheduleSnap] = useState(() => promoScheduleKey(empty));
+  const scheduleDirty = form.promotionId !== "" && promoScheduleKey(form) !== scheduleSnap;
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const action = useActionLock();
@@ -4303,7 +4408,7 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
   }
 
   async function save() {
-    if (!form.promotionId) return;
+    if (!scheduleDirty) return;
     if (!action.start("save")) return;
     setError("");
     setNote("");
@@ -4330,6 +4435,7 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
         });
       }
       setForm(empty);
+      setScheduleSnap(promoScheduleKey(empty));
       setNote(t.saved);
       await load();
     } catch (err) {
@@ -4345,7 +4451,10 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
     setNote("");
     try {
       await api("/api/promo-schedules/" + company + "/" + id, { method: "DELETE" });
-      if (form.id === id) setForm(empty);
+      if (form.id === id) {
+        setForm(empty);
+        setScheduleSnap(promoScheduleKey(empty));
+      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -4355,7 +4464,7 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
   }
 
   function edit(row: any) {
-    setForm({
+    const next = {
       id: row.id,
       promotionId: String(row.promotionId || ""),
       mode: row.mode || "monthly",
@@ -4363,7 +4472,9 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
       intervalDays: row.intervalDays ? String(row.intervalDays) : "7",
       runOn: row.runOn || "",
       enabled: row.enabled !== false
-    });
+    };
+    setForm(next);
+    setScheduleSnap(promoScheduleKey(next));
   }
 
   return (
@@ -4451,13 +4562,13 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
           {t.promoScheduleEnabled}
         </label>
         <div className="mt-3 flex gap-2">
-          <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={save}>
+          <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!scheduleDirty || action.busy !== ""} onClick={save}>
             {action.busy === "save" && <BusySpinner />}
             {action.busy === "save" ? t.knowledgeSaving : t.promoScheduleSave}
             {action.busy === "save" && <SavingDots />}
           </button>
           {form.id && (
-            <button type="button" className={"rounded bg-slate-800 px-3 py-2 text-sm " + hoverSlate} onClick={() => setForm(empty)}>
+            <button type="button" className={"rounded bg-slate-800 px-3 py-2 text-sm " + hoverSlate} onClick={() => { setForm(empty); setScheduleSnap(promoScheduleKey(empty)); }}>
               {t.promoScheduleCancel}
             </button>
           )}
