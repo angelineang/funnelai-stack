@@ -133,7 +133,7 @@ public class DemoDataLoader implements CommandLineRunner {
                 lead.setWaUser(SAMPLE_WA);
                 lead.setStatus(LeadStatus.NEW);
             }
-            if (blank(lead.getName())) lead.setName("Aina Rahman");
+            lead.setName("angeline ang");
             if (blank(lead.getPhone())) lead.setPhone(SAMPLE_WA);
             if (blank(lead.getIc())) lead.setIc("901215-14-5528");
             if (blank(lead.getPreferredDay())) lead.setPreferredDay("2026-12-06 14:30");
