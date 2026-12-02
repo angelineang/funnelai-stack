@@ -123,6 +123,7 @@ public class PortalAuthService {
         out.put("roles", portalAccessService.roleCodes(user));
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
+        out.put("tier", tenant.getKnowledgePlan());
         return out;
     }
 
@@ -139,6 +140,7 @@ public class PortalAuthService {
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         out.put("pages", portalAccessService.pagesFor(user));
+        out.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
         return out;
     }
 

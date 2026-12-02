@@ -44,7 +44,7 @@ public class KnowledgeIngestService {
             cleanSource = cleanSource.substring(0, 255);
         }
         long stored = knowledgeChunkRepository.countByTenantId(tenant.getId());
-        KnowledgeQuota.requireRoom(stored, parts.size(), subscriptionBillingService.allowsExtraKnowledge(tenant));
+        KnowledgeQuota.requireRoom(stored, parts.size(), KnowledgeQuota.limit(tenant.getKnowledgePlan()));
         for (int i = 0; i < parts.size(); i++) {
             String partTitle = parts.size() == 1 ? cleanTitle : cleanTitle + " (" + (i + 1) + ")";
             ragService.ingest(tenant, partTitle, parts.get(i), cleanSource);

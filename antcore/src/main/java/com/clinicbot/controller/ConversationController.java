@@ -226,10 +226,22 @@ public class ConversationController {
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("chunks", rows);
-        out.put("used", knowledgeChunkRepository.countByTenantId(tenant.getId()));
-        out.put("included", KnowledgeQuota.INCLUDED);
-        out.put("paid", subscriptionBillingService.allowsExtraKnowledge(tenant));
+        long used = knowledgeChunkRepository.countByTenantId(tenant.getId());
+        int limit = KnowledgeQuota.limit(tenant.getKnowledgePlan());
+        out.put("used", Long.valueOf(used));
+        out.put("plan", tenant.getKnowledgePlan());
+        out.put("included", limit < 0 ? null : Integer.valueOf(limit));
+        out.put("unlimited", Boolean.valueOf(limit < 0));
+        out.put("paid", Boolean.valueOf(!"REGULAR".equals(tenant.getKnowledgePlan())));
         return out;
+    }
+
+    @PostMapping("/knowledge/{tenantCode}/subscribe")
+    public Map<String, Object> subscribeKnowledge(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                  @PathVariable String tenantCode,
+                                                  @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return subscriptionBillingService.subscribeKnowledge(tenant, body.get("plan"));
     }
 
     /** Removing knowledge also clears cached answers, which may quote it. */

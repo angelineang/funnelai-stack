@@ -62,6 +62,7 @@ public class AdminDirectoryService {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("code", tenant.getCode());
             row.put("name", tenant.getName());
+            row.put("tier", tenant.getKnowledgePlan());
             companies.add(row);
         }
         List<Map<String, Object>> permissions = new ArrayList<Map<String, Object>>();
@@ -81,6 +82,7 @@ public class AdminDirectoryService {
             row.put("name", user.getDisplayName());
             row.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
             row.put("companyName", user.getTenant() == null ? "" : user.getTenant().getName());
+            row.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
             row.put("roles", portalAccessService.roleCodes(user));
             users.add(row);
         }

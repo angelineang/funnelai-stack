@@ -85,6 +85,7 @@ class KnowledgeQuotaTest {
     void activePaidPlanMayStoreMore() {
         Chunks chunks = new Chunks();
         Tenant paid = tenant(9L, SubscriptionPlan.STARTER, SubscriptionStatus.ACTIVE, true);
+        paid.setKnowledgePlan("VIP");
         chunks.counts.put(9L, Integer.valueOf(KnowledgeQuota.INCLUDED));
 
         assertEquals(1, chunks.service.ingestText(paid, "Paid fact", "A paid plan can store another item.", "manual"));

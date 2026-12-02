@@ -172,7 +172,15 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeEmpty: "No knowledge is stored yet.",
     knowledgeRemove: "Remove",
     knowledgeCount: "{n} of {max} included",
-    knowledgeCountPaid: "{n} stored on a paid plan",
+    knowledgeCountPaid: "{n} stored · VIP",
+    knowledgeSubscribe: "Subscribe knowledge base",
+    knowledgeRegular: "Regular",
+    knowledgeRegularDetail: "10 items",
+    knowledgePremium: "Premium",
+    knowledgePremiumDetail: "20 items · 10 USD",
+    knowledgeVip: "VIP",
+    knowledgeVipDetail: "Unlimited · 20 USD",
+    knowledgeCurrent: "Current",
     crmTagsTitle: "CRM tags",
     crmTagsIntro: "Tags for this company, in the order they are checked. A message gets a tag when it contains one of that tag's phrases. Explicit-only tags apply only when the customer says the phrase.",
     tagLabel: "Tag name",
@@ -410,7 +418,15 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeEmpty: "Tiada pengetahuan disimpan lagi.",
     knowledgeRemove: "Buang",
     knowledgeCount: "{n} daripada {max} disertakan",
-    knowledgeCountPaid: "{n} disimpan pada pelan berbayar",
+    knowledgeCountPaid: "{n} disimpan · VIP",
+    knowledgeSubscribe: "Langgan pangkalan pengetahuan",
+    knowledgeRegular: "Biasa",
+    knowledgeRegularDetail: "10 item",
+    knowledgePremium: "Premium",
+    knowledgePremiumDetail: "20 item · 10 USD",
+    knowledgeVip: "VIP",
+    knowledgeVipDetail: "Tanpa had · 20 USD",
+    knowledgeCurrent: "Semasa",
     crmTagsTitle: "Tag CRM",
     crmTagsIntro: "Tag untuk syarikat ini, mengikut turutan semakan. Mesej mendapat tag bila ia mengandungi salah satu frasa tag itu. Tag eksplisit hanya dipakai bila pelanggan menyebut frasa itu.",
     tagLabel: "Nama tag",
@@ -661,7 +677,15 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeEmpty: "尚未存储知识。",
     knowledgeRemove: "移除",
     knowledgeCount: "已包含 {n} / {max}",
-    knowledgeCountPaid: "付费方案已存储 {n} 条",
+    knowledgeCountPaid: "已存储 {n} 条 · VIP",
+    knowledgeSubscribe: "订阅知识库",
+    knowledgeRegular: "普通",
+    knowledgeRegularDetail: "10 条",
+    knowledgePremium: "高级",
+    knowledgePremiumDetail: "20 条 · 10 美元",
+    knowledgeVip: "VIP",
+    knowledgeVipDetail: "不限 · 20 美元",
+    knowledgeCurrent: "当前",
     crmTagsTitle: "CRM 标签",
     crmTagsIntro: "本公司的标签，按检查顺序排列。消息包含某个标签的短语时会打上该标签。仅限明确提及的标签，只有客户说出该短语时才会使用。",
     tagLabel: "标签名称",
@@ -974,6 +998,7 @@ export default function App() {
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
   const [pages, setPages] = useState<Page[]>(storedPages);
+  const [tier, setTier] = useState(sessionStorage.getItem("tier") || "REGULAR");
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
@@ -995,7 +1020,9 @@ export default function App() {
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("logo");
     sessionStorage.removeItem("pages");
+    sessionStorage.removeItem("tier");
     setCompany("");
+    setTier("REGULAR");
     setCompanyName("");
     setLogo("");
     setPages(nav.map((item) => item.id));
@@ -1007,6 +1034,15 @@ export default function App() {
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
   }, [company, companyName, mark]);
+
+  useEffect(() => {
+    function onTier(event: Event) {
+      const next = (event as CustomEvent).detail;
+      if (typeof next === "string" && next) setTier(next);
+    }
+    window.addEventListener("funnelai-tier", onTier);
+    return () => window.removeEventListener("funnelai-tier", onTier);
+  }, []);
 
   useEffect(() => {
     if (!company) return;
@@ -1088,6 +1124,10 @@ export default function App() {
             sessionStorage.setItem("pages", JSON.stringify(nextPages));
             setPages(nextPages.length > 0 ? nextPages : nav.map((item) => item.id));
           }
+          if (body.tier) {
+            sessionStorage.setItem("tier", body.tier);
+            setTier(body.tier);
+          }
         })
         .catch(() => { /* keep the stored limit */ });
     }
@@ -1162,7 +1202,10 @@ export default function App() {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="mb-4 break-words text-xs text-slate-400">{companyName || company}</div>
+              <div className="mb-4 flex flex-wrap items-center gap-2 break-words text-xs text-slate-400">
+                <span>{companyName || company}</span>
+                <span className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100">{tier === "VIP" ? t.knowledgeVip : tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}</span>
+              </div>
               {visibleNav.map((item) => (
                 <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
                   <span className="inline-flex shrink-0">
@@ -1265,6 +1308,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       sessionStorage.setItem("logo", session.logo || "");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
       sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
+      sessionStorage.setItem("tier", session.tier || "REGULAR");
       sessionStorage.removeItem("idleNotice");
       onIn(session.company, session.name || "", session.logo || "", nextPages);
     } catch (err) {
@@ -1349,7 +1393,7 @@ function UserConfig({ t }: { t: Record<string, string> }) {
       <div>
         <h2 className="text-lg">{t.usersCompany}</h2>
         <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {companies.map((row: any) => <li key={row.code}>{row.name} · {row.code}</li>)}
+          {companies.map((row: any) => <li key={row.code}>{row.name} · {row.code} · {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}</li>)}
           {companies.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
         </ul>
         <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
@@ -1413,7 +1457,7 @@ function UserConfig({ t }: { t: Record<string, string> }) {
       <div>
         <h2 className="text-lg">{t.usersCreate}</h2>
         <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {users.map((row: any) => <li key={row.login}>{row.name} · {row.login} · {row.companyName} · {(row.roles || []).join(", ")}</li>)}
+          {users.map((row: any) => <li key={row.login}>{row.name} · {row.login} · {row.companyName} · {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular} · {(row.roles || []).join(", ")}</li>)}
         </ul>
         <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
@@ -3273,7 +3317,8 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [quota, setQuota] = useState<{ used: number; included: number; paid: boolean } | null>(null);
+  const [quota, setQuota] = useState<{ used: number; included: number | null; paid: boolean; plan: string; unlimited: boolean } | null>(null);
+  const [plansOpen, setPlansOpen] = useState(false);
 
   async function load() {
     const data = await api("/api/knowledge/" + company);
@@ -3281,8 +3326,10 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
     setRows(chunks);
     setQuota({
       used: typeof data.used === "number" ? data.used : chunks.length,
-      included: typeof data.included === "number" ? data.included : 20,
-      paid: data.paid === true
+      included: typeof data.included === "number" ? data.included : data.unlimited === true ? null : 10,
+      paid: data.paid === true,
+      plan: data.plan || "REGULAR",
+      unlimited: data.unlimited === true
     });
   }
 
@@ -3337,16 +3384,75 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
     }
   }
 
+  async function subscribe(plan: string) {
+    setError("");
+    setNote("");
+    try {
+      const data = await api("/api/knowledge/" + company + "/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan })
+      });
+      if (data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
+      setPlansOpen(false);
+      setNote(t.saved);
+      if (data.plan) {
+        sessionStorage.setItem("tier", data.plan);
+        window.dispatchEvent(new CustomEvent("funnelai-tier", { detail: data.plan }));
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.knowledge}</h1>
-      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{t.knowledge}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
+        </div>
+        <button type="button" className="rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={() => setPlansOpen(true)}>
+          {t.knowledgeSubscribe}
+        </button>
+      </div>
       {quota && (
         <p className="mt-2 text-sm text-slate-300">
-          {quota.paid
+          {quota.unlimited
             ? t.knowledgeCountPaid.replace("{n}", String(quota.used))
             : t.knowledgeCount.replace("{n}", String(quota.used)).replace("{max}", String(quota.included))}
         </p>
+      )}
+      {plansOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setPlansOpen(false)}>
+          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg">{t.knowledgeSubscribe}</h2>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => setPlansOpen(false)}>×</button>
+            </div>
+            <div className="mt-4 grid gap-2">
+              {[
+                { id: "REGULAR", title: t.knowledgeRegular, detail: t.knowledgeRegularDetail },
+                { id: "PREMIUM", title: t.knowledgePremium, detail: t.knowledgePremiumDetail },
+                { id: "VIP", title: t.knowledgeVip, detail: t.knowledgeVipDetail }
+              ].map((plan) => (
+                <button
+                  key={plan.id}
+                  type="button"
+                  className={`rounded-xl border px-3 py-3 text-left ${quota && quota.plan === plan.id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-slate-900"}`}
+                  onClick={() => subscribe(plan.id)}
+                >
+                  <div className="font-medium">{plan.title}{quota && quota.plan === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
+                  <div className="text-sm text-slate-400">{plan.detail}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
@@ -3386,10 +3492,10 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
         <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
         <ul className="mt-3 space-y-2 text-sm">
           {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-medium">{row.title}</div>
+                <div className="font-medium"><span className="mr-2 text-slate-500">{index + 1}.</span>{row.title}</div>
                 <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => remove(row.id)}>
                   {t.knowledgeRemove}
                 </button>

@@ -118,6 +118,8 @@ public class DemoDataLoader implements CommandLineRunner {
                 nuvo.setName("Nuvo Clinic");
                 tenantRepository.save(nuvo);
             }
+            nuvo.setKnowledgePlan("VIP");
+            tenantRepository.save(nuvo);
             portalAuthService.ensureNuvoLogo(nuvo);
             portalAuthService.renameLogin("rannielim", "rainelim");
             portalAuthService.ensureAccount(nuvo, "rainelim", "Raine Lim", "password@123");

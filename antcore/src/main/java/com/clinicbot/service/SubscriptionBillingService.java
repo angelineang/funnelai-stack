@@ -102,6 +102,10 @@ public class SubscriptionBillingService {
             if (!"complete".equals(session.getStatus())) {
                 throw new IllegalStateException("Checkout is not complete");
             }
+            String knowledgePlan = session.getMetadata() == null ? null : session.getMetadata().get("knowledge_plan");
+            if (knowledgePlan != null && knowledgePlan.trim().length() > 0) {
+                return activateKnowledge(tenantCode, knowledgePlan);
+            }
             markActiveFromWebhook(tenantCode, session.getCustomer(), session.getSubscription(), SubscriptionPlan.valueOf(planName));
             Tenant tenant = tenantRepository.findByCode(tenantCode)
                     .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
@@ -222,6 +226,77 @@ public class SubscriptionBillingService {
         out.put("message", localeService.msg("billing.active", tenant.getLocale())
                 + " " + plan.name() + " is active for 30 days, until " + endsAt.toString() + ". No card was charged.");
         saveEvent(tenant.getId(), PaymentProvider.MOCK, "mock_checkout", plan.name());
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> subscribeKnowledge(Tenant tenant, String planName) {
+        String plan = planName == null ? "" : planName.trim().toUpperCase();
+        if (!"PREMIUM".equals(plan) && !"VIP".equals(plan) && !"REGULAR".equals(plan)) {
+            throw new IllegalArgumentException("Choose Regular, Premium, or VIP.");
+        }
+        if ("REGULAR".equals(plan)) {
+            tenant.setKnowledgePlan("REGULAR");
+            tenantRepository.save(tenant);
+            Map<String, Object> out = new HashMap<String, Object>();
+            out.put("plan", "REGULAR");
+            out.put("charged", Boolean.FALSE);
+            return out;
+        }
+        if (appProperties.getMockPayment().isEnabled() || !hasStripeSecret()) {
+            throw new IllegalStateException("Card payment is not ready. Premium is 10 USD and VIP is 20 USD.");
+        }
+        long cents = "VIP".equals(plan) ? 2000L : 1000L;
+        try {
+            Stripe.apiKey = paymentProperties.getStripe().getSecretKey();
+            SessionCreateParams params = SessionCreateParams.builder()
+                    .setMode(SessionCreateParams.Mode.PAYMENT)
+                    .setSuccessUrl(paymentProperties.getStripe().getSuccessUrl())
+                    .setCancelUrl(paymentProperties.getStripe().getCancelUrl())
+                    .putMetadata("tenant_code", tenant.getCode())
+                    .putMetadata("knowledge_plan", plan)
+                    .putMetadata("plan", plan)
+                    .addLineItem(SessionCreateParams.LineItem.builder()
+                            .setQuantity(1L)
+                            .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
+                                    .setCurrency("usd")
+                                    .setUnitAmount(Long.valueOf(cents))
+                                    .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
+                                            .setName("VIP".equals(plan) ? "VIP knowledge base" : "Premium knowledge base")
+                                            .build())
+                                    .build())
+                            .build())
+                    .build();
+            Session session = Session.create(params);
+            Map<String, Object> out = new HashMap<String, Object>();
+            out.put("provider", "STRIPE");
+            out.put("plan", plan);
+            out.put("checkoutUrl", session.getUrl());
+            out.put("sessionId", session.getId());
+            saveEvent(tenant.getId(), PaymentProvider.STRIPE, "knowledge.checkout", session.getId());
+            return out;
+        } catch (Exception e) {
+            log.error("Knowledge checkout failed ({})", e.getClass().getSimpleName());
+            throw new IllegalStateException("Unable to start the knowledge payment");
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> activateKnowledge(String tenantCode, String planName) {
+        Tenant tenant = tenantRepository.findByCode(tenantCode)
+                .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
+        String plan = planName == null ? "" : planName.trim().toUpperCase();
+        if (!"PREMIUM".equals(plan) && !"VIP".equals(plan)) {
+            throw new IllegalArgumentException("Choose Premium or VIP.");
+        }
+        tenant.setKnowledgePlan(plan);
+        tenantRepository.save(tenant);
+        saveEvent(tenant.getId(), PaymentProvider.STRIPE, "knowledge." + plan.toLowerCase(), plan);
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("tenant", tenant.getCode());
+        out.put("plan", plan);
+        out.put("charged", Boolean.TRUE);
+        out.put("message", plan + " knowledge is active.");
         return out;
     }
 

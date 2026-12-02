@@ -72,6 +72,10 @@ public class Tenant {
     @Column(name = "subscription_ends_at")
     private Instant subscriptionEndsAt;
 
+    /** REGULAR is 10 stored items, PREMIUM is 20, VIP is unlimited. */
+    @Column(name = "knowledge_plan", length = 16)
+    private String knowledgePlan;
+
     @Column(name = "billing_email", length = 255)
     private String billingEmail;
 
@@ -194,6 +198,13 @@ public class Tenant {
     public void setKbIndex(String kbIndex) { this.kbIndex = kbIndex; }
     public String getQaIndex() { return qaIndex; }
     public void setQaIndex(String qaIndex) { this.qaIndex = qaIndex; }
+    public String getKnowledgePlan() {
+        if (knowledgePlan == null || knowledgePlan.trim().isEmpty()) {
+            return "REGULAR";
+        }
+        return knowledgePlan.trim().toUpperCase();
+    }
+    public void setKnowledgePlan(String knowledgePlan) { this.knowledgePlan = knowledgePlan; }
     public SubscriptionPlan getSubscriptionPlan() { return subscriptionPlan; }
     public void setSubscriptionPlan(SubscriptionPlan subscriptionPlan) { this.subscriptionPlan = subscriptionPlan; }
     public SubscriptionStatus getSubscriptionStatus() { return subscriptionStatus; }
