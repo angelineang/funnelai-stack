@@ -109,6 +109,22 @@ public class PortalAuthService {
         return out;
     }
 
+    /** Current sign-in, including the pages this user may open. */
+    @Transactional
+    public Map<String, Object> sessionInfo(String authorization) {
+        if (!keepAlive(authorization)) {
+            throw new PortalForbiddenException("Sign in again.");
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null) {
+            throw new PortalForbiddenException("Sign in again.");
+        }
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("idleMinutes", Integer.valueOf(idleMinutes()));
+        out.put("pages", portalAccessService.pagesFor(user));
+        return out;
+    }
+
     /** Minutes with no portal use before the sign-in is cleared. 0 means the limit is off. */
     public int idleMinutes() {
         int minutes = appProperties.getSession().getIdleMinutes();

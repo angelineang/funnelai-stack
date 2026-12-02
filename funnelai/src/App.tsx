@@ -1083,6 +1083,11 @@ export default function App() {
             minutes = next;
             sessionStorage.setItem("idleMinutes", String(next));
           }
+          if (Array.isArray(body.pages)) {
+            const nextPages = nav.map((item) => item.id).filter((id) => body.pages.indexOf(id) >= 0);
+            sessionStorage.setItem("pages", JSON.stringify(nextPages));
+            setPages(nextPages.length > 0 ? nextPages : nav.map((item) => item.id));
+          }
         })
         .catch(() => { /* keep the stored limit */ });
     }

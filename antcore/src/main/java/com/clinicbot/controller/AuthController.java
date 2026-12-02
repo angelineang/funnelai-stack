@@ -38,8 +38,7 @@ public class AuthController {
 
     @GetMapping("/session")
     public Map<String, Object> session(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        portalAuthService.requireSession(authorization);
-        return idleBody();
+        return portalAuthService.sessionInfo(authorization);
     }
 
     @PostMapping("/touch")
