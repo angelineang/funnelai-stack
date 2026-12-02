@@ -3037,7 +3037,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
                   <span>{role.engineName || "None connected"}</span>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
-                <button className="mt-3 text-xs text-emerald-400" type="button" onClick={() => setPicking(picking === role.id ? "" : role.id)}>
+                <button className="mt-3 rounded px-1.5 py-0.5 text-xs text-emerald-400 transition-colors hover:bg-teal-900/60 hover:text-teal-200" type="button" onClick={() => setPicking(picking === role.id ? "" : role.id)}>
                   Change engine
                 </button>
                 {picking === role.id && (
