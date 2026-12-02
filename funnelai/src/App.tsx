@@ -1133,6 +1133,15 @@ function shown(value: unknown) {
   return String(value);
 }
 
+function activityTime(value: unknown) {
+  if (value == null || String(value).trim() === "") return "";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+    + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
 function Dashboard({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
@@ -1263,7 +1272,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
               <tr key={i} className="border-t border-slate-800 align-top">
                 <td className="px-3 py-2">{shown(row.name)}</td>
                 <td className="px-3 py-2">{shown(row.contact)}</td>
-                <td className="px-3 py-2">{shown(row.time)}</td>
+                <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
                 <td className="whitespace-pre-wrap px-3 py-2 text-slate-300">{shown(row.question)}</td>
                 <td className="whitespace-pre-wrap px-3 py-2">{shown(row.answer)}</td>
               </tr>
