@@ -851,6 +851,37 @@ async function api(path: string, options?: RequestInit) {
   return body;
 }
 
+function letterIcon(name: string) {
+  const letter = (name || "F").trim().charAt(0).toUpperCase() || "F";
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  ctx.fillStyle = "#2dd4bf";
+  ctx.beginPath();
+  ctx.arc(32, 32, 32, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#020617";
+  ctx.font = "bold 36px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(letter, 32, 34);
+  return canvas.toDataURL("image/png");
+}
+
+function applyCompanyTab(name: string, mark: string) {
+  const href = mark || letterIcon(name || "F");
+  let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+  }
+  link.href = href;
+  document.title = name ? name : "FunnelAI";
+}
+
 function storedPages(): Page[] {
   try {
     const raw = sessionStorage.getItem("pages");
@@ -899,6 +930,10 @@ export default function App() {
 
   const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
   const mark = logo || (company === "demo-clinic" ? "/nuvo-logo.png" : "");
+
+  useEffect(() => {
+    applyCompanyTab(company ? (companyName || company) : "", mark);
+  }, [company, companyName, mark]);
 
   if (!company) {
     return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name, nextLogo, nextPages) => {
