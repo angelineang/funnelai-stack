@@ -1079,6 +1079,43 @@ function storedPages(): Page[] {
   return nav.map((item) => item.id);
 }
 
+function useActionLock() {
+  const [busy, setBusy] = useState("");
+  const lock = useRef("");
+  function start(key: string) {
+    if (lock.current) return false;
+    lock.current = key;
+    setBusy(key);
+    return true;
+  }
+  function finish() {
+    lock.current = "";
+    setBusy("");
+  }
+  function held() {
+    return lock.current !== "";
+  }
+  return { busy, start, finish, held };
+}
+
+function BusySpinner({ onDark }: { onDark?: boolean }) {
+  return (
+    <span
+      className={`h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-t-transparent ${onDark ? "border-slate-100" : "border-slate-950"}`}
+      aria-hidden="true"
+    />
+  );
+}
+
+function BusyLine({ label }: { label: string }) {
+  return (
+    <div className="mt-3 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
+      <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
+      <span>{label}<SavingDots /></span>
+    </div>
+  );
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
@@ -1091,6 +1128,7 @@ export default function App() {
   const [shownTier, setShownTier] = useState("REGULAR");
   const [tierOwn, setTierOwn] = useState(false);
   const [tierPayError, setTierPayError] = useState("");
+  const tierAction = useActionLock();
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
@@ -1110,6 +1148,7 @@ export default function App() {
   }
 
   async function upgradeTier(plan: string) {
+    if (!tierAction.start(plan)) return;
     setTierPayError("");
     try {
       const data = await api("/api/knowledge/" + company + "/subscribe", {
@@ -1124,6 +1163,8 @@ export default function App() {
       setTierPayError("Card payment is not ready.");
     } catch (err) {
       setTierPayError(err instanceof Error ? err.message : String(err));
+    } finally {
+      tierAction.finish();
     }
   }
 
@@ -1163,7 +1204,7 @@ export default function App() {
   useEffect(() => {
     if (!tierOpen) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setTierOpen(false);
+      if (event.key === "Escape" && !tierAction.held()) setTierOpen(false);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1443,17 +1484,18 @@ export default function App() {
         {page === "users" && <UserConfig t={t} company={company} onTier={openTier} />}
       </main>
       {tierOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setTierOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>
           <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{t.tierTitle}</h2>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => setTierOpen(false)}>×</button>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>×</button>
             </div>
             <p className="mt-3 text-sm text-slate-300">{t.tierMember}: {tierMember}</p>
             <p className="mt-1 text-sm text-teal-200">{t.tierType}: {tierName(shownTier)}</p>
             <p className="mt-3 text-sm text-slate-400">{t.tierBenefits}</p>
             <p className="mt-1 text-sm text-slate-400">{t.tierMonthly}</p>
             {tierPayError && <p className="mt-2 text-sm text-red-300">{tierPayError}</p>}
+            {tierAction.busy !== "" && <BusyLine label={t.actionUpgrading} />}
             <div className="mt-4 grid gap-2">
               {[
                 { id: "REGULAR", title: t.knowledgeRegular, detail: t.tierRegularBenefit },
@@ -1464,8 +1506,10 @@ export default function App() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="font-medium">{plan.title}{shownTier === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
                     {tierOwn && tierRank(plan.id) > tierRank(tier) && (
-                      <button type="button" className="shrink-0 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950" onClick={() => upgradeTier(plan.id)}>
-                        {t.tierUpgrade}
+                      <button type="button" className="inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={tierAction.busy !== ""} onClick={() => upgradeTier(plan.id)}>
+                        {tierAction.busy === plan.id && <BusySpinner />}
+                        {tierAction.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
+                        {tierAction.busy === plan.id && <SavingDots />}
                       </button>
                     )}
                   </div>
@@ -1484,11 +1528,13 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
   const [email, setEmail] = useState("billing@demo-clinic.local");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const action = useActionLock();
   const [idle] = useState(sessionStorage.getItem("idleNotice") === "1");
   useEffect(() => { sessionStorage.removeItem("idleNotice"); }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!action.start("login")) return;
     setError("");
     try {
       const session = await api("/api/auth/login", {
@@ -1510,6 +1556,8 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       onIn(session.company, session.name || "", session.logo || "", nextPages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot reach antcore");
+    } finally {
+      action.finish();
     }
   }
 
@@ -1525,11 +1573,16 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       <input className="mt-1 w-full rounded bg-slate-900 p-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       <div className="mt-4 flex gap-2">
-        <button className="rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950" type="submit">{t.enter}</button>
+        <button className="inline-flex items-center gap-2 rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          {action.busy === "login" && <BusySpinner />}
+          {action.busy === "login" ? t.actionSigningIn : t.enter}
+          {action.busy === "login" && <SavingDots />}
+        </button>
         <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("en")}>EN</button>
         <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("ms")}>BM</button>
         <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("zh")}>ZH</button>
       </div>
+      {action.busy === "login" && <BusyLine label={t.actionSigningIn} />}
       <p className="mt-4 text-xs text-slate-500">{t.sample}</p>
     </form>
   );
@@ -1551,6 +1604,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const [password, setPassword] = useState("");
   const [userCompany, setUserCompany] = useState("");
   const [userRole, setUserRole] = useState("");
+  const action = useActionLock();
 
   async function load() {
     setData(await api("/api/admin/directory"));
@@ -1564,7 +1618,8 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const role = roles.find((row: any) => row.id === selectedRole);
   const companyRoles = roles.filter((row: any) => row.company === userCompany);
 
-  async function save(path: string, body: unknown, clear: () => void) {
+  async function save(key: string, path: string, body: unknown, clear: () => void) {
+    if (!action.start(key)) return;
     setError("");
     setNote("");
     try {
@@ -1578,6 +1633,8 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      action.finish();
     }
   }
 
@@ -1600,11 +1657,16 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           ))}
           {companies.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
         </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
+        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("company", "/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-          <button className="w-fit rounded bg-teal-600 px-4 py-2" type="submit">{t.usersSave}</button>
+          <button className="inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            {action.busy === "company" && <BusySpinner onDark />}
+            {action.busy === "company" ? t.knowledgeSaving : t.usersSave}
+            {action.busy === "company" && <SavingDots />}
+          </button>
         </form>
+        {action.busy === "company" && <BusyLine label={t.knowledgeSaving} />}
       </div>
 
       <div>
@@ -1613,15 +1675,20 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           {roles.map((row: any) => <li key={row.id}>{row.companyName} · {row.name} ({row.code})</li>)}
           {roles.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
         </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); save("/api/admin/roles", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCode(""); setRoleName(""); }); }}>
+        <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); save("role", "/api/admin/roles", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCode(""); setRoleName(""); }); }}>
           <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
             <option value="">{t.usersCompany}</option>
             {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
           </select>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
-          <button className="w-fit rounded bg-teal-600 px-4 py-2" type="submit">{t.usersSave}</button>
+          <button className="inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            {action.busy === "role" && <BusySpinner onDark />}
+            {action.busy === "role" ? t.knowledgeSaving : t.usersSave}
+            {action.busy === "role" && <SavingDots />}
+          </button>
         </form>
+        {action.busy === "role" && <BusyLine label={t.knowledgeSaving} />}
       </div>
 
       <div>
@@ -1652,7 +1719,14 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
               ))}
             </div>
             {!role.locked && (
-              <button type="button" className="rounded bg-teal-600 px-4 py-2" onClick={() => save("/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => undefined)}>{t.usersSave}</button>
+              <>
+                <button type="button" className="inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => save("permissions", "/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => undefined)}>
+                  {action.busy === "permissions" && <BusySpinner onDark />}
+                  {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
+                  {action.busy === "permissions" && <SavingDots />}
+                </button>
+                {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
+              </>
             )}
           </div>
         )}
@@ -1671,7 +1745,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             </li>
           ))}
         </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); }); }}>
+        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("user", "/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -1683,8 +1757,13 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             <option value="">{t.usersRole}</option>
             {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
           </select>
-          <button className="w-fit rounded bg-teal-600 px-4 py-2" type="submit">{t.usersSave}</button>
+          <button className="inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            {action.busy === "user" && <BusySpinner onDark />}
+            {action.busy === "user" ? t.knowledgeSaving : t.usersSave}
+            {action.busy === "user" && <SavingDots />}
+          </button>
         </form>
+        {action.busy === "user" && <BusyLine label={t.knowledgeSaving} />}
       </div>
     </section>
   );
@@ -2212,6 +2291,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
   const [reply, setReply] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const action = useActionLock();
   const days = lang === "ms"
     ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"]
     : lang === "zh"
@@ -2232,6 +2312,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
       setError(t.igMedia);
       return;
     }
+    if (!action.start("schedule")) return;
     try {
       const payload: Record<string, string> = {
         tenantCode: company,
@@ -2253,6 +2334,26 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Schedule failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function sendOneReply(event: FormEvent) {
+    event.preventDefault();
+    if (!action.start("reply")) return;
+    setError("");
+    try {
+      const body = await api("/api/social/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantCode: company, platform, text: replyText })
+      });
+      setReply(body.answer || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reply failed");
+    } finally {
+      action.finish();
     }
   }
 
@@ -2278,7 +2379,12 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
           </select>
           <input className="w-full rounded bg-slate-900 p-2" placeholder={t.campaign} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
           <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.caption} value={caption} onChange={(e) => setCaption(e.target.value)} />
-          <button className="rounded bg-teal-600 px-4 py-2">{t.schedule}</button>
+          <button className="inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            {action.busy === "schedule" && <BusySpinner onDark />}
+            {action.busy === "schedule" ? t.actionWorking : t.schedule}
+            {action.busy === "schedule" && <SavingDots />}
+          </button>
+          {action.busy === "schedule" && <BusyLine label={t.actionWorking} />}
         </form>
         <div>
           <h2 className="text-sm text-slate-300">Platforms</h2>
@@ -2323,21 +2429,15 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
       </div>
       <h2 className="mt-6 text-lg">{t.autoReply}</h2>
       <p className="text-sm text-slate-400">{t.autoReplyOff}</p>
-      <form
-        className="mt-4 max-w-xl space-y-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const body = await api("/api/social/reply", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tenantCode: company, platform, text: replyText })
-          });
-          setReply(body.answer || "");
-        }}
-      >
+      <form className="mt-4 max-w-xl space-y-2" onSubmit={sendOneReply}>
         <p className="text-sm text-slate-400">{t.oneReply}</p>
         <textarea className="w-full rounded bg-slate-900 p-2" placeholder="Comment or DM" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-        <button className="rounded bg-slate-700 px-4 py-2">{t.send}</button>
+        <button className="inline-flex items-center gap-2 rounded bg-slate-700 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          {action.busy === "reply" && <BusySpinner onDark />}
+          {action.busy === "reply" ? t.actionWorking : t.send}
+          {action.busy === "reply" && <SavingDots />}
+        </button>
+        {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
         {reply && <p className="rounded bg-slate-900 p-3">{reply}</p>}
       </form>
     </section>
@@ -2350,6 +2450,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
   const [answer, setAnswer] = useState("");
   const [callNote, setCallNote] = useState("");
   const [error, setError] = useState("");
+  const action = useActionLock();
 
   useEffect(() => {
     api("/api/child/" + company).then(setChild).catch((err) => setError(String(err.message || err)));
@@ -2359,6 +2460,9 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!action.start("save")) return;
+    setError("");
+    try {
     const saved = await api("/api/child/" + company, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2374,6 +2478,11 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
       })
     });
     setChild(saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
   }
 
   const skills = [
@@ -2388,6 +2497,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
       <div>
         <h1 className="text-2xl font-semibold">{t.child}</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.noVoiceKey}</p>
+        {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <form onSubmit={save} className="space-y-3 rounded-xl border border-slate-800 bg-[#0c1222] p-4">
@@ -2414,50 +2524,88 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
             </label>
           ))}
           <div className="flex flex-wrap gap-2">
-            <button className="rounded-lg bg-teal-600 px-4 py-2" type="submit">{t.save}</button>
+            <button className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+              {action.busy === "save" && <BusySpinner onDark />}
+              {action.busy === "save" ? t.knowledgeSaving : t.save}
+              {action.busy === "save" && <SavingDots />}
+            </button>
             <button
-              className="rounded-lg border border-slate-700 bg-[#101828] px-4 py-2"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 disabled:opacity-70"
               type="button"
+              disabled={action.busy !== ""}
               onClick={async () => {
-                const body = await api("/api/voice/" + company + "/call", { method: "POST" });
-                setCallNote(body.sent ? "" : t.noVoiceKey);
+                if (!action.start("call")) return;
+                setError("");
+                try {
+                  const body = await api("/api/voice/" + company + "/call", { method: "POST" });
+                  setCallNote(body.sent ? "" : t.noVoiceKey);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : String(err));
+                } finally {
+                  action.finish();
+                }
               }}
             >
-              {t.placeCall}
+              {action.busy === "call" && <BusySpinner onDark />}
+              {action.busy === "call" ? t.actionWorking : t.placeCall}
+              {action.busy === "call" && <SavingDots />}
             </button>
           </div>
+          {(action.busy === "save" || action.busy === "call") && <BusyLine label={action.busy === "save" ? t.knowledgeSaving : t.actionWorking} />}
           {callNote && <p className="text-sm text-amber-200">{callNote}</p>}
         </form>
         <form
           className="space-y-3 rounded-xl border border-slate-800 bg-[#0c1222] p-4"
           onSubmit={async (event) => {
             event.preventDefault();
-            const body = await api("/api/ask", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ tenantCode: company, waUser: "60110001111", question })
-            });
-            setAnswer((body.emotion ? "[" + body.emotion + "] " : "") + (body.answer || ""));
+            if (!action.start("ask")) return;
+            setError("");
+            try {
+              const body = await api("/api/ask", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ tenantCode: company, waUser: "60110001111", question })
+              });
+              setAnswer((body.emotion ? "[" + body.emotion + "] " : "") + (body.answer || ""));
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err));
+            } finally {
+              action.finish();
+            }
           }}
         >
           <h2 className="text-base font-medium text-white">{t.ask}</h2>
           <textarea className="h-28 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" placeholder={t.question} value={question} onChange={(e) => setQuestion(e.target.value)} />
-          <button className="rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm">{t.send}</button>
+          <button className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            {action.busy === "ask" && <BusySpinner onDark />}
+            {action.busy === "ask" ? t.actionWorking : t.send}
+            {action.busy === "ask" && <SavingDots />}
+          </button>
+          {action.busy === "ask" && <BusyLine label={t.actionWorking} />}
           {answer && <p className="rounded-lg border border-slate-800 bg-[#101828] p-3 text-sm">{answer}</p>}
           <label className="block text-sm text-slate-300">{t.upload}</label>
           <input
             type="file"
             accept=".txt"
+            disabled={action.busy !== ""}
             onChange={async (event) => {
               const file = event.target.files?.[0];
-              if (!file) return;
-              const form = new FormData();
-              form.set("tenantCode", company);
-              form.set("title", file.name);
-              form.set("file", file);
-              await api("/api/ingest/file", { method: "POST", body: form });
+              if (!file || !action.start("file")) return;
+              setError("");
+              try {
+                const form = new FormData();
+                form.set("tenantCode", company);
+                form.set("title", file.name);
+                form.set("file", file);
+                await api("/api/ingest/file", { method: "POST", body: form });
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              } finally {
+                action.finish();
+              }
             }}
           />
+          {action.busy === "file" && <BusyLine label={t.knowledgeSaving} />}
         </form>
       </div>
     </section>
@@ -2756,6 +2904,7 @@ function Billing({ company, t }: { company: string; t: Record<string, string> })
   const [status, setStatus] = useState<any>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const action = useActionLock();
   const plans = [
     { id: "STARTER", price: "$79" },
     { id: "GROWTH", price: "$199" },
@@ -2785,8 +2934,10 @@ function Billing({ company, t }: { company: string; t: Record<string, string> })
           <button
             key={plan.id}
             type="button"
-            className="rounded border border-slate-700 bg-slate-900 p-4 text-left"
+            className="rounded border border-slate-700 bg-slate-900 p-4 text-left disabled:opacity-70"
+            disabled={action.busy !== ""}
             onClick={async () => {
+              if (!action.start(plan.id)) return;
               setMessage("");
               setError("");
               try {
@@ -2803,14 +2954,24 @@ function Billing({ company, t }: { company: string; t: Record<string, string> })
                 setStatus(await api("/api/billing/" + company));
               } catch (err) {
                 setError(err instanceof Error ? err.message : "Checkout failed");
+              } finally {
+                action.finish();
               }
             }}
           >
             <div className="text-lg">{plan.id}</div>
             <div className="text-teal-300">{plan.price}/mo</div>
+            {action.busy === plan.id && (
+              <div className="mt-2 inline-flex items-center gap-2 text-sm text-teal-100">
+                <BusySpinner onDark />
+                {t.actionWorking}
+                <SavingDots />
+              </div>
+            )}
           </button>
         ))}
       </div>
+      {action.busy !== "" && <BusyLine label={t.actionWorking} />}
       {message && <p className="mt-4 text-sm text-emerald-300">{message}</p>}
       {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
     </section>
@@ -2825,6 +2986,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
   const [videoTitle, setVideoTitle] = useState("");
   const [videoPrompt, setVideoPrompt] = useState("");
   const [jobs, setJobs] = useState<any[]>([]);
+  const action = useActionLock();
 
   useEffect(() => {
     api("/api/engines/" + company).then(setData).catch((err) => setError(String(err.message || err)));
@@ -2832,6 +2994,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
   }, [company]);
 
   async function assign(role: string, engineId: string) {
+    if (!action.start("assign:" + role + ":" + engineId)) return;
     setError("");
     setNote("");
     try {
@@ -2844,6 +3007,8 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
       setPicking("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot change engine");
+    } finally {
+      action.finish();
     }
   }
 
@@ -2876,9 +3041,19 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
                   <div className="mt-2 space-y-1">
                     {choices.length === 0 && <p className="text-xs text-slate-500">No connected engine for this layer.</p>}
                     {choices.map((engine: any) => (
-                      <button key={engine.id} type="button" className="flex w-full items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs" onClick={() => assign(role.id, engine.id)}>
-                        {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
-                        <span>{engine.name}</span>
+                      <button key={engine.id} type="button" className="flex w-full items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs disabled:opacity-70" disabled={action.busy !== ""} onClick={() => assign(role.id, engine.id)}>
+                        {action.busy === "assign:" + role.id + ":" + engine.id ? (
+                          <>
+                            <BusySpinner onDark />
+                            <span>{t.actionWorking}</span>
+                            <SavingDots />
+                          </>
+                        ) : (
+                          <>
+                            {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                            <span>{engine.name}</span>
+                          </>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -2887,6 +3062,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
             );
           })}
         </div>
+        {action.busy.indexOf("assign:") === 0 && <BusyLine label={t.actionWorking} />}
       </div>
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <EngineList title="LLM engines" engines={engines.filter((engine: any) => engine.group === "llm")} onConnect={setNote} />
@@ -2899,6 +3075,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
         className="mt-4 max-w-xl space-y-2"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (!action.start("video")) return;
           setError("");
           try {
             const saved = await api("/api/video", {
@@ -2912,6 +3089,8 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
             setNote(t.videoNote);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Cannot save video job");
+          } finally {
+            action.finish();
           }
         }}
       >
@@ -2919,7 +3098,12 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
         <p className="text-sm text-slate-400">{t.videoNote}</p>
         <input className="w-full rounded bg-slate-900 p-2" placeholder={t.videoTitle} value={videoTitle} onChange={(e) => setVideoTitle(e.target.value)} />
         <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.videoPrompt} value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} />
-        <button className="rounded bg-teal-600 px-4 py-2" type="submit">{t.createVideo}</button>
+        <button className="inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          {action.busy === "video" && <BusySpinner onDark />}
+          {action.busy === "video" ? t.knowledgeSaving : t.createVideo}
+          {action.busy === "video" && <SavingDots />}
+        </button>
+        {action.busy === "video" && <BusyLine label={t.knowledgeSaving} />}
       </form>
       <ul className="mt-3 max-w-xl space-y-2 text-sm">
         {jobs.map((job) => (
@@ -3094,6 +3278,7 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
   const [stage, setStage] = useState("TOFU");
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");
+  const action = useActionLock();
 
   useEffect(() => {
     api("/api/funnel/" + company + "/builder").then(setData).catch((err) => setError(String(err.message || err)));
@@ -3118,6 +3303,7 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
   }
 
   async function chooseTemplate(template: string) {
+    if (!action.start("template:" + template)) return;
     setError("");
     try {
       setData(await api("/api/funnel/" + company + "/template", {
@@ -3127,11 +3313,14 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
       }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot save template");
+    } finally {
+      action.finish();
     }
   }
 
   async function generate(event: FormEvent) {
     event.preventDefault();
+    if (!action.start("generate")) return;
     setError("");
     try {
       setData(await api("/api/funnel/" + company + "/strategy", {
@@ -3142,6 +3331,8 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
       setPrompt("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot save strategy");
+    } finally {
+      action.finish();
     }
   }
 
@@ -3194,10 +3385,12 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
           </ul>
           <form onSubmit={generate} className="mt-4 space-y-2">
             <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-            <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300">
-              <span aria-hidden="true">✦</span>
-              {t.generate}
+            <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+              {action.busy === "generate" ? <BusySpinner onDark /> : <span aria-hidden="true">✦</span>}
+              {action.busy === "generate" ? t.actionWorking : t.generate}
+              {action.busy === "generate" && <SavingDots />}
             </button>
+            {action.busy === "generate" && <BusyLine label={t.actionWorking} />}
           </form>
           {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
         </div>
@@ -3242,13 +3435,17 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
                 <button
                   key={row.id}
                   type="button"
-                  className={`rounded-lg border px-3 py-3 text-center text-sm ${data.template === row.id ? "border-sky-500/70 bg-sky-500/10 text-white" : "border-slate-800 bg-[#101828] text-slate-300"}`}
+                  className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-3 text-center text-sm disabled:opacity-70 ${data.template === row.id ? "border-sky-500/70 bg-sky-500/10 text-white" : "border-slate-800 bg-[#101828] text-slate-300"}`}
+                  disabled={action.busy !== ""}
                   onClick={() => chooseTemplate(row.id)}
                 >
-                  {templateLabel(row)}
+                  {action.busy === "template:" + row.id && <BusySpinner onDark />}
+                  {action.busy === "template:" + row.id ? t.actionWorking : templateLabel(row)}
+                  {action.busy === "template:" + row.id && <SavingDots />}
                 </button>
               ))}
             </div>
+            {action.busy.indexOf("template:") === 0 && <BusyLine label={t.actionWorking} />}
           </div>
         </div>
       </div>
@@ -3266,6 +3463,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
+  const action = useActionLock();
 
   async function loadLeads() {
     const data = await api("/api/leads/" + company);
@@ -3300,6 +3498,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
 
   async function sendReply() {
     if (!selected || !reply.trim()) return;
+    if (!action.start("reply")) return;
     setError("");
     try {
       await api("/api/inbox/" + company + "/reply", {
@@ -3312,11 +3511,14 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
       await loadLeads();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
   async function resumeBot() {
     if (!selected) return;
+    if (!action.start("resume")) return;
     setError("");
     try {
       const lead = await api("/api/inbox/" + company + "/handover/clear", {
@@ -3329,11 +3531,14 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
       setNote(t.resumeBot);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
   async function addPromo() {
     if (!promoForm.title.trim()) return;
+    if (!action.start("promo")) return;
     setError("");
     try {
       await api("/api/promotions/" + company, {
@@ -3345,10 +3550,13 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
       await loadPromos();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
   async function deactivatePromo(id: number) {
+    if (!action.start("off:" + id)) return;
     setError("");
     try {
       await api("/api/promotions/" + company + "/" + id, {
@@ -3359,6 +3567,8 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
       await loadPromos();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
@@ -3367,6 +3577,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   }
 
   async function saveTags() {
+    if (!action.start("tags")) return;
     setError("");
     setNote("");
     try {
@@ -3388,6 +3599,8 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
       setNote(t.saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
@@ -3438,8 +3651,10 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                 <span>{selected.name || selected.waUser}</span>
                 {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
                 {selected.handover && (
-                  <button type="button" className="rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950" onClick={resumeBot}>
-                    {t.resumeBot}
+                  <button type="button" className="inline-flex items-center gap-2 rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={resumeBot}>
+                    {action.busy === "resume" && <BusySpinner />}
+                    {action.busy === "resume" ? t.actionWorking : t.resumeBot}
+                    {action.busy === "resume" && <SavingDots />}
                   </button>
                 )}
               </div>
@@ -3464,10 +3679,13 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                   onChange={(e) => setReply(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
                 />
-                <button type="button" className="rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={sendReply}>
-                  {t.send}
+                <button type="button" className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={sendReply}>
+                  {action.busy === "reply" && <BusySpinner />}
+                  {action.busy === "reply" ? t.actionWorking : t.send}
+                  {action.busy === "reply" && <SavingDots />}
                 </button>
               </div>
+              {(action.busy === "reply" || action.busy === "resume") && <BusyLine label={t.actionWorking} />}
             </>
           )}
         </div>
@@ -3498,7 +3716,12 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
             </li>
           ))}
         </ul>
-        <button type="button" className="mt-3 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={saveTags}>{t.save}</button>
+        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={saveTags}>
+          {action.busy === "tags" && <BusySpinner />}
+          {action.busy === "tags" ? t.knowledgeSaving : t.save}
+          {action.busy === "tags" && <SavingDots />}
+        </button>
+        {action.busy === "tags" && <BusyLine label={t.knowledgeSaving} />}
       </div>
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
@@ -3512,8 +3735,10 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                 <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.runningToday ? " · today" : ""}</div>
               </div>
               {promo.active && (
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => deactivatePromo(promo.id)}>
-                  {t.deactivate}
+                <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={action.busy !== ""} onClick={() => deactivatePromo(promo.id)}>
+                  {action.busy === "off:" + promo.id && <BusySpinner onDark />}
+                  {action.busy === "off:" + promo.id ? t.actionWorking : t.deactivate}
+                  {action.busy === "off:" + promo.id && <SavingDots />}
                 </button>
               )}
             </li>
@@ -3525,9 +3750,12 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={promoForm.endsOn} onChange={(e) => setPromoForm({ ...promoForm, endsOn: e.target.value })} />
         </div>
-        <button type="button" className="mt-3 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={addPromo}>
-          {t.addPromo}
+        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={addPromo}>
+          {action.busy === "promo" && <BusySpinner />}
+          {action.busy === "promo" ? t.actionWorking : t.addPromo}
+          {action.busy === "promo" && <SavingDots />}
         </button>
+        {(action.busy === "promo" || action.busy.indexOf("off:") === 0) && <BusyLine label={t.actionWorking} />}
       </div>
     </section>
   );
@@ -3537,6 +3765,7 @@ function Marketplace({ company, t }: { company: string; t: Record<string, string
   const [data, setData] = useState<any>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const action = useActionLock();
 
   async function load() {
     setData(await api("/api/marketplace/" + company));
@@ -3564,26 +3793,35 @@ function Marketplace({ company, t }: { company: string; t: Record<string, string
             </div>
             <div className="mt-2 text-xs text-slate-500">{(person.languages || []).join(" · ")} · {person.source}</div>
             {person.available ? (
-              <button
-                type="button"
-                className="mt-3 w-full rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950"
-                onClick={async () => {
-                  setError("");
-                  try {
-                    await api("/api/marketplace/hire", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ tenantCode: company, listingCode: person.code })
-                    });
-                    setNote(person.name + " — " + t.hireSaved + " " + t.noPayment);
-                    await load();
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : "Cannot save hire");
-                  }
-                }}
-              >
-                {t.hireNow}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70"
+                  disabled={action.busy !== ""}
+                  onClick={async () => {
+                    if (!action.start("hire:" + person.code)) return;
+                    setError("");
+                    try {
+                      await api("/api/marketplace/hire", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ tenantCode: company, listingCode: person.code })
+                      });
+                      setNote(person.name + " — " + t.hireSaved + " " + t.noPayment);
+                      await load();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Cannot save hire");
+                    } finally {
+                      action.finish();
+                    }
+                  }}
+                >
+                  {action.busy === "hire:" + person.code && <BusySpinner />}
+                  {action.busy === "hire:" + person.code ? t.actionWorking : t.hireNow}
+                  {action.busy === "hire:" + person.code && <SavingDots />}
+                </button>
+                {action.busy === "hire:" + person.code && <BusyLine label={t.actionWorking} />}
+              </>
             ) : (
               <button type="button" className="mt-3 w-full rounded bg-slate-800 px-3 py-2 text-sm text-slate-400" disabled>
                 {t.unavailable}
@@ -3655,6 +3893,7 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
   const [rules, setRules] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const action = useActionLock();
 
   useEffect(() => {
     api("/api/settings/intake/" + company)
@@ -3673,6 +3912,7 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
   }
 
   async function save() {
+    if (!action.start("save")) return;
     setError("");
     setNote("");
     try {
@@ -3689,6 +3929,8 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
       setNote(t.saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
@@ -3752,7 +3994,12 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
         </ul>
       </div>
 
-      <button type="button" className="mt-4 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={save}>{t.save}</button>
+      <button type="button" className="mt-4 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={save}>
+        {action.busy === "save" && <BusySpinner />}
+        {action.busy === "save" ? t.knowledgeSaving : t.save}
+        {action.busy === "save" && <SavingDots />}
+      </button>
+      {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
     </section>
   );
 }
@@ -3778,6 +4025,8 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   const [plansOpen, setPlansOpen] = useState(false);
   const [saving, setSaving] = useState<"" | "text" | "file">("");
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const knowledgeLock = useRef("");
+  const upgrade = useActionLock();
 
   async function load() {
     const data = await api("/api/knowledge/" + company);
@@ -3798,7 +4047,8 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   }, [company]);
 
   async function saveText() {
-    if (saving || deletingId !== null) return;
+    if (knowledgeLock.current || upgrade.held()) return;
+    knowledgeLock.current = "text";
     setError("");
     setNote("");
     setSaving("text");
@@ -3814,12 +4064,14 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      knowledgeLock.current = "";
       setSaving("");
     }
   }
 
   async function upload() {
-    if (!file || saving || deletingId !== null) return;
+    if (!file || knowledgeLock.current || upgrade.held()) return;
+    knowledgeLock.current = "file";
     setError("");
     setNote("");
     setSaving("file");
@@ -3835,12 +4087,14 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      knowledgeLock.current = "";
       setSaving("");
     }
   }
 
   async function remove(id: number) {
-    if (deletingId !== null || saving) return;
+    if (knowledgeLock.current || upgrade.held()) return;
+    knowledgeLock.current = "delete";
     setError("");
     setNote("");
     setDeletingId(id);
@@ -3850,11 +4104,13 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      knowledgeLock.current = "";
       setDeletingId(null);
     }
   }
 
   async function subscribe(plan: string) {
+    if (knowledgeLock.current || !upgrade.start(plan)) return;
     setError("");
     setNote("");
     try {
@@ -3870,6 +4126,8 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
       setError("Card payment is not ready.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      upgrade.finish();
     }
   }
 
@@ -3892,13 +4150,14 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
         </p>
       )}
       {plansOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setPlansOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!upgrade.held()) setPlansOpen(false); }}>
           <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{t.knowledgeSubscribe}</h2>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => setPlansOpen(false)}>×</button>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => { if (!upgrade.held()) setPlansOpen(false); }}>×</button>
             </div>
             <p className="mt-3 text-sm text-slate-400">{t.tierMonthly}</p>
+            {upgrade.busy !== "" && <BusyLine label={t.actionUpgrading} />}
             <div className="mt-4 grid gap-2">
               {[
                 { id: "REGULAR", title: t.knowledgeRegular, detail: t.knowledgeRegularDetail },
@@ -3912,8 +4171,10 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
                     <div className="flex items-center justify-between gap-3">
                       <div className="font-medium">{plan.title}{current === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
                       {higher && (
-                        <button type="button" className="shrink-0 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950" onClick={() => subscribe(plan.id)}>
-                          {t.tierUpgrade}
+                        <button type="button" className="inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={upgrade.busy !== "" || saving !== "" || deletingId !== null} onClick={() => subscribe(plan.id)}>
+                          {upgrade.busy === plan.id && <BusySpinner />}
+                          {upgrade.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
+                          {upgrade.busy === plan.id && <SavingDots />}
                         </button>
                       )}
                     </div>
@@ -3941,7 +4202,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null} onClick={saveText}>
+        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null || upgrade.busy !== ""} onClick={saveText}>
           {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
           {saving === "text" && <SavingDots />}
@@ -3956,7 +4217,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
         />
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null || !file} onClick={upload}>
+        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null || upgrade.busy !== "" || !file} onClick={upload}>
           {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
           {saving === "file" && <SavingDots />}
@@ -3983,7 +4244,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
             <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-medium"><span className="mr-2 text-slate-500">{index + 1}.</span>{row.title}</div>
-                <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={deletingId !== null || saving !== ""} onClick={() => remove(row.id)}>
+                <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={deletingId !== null || saving !== "" || upgrade.busy !== ""} onClick={() => remove(row.id)}>
                   {deletingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
                   {deletingId === row.id ? t.knowledgeDeleting : t.knowledgeRemove}
                   {deletingId === row.id && <SavingDots />}
@@ -4006,6 +4267,7 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const action = useActionLock();
 
   async function load() {
     const [promoData, scheduleData] = await Promise.all([
@@ -4036,6 +4298,7 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
 
   async function save() {
     if (!form.promotionId) return;
+    if (!action.start("save")) return;
     setError("");
     setNote("");
     const body = {
@@ -4065,10 +4328,13 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
   async function remove(id: number) {
+    if (!action.start("delete:" + id)) return;
     setError("");
     setNote("");
     try {
@@ -4077,6 +4343,8 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
@@ -4177,8 +4445,10 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
           {t.promoScheduleEnabled}
         </label>
         <div className="mt-3 flex gap-2">
-          <button type="button" className="rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={save}>
-            {t.promoScheduleSave}
+          <button type="button" className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={save}>
+            {action.busy === "save" && <BusySpinner />}
+            {action.busy === "save" ? t.knowledgeSaving : t.promoScheduleSave}
+            {action.busy === "save" && <SavingDots />}
           </button>
           {form.id && (
             <button type="button" className="rounded bg-slate-800 px-3 py-2 text-sm" onClick={() => setForm(empty)}>
@@ -4186,10 +4456,12 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
             </button>
           )}
         </div>
+        {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
       </div>
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <h2 className="text-sm text-slate-300">{t.promoScheduleSaved}</h2>
+        {action.busy.indexOf("delete:") === 0 && <BusyLine label={t.knowledgeDeleting} />}
         <ul className="mt-3 space-y-2 text-sm">
           {rows.length === 0 && <li className="text-slate-500">{t.promoScheduleEmpty}</li>}
           {rows.map((row) => (
@@ -4207,8 +4479,10 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
                   <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => edit(row)}>
                     {t.promoScheduleEdit}
                   </button>
-                  <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => remove(row.id)}>
-                    {t.promoScheduleDelete}
+                  <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={action.busy !== ""} onClick={() => remove(row.id)}>
+                    {action.busy === "delete:" + row.id && <BusySpinner onDark />}
+                    {action.busy === "delete:" + row.id ? t.knowledgeDeleting : t.promoScheduleDelete}
+                    {action.busy === "delete:" + row.id && <SavingDots />}
                   </button>
                 </div>
               </div>
