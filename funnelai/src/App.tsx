@@ -1,4 +1,4 @@
-import { FormEvent, Fragment, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 type Page =
   | "dashboard"
@@ -1152,6 +1152,17 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
+  useEffect(() => {
+    if (!step) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (openRow != null) setOpenRow(null);
+      else setStep("");
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step, openRow]);
+
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
   const counts = data.funnel?.counts || {};
@@ -1160,6 +1171,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   const platforms = data.platforms || [];
   const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
   const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
+  const person = openRow != null ? people[openRow] : null;
   const leads = Number(data.leadCount);
   const conversion = !Number.isFinite(leads) || leads <= 0
     ? 0
@@ -1196,52 +1208,98 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
         ))}
       </div>
       {step && (
-        <div className="mt-4 overflow-x-auto">
-          <h3 className="text-sm text-slate-300">{stepTitle}</h3>
-          {people.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.funnelEmpty}</p>}
-          {people.length > 0 && (
-            <table className="mt-2 w-full min-w-[40rem] border-collapse text-left text-sm">
-              <thead>
-                <tr className="text-xs text-slate-500">
-                  <th className="px-3 py-2 font-medium">{t.bookingName}</th>
-                  <th className="px-3 py-2 font-medium">{t.bookingContact}</th>
-                  <th className="px-3 py-2 font-medium">{t.funnelWhen}</th>
-                  <th className="px-3 py-2 font-medium">{t.funnelNote}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {people.map((row: any, i: number) => (
-                  <Fragment key={i}>
-                    <tr
-                      className="cursor-pointer border-t border-slate-800 bg-slate-900"
-                      onClick={() => setOpenRow(openRow === i ? null : i)}
-                    >
-                      <td className="px-3 py-2">{shown(row.name)}</td>
-                      <td className="px-3 py-2">{shown(row.contact)}</td>
-                      <td className="px-3 py-2">{shown(row.time)}</td>
-                      <td className="px-3 py-2">{shown(row.note || row.preferredDate)}</td>
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          onClick={() => { setOpenRow(null); setStep(""); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={stepTitle}
+            className="mt-8 w-full max-w-3xl rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-lg text-slate-100">{stepTitle}</h3>
+              <button
+                type="button"
+                className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200"
+                aria-label="Close"
+                onClick={() => { setOpenRow(null); setStep(""); }}
+              >
+                ×
+              </button>
+            </div>
+            {people.length === 0 && <p className="mt-4 text-sm text-slate-500">{t.funnelEmpty}</p>}
+            {people.length > 0 && (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="text-xs text-slate-500">
+                      <th className="px-3 py-2 font-medium">{t.bookingName}</th>
+                      <th className="px-3 py-2 font-medium">{t.bookingContact}</th>
+                      <th className="px-3 py-2 font-medium">{t.funnelWhen}</th>
+                      <th className="px-3 py-2 font-medium">{t.funnelNote}</th>
                     </tr>
-                    {openRow === i && (
-                      <tr className="border-t border-slate-800 bg-slate-950">
-                        <td className="px-3 py-3" colSpan={4}>
-                          <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                            <div><dt className="text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(row.ic)}</dd></div>
-                            <div><dt className="text-slate-500">{t.bookingDate}</dt><dd className="break-words">{shown(row.preferredDate)}</dd></div>
-                            <div><dt className="text-slate-500">{t.bookingConcern}</dt><dd className="break-words">{shown(row.mainConcern)}</dd></div>
-                            <div><dt className="text-slate-500">{t.bookingOccupation}</dt><dd className="break-words">{shown(row.occupation)}</dd></div>
-                            <div><dt className="text-slate-500">{t.bookingBudget}</dt><dd className="break-words">{shown(row.budget)}</dd></div>
-                            <div><dt className="text-slate-500">{t.bookingFound}</dt><dd className="break-words">{shown(row.referralSource)}</dd></div>
-                            <div><dt className="text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(row.visitType)}</dd></div>
-                            <div className="sm:col-span-2"><dt className="text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(row.previousTreatments)}</dd></div>
-                          </dl>
-                        </td>
+                  </thead>
+                  <tbody>
+                    {people.map((row: any, i: number) => (
+                      <tr
+                        key={i}
+                        className="cursor-pointer border-t border-slate-800 hover:bg-slate-900"
+                        onClick={() => setOpenRow(i)}
+                      >
+                        <td className="px-3 py-2">{shown(row.name)}</td>
+                        <td className="px-3 py-2">{shown(row.contact)}</td>
+                        <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
+                        <td className="px-3 py-2">{shown(row.note || row.preferredDate)}</td>
                       </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {person && (
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => setOpenRow(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={shown(person.name)}
+            className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg text-slate-100">{shown(person.name)}</h3>
+                <p className="text-sm text-slate-400">{shown(person.contact)}</p>
+                <p className="text-xs text-slate-500">{activityTime(person.time)}</p>
+              </div>
+              <button
+                type="button"
+                className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200"
+                aria-label="Close"
+                onClick={() => setOpenRow(null)}
+              >
+                ×
+              </button>
+            </div>
+            <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(person.ic)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingDate}</dt><dd className="break-words">{shown(person.preferredDate)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingConcern}</dt><dd className="break-words">{shown(person.mainConcern)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingOccupation}</dt><dd className="break-words">{shown(person.occupation)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingBudget}</dt><dd className="break-words">{shown(person.budget)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingFound}</dt><dd className="break-words">{shown(person.referralSource)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(person.visitType)}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-xs text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(person.previousTreatments)}</dd></div>
+            </dl>
+          </div>
         </div>
       )}
       <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
