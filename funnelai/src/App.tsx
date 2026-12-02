@@ -42,7 +42,7 @@ const copy: Record<Lang, Record<string, string>> = {
     leads: "Prospects",
     actions: "AI actions",
     revenue: "Revenue",
-    activity: "Activity",
+    activity: "Conversations",
     schedule: "Schedule post",
     caption: "Caption",
     campaign: "Campaign",
@@ -177,9 +177,9 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeRegular: "Regular",
     knowledgeRegularDetail: "10 items",
     knowledgePremium: "Premium",
-    knowledgePremiumDetail: "20 items · 10 USD",
+    knowledgePremiumDetail: "20 items · 10 USD / month",
     knowledgeVip: "VIP",
-    knowledgeVipDetail: "Unlimited · 20 USD",
+    knowledgeVipDetail: "Unlimited · 20 USD / month",
     knowledgeCurrent: "Current",
     tierTitle: "Account tier",
     tierYours: "Your tier",
@@ -187,8 +187,10 @@ const copy: Record<Lang, Record<string, string>> = {
     tierType: "Member tier",
     tierBenefits: "Each tier includes a different knowledge allowance.",
     tierRegularBenefit: "Store 10 knowledge items. Included with the account.",
-    tierPremiumBenefit: "Store 20 knowledge items. One payment of 10 USD.",
-    tierVipBenefit: "Store unlimited knowledge items. One payment of 20 USD.",
+    tierPremiumBenefit: "Store 20 knowledge items. 10 USD every month.",
+    tierVipBenefit: "Store unlimited knowledge items. 20 USD every month.",
+    tierUpgrade: "Upgrade",
+    tierMonthly: "Upgrades are billed every month through Stripe.",
     crmTagsTitle: "CRM tags",
     crmTagsIntro: "Tags for this company, in the order they are checked. A message gets a tag when it contains one of that tag's phrases. Explicit-only tags apply only when the customer says the phrase.",
     tagLabel: "Tag name",
@@ -236,6 +238,13 @@ const copy: Record<Lang, Record<string, string>> = {
     activityTime: "Time",
     activityPrev: "Previous",
     activityNext: "Next",
+    recentSessions: "Recent sessions",
+    capturedData: "Captured data",
+    cacheHit: "Cache hit",
+    noConversations: "No conversations yet.",
+    handedToHuman: "handed to human",
+    conversationInterest: "Treatment interest",
+    conversationTime: "Preferred time",
     totalLeads: "Total leads",
     conversion: "Conversion",
     conversionBasis: "Converted / leads",
@@ -309,7 +318,7 @@ const copy: Record<Lang, Record<string, string>> = {
     leads: "Prospek",
     actions: "Tindakan AI",
     revenue: "Hasil",
-    activity: "Aktiviti",
+    activity: "Perbualan",
     schedule: "Jadual siaran",
     caption: "Kapsyen",
     campaign: "Kempen",
@@ -431,9 +440,9 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeRegular: "Biasa",
     knowledgeRegularDetail: "10 item",
     knowledgePremium: "Premium",
-    knowledgePremiumDetail: "20 item · 10 USD",
+    knowledgePremiumDetail: "20 item · 10 USD / bulan",
     knowledgeVip: "VIP",
-    knowledgeVipDetail: "Tanpa had · 20 USD",
+    knowledgeVipDetail: "Tanpa had · 20 USD / bulan",
     knowledgeCurrent: "Semasa",
     tierTitle: "Peringkat akaun",
     tierYours: "Peringkat anda",
@@ -441,8 +450,10 @@ const copy: Record<Lang, Record<string, string>> = {
     tierType: "Peringkat ahli",
     tierBenefits: "Setiap peringkat mempunyai elaun pengetahuan yang berbeza.",
     tierRegularBenefit: "Simpan 10 item pengetahuan. Disertakan dengan akaun.",
-    tierPremiumBenefit: "Simpan 20 item pengetahuan. Satu bayaran 10 USD.",
-    tierVipBenefit: "Simpan item pengetahuan tanpa had. Satu bayaran 20 USD.",
+    tierPremiumBenefit: "Simpan 20 item pengetahuan. 10 USD setiap bulan.",
+    tierVipBenefit: "Simpan item pengetahuan tanpa had. 20 USD setiap bulan.",
+    tierUpgrade: "Naik taraf",
+    tierMonthly: "Naik taraf dibil setiap bulan melalui Stripe.",
     crmTagsTitle: "Tag CRM",
     crmTagsIntro: "Tag untuk syarikat ini, mengikut turutan semakan. Mesej mendapat tag bila ia mengandungi salah satu frasa tag itu. Tag eksplisit hanya dipakai bila pelanggan menyebut frasa itu.",
     tagLabel: "Nama tag",
@@ -490,6 +501,13 @@ const copy: Record<Lang, Record<string, string>> = {
     activityTime: "Masa",
     activityPrev: "Sebelum",
     activityNext: "Seterusnya",
+    recentSessions: "Sesi terkini",
+    capturedData: "Data ditangkap",
+    cacheHit: "Padanan cache",
+    noConversations: "Belum ada perbualan.",
+    handedToHuman: "diserahkan kepada manusia",
+    conversationInterest: "Minat rawatan",
+    conversationTime: "Masa pilihan",
     totalLeads: "Jumlah prospek",
     conversion: "Penukaran",
     conversionBasis: "Yang bertukar / prospek",
@@ -563,7 +581,7 @@ const copy: Record<Lang, Record<string, string>> = {
     leads: "潜在客户",
     actions: "AI 操作",
     revenue: "收入",
-    activity: "动态",
+    activity: "对话",
     schedule: "排期发布",
     caption: "文案",
     campaign: "活动",
@@ -698,9 +716,9 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeRegular: "普通",
     knowledgeRegularDetail: "10 条",
     knowledgePremium: "高级",
-    knowledgePremiumDetail: "20 条 · 10 美元",
+    knowledgePremiumDetail: "20 条 · 每月 10 美元",
     knowledgeVip: "VIP",
-    knowledgeVipDetail: "不限 · 20 美元",
+    knowledgeVipDetail: "不限 · 每月 20 美元",
     knowledgeCurrent: "当前",
     tierTitle: "账户等级",
     tierYours: "您的等级",
@@ -708,8 +726,10 @@ const copy: Record<Lang, Record<string, string>> = {
     tierType: "会员等级",
     tierBenefits: "每个等级包含不同的知识库额度。",
     tierRegularBenefit: "可存储 10 条知识。账户已包含。",
-    tierPremiumBenefit: "可存储 20 条知识。一次性支付 10 美元。",
-    tierVipBenefit: "知识存储不限数量。一次性支付 20 美元。",
+    tierPremiumBenefit: "可存储 20 条知识。每月 10 美元。",
+    tierVipBenefit: "知识存储不限数量。每月 20 美元。",
+    tierUpgrade: "升级",
+    tierMonthly: "升级按月通过 Stripe 收费。",
     crmTagsTitle: "CRM 标签",
     crmTagsIntro: "本公司的标签，按检查顺序排列。消息包含某个标签的短语时会打上该标签。仅限明确提及的标签，只有客户说出该短语时才会使用。",
     tagLabel: "标签名称",
@@ -757,6 +777,13 @@ const copy: Record<Lang, Record<string, string>> = {
     activityTime: "时间",
     activityPrev: "上一页",
     activityNext: "下一页",
+    recentSessions: "最近会话",
+    capturedData: "已采集资料",
+    cacheHit: "缓存命中",
+    noConversations: "还没有对话。",
+    handedToHuman: "已转人工",
+    conversationInterest: "感兴趣的疗程",
+    conversationTime: "首选时间",
     totalLeads: "潜在客户总数",
     conversion: "转化",
     conversionBasis: "已转化 / 潜在客户",
@@ -944,6 +971,12 @@ function MenuGlyph() {
   );
 }
 
+function tierRank(code: string) {
+  if (code === "VIP") return 2;
+  if (code === "PREMIUM") return 1;
+  return 0;
+}
+
 async function api(path: string, options?: RequestInit) {
   const headers = new Headers(options && options.headers);
   const token = sessionStorage.getItem("token");
@@ -1026,6 +1059,8 @@ export default function App() {
   const [tierOpen, setTierOpen] = useState(false);
   const [tierMember, setTierMember] = useState("");
   const [shownTier, setShownTier] = useState("REGULAR");
+  const [tierOwn, setTierOwn] = useState(false);
+  const [tierPayError, setTierPayError] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
@@ -1036,10 +1071,30 @@ export default function App() {
     return t.knowledgeRegular;
   }
 
-  function openTier(member: string, code: string) {
+  function openTier(member: string, code: string, own: boolean) {
     setTierMember(member || "");
     setShownTier(code === "VIP" || code === "PREMIUM" ? code : "REGULAR");
+    setTierOwn(own);
+    setTierPayError("");
     setTierOpen(true);
+  }
+
+  async function upgradeTier(plan: string) {
+    setTierPayError("");
+    try {
+      const data = await api("/api/knowledge/" + company + "/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan })
+      });
+      if (data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
+      setTierPayError("Card payment is not ready.");
+    } catch (err) {
+      setTierPayError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   function choosePage(id: Page) {
@@ -1083,6 +1138,24 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [tierOpen]);
+
+  useEffect(() => {
+    if (!company) return;
+    const sessionId = new URLSearchParams(window.location.search).get("session_id");
+    if (!sessionId) return;
+    let stopped = false;
+    api("/api/billing/confirm?session_id=" + encodeURIComponent(sessionId))
+      .then((body) => {
+        if (stopped) return;
+        if (body && (body.plan === "PREMIUM" || body.plan === "VIP")) {
+          sessionStorage.setItem("tier", body.plan);
+          setTier(body.plan);
+        }
+        window.history.replaceState({}, "", window.location.pathname);
+      })
+      .catch(() => { /* a failed return leaves the address so it can be tried again */ });
+    return () => { stopped = true; };
+  }, [company]);
 
   useEffect(() => {
     function onTier(event: Event) {
@@ -1253,7 +1326,7 @@ export default function App() {
             <button
               type="button"
               className="mb-4 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100"
-              onClick={() => openTier(companyName || company, tier)}
+              onClick={() => openTier(companyName || company, tier, true)}
             >
               {tierName(tier)}
             </button>
@@ -1286,7 +1359,7 @@ export default function App() {
             <button
               type="button"
               className="mb-2 w-10 break-words text-center text-[10px] font-medium leading-tight text-teal-200"
-              onClick={() => openTier(companyName || company, tier)}
+              onClick={() => openTier(companyName || company, tier, true)}
             >
               {tierName(tier)}
             </button>
@@ -1337,7 +1410,7 @@ export default function App() {
         {page === "market" && <Marketplace company={company} t={t} />}
         {page === "analytics" && <Analytics company={company} t={t} />}
         {page === "billing" && <Billing company={company} t={t} />}
-        {page === "users" && <UserConfig t={t} onTier={openTier} />}
+        {page === "users" && <UserConfig t={t} company={company} onTier={openTier} />}
       </main>
       {tierOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setTierOpen(false)}>
@@ -1349,6 +1422,8 @@ export default function App() {
             <p className="mt-3 text-sm text-slate-300">{t.tierMember}: {tierMember}</p>
             <p className="mt-1 text-sm text-teal-200">{t.tierType}: {tierName(shownTier)}</p>
             <p className="mt-3 text-sm text-slate-400">{t.tierBenefits}</p>
+            <p className="mt-1 text-sm text-slate-400">{t.tierMonthly}</p>
+            {tierPayError && <p className="mt-2 text-sm text-red-300">{tierPayError}</p>}
             <div className="mt-4 grid gap-2">
               {[
                 { id: "REGULAR", title: t.knowledgeRegular, detail: t.tierRegularBenefit },
@@ -1356,7 +1431,14 @@ export default function App() {
                 { id: "VIP", title: t.knowledgeVip, detail: t.tierVipBenefit }
               ].map((plan) => (
                 <div key={plan.id} className={`rounded-xl border px-3 py-3 ${shownTier === plan.id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-slate-900"}`}>
-                  <div className="font-medium">{plan.title}{shownTier === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="font-medium">{plan.title}{shownTier === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
+                    {tierOwn && tierRank(plan.id) > tierRank(tier) && (
+                      <button type="button" className="shrink-0 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950" onClick={() => upgradeTier(plan.id)}>
+                        {t.tierUpgrade}
+                      </button>
+                    )}
+                  </div>
                   <div className="text-sm text-slate-400">{plan.detail}</div>
                 </div>
               ))}
@@ -1423,7 +1505,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
   );
 }
 
-function UserConfig({ t, onTier }: { t: Record<string, string>; onTier: (member: string, code: string) => void }) {
+function UserConfig({ t, company, onTier }: { t: Record<string, string>; company: string; onTier: (member: string, code: string, own: boolean) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -1481,7 +1563,7 @@ function UserConfig({ t, onTier }: { t: Record<string, string>; onTier: (member:
           {companies.map((row: any) => (
             <li key={row.code}>
               {row.name} · {row.code} ·{" "}
-              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.code, row.tier || "REGULAR")}>
+              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.code, row.tier || "REGULAR", row.code === company)}>
                 {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
               </button>
             </li>
@@ -1552,7 +1634,7 @@ function UserConfig({ t, onTier }: { t: Record<string, string>; onTier: (member:
           {users.map((row: any) => (
             <li key={row.login}>
               {row.name} · {row.login} · {row.companyName} ·{" "}
-              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.login, row.tier || "REGULAR")}>
+              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.login, row.tier || "REGULAR", row.company === company)}>
                 {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
               </button>
               {" · "}{(row.roles || []).join(", ")}
@@ -1592,15 +1674,98 @@ function activityTime(value: unknown) {
     + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
+function conversationSessions(rows: any[]) {
+  const order: string[] = [];
+  const grouped = new Map<string, any>();
+  rows.forEach((row) => {
+    const key = String(row.waUser || row.contact || row.name || "");
+    if (!key) return;
+    if (!grouped.has(key)) {
+      order.push(key);
+      grouped.set(key, {
+        key,
+        name: row.name,
+        contact: row.contact,
+        status: row.status,
+        handover: row.handover,
+        time: row.time,
+        facts: row,
+        messages: []
+      });
+    }
+    grouped.get(key).messages.push(row);
+  });
+  return order.map((key) => {
+    const session = grouped.get(key);
+    session.messages = session.messages.slice().reverse();
+    return session;
+  });
+}
+
+function sessionStatus(session: any, t: Record<string, string>) {
+  if (session.handover) return t.handedToHuman;
+  const status = String(session.status || "NEW").toLowerCase().replace(/_/g, " ");
+  return status;
+}
+
+function conversationBubbles(row: any) {
+  const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number }[] = [];
+  const question = shown(row.question);
+  if (question && question !== "[staff]") {
+    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0 });
+  }
+  const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
+  if (answer) {
+    bubbles.push({
+      side: row.staff ? "staff" : "bot",
+      text: answer,
+      cacheHit: row.cacheHit === true,
+      tokens: Number(row.tokens) || 0
+    });
+  }
+  return bubbles;
+}
+
+function CapturedFacts({ session, t }: { session: any; t: Record<string, string> }) {
+  const facts = [
+    [t.bookingName, session.facts.name],
+    [t.bookingContact, session.facts.contact],
+    [t.conversationInterest, session.facts.interest],
+    [t.bookingConcern, session.facts.mainConcern],
+    [t.bookingDate, session.facts.preferredDate],
+    [t.conversationTime, session.facts.preferredTime],
+    [t.bookingIc, session.facts.ic],
+    [t.bookingOccupation, session.facts.occupation],
+    [t.bookingBudget, session.facts.budget],
+    [t.bookingFound, session.facts.referralSource],
+    [t.bookingVisit, session.facts.visitType],
+    [t.bookingPrevious, session.facts.previousTreatments]
+  ].filter((pair) => shown(pair[1]) !== "");
+  if (facts.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+      <div className="text-xs uppercase tracking-wide text-slate-500">{t.capturedData} ({facts.length})</div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {facts.map((pair) => (
+          <div key={pair[0]} className="min-w-[8rem] rounded-lg bg-slate-900 px-2 py-1">
+            <div className="text-[10px] uppercase tracking-wide text-slate-500">{pair[0]}</div>
+            <div className="text-sm text-slate-100">{shown(pair[1])}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Dashboard({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
   const [openRow, setOpenRow] = useState<number | null>(null);
-  const [activityPage, setActivityPage] = useState(0);
+  const [sessionKey, setSessionKey] = useState("");
 
   useEffect(() => {
-    setActivityPage(0);
+    setSessionKey("");
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
@@ -1619,11 +1784,8 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   if (!data) return <p>Loading…</p>;
   const counts = data.funnel?.counts || {};
   const labels = data.funnel?.labels || {};
-  const activity = data.activity || [];
-  const activityPageSize = 10;
-  const activityPages = Math.max(1, Math.ceil(activity.length / activityPageSize));
-  const activityIndex = Math.min(activityPage, activityPages - 1);
-  const activityRows = activity.slice(activityIndex * activityPageSize, activityIndex * activityPageSize + activityPageSize);
+  const sessions = conversationSessions(data.activity || []);
+  const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
   const platforms = data.platforms || [];
   const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
   const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
@@ -1770,49 +1932,39 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
         ))}
       </ul>
       <h2 className="mt-6 text-lg">{t.activity}</h2>
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
-          <thead>
-            <tr className="text-xs text-slate-500">
-              <th className="px-3 py-2 font-medium">{t.activityName}</th>
-              <th className="px-3 py-2 font-medium">{t.activityContact}</th>
-              <th className="px-3 py-2 font-medium">{t.activityTime}</th>
-              <th className="px-3 py-2 font-medium">{t.activityQuestion}</th>
-              <th className="px-3 py-2 font-medium">{t.activityAnswer}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {activityRows.map((row: any, i: number) => (
-              <tr key={activityIndex * activityPageSize + i} className="border-t border-slate-800 align-top">
-                <td className="px-3 py-2">{shown(row.name)}</td>
-                <td className="px-3 py-2">{shown(row.contact)}</td>
-                <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
-                <td className="whitespace-pre-wrap px-3 py-2 text-slate-300">{shown(row.question)}</td>
-                <td className="whitespace-pre-wrap px-3 py-2">{shown(row.answer)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {activity.length > 0 && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-sm">
-          <button
-            type="button"
-            className="rounded bg-slate-800 px-3 py-1 disabled:opacity-40"
-            disabled={activityIndex === 0}
-            onClick={() => setActivityPage(activityIndex - 1)}
-          >
-            {t.activityPrev}
-          </button>
-          <span className="text-slate-400">{activityIndex + 1} / {activityPages}</span>
-          <button
-            type="button"
-            className="rounded bg-slate-800 px-3 py-1 disabled:opacity-40"
-            disabled={activityIndex >= activityPages - 1}
-            onClick={() => setActivityPage(activityIndex + 1)}
-          >
-            {t.activityNext}
-          </button>
+      {sessions.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.noConversations}</p>}
+      {sessions.length > 0 && selected && (
+        <div className="mt-2 grid min-h-[32rem] grid-cols-1 gap-3 lg:grid-cols-[18rem_minmax(0,1fr)]">
+          <div className="max-h-[40rem] overflow-y-auto rounded-xl border border-slate-800 bg-[#101624] p-3">
+            <div className="text-sm text-slate-300">{t.recentSessions}</div>
+            <div className="mt-2 space-y-2">
+              {sessions.map((row) => (
+                <button
+                  key={row.key}
+                  type="button"
+                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? "border-orange-500 bg-slate-950" : "border-slate-800 bg-slate-950/40"}`}
+                  onClick={() => setSessionKey(row.key)}
+                >
+                  <div className="font-medium text-slate-100">{shown(row.name)}</div>
+                  <div className="mt-1 text-xs text-slate-400">WhatsApp · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="max-h-[40rem] overflow-y-auto rounded-xl border border-slate-800 bg-[#0c1220] p-4">
+            <CapturedFacts session={selected} t={t} />
+            <div className="mt-4 space-y-3">
+              {selected.messages.flatMap((row: any, index: number) => conversationBubbles(row).map((bubble, bubbleIndex) => (
+                <div key={index + "-" + bubbleIndex} className={bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
+                  <div className={bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}>
+                    {bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
+                    <div className="whitespace-pre-wrap">{bubble.text}</div>
+                    {bubble.side !== "user" && bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{bubble.tokens} tok</div>}
+                  </div>
+                </div>
+              )))}
+            </div>
+          </div>
         </div>
       )}
     </section>
@@ -3497,13 +3649,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
         window.location.href = data.checkoutUrl;
         return;
       }
-      setPlansOpen(false);
-      setNote(t.saved);
-      if (data.plan) {
-        sessionStorage.setItem("tier", data.plan);
-        window.dispatchEvent(new CustomEvent("funnelai-tier", { detail: data.plan }));
-      }
-      await load();
+      setError("Card payment is not ready.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -3534,22 +3680,29 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
               <h2 className="text-lg">{t.knowledgeSubscribe}</h2>
               <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => setPlansOpen(false)}>×</button>
             </div>
+            <p className="mt-3 text-sm text-slate-400">{t.tierMonthly}</p>
             <div className="mt-4 grid gap-2">
               {[
                 { id: "REGULAR", title: t.knowledgeRegular, detail: t.knowledgeRegularDetail },
                 { id: "PREMIUM", title: t.knowledgePremium, detail: t.knowledgePremiumDetail },
                 { id: "VIP", title: t.knowledgeVip, detail: t.knowledgeVipDetail }
-              ].map((plan) => (
-                <button
-                  key={plan.id}
-                  type="button"
-                  className={`rounded-xl border px-3 py-3 text-left ${quota && quota.plan === plan.id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-slate-900"}`}
-                  onClick={() => subscribe(plan.id)}
-                >
-                  <div className="font-medium">{plan.title}{quota && quota.plan === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
-                  <div className="text-sm text-slate-400">{plan.detail}</div>
-                </button>
-              ))}
+              ].map((plan) => {
+                const current = quota && quota.plan ? quota.plan : "REGULAR";
+                const higher = tierRank(plan.id) > tierRank(current);
+                return (
+                  <div key={plan.id} className={`rounded-xl border px-3 py-3 ${current === plan.id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-slate-900"}`}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="font-medium">{plan.title}{current === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
+                      {higher && (
+                        <button type="button" className="shrink-0 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950" onClick={() => subscribe(plan.id)}>
+                          {t.tierUpgrade}
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-sm text-slate-400">{plan.detail}</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

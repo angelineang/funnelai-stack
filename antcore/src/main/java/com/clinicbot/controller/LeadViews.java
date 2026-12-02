@@ -103,8 +103,27 @@ final class LeadViews {
         row.put("type", "chat");
         row.put("name", name);
         row.put("contact", contact);
+        row.put("waUser", chat.getWaUser());
         row.put("answer", chat.getAnswer());
         row.put("question", chat.getQuestion());
+        boolean staff = (chat.getAnswer() != null && chat.getAnswer().startsWith("[staff]"))
+                || "[staff]".equals(chat.getQuestion())
+                || "staff".equals(chat.getEmotion());
+        row.put("staff", Boolean.valueOf(staff));
+        row.put("cacheHit", Boolean.valueOf(chat.isCacheHit()));
+        row.put("tokens", Integer.valueOf(chat.getTokensUsed()));
+        row.put("status", lead == null || lead.getStatus() == null ? "NEW" : lead.getStatus().name());
+        row.put("handover", Boolean.valueOf(lead != null && lead.isHandover()));
+        row.put("interest", lead == null ? null : emptyToNull(lead.getInterestTreatment()));
+        row.put("preferredTime", lead == null ? null : emptyToNull(lead.getPreferredTime()));
+        row.put("preferredDate", lead == null ? null : emptyToNull(lead.getPreferredDay()));
+        row.put("ic", lead == null ? null : emptyToNull(lead.getIc()));
+        row.put("mainConcern", lead == null ? null : emptyToNull(lead.getMainConcern()));
+        row.put("occupation", lead == null ? null : emptyToNull(lead.getOccupation()));
+        row.put("budget", lead == null ? null : emptyToNull(lead.getBudget()));
+        row.put("referralSource", lead == null ? null : emptyToNull(lead.getReferralSource()));
+        row.put("visitType", lead == null ? null : emptyToNull(lead.getVisitType()));
+        row.put("previousTreatments", lead == null ? null : emptyToNull(lead.getPreviousTreatments()));
         row.put("time", chat.getCreatedAt() == null ? null : chat.getCreatedAt().toString());
         row.put("at", chat.getCreatedAt());
         row.put("who", name);

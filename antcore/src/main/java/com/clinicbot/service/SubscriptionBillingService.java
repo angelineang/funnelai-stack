@@ -235,34 +235,37 @@ public class SubscriptionBillingService {
         if (!"PREMIUM".equals(plan) && !"VIP".equals(plan) && !"REGULAR".equals(plan)) {
             throw new IllegalArgumentException("Choose Regular, Premium, or VIP.");
         }
-        if ("REGULAR".equals(plan)) {
-            tenant.setKnowledgePlan("REGULAR");
-            tenantRepository.save(tenant);
-            Map<String, Object> out = new HashMap<String, Object>();
-            out.put("plan", "REGULAR");
-            out.put("charged", Boolean.FALSE);
-            return out;
+        if (knowledgeRank(plan) <= knowledgeRank(tenant.getKnowledgePlan())) {
+            throw new IllegalArgumentException("Choose a higher tier to upgrade.");
         }
         if (appProperties.getMockPayment().isEnabled() || !hasStripeSecret()) {
-            throw new IllegalStateException("Card payment is not ready. Premium is 10 USD and VIP is 20 USD.");
+            throw new IllegalStateException("Card payment is not ready. Premium is 10 USD a month and VIP is 20 USD a month.");
         }
         long cents = "VIP".equals(plan) ? 2000L : 1000L;
+        String product = "VIP".equals(plan) ? "VIP knowledge base" : "Premium knowledge base";
         try {
             Stripe.apiKey = paymentProperties.getStripe().getSecretKey();
             SessionCreateParams params = SessionCreateParams.builder()
-                    .setMode(SessionCreateParams.Mode.PAYMENT)
+                    .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
                     .setSuccessUrl(paymentProperties.getStripe().getSuccessUrl())
                     .setCancelUrl(paymentProperties.getStripe().getCancelUrl())
                     .putMetadata("tenant_code", tenant.getCode())
                     .putMetadata("knowledge_plan", plan)
                     .putMetadata("plan", plan)
+                    .setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
+                            .putMetadata("tenant_code", tenant.getCode())
+                            .putMetadata("knowledge_plan", plan)
+                            .build())
                     .addLineItem(SessionCreateParams.LineItem.builder()
                             .setQuantity(1L)
                             .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
                                     .setCurrency("usd")
                                     .setUnitAmount(Long.valueOf(cents))
+                                    .setRecurring(SessionCreateParams.LineItem.PriceData.Recurring.builder()
+                                            .setInterval(SessionCreateParams.LineItem.PriceData.Recurring.Interval.MONTH)
+                                            .build())
                                     .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                            .setName("VIP".equals(plan) ? "VIP knowledge base" : "Premium knowledge base")
+                                            .setName(product)
                                             .build())
                                     .build())
                             .build())
@@ -289,6 +292,9 @@ public class SubscriptionBillingService {
         if (!"PREMIUM".equals(plan) && !"VIP".equals(plan)) {
             throw new IllegalArgumentException("Choose Premium or VIP.");
         }
+        if (knowledgeRank(plan) < knowledgeRank(tenant.getKnowledgePlan())) {
+            throw new IllegalArgumentException("Choose a higher tier to upgrade.");
+        }
         tenant.setKnowledgePlan(plan);
         tenantRepository.save(tenant);
         saveEvent(tenant.getId(), PaymentProvider.STRIPE, "knowledge." + plan.toLowerCase(), plan);
@@ -296,8 +302,18 @@ public class SubscriptionBillingService {
         out.put("tenant", tenant.getCode());
         out.put("plan", plan);
         out.put("charged", Boolean.TRUE);
-        out.put("message", plan + " knowledge is active.");
+        out.put("message", plan + " knowledge is active. It renews each month.");
         return out;
+    }
+
+    private static int knowledgeRank(String plan) {
+        if ("VIP".equals(plan)) {
+            return 2;
+        }
+        if ("PREMIUM".equals(plan)) {
+            return 1;
+        }
+        return 0;
     }
 
     private boolean hasStripeSecret() {
