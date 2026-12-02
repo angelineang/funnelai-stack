@@ -1002,7 +1002,7 @@ export default function App() {
   }
 
   const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
-  const mark = logo || (company === "demo-clinic" ? "/nuvo-logo.png" : "");
+  const mark = company === "demo-clinic" ? "/nuvo-logo.png" : (logo || "");
 
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
@@ -1134,7 +1134,7 @@ export default function App() {
                 ) : (
                   <>
                     {mark ? (
-                      <img src={mark} alt="" className="h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
+                      <img src={mark} alt="" className="h-12 w-12 shrink-0 bg-black object-contain" />
                     ) : (
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
                         {(companyName || "F").trim().charAt(0).toUpperCase() || "F"}
