@@ -3,6 +3,7 @@ package com.clinicbot.controller;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.DocumentTextExtractor;
 import com.clinicbot.service.KnowledgeIngestService;
+import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.TenantService;
 import com.clinicbot.service.WhatsAppInboundService;
@@ -21,17 +22,20 @@ public class AskController {
     private final WhatsAppInboundService whatsAppInboundService;
     private final KnowledgeIngestService knowledgeIngestService;
     private final DocumentTextExtractor documentTextExtractor;
+    private final PortalAuthService portalAuthService;
 
     public AskController(TenantService tenantService,
                          RagService ragService,
                          WhatsAppInboundService whatsAppInboundService,
                          KnowledgeIngestService knowledgeIngestService,
-                         DocumentTextExtractor documentTextExtractor) {
+                         DocumentTextExtractor documentTextExtractor,
+                         PortalAuthService portalAuthService) {
         this.tenantService = tenantService;
         this.ragService = ragService;
         this.whatsAppInboundService = whatsAppInboundService;
         this.knowledgeIngestService = knowledgeIngestService;
         this.documentTextExtractor = documentTextExtractor;
+        this.portalAuthService = portalAuthService;
     }
 
     @PostMapping("/ask")
@@ -73,8 +77,9 @@ public class AskController {
     }
 
     @PostMapping("/ingest")
-    public Map<String, Object> ingest(@RequestBody Map<String, String> body) {
-        Tenant tenant = tenantService.requireByCode(body.get("tenantCode"));
+    public Map<String, Object> ingest(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body.get("tenantCode"));
         int chunks = knowledgeIngestService.ingestText(
                 tenant, body.get("title"), body.get("content"), body.get("source"));
         Map<String, Object> out = new HashMap<String, Object>();
@@ -84,14 +89,15 @@ public class AskController {
     }
 
     @PostMapping("/ingest/file")
-    public Map<String, Object> ingestFile(@RequestParam String tenantCode,
+    public Map<String, Object> ingestFile(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @RequestParam String tenantCode,
                                           @RequestParam(required = false) String title,
                                           @RequestParam("file") MultipartFile file) throws java.io.IOException {
         String filename = file.getOriginalFilename() == null ? "upload.txt" : file.getOriginalFilename();
         if (file.getSize() > 15L * 1024L * 1024L) {
             throw new IllegalArgumentException("That file is larger than 15 MB.");
         }
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String content = documentTextExtractor.extract(filename, file.getBytes());
         String usedTitle = title == null || title.trim().isEmpty() ? filename : title;
         int chunks = knowledgeIngestService.ingestText(tenant, usedTitle, content, filename);

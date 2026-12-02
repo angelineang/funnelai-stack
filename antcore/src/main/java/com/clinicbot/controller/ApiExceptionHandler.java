@@ -1,6 +1,7 @@
 package com.clinicbot.controller;
 
 import com.clinicbot.service.KnowledgeQuotaException;
+import com.clinicbot.service.PortalForbiddenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -15,6 +16,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(KnowledgeQuotaException.class)
     public ResponseEntity<Map<String, Object>> quota(KnowledgeQuotaException ex) {
         return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(message(ex.getMessage()));
+    }
+
+    @ExceptionHandler(PortalForbiddenException.class)
+    public ResponseEntity<Map<String, Object>> forbidden(PortalForbiddenException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(message(ex.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

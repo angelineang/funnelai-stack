@@ -1,0 +1,182 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.PortalPermission;
+import com.clinicbot.domain.PortalRole;
+import com.clinicbot.domain.PortalRolePermission;
+import com.clinicbot.domain.PortalUser;
+import com.clinicbot.domain.PortalUserPermission;
+import com.clinicbot.domain.PortalUserRole;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.PortalPermissionRepository;
+import com.clinicbot.repository.PortalRolePermissionRepository;
+import com.clinicbot.repository.PortalRoleRepository;
+import com.clinicbot.repository.PortalUserPermissionRepository;
+import com.clinicbot.repository.PortalUserRepository;
+import com.clinicbot.repository.PortalUserRoleRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Page access for the portal.
+ * Owner is granted every page, including pages added later.
+ * Staff is created with every page once. Removing a staff page stays removed.
+ * A row in portal_user_permission allows or blocks one page for one user and wins over roles.
+ */
+@Service
+public class PortalAccessService {
+
+    public static final List<String> PAGES = Arrays.asList(
+            "dashboard",
+            "engine",
+            "funnel",
+            "social",
+            "child",
+            "crm",
+            "intake",
+            "knowledge",
+            "promoSchedule",
+            "market",
+            "analytics",
+            "billing"
+    );
+
+    private final PortalPermissionRepository permissionRepository;
+    private final PortalRoleRepository roleRepository;
+    private final PortalRolePermissionRepository rolePermissionRepository;
+    private final PortalUserRoleRepository userRoleRepository;
+    private final PortalUserPermissionRepository userPermissionRepository;
+    private final PortalUserRepository portalUserRepository;
+
+    public PortalAccessService(PortalPermissionRepository permissionRepository,
+                               PortalRoleRepository roleRepository,
+                               PortalRolePermissionRepository rolePermissionRepository,
+                               PortalUserRoleRepository userRoleRepository,
+                               PortalUserPermissionRepository userPermissionRepository,
+                               PortalUserRepository portalUserRepository) {
+        this.permissionRepository = permissionRepository;
+        this.roleRepository = roleRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
+        this.userRoleRepository = userRoleRepository;
+        this.userPermissionRepository = userPermissionRepository;
+        this.portalUserRepository = portalUserRepository;
+    }
+
+    @Transactional
+    public void ensure(Tenant tenant) {
+        Map<String, PortalPermission> permissions = ensurePermissions();
+        PortalRole owner = ensureRole(tenant, "owner", "Owner", true);
+        ensureRole(tenant, "staff", "Staff", false);
+        for (PortalUser user : portalUserRepository.findByTenant_Id(tenant.getId())) {
+            if (userRoleRepository.findByUserId(user.getId()).isEmpty()) {
+                grantRole(user.getId(), owner.getId());
+            }
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> pagesFor(PortalUser user) {
+        Set<String> pages = new LinkedHashSet<String>();
+        List<PortalUserRole> roles = userRoleRepository.findByUserId(user.getId());
+        for (PortalUserRole link : roles) {
+            for (PortalRolePermission grant : rolePermissionRepository.findByRoleId(link.getRoleId())) {
+                PortalPermission permission = permissionRepository.findById(grant.getPermissionId()).orElse(null);
+                if (permission != null && PAGES.contains(permission.getCode())) {
+                    pages.add(permission.getCode());
+                }
+            }
+        }
+        if (roles.isEmpty()) {
+            pages.addAll(PAGES);
+        }
+        for (PortalUserPermission override : userPermissionRepository.findByUserId(user.getId())) {
+            PortalPermission permission = permissionRepository.findById(override.getPermissionId()).orElse(null);
+            if (permission == null || !PAGES.contains(permission.getCode())) {
+                continue;
+            }
+            if (override.isAllowed()) {
+                pages.add(permission.getCode());
+            } else {
+                pages.remove(permission.getCode());
+            }
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (String code : PAGES) {
+            if (pages.contains(code)) {
+                ordered.add(code);
+            }
+        }
+        return ordered;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> roleCodes(PortalUser user) {
+        List<String> codes = new ArrayList<String>();
+        for (PortalUserRole link : userRoleRepository.findByUserId(user.getId())) {
+            PortalRole role = roleRepository.findById(link.getRoleId()).orElse(null);
+            if (role != null) {
+                codes.add(role.getCode());
+            }
+        }
+        return codes;
+    }
+
+    private Map<String, PortalPermission> ensurePermissions() {
+        Map<String, PortalPermission> byCode = new LinkedHashMap<String, PortalPermission>();
+        for (String code : PAGES) {
+            PortalPermission permission = permissionRepository.findByCode(code).orElse(null);
+            if (permission == null) {
+                permission = new PortalPermission();
+                permission.setCode(code);
+                permission = permissionRepository.save(permission);
+            }
+            byCode.put(code, permission);
+        }
+        return byCode;
+    }
+
+    /** @param grantAll when the role already exists, still attach any missing page */
+    private PortalRole ensureRole(Tenant tenant, String code, String name, boolean grantAll) {
+        PortalRole role = roleRepository.findByTenantIdAndCode(tenant.getId(), code).orElse(null);
+        boolean created = role == null;
+        if (created) {
+            role = new PortalRole();
+            role.setTenantId(tenant.getId());
+            role.setCode(code);
+            role.setName(name);
+            role = roleRepository.save(role);
+        }
+        if (created || grantAll) {
+            for (String page : PAGES) {
+                PortalPermission permission = permissionRepository.findByCode(page).orElse(null);
+                if (permission == null) {
+                    continue;
+                }
+                if (!rolePermissionRepository.findByRoleIdAndPermissionId(role.getId(), permission.getId()).isPresent()) {
+                    PortalRolePermission link = new PortalRolePermission();
+                    link.setRoleId(role.getId());
+                    link.setPermissionId(permission.getId());
+                    rolePermissionRepository.save(link);
+                }
+            }
+        }
+        return role;
+    }
+
+    private void grantRole(Long userId, Long roleId) {
+        if (userRoleRepository.findByUserIdAndRoleId(userId, roleId).isPresent()) {
+            return;
+        }
+        PortalUserRole link = new PortalUserRole();
+        link.setUserId(userId);
+        link.setRoleId(roleId);
+        userRoleRepository.save(link);
+    }
+}

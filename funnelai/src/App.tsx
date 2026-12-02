@@ -827,7 +827,12 @@ function MenuGlyph() {
 }
 
 async function api(path: string, options?: RequestInit) {
-  const response = await fetch(path, options);
+  const headers = new Headers(options && options.headers);
+  const token = sessionStorage.getItem("token");
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", "Bearer " + token);
+  }
+  const response = await fetch(path, { ...options, headers });
   const text = await response.text();
   let body: any = {};
   if (text) {
@@ -846,10 +851,25 @@ async function api(path: string, options?: RequestInit) {
   return body;
 }
 
+function storedPages(): Page[] {
+  try {
+    const raw = sessionStorage.getItem("pages");
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return nav.map((item) => item.id).filter((id) => parsed.indexOf(id) >= 0);
+    }
+  } catch {
+    /* a bad saved list still shows every page */
+  }
+  return nav.map((item) => item.id);
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("en");
-  const [company, setCompany] = useState(sessionStorage.getItem("company") || "");
+  const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
+  const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
+  const [pages, setPages] = useState<Page[]>(storedPages);
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
@@ -859,15 +879,34 @@ export default function App() {
     if (window.innerWidth < 768) setNavOpen(false);
   }
 
+  useEffect(() => {
+    if (pages.length > 0 && pages.indexOf(page) < 0) {
+      setPage(pages[0]);
+    }
+  }, [pages, page]);
+
   function leave() {
     sessionStorage.removeItem("company");
     sessionStorage.removeItem("companyName");
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("logo");
+    sessionStorage.removeItem("pages");
     setCompany("");
     setCompanyName("");
+    setLogo("");
+    setPages(nav.map((item) => item.id));
   }
 
+  const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
+  const mark = logo || (company === "demo-clinic" ? "/nuvo-logo.png" : "");
+
   if (!company) {
-    return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name) => { setCompany(code); setCompanyName(name); }} />;
+    return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name, nextLogo, nextPages) => {
+      setCompany(code);
+      setCompanyName(name);
+      setLogo(nextLogo);
+      setPages(nextPages.length > 0 ? nextPages : nav.map((item) => item.id));
+    }} />;
   }
 
   const itemClass = (id: Page, collapsed: boolean) =>
@@ -896,9 +935,13 @@ export default function App() {
           <>
             <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
-                  F
-                </span>
+                {mark ? (
+                  <img src={mark} alt="" className="h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
+                    {(companyName || "F").trim().charAt(0).toUpperCase() || "F"}
+                  </span>
+                )}
                 <div className="min-w-0 leading-tight">
                   <div className="text-base font-semibold text-teal-300">FunnelAI</div>
                   <div className="text-[10px] font-medium uppercase tracking-wide text-slate-400">PRO PLATFORM</div>
@@ -916,7 +959,7 @@ export default function App() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="mb-4 break-words text-xs text-slate-400">{companyName || company}</div>
-              {nav.map((item) => (
+              {visibleNav.map((item) => (
                 <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
                   <span className="inline-flex shrink-0">
                     <NavGlyph id={item.id} />
@@ -937,6 +980,9 @@ export default function App() {
           </>
         ) : (
           <>
+            {mark ? (
+              <img src={mark} alt="" className="mb-3 h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
+            ) : null}
             <button
               type="button"
               className="mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100"
@@ -947,7 +993,7 @@ export default function App() {
               <MenuGlyph />
             </button>
             <div className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto">
-              {nav.map((item) => (
+              {visibleNav.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -989,7 +1035,7 @@ export default function App() {
   );
 }
 
-function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (code: string, name: string) => void; lang: Lang; setLang: (l: Lang) => void }) {
+function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (code: string, name: string, logo: string, pages: Page[]) => void; lang: Lang; setLang: (l: Lang) => void }) {
   const [email, setEmail] = useState("billing@demo-clinic.local");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -1003,9 +1049,15 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password })
       });
+      const nextPages = Array.isArray(session.pages)
+        ? nav.map((item) => item.id).filter((id) => session.pages.indexOf(id) >= 0)
+        : nav.map((item) => item.id);
       sessionStorage.setItem("company", session.company);
       sessionStorage.setItem("companyName", session.name || "");
-      onIn(session.company, session.name || "");
+      sessionStorage.setItem("token", session.token || "");
+      sessionStorage.setItem("logo", session.logo || "");
+      sessionStorage.setItem("pages", JSON.stringify(nextPages));
+      onIn(session.company, session.name || "", session.logo || "", nextPages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot reach antcore");
     }

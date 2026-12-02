@@ -24,6 +24,10 @@ public class PortalUser {
     @Column(name = "display_name", nullable = false, length = 128)
     private String displayName;
 
+    /** Present only while this user is signed in. Knowledge calls must send it. */
+    @Column(name = "session_token", unique = true, length = 64)
+    private String sessionToken;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -37,6 +41,8 @@ public class PortalUser {
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
+    public String getSessionToken() { return sessionToken; }
+    public void setSessionToken(String sessionToken) { this.sessionToken = sessionToken; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

@@ -143,6 +143,14 @@ public class Tenant {
     @Column(name = "crm_tag_list", columnDefinition = "text")
     private String crmTagList;
 
+    /** Sidebar mark for this company. Empty until they upload a PNG, JPG, WEBP, or GIF. */
+    @Column(name = "logo_mime", length = 64)
+    private String logoMime;
+
+    @Type(type = "text")
+    @Column(name = "logo_base64")
+    private String logoBase64;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -154,6 +162,10 @@ public class Tenant {
     public void setHandoverRules(String handoverRules) { this.handoverRules = handoverRules; }
     public String getCrmTagList() { return crmTagList; }
     public void setCrmTagList(String crmTagList) { this.crmTagList = crmTagList; }
+    public String getLogoMime() { return logoMime; }
+    public void setLogoMime(String logoMime) { this.logoMime = logoMime; }
+    public String getLogoBase64() { return logoBase64; }
+    public void setLogoBase64(String logoBase64) { this.logoBase64 = logoBase64; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getCode() { return code; }

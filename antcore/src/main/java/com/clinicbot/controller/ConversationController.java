@@ -13,6 +13,7 @@ import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.KnowledgeQuota;
+import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.TenantService;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,7 @@ public class ConversationController {
     private final KnowledgeChunkRepository knowledgeChunkRepository;
     private final QaCacheEntryRepository qaCacheEntryRepository;
     private final SubscriptionBillingService subscriptionBillingService;
+    private final PortalAuthService portalAuthService;
 
     public ConversationController(TenantService tenantService,
                                   ConversationService conversationService,
@@ -45,7 +47,8 @@ public class ConversationController {
                                   PromotionRepository promotionRepository,
                                   KnowledgeChunkRepository knowledgeChunkRepository,
                                   QaCacheEntryRepository qaCacheEntryRepository,
-                                  SubscriptionBillingService subscriptionBillingService) {
+                                  SubscriptionBillingService subscriptionBillingService,
+                                  PortalAuthService portalAuthService) {
         this.tenantService = tenantService;
         this.conversationService = conversationService;
         this.leadRepository = leadRepository;
@@ -54,6 +57,7 @@ public class ConversationController {
         this.knowledgeChunkRepository = knowledgeChunkRepository;
         this.qaCacheEntryRepository = qaCacheEntryRepository;
         this.subscriptionBillingService = subscriptionBillingService;
+        this.portalAuthService = portalAuthService;
     }
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
@@ -207,8 +211,9 @@ public class ConversationController {
     }
 
     @GetMapping("/knowledge/{tenantCode}")
-    public Map<String, Object> knowledge(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> knowledge(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (KnowledgeChunk c : knowledgeChunkRepository.findByTenantId(tenant.getId())) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
@@ -230,8 +235,10 @@ public class ConversationController {
     /** Removing knowledge also clears cached answers, which may quote it. */
     @Transactional
     @DeleteMapping("/knowledge/{tenantCode}/{id}")
-    public Map<String, Object> deleteKnowledge(@PathVariable String tenantCode, @PathVariable Long id) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> deleteKnowledge(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode,
+                                               @PathVariable Long id) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         KnowledgeChunk chunk = knowledgeChunkRepository.findByIdAndTenantId(id, tenant.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Knowledge chunk not found"));
         knowledgeChunkRepository.delete(chunk);
@@ -244,8 +251,9 @@ public class ConversationController {
 
     @Transactional
     @DeleteMapping("/knowledge/{tenantCode}/cache")
-    public Map<String, Object> clearCache(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> clearCache(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("cacheCleared", qaCacheEntryRepository.deleteByTenant(tenant.getId()));
         return out;

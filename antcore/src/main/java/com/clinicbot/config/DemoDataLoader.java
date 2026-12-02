@@ -61,6 +61,7 @@ public class DemoDataLoader implements CommandLineRunner {
             }
             applyDemoClinicPersona(existing);
             portalAuthService.ensureSampleOwner(existing);
+            portalAuthService.ensureNuvoLogo(existing);
             marketplaceService.ensureSample(existing);
             return;
         }
@@ -84,6 +85,7 @@ public class DemoDataLoader implements CommandLineRunner {
                 "Pico laser helps pigmentation and skin texture. Mild redness may last 1-3 days. Consultation recommended before treatment.",
                 "seed");
         portalAuthService.ensureSampleOwner(t);
+        portalAuthService.ensureNuvoLogo(t);
         marketplaceService.ensureSample(t);
         log.info("Seeded demo-clinic tenant id={}", t.getId());
     }
