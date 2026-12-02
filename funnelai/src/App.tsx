@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 type Page =
   | "dashboard"
@@ -170,6 +170,9 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeUpload: "Upload file",
     knowledgeSaving: "Saving",
     knowledgeDeleting: "Deleting",
+    actionUpgrading: "Upgrading",
+    actionWorking: "Working",
+    actionSigningIn: "Signing in",
     knowledgeStored: "Stored knowledge",
     knowledgeEmpty: "No knowledge is stored yet.",
     knowledgeRemove: "Remove",
@@ -245,6 +248,11 @@ const copy: Record<Lang, Record<string, string>> = {
     cacheHit: "Cache hit",
     noConversations: "No conversations yet.",
     handedToHuman: "handed to human",
+    conversationReply: "Reply to the customer",
+    conversationSend: "Send",
+    conversationHandOver: "Hand to a person",
+    conversationHandBack: "Hand back to the bot",
+    conversationReplying: "Sending",
     conversationInterest: "Treatment interest",
     conversationTime: "Preferred time",
     totalLeads: "Total leads",
@@ -435,6 +443,9 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeUpload: "Muat naik fail",
     knowledgeSaving: "Menyimpan",
     knowledgeDeleting: "Memadam",
+    actionUpgrading: "Menaik taraf",
+    actionWorking: "Sedang dijalankan",
+    actionSigningIn: "Log masuk",
     knowledgeStored: "Pengetahuan disimpan",
     knowledgeEmpty: "Tiada pengetahuan disimpan lagi.",
     knowledgeRemove: "Buang",
@@ -510,6 +521,11 @@ const copy: Record<Lang, Record<string, string>> = {
     cacheHit: "Padanan cache",
     noConversations: "Belum ada perbualan.",
     handedToHuman: "diserahkan kepada manusia",
+    conversationReply: "Balas pelanggan",
+    conversationSend: "Hantar",
+    conversationHandOver: "Serah kepada manusia",
+    conversationHandBack: "Serah balik kepada bot",
+    conversationReplying: "Menghantar",
     conversationInterest: "Minat rawatan",
     conversationTime: "Masa pilihan",
     totalLeads: "Jumlah prospek",
@@ -713,6 +729,9 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeUpload: "上传文件",
     knowledgeSaving: "正在保存",
     knowledgeDeleting: "正在删除",
+    actionUpgrading: "正在升级",
+    actionWorking: "正在处理",
+    actionSigningIn: "正在登录",
     knowledgeStored: "已存储的知识",
     knowledgeEmpty: "尚未存储知识。",
     knowledgeRemove: "移除",
@@ -788,6 +807,11 @@ const copy: Record<Lang, Record<string, string>> = {
     cacheHit: "缓存命中",
     noConversations: "还没有对话。",
     handedToHuman: "已转人工",
+    conversationReply: "回复客户",
+    conversationSend: "发送",
+    conversationHandOver: "转给人工",
+    conversationHandBack: "交回机器人",
+    conversationReplying: "正在发送",
     conversationInterest: "感兴趣的疗程",
     conversationTime: "首选时间",
     totalLeads: "潜在客户总数",
@@ -1714,6 +1738,11 @@ function sessionStatus(session: any, t: Record<string, string>) {
   return status;
 }
 
+function sessionWaUser(session: any) {
+  const fromFacts = session && session.facts ? session.facts.waUser : "";
+  return String(fromFacts || (session && session.key) || "").trim();
+}
+
 function conversationBubbles(row: any) {
   const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number }[] = [];
   const question = shown(row.question);
@@ -1769,9 +1798,17 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   const [step, setStep] = useState("");
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [sessionKey, setSessionKey] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback">("");
+  const [threadError, setThreadError] = useState("");
+  const companyRef = useRef(company);
+  companyRef.current = company;
 
   useEffect(() => {
     setSessionKey("");
+    setReplyText("");
+    setThreadError("");
+    setThreadBusy("");
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
@@ -1792,6 +1829,98 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   const labels = data.funnel?.labels || {};
   const sessions = conversationSessions(data.activity || []);
   const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+
+  async function reloadConversation(keepKey: string, forCompany: string) {
+    const next = await api("/api/dashboard/" + forCompany);
+    if (companyRef.current !== forCompany) return;
+    setSessionKey(keepKey);
+    setData(next);
+  }
+
+  async function sendStaffReply(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || threadBusy) return;
+    const text = replyText.trim();
+    if (!text) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("reply");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/inbox/" + forCompany + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser, text })
+      });
+      if (companyRef.current !== forCompany) return;
+      setReplyText("");
+      await reloadConversation(keepKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function handToPerson() {
+    if (!selected || threadBusy) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("handover");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/leads/" + forCompany + "/" + encodeURIComponent(waUser) + "/handover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: true })
+      });
+      await reloadConversation(keepKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function handBackToBot() {
+    if (!selected || threadBusy) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("handback");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/inbox/" + forCompany + "/handover/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser })
+      });
+      await reloadConversation(keepKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  const threadStatus = threadBusy === "reply"
+    ? t.conversationReplying
+    : threadBusy === "handover"
+      ? t.conversationHandOver
+      : threadBusy === "handback"
+        ? t.conversationHandBack
+        : "";
   const platforms = data.platforms || [];
   const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
   const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
@@ -1949,7 +2078,13 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
                   key={row.key}
                   type="button"
                   className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? "border-orange-500 bg-slate-950" : "border-slate-800 bg-slate-950/40"}`}
-                  onClick={() => setSessionKey(row.key)}
+                  onClick={() => {
+                    if (row.key !== selected.key) {
+                      setReplyText("");
+                      setThreadError("");
+                    }
+                    setSessionKey(row.key);
+                  }}
                 >
                   <div className="font-medium text-slate-100">{shown(row.name)}</div>
                   <div className="mt-1 text-xs text-slate-400">WhatsApp · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
@@ -1957,18 +2092,72 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
               ))}
             </div>
           </div>
-          <div className="max-h-[40rem] overflow-y-auto rounded-xl border border-slate-800 bg-[#0c1220] p-4">
-            <CapturedFacts session={selected} t={t} />
-            <div className="mt-4 space-y-3">
-              {selected.messages.flatMap((row: any, index: number) => conversationBubbles(row).map((bubble, bubbleIndex) => (
-                <div key={index + "-" + bubbleIndex} className={bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
-                  <div className={bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}>
-                    {bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
-                    <div className="whitespace-pre-wrap">{bubble.text}</div>
-                    {bubble.side !== "user" && bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{bubble.tokens} tok</div>}
+          <div className="flex max-h-[40rem] min-h-[24rem] flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <CapturedFacts session={selected} t={t} />
+              <div className="mt-4 space-y-3">
+                {selected.messages.flatMap((row: any, index: number) => conversationBubbles(row).map((bubble, bubbleIndex) => (
+                  <div key={index + "-" + bubbleIndex} className={bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
+                    <div className={bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}>
+                      {bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
+                      <div className="whitespace-pre-wrap">{bubble.text}</div>
+                      {bubble.side !== "user" && bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{bubble.tokens} tok</div>}
+                    </div>
                   </div>
+                )))}
+              </div>
+            </div>
+            <div className="shrink-0 border-t border-slate-800 p-3">
+              {threadError && <p className="mb-2 text-sm text-red-300">{threadError}</p>}
+              {threadBusy !== "" && (
+                <div className="mb-2 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
+                  <span>{threadStatus}<SavingDots /></span>
                 </div>
-              )))}
+              )}
+              {selected.handover ? (
+                <div className="space-y-2">
+                  <form className="flex gap-2" onSubmit={sendStaffReply}>
+                    <input
+                      className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                      placeholder={t.conversationReply}
+                      value={replyText}
+                      disabled={threadBusy !== ""}
+                      onChange={(e) => setReplyText(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70"
+                      disabled={threadBusy !== "" || replyText.trim() === ""}
+                    >
+                      {threadBusy === "reply" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
+                      {threadBusy === "reply" ? t.conversationReplying : t.conversationSend}
+                      {threadBusy === "reply" && <SavingDots />}
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                    disabled={threadBusy !== ""}
+                    onClick={handBackToBot}
+                  >
+                    {threadBusy === "handback" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                    {t.conversationHandBack}
+                    {threadBusy === "handback" && <SavingDots />}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70"
+                  disabled={threadBusy !== ""}
+                  onClick={handToPerson}
+                >
+                  {threadBusy === "handover" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
+                  {t.conversationHandOver}
+                  {threadBusy === "handover" && <SavingDots />}
+                </button>
+              )}
             </div>
           </div>
         </div>
