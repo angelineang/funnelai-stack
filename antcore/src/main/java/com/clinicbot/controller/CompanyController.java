@@ -313,13 +313,8 @@ public class CompanyController {
             }
         }
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        int n = 0;
         for (ChatLog chat : chats) {
-            if (n >= 20) {
-                break;
-            }
             rows.add(LeadViews.chatActivity(chat, byWa.get(chat.getWaUser())));
-            n++;
         }
         return rows;
     }

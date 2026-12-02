@@ -215,6 +215,8 @@ const copy: Record<Lang, Record<string, string>> = {
     activityAnswer: "Answer",
     activityQuestion: "Question",
     activityTime: "Time",
+    activityPrev: "Previous",
+    activityNext: "Next",
     totalLeads: "Total leads",
     conversion: "Conversion",
     conversionBasis: "Converted / leads",
@@ -436,6 +438,8 @@ const copy: Record<Lang, Record<string, string>> = {
     activityAnswer: "Jawapan",
     activityQuestion: "Soalan",
     activityTime: "Masa",
+    activityPrev: "Sebelum",
+    activityNext: "Seterusnya",
     totalLeads: "Jumlah prospek",
     conversion: "Penukaran",
     conversionBasis: "Yang bertukar / prospek",
@@ -670,6 +674,8 @@ const copy: Record<Lang, Record<string, string>> = {
     activityAnswer: "回答",
     activityQuestion: "问题",
     activityTime: "时间",
+    activityPrev: "上一页",
+    activityNext: "下一页",
     totalLeads: "潜在客户总数",
     conversion: "转化",
     conversionBasis: "已转化 / 潜在客户",
@@ -1147,8 +1153,10 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
   const [openRow, setOpenRow] = useState<number | null>(null);
+  const [activityPage, setActivityPage] = useState(0);
 
   useEffect(() => {
+    setActivityPage(0);
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
@@ -1168,6 +1176,10 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
   const counts = data.funnel?.counts || {};
   const labels = data.funnel?.labels || {};
   const activity = data.activity || [];
+  const activityPageSize = 10;
+  const activityPages = Math.max(1, Math.ceil(activity.length / activityPageSize));
+  const activityIndex = Math.min(activityPage, activityPages - 1);
+  const activityRows = activity.slice(activityIndex * activityPageSize, activityIndex * activityPageSize + activityPageSize);
   const platforms = data.platforms || [];
   const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
   const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
@@ -1326,8 +1338,8 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
             </tr>
           </thead>
           <tbody>
-            {activity.map((row: any, i: number) => (
-              <tr key={i} className="border-t border-slate-800 align-top">
+            {activityRows.map((row: any, i: number) => (
+              <tr key={activityIndex * activityPageSize + i} className="border-t border-slate-800 align-top">
                 <td className="px-3 py-2">{shown(row.name)}</td>
                 <td className="px-3 py-2">{shown(row.contact)}</td>
                 <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
@@ -1338,6 +1350,27 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
           </tbody>
         </table>
       </div>
+      {activity.length > 0 && (
+        <div className="mt-3 flex items-center justify-end gap-2 text-sm">
+          <button
+            type="button"
+            className="rounded bg-slate-800 px-3 py-1 disabled:opacity-40"
+            disabled={activityIndex === 0}
+            onClick={() => setActivityPage(activityIndex - 1)}
+          >
+            {t.activityPrev}
+          </button>
+          <span className="text-slate-400">{activityIndex + 1} / {activityPages}</span>
+          <button
+            type="button"
+            className="rounded bg-slate-800 px-3 py-1 disabled:opacity-40"
+            disabled={activityIndex >= activityPages - 1}
+            onClick={() => setActivityPage(activityIndex + 1)}
+          >
+            {t.activityNext}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
