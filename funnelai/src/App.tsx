@@ -80,6 +80,7 @@ const copy: Record<Lang, Record<string, string>> = {
     fromKnowledge: "Loaded from this company's knowledge.",
     staffSaved: "Saved for this company and stage. No model was called and no price was added.",
     noEvents: "No events are stored for this stage.",
+    noStrategies: "No strategies are stored for {stage}.",
     channels: "Active Channels",
     stageMetrics: "Stage Metrics",
     industryTemplates: "Industry Templates",
@@ -366,6 +367,7 @@ const copy: Record<Lang, Record<string, string>> = {
     fromKnowledge: "Dimuat dari pengetahuan syarikat ini.",
     staffSaved: "Disimpan untuk syarikat dan peringkat ini. Tiada model dipanggil dan tiada harga ditambah.",
     noEvents: "Tiada peristiwa disimpan untuk peringkat ini.",
+    noStrategies: "Tiada strategi disimpan untuk {stage}.",
     channels: "Saluran aktif",
     stageMetrics: "Metrik peringkat",
     industryTemplates: "Templat industri",
@@ -639,6 +641,7 @@ const copy: Record<Lang, Record<string, string>> = {
     fromKnowledge: "从本公司的知识库加载。",
     staffSaved: "已为本公司和此阶段保存。未调用模型，也未添加价格。",
     noEvents: "此阶段没有已保存的事件。",
+    noStrategies: "{stage} 没有已保存的策略。",
     channels: "活跃渠道",
     stageMetrics: "阶段指标",
     industryTemplates: "行业模板",
@@ -3289,7 +3292,6 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
 
   const selected = (data.stages || []).find((row: any) => row.id === stage) || data.stages?.[0];
   const staff = (data.strategies || []).filter((row: any) => row.stage === stage && row.template === data.template);
-  const knowledgeRows = data.loaded ? (data.knowledge || []) : [];
   const metrics = [
     { id: "reach", label: t.reach, value: metricText(selected?.reach) },
     { id: "ctr", label: t.ctr, value: metricText(selected?.ctr) },
@@ -3359,27 +3361,23 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
             {t.strategies}
           </h2>
           <ul className="mt-3 space-y-2 text-sm">
-            {knowledgeRows.map((row: any, index: number) => (
-              <li key={"k-" + index} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
-                <span className="mt-0.5 text-sky-400" aria-hidden="true">✓</span>
-                <div className="min-w-0">
-                  <div className="break-words">{row.title}</div>
-                  <div className="text-xs text-slate-500">{t.fromKnowledge}</div>
-                </div>
-              </li>
-            ))}
-            {staff.map((row: any, index: number) => (
-              <li key={"s-" + index} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
-                <span className="mt-0.5 text-sky-400" aria-hidden="true">✓</span>
-                <div className="min-w-0">
-                  <div className="break-words">{row.title}</div>
-                  <div className="text-xs text-slate-500">{t.staffSaved}</div>
-                </div>
-              </li>
-            ))}
-            {knowledgeRows.length === 0 && staff.length === 0 && (
+            {staff.map((row: any, index: number) => {
+              const title = String(row.title || "").trim();
+              const text = String(row.prompt || "").trim();
+              return (
+                <li key={stage + "-" + index} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
+                  <span className="mt-0.5 text-sky-400" aria-hidden="true">✓</span>
+                  <div className="min-w-0">
+                    <div className="break-words">{title || text}</div>
+                    {text !== "" && text !== title && <div className="mt-1 break-words text-slate-300">{text}</div>}
+                    <div className="text-xs text-slate-500">{t.staffSaved}</div>
+                  </div>
+                </li>
+              );
+            })}
+            {staff.length === 0 && (
               <li className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-3 text-slate-500">
-                {selected && selected.recorded === false ? t.noEvents : "0"}
+                {(t.noStrategies || "").replace("{stage}", t[stageKey[stage]] || stage)}
               </li>
             )}
           </ul>
