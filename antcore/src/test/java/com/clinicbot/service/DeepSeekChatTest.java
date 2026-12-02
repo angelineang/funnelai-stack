@@ -75,10 +75,12 @@ class DeepSeekChatTest {
         AnthropicClientService anthropic = mock(AnthropicClientService.class);
         GeminiClientService gemini = mock(GeminiClientService.class);
         DeepSeekClientService deepseek = mock(DeepSeekClientService.class);
+        LlamaClientService llama = mock(LlamaClientService.class);
+        QwenClientService qwen = mock(QwenClientService.class);
         when(stack.completionEngine(any(Tenant.class))).thenReturn("deepseek");
         when(deepseek.chat("system", "user")).thenReturn(new OpenAiClientService.LlmResult("from deepseek", 3));
 
-        LlmChatService chat = new LlmChatService(stack, openai, anthropic, gemini, deepseek);
+        LlmChatService chat = new LlmChatService(stack, openai, anthropic, gemini, deepseek, llama, qwen);
         OpenAiClientService.LlmResult result = chat.chat(new Tenant(), "system", "user");
 
         assertEquals("from deepseek", result.getContent());
@@ -87,6 +89,8 @@ class DeepSeekChatTest {
         verify(openai, never()).chat(anyString(), anyString());
         verify(anthropic, never()).chat(anyString(), anyString());
         verify(gemini, never()).chat(anyString(), anyString());
+        verify(llama, never()).chat(anyString(), anyString());
+        verify(qwen, never()).chat(anyString(), anyString());
     }
 
     @Test
@@ -151,7 +155,7 @@ class DeepSeekChatTest {
     }
 
     private static EngineStackService newStack() {
-        return new EngineStackService(null, null, null, null, new ObjectMapper(), null, null, null, null);
+        return new EngineStackService(null, null, null, null, new ObjectMapper(), null, null, null, null, null, null);
     }
 
     private static final class CapturingRestTemplate extends RestTemplate {

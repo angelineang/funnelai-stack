@@ -53,6 +53,21 @@ deepseek:
   model: ${DEEPSEEK_MODEL:deepseek-chat}
   max-tokens: ${DEEPSEEK_MAX_TOKENS:1024}
 
+# Chat only. base-url is the full chat-completions URL.
+# International DashScope is the default (Malaysia). China DashScope is selected with QWEN_BASE_URL.
+qwen:
+  api-key: ${QWEN_API_KEY:}
+  model: ${QWEN_MODEL:qwen-plus}
+  base-url: ${QWEN_BASE_URL:https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions}
+  max-tokens: ${QWEN_MAX_TOKENS:1024}
+
+# Chat only. base-url is the full chat-completions URL (OpenRouter, Groq, and Together differ).
+llama:
+  api-key: ${LLAMA_API_KEY:}
+  model: ${LLAMA_MODEL:meta-llama/llama-3.3-70b-instruct}
+  base-url: ${LLAMA_BASE_URL:https://openrouter.ai/api/v1/chat/completions}
+  max-tokens: ${LLAMA_MAX_TOKENS:1024}
+
 azure:
   openai:
     endpoint: ${AZURE_OPENAI_ENDPOINT:}
