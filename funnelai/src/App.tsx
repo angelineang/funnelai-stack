@@ -181,6 +181,14 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeVip: "VIP",
     knowledgeVipDetail: "Unlimited · 20 USD",
     knowledgeCurrent: "Current",
+    tierTitle: "Account tier",
+    tierYours: "Your tier",
+    tierMember: "Member",
+    tierType: "Member tier",
+    tierBenefits: "Each tier includes a different knowledge allowance.",
+    tierRegularBenefit: "Store 10 knowledge items. Included with the account.",
+    tierPremiumBenefit: "Store 20 knowledge items. One payment of 10 USD.",
+    tierVipBenefit: "Store unlimited knowledge items. One payment of 20 USD.",
     crmTagsTitle: "CRM tags",
     crmTagsIntro: "Tags for this company, in the order they are checked. A message gets a tag when it contains one of that tag's phrases. Explicit-only tags apply only when the customer says the phrase.",
     tagLabel: "Tag name",
@@ -427,6 +435,14 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeVip: "VIP",
     knowledgeVipDetail: "Tanpa had · 20 USD",
     knowledgeCurrent: "Semasa",
+    tierTitle: "Peringkat akaun",
+    tierYours: "Peringkat anda",
+    tierMember: "Ahli",
+    tierType: "Peringkat ahli",
+    tierBenefits: "Setiap peringkat mempunyai elaun pengetahuan yang berbeza.",
+    tierRegularBenefit: "Simpan 10 item pengetahuan. Disertakan dengan akaun.",
+    tierPremiumBenefit: "Simpan 20 item pengetahuan. Satu bayaran 10 USD.",
+    tierVipBenefit: "Simpan item pengetahuan tanpa had. Satu bayaran 20 USD.",
     crmTagsTitle: "Tag CRM",
     crmTagsIntro: "Tag untuk syarikat ini, mengikut turutan semakan. Mesej mendapat tag bila ia mengandungi salah satu frasa tag itu. Tag eksplisit hanya dipakai bila pelanggan menyebut frasa itu.",
     tagLabel: "Nama tag",
@@ -686,6 +702,14 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeVip: "VIP",
     knowledgeVipDetail: "不限 · 20 美元",
     knowledgeCurrent: "当前",
+    tierTitle: "账户等级",
+    tierYours: "您的等级",
+    tierMember: "会员",
+    tierType: "会员等级",
+    tierBenefits: "每个等级包含不同的知识库额度。",
+    tierRegularBenefit: "可存储 10 条知识。账户已包含。",
+    tierPremiumBenefit: "可存储 20 条知识。一次性支付 10 美元。",
+    tierVipBenefit: "知识存储不限数量。一次性支付 20 美元。",
     crmTagsTitle: "CRM 标签",
     crmTagsIntro: "本公司的标签，按检查顺序排列。消息包含某个标签的短语时会打上该标签。仅限明确提及的标签，只有客户说出该短语时才会使用。",
     tagLabel: "标签名称",
@@ -999,9 +1023,24 @@ export default function App() {
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
   const [pages, setPages] = useState<Page[]>(storedPages);
   const [tier, setTier] = useState(sessionStorage.getItem("tier") || "REGULAR");
+  const [tierOpen, setTierOpen] = useState(false);
+  const [tierMember, setTierMember] = useState("");
+  const [shownTier, setShownTier] = useState("REGULAR");
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
+
+  function tierName(code: string) {
+    if (code === "VIP") return t.knowledgeVip;
+    if (code === "PREMIUM") return t.knowledgePremium;
+    return t.knowledgeRegular;
+  }
+
+  function openTier(member: string, code: string) {
+    setTierMember(member || "");
+    setShownTier(code === "VIP" || code === "PREMIUM" ? code : "REGULAR");
+    setTierOpen(true);
+  }
 
   function choosePage(id: Page) {
     setPage(id);
@@ -1023,6 +1062,7 @@ export default function App() {
     sessionStorage.removeItem("tier");
     setCompany("");
     setTier("REGULAR");
+    setTierOpen(false);
     setCompanyName("");
     setLogo("");
     setPages(nav.map((item) => item.id));
@@ -1034,6 +1074,15 @@ export default function App() {
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
   }, [company, companyName, mark]);
+
+  useEffect(() => {
+    if (!tierOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setTierOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tierOpen]);
 
   useEffect(() => {
     function onTier(event: Event) {
@@ -1172,7 +1221,7 @@ export default function App() {
       >
         {navOpen ? (
           <>
-            <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
+            <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 {company === "antcore" && mark ? (
                   <img src={mark} alt={companyName} className="h-12 max-w-[12rem] object-contain object-left" />
@@ -1201,11 +1250,15 @@ export default function App() {
                 {t.collapse}
               </button>
             </div>
+            <button
+              type="button"
+              className="mb-4 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100"
+              onClick={() => openTier(companyName || company, tier)}
+            >
+              {tierName(tier)}
+            </button>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="mb-4 flex flex-wrap items-center gap-2 break-words text-xs text-slate-400">
-                <span>{companyName || company}</span>
-                <span className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100">{tier === "VIP" ? t.knowledgeVip : tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}</span>
-              </div>
+              <div className="mb-4 break-words text-xs text-slate-400">{companyName || company}</div>
               {visibleNav.map((item) => (
                 <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
                   <span className="inline-flex shrink-0">
@@ -1228,8 +1281,15 @@ export default function App() {
         ) : (
           <>
             {mark ? (
-              <img src={mark} alt="" className="mb-3 h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
+              <img src={mark} alt="" className="mb-2 h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
             ) : null}
+            <button
+              type="button"
+              className="mb-2 w-10 break-words text-center text-[10px] font-medium leading-tight text-teal-200"
+              onClick={() => openTier(companyName || company, tier)}
+            >
+              {tierName(tier)}
+            </button>
             <button
               type="button"
               className="mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100"
@@ -1277,8 +1337,33 @@ export default function App() {
         {page === "market" && <Marketplace company={company} t={t} />}
         {page === "analytics" && <Analytics company={company} t={t} />}
         {page === "billing" && <Billing company={company} t={t} />}
-        {page === "users" && <UserConfig t={t} />}
+        {page === "users" && <UserConfig t={t} onTier={openTier} />}
       </main>
+      {tierOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setTierOpen(false)}>
+          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg">{t.tierTitle}</h2>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => setTierOpen(false)}>×</button>
+            </div>
+            <p className="mt-3 text-sm text-slate-300">{t.tierMember}: {tierMember}</p>
+            <p className="mt-1 text-sm text-teal-200">{t.tierType}: {tierName(shownTier)}</p>
+            <p className="mt-3 text-sm text-slate-400">{t.tierBenefits}</p>
+            <div className="mt-4 grid gap-2">
+              {[
+                { id: "REGULAR", title: t.knowledgeRegular, detail: t.tierRegularBenefit },
+                { id: "PREMIUM", title: t.knowledgePremium, detail: t.tierPremiumBenefit },
+                { id: "VIP", title: t.knowledgeVip, detail: t.tierVipBenefit }
+              ].map((plan) => (
+                <div key={plan.id} className={`rounded-xl border px-3 py-3 ${shownTier === plan.id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-slate-900"}`}>
+                  <div className="font-medium">{plan.title}{shownTier === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
+                  <div className="text-sm text-slate-400">{plan.detail}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1338,7 +1423,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
   );
 }
 
-function UserConfig({ t }: { t: Record<string, string> }) {
+function UserConfig({ t, onTier }: { t: Record<string, string>; onTier: (member: string, code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -1393,7 +1478,14 @@ function UserConfig({ t }: { t: Record<string, string> }) {
       <div>
         <h2 className="text-lg">{t.usersCompany}</h2>
         <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {companies.map((row: any) => <li key={row.code}>{row.name} · {row.code} · {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}</li>)}
+          {companies.map((row: any) => (
+            <li key={row.code}>
+              {row.name} · {row.code} ·{" "}
+              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.code, row.tier || "REGULAR")}>
+                {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
+              </button>
+            </li>
+          ))}
           {companies.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
         </ul>
         <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
@@ -1457,7 +1549,15 @@ function UserConfig({ t }: { t: Record<string, string> }) {
       <div>
         <h2 className="text-lg">{t.usersCreate}</h2>
         <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {users.map((row: any) => <li key={row.login}>{row.name} · {row.login} · {row.companyName} · {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular} · {(row.roles || []).join(", ")}</li>)}
+          {users.map((row: any) => (
+            <li key={row.login}>
+              {row.name} · {row.login} · {row.companyName} ·{" "}
+              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.login, row.tier || "REGULAR")}>
+                {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
+              </button>
+              {" · "}{(row.roles || []).join(", ")}
+            </li>
+          ))}
         </ul>
         <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
