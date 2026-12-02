@@ -169,6 +169,7 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeFile: "PDF, Word, JPG, or PNG",
     knowledgeUpload: "Upload file",
     knowledgeSaving: "Saving",
+    knowledgeDeleting: "Deleting",
     knowledgeStored: "Stored knowledge",
     knowledgeEmpty: "No knowledge is stored yet.",
     knowledgeRemove: "Remove",
@@ -433,6 +434,7 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeFile: "PDF, Word, JPG, atau PNG",
     knowledgeUpload: "Muat naik fail",
     knowledgeSaving: "Menyimpan",
+    knowledgeDeleting: "Memadam",
     knowledgeStored: "Pengetahuan disimpan",
     knowledgeEmpty: "Tiada pengetahuan disimpan lagi.",
     knowledgeRemove: "Buang",
@@ -710,6 +712,7 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeFile: "PDF、Word、JPG 或 PNG",
     knowledgeUpload: "上传文件",
     knowledgeSaving: "正在保存",
+    knowledgeDeleting: "正在删除",
     knowledgeStored: "已存储的知识",
     knowledgeEmpty: "尚未存储知识。",
     knowledgeRemove: "移除",
@@ -3585,6 +3588,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   const [quota, setQuota] = useState<{ used: number; included: number | null; paid: boolean; plan: string; unlimited: boolean } | null>(null);
   const [plansOpen, setPlansOpen] = useState(false);
   const [saving, setSaving] = useState<"" | "text" | "file">("");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   async function load() {
     const data = await api("/api/knowledge/" + company);
@@ -3605,7 +3609,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   }, [company]);
 
   async function saveText() {
-    if (saving) return;
+    if (saving || deletingId !== null) return;
     setError("");
     setNote("");
     setSaving("text");
@@ -3626,7 +3630,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   }
 
   async function upload() {
-    if (!file || saving) return;
+    if (!file || saving || deletingId !== null) return;
     setError("");
     setNote("");
     setSaving("file");
@@ -3647,13 +3651,17 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   }
 
   async function remove(id: number) {
+    if (deletingId !== null || saving) return;
     setError("");
     setNote("");
+    setDeletingId(id);
     try {
       await api("/api/knowledge/" + company + "/" + id, { method: "DELETE" });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -3744,7 +3752,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== ""} onClick={saveText}>
+        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null} onClick={saveText}>
           {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
           {saving === "text" && <SavingDots />}
@@ -3759,7 +3767,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
         />
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || !file} onClick={upload}>
+        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null || !file} onClick={upload}>
           {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
           {saving === "file" && <SavingDots />}
@@ -3774,14 +3782,22 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
             <span>{t.knowledgeSaving}<SavingDots /></span>
           </div>
         )}
+        {deletingId !== null && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
+            <span>{t.knowledgeDeleting}<SavingDots /></span>
+          </div>
+        )}
         <ul className="mt-3 space-y-2 text-sm">
           {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
           {rows.map((row, index) => (
             <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-medium"><span className="mr-2 text-slate-500">{index + 1}.</span>{row.title}</div>
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => remove(row.id)}>
-                  {t.knowledgeRemove}
+                <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={deletingId !== null || saving !== ""} onClick={() => remove(row.id)}>
+                  {deletingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                  {deletingId === row.id ? t.knowledgeDeleting : t.knowledgeRemove}
+                  {deletingId === row.id && <SavingDots />}
                 </button>
               </div>
               {row.source && <div className="mt-1 text-xs text-slate-500">{row.source}</div>}
