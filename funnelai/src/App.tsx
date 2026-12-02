@@ -1,5 +1,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 
+const hoverEmerald = "transition-colors enabled:hover:bg-emerald-300";
+const hoverTeal = "transition-colors enabled:hover:bg-teal-500";
+const hoverTealChip = "transition-colors hover:bg-teal-800";
+const hoverTealSoft = "transition-colors hover:bg-teal-900";
+const hoverSlate = "transition-colors enabled:hover:bg-slate-700";
+const hoverSlateMid = "transition-colors enabled:hover:bg-slate-600";
+const hoverActive = "transition enabled:hover:brightness-110";
+
 type Page =
   | "dashboard"
   | "engine"
@@ -1346,7 +1354,7 @@ export default function App() {
 
   const itemClass = (id: Page, collapsed: boolean) =>
     `mb-1 rounded text-sm ${collapsed ? "flex w-10 items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
-      page === id ? "bg-teal-900 text-white" : "text-slate-300 hover:bg-slate-900"
+      page === id ? `bg-teal-900 text-white ${hoverActive}` : `text-slate-300 ${hoverSlate}`
     }`;
 
   return (
@@ -1389,7 +1397,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                className="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs"
+                className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate}
                 aria-expanded={true}
                 aria-label={t.collapse}
                 onClick={() => setNavOpen(false)}
@@ -1399,7 +1407,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              className="mb-4 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100"
+              className={"mb-4 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100 " + hoverTealSoft}
               onClick={() => openTier(companyName || company, tier, true)}
             >
               {tierName(tier)}
@@ -1416,11 +1424,11 @@ export default function App() {
                 </button>
               ))}
               <div className="mt-6 flex gap-2">
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("zh")}>ZH</button>
+                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("en")}>EN</button>
+                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
+                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
               </div>
-              <button type="button" className="mt-4 text-left text-xs text-slate-400" onClick={leave}>
+              <button type="button" className="mt-4 rounded px-1.5 py-0.5 text-left text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" onClick={leave}>
                 {t.logout}
               </button>
             </div>
@@ -1432,14 +1440,14 @@ export default function App() {
             ) : null}
             <button
               type="button"
-              className="mb-2 w-10 break-words text-center text-[10px] font-medium leading-tight text-teal-200"
+              className="mb-2 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60 hover:text-teal-200"
               onClick={() => openTier(companyName || company, tier, true)}
             >
               {tierName(tier)}
             </button>
             <button
               type="button"
-              className="mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100"
+              className={"mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100 " + hoverSlate}
               aria-expanded={false}
               aria-label={t.expand}
               onClick={() => setNavOpen(true)}
@@ -1460,11 +1468,11 @@ export default function App() {
                 </button>
               ))}
               <div className="mt-4 flex flex-col gap-1">
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
-                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("zh")}>ZH</button>
+                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("en")}>EN</button>
+                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
+                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
               </div>
-              <button type="button" className="mt-3 w-10 break-words text-center text-xs leading-tight text-slate-400" aria-label={t.logout} title={t.logout} onClick={leave}>
+              <button type="button" className="mt-3 w-10 break-words rounded text-center text-xs leading-tight text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" aria-label={t.logout} title={t.logout} onClick={leave}>
                 {t.logout}
               </button>
             </div>
@@ -1491,7 +1499,7 @@ export default function App() {
           <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{t.tierTitle}</h2>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>×</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>×</button>
             </div>
             <p className="mt-3 text-sm text-slate-300">{t.tierMember}: {tierMember}</p>
             <p className="mt-1 text-sm text-teal-200">{t.tierType}: {tierName(shownTier)}</p>
@@ -1509,7 +1517,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="font-medium">{plan.title}{shownTier === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
                     {tierOwn && tierRank(plan.id) > tierRank(tier) && (
-                      <button type="button" className="inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={tierAction.busy !== ""} onClick={() => upgradeTier(plan.id)}>
+                      <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={tierAction.busy !== ""} onClick={() => upgradeTier(plan.id)}>
                         {tierAction.busy === plan.id && <BusySpinner />}
                         {tierAction.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
                         {tierAction.busy === plan.id && <SavingDots />}
@@ -1576,14 +1584,14 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       <input className="mt-1 w-full rounded bg-slate-900 p-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       <div className="mt-4 flex gap-2">
-        <button className="inline-flex items-center gap-2 rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+        <button className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} type="submit" disabled={action.busy !== ""}>
           {action.busy === "login" && <BusySpinner />}
           {action.busy === "login" ? t.actionSigningIn : t.enter}
           {action.busy === "login" && <SavingDots />}
         </button>
-        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("en")}>EN</button>
-        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("ms")}>BM</button>
-        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("zh")}>ZH</button>
+        <button type="button" className={"rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setLang("en")}>EN</button>
+        <button type="button" className={"rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
+        <button type="button" className={"rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
       </div>
       {action.busy === "login" && <BusyLine label={t.actionSigningIn} />}
       <p className="mt-4 text-xs text-slate-500">{t.sample}</p>
@@ -1653,7 +1661,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           {companies.map((row: any) => (
             <li key={row.code}>
               {row.name} · {row.code} ·{" "}
-              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.code, row.tier || "REGULAR", row.code === company)}>
+              <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onTier(row.name || row.code, row.tier || "REGULAR", row.code === company)}>
                 {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
               </button>
             </li>
@@ -1663,7 +1671,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
         <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); save("company", "/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-          <button className="inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
             {action.busy === "company" && <BusySpinner onDark />}
             {action.busy === "company" ? t.knowledgeSaving : t.usersSave}
             {action.busy === "company" && <SavingDots />}
@@ -1685,7 +1693,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           </select>
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
           <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
-          <button className="inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
             {action.busy === "role" && <BusySpinner onDark />}
             {action.busy === "role" ? t.knowledgeSaving : t.usersSave}
             {action.busy === "role" && <SavingDots />}
@@ -1723,7 +1731,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             </div>
             {!role.locked && (
               <>
-                <button type="button" className="inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => save("permissions", "/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => undefined)}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} disabled={action.busy !== ""} onClick={() => save("permissions", "/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => undefined)}>
                   {action.busy === "permissions" && <BusySpinner onDark />}
                   {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
                   {action.busy === "permissions" && <SavingDots />}
@@ -1741,7 +1749,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
           {users.map((row: any) => (
             <li key={row.login}>
               {row.name} · {row.login} · {row.companyName} ·{" "}
-              <button type="button" className="rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100" onClick={() => onTier(row.name || row.login, row.tier || "REGULAR", row.company === company)}>
+              <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onTier(row.name || row.login, row.tier || "REGULAR", row.company === company)}>
                 {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
               </button>
               {" · "}{(row.roles || []).join(", ")}
@@ -1760,7 +1768,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             <option value="">{t.usersRole}</option>
             {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
           </select>
-          <button className="inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
             {action.busy === "user" && <BusySpinner onDark />}
             {action.busy === "user" ? t.knowledgeSaving : t.usersSave}
             {action.busy === "user" && <SavingDots />}
@@ -2031,7 +2039,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
             key={id}
             type="button"
             aria-pressed={step === id}
-            className={`min-w-0 break-words rounded-xl border p-3 text-left ${step === id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-[#101624]"}`}
+            className={`min-w-0 break-words rounded-xl border p-3 text-left ${step === id ? `border-teal-400 bg-teal-950 ${hoverActive}` : `border-slate-800 bg-[#101624] ${hoverSlate}`}`}
             onClick={() => {
               setOpenRow(null);
               setStep(step === id ? "" : id);
@@ -2058,7 +2066,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
               <h3 className="text-lg text-slate-100">{stepTitle}</h3>
               <button
                 type="button"
-                className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200"
+                className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate}
                 aria-label="Close"
                 onClick={() => { setOpenRow(null); setStep(""); }}
               >
@@ -2117,7 +2125,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
               </div>
               <button
                 type="button"
-                className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200"
+                className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate}
                 aria-label="Close"
                 onClick={() => setOpenRow(null)}
               >
@@ -2159,7 +2167,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
                 <button
                   key={row.key}
                   type="button"
-                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? "border-orange-500 bg-slate-950" : "border-slate-800 bg-slate-950/40"}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? `border-orange-500 bg-slate-950 ${hoverActive}` : `border-slate-800 bg-slate-950/40 ${hoverSlate}`}`}
                   onClick={() => {
                     if (row.key !== selected.key) {
                       setReplyText("");
@@ -2209,7 +2217,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70"
+                      className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
                       disabled={threadBusy !== "" || replyText.trim() === ""}
                     >
                       {threadBusy === "reply" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
@@ -2219,7 +2227,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
                   </form>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                    className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
                     disabled={threadBusy !== ""}
                     onClick={handBackToBot}
                   >
@@ -2231,7 +2239,7 @@ function Dashboard({ company, t }: { company: string; t: Record<string, string> 
               ) : (
                 <button
                   type="button"
-                  className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70"
+                  className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
                   disabled={threadBusy !== ""}
                   onClick={handToPerson}
                 >
@@ -2382,7 +2390,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
           </select>
           <input className="w-full rounded bg-slate-900 p-2" placeholder={t.campaign} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
           <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.caption} value={caption} onChange={(e) => setCaption(e.target.value)} />
-          <button className="inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
             {action.busy === "schedule" && <BusySpinner onDark />}
             {action.busy === "schedule" ? t.actionWorking : t.schedule}
             {action.busy === "schedule" && <SavingDots />}
@@ -2400,7 +2408,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
                 ) : row.recordOnly ? (
                   <span className="text-xs text-amber-200">{t.notSent}</span>
                 ) : (
-                  <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setNote((platformLabel[row.id] || row.id) + " — " + t.notConnected)}>
+                  <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setNote((platformLabel[row.id] || row.id) + " — " + t.notConnected)}>
                     {t.connect}
                   </button>
                 )}
@@ -2435,7 +2443,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
       <form className="mt-4 max-w-xl space-y-2" onSubmit={sendOneReply}>
         <p className="text-sm text-slate-400">{t.oneReply}</p>
         <textarea className="w-full rounded bg-slate-900 p-2" placeholder="Comment or DM" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-        <button className="inline-flex items-center gap-2 rounded bg-slate-700 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+        <button className={"inline-flex items-center gap-2 rounded bg-slate-700 px-4 py-2 disabled:opacity-70 " + hoverSlateMid} type="submit" disabled={action.busy !== ""}>
           {action.busy === "reply" && <BusySpinner onDark />}
           {action.busy === "reply" ? t.actionWorking : t.send}
           {action.busy === "reply" && <SavingDots />}
@@ -2527,13 +2535,13 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
             </label>
           ))}
           <div className="flex flex-wrap gap-2">
-            <button className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
               {action.busy === "save" && <BusySpinner onDark />}
               {action.busy === "save" ? t.knowledgeSaving : t.save}
               {action.busy === "save" && <SavingDots />}
             </button>
             <button
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 disabled:opacity-70"
+              className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 disabled:opacity-70 " + hoverSlate}
               type="button"
               disabled={action.busy !== ""}
               onClick={async () => {
@@ -2579,7 +2587,7 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
         >
           <h2 className="text-base font-medium text-white">{t.ask}</h2>
           <textarea className="h-28 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" placeholder={t.question} value={question} onChange={(e) => setQuestion(e.target.value)} />
-          <button className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+          <button className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm disabled:opacity-70 " + hoverSlate} type="submit" disabled={action.busy !== ""}>
             {action.busy === "ask" && <BusySpinner onDark />}
             {action.busy === "ask" ? t.actionWorking : t.send}
             {action.busy === "ask" && <SavingDots />}
@@ -2835,7 +2843,7 @@ function Analytics({ company, t }: { company: string; t: Record<string, string> 
                 key={item.id}
                 type="button"
                 aria-pressed={grain === item.id}
-                className={`rounded-md px-3 py-1 ${grain === item.id ? "bg-teal-500 font-medium text-slate-950" : "text-slate-400"}`}
+                className={`rounded-md px-3 py-1 ${grain === item.id ? `bg-teal-500 font-medium text-slate-950 ${hoverActive}` : `text-slate-400 ${hoverSlate}`}`}
                 onClick={() => setGrain(item.id)}
               >
                 {item.label}
@@ -2937,7 +2945,7 @@ function Billing({ company, t }: { company: string; t: Record<string, string> })
           <button
             key={plan.id}
             type="button"
-            className="rounded border border-slate-700 bg-slate-900 p-4 text-left disabled:opacity-70"
+            className={"rounded border border-slate-700 bg-slate-900 p-4 text-left disabled:opacity-70 " + hoverSlate}
             disabled={action.busy !== ""}
             onClick={async () => {
               if (!action.start(plan.id)) return;
@@ -3044,7 +3052,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
                   <div className="mt-2 space-y-1">
                     {choices.length === 0 && <p className="text-xs text-slate-500">No connected engine for this layer.</p>}
                     {choices.map((engine: any) => (
-                      <button key={engine.id} type="button" className="flex w-full items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs disabled:opacity-70" disabled={action.busy !== ""} onClick={() => assign(role.id, engine.id)}>
+                      <button key={engine.id} type="button" className={"flex w-full items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => assign(role.id, engine.id)}>
                         {action.busy === "assign:" + role.id + ":" + engine.id ? (
                           <>
                             <BusySpinner onDark />
@@ -3101,7 +3109,7 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
         <p className="text-sm text-slate-400">{t.videoNote}</p>
         <input className="w-full rounded bg-slate-900 p-2" placeholder={t.videoTitle} value={videoTitle} onChange={(e) => setVideoTitle(e.target.value)} />
         <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.videoPrompt} value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} />
-        <button className="inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+        <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={action.busy !== ""}>
           {action.busy === "video" && <BusySpinner onDark />}
           {action.busy === "video" ? t.knowledgeSaving : t.createVideo}
           {action.busy === "video" && <SavingDots />}
@@ -3220,7 +3228,7 @@ function EngineList({ title, engines, onConnect }: { title: string; engines: any
             {engine.connected ? (
               <span className="shrink-0 text-xs text-emerald-400">Connected</span>
             ) : (
-              <button type="button" className="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-slate-300" onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
+              <button type="button" className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 " + hoverSlate} onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
                 Connect
               </button>
             )}
@@ -3347,7 +3355,7 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
           <button
             key={row.id}
             type="button"
-            className={`rounded-full border px-3 py-1.5 text-xs sm:text-sm ${stage === row.id ? "border-blue-500 bg-blue-600 text-white" : "border-slate-700 bg-[#121a2f] text-slate-300"}`}
+            className={`rounded-full border px-3 py-1.5 text-xs sm:text-sm ${stage === row.id ? `border-blue-500 bg-blue-600 text-white ${hoverActive}` : `border-slate-700 bg-[#121a2f] text-slate-300 ${hoverSlate}`}`}
             onClick={() => setStage(row.id)}
           >
             {t[stageKey[row.id]] || row.id}
@@ -3383,7 +3391,7 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
           </ul>
           <form onSubmit={generate} className="mt-4 space-y-2">
             <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-            <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70" type="submit" disabled={action.busy !== ""}>
+            <button className={"flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70 " + hoverSlate} type="submit" disabled={action.busy !== ""}>
               {action.busy === "generate" ? <BusySpinner onDark /> : <span aria-hidden="true">✦</span>}
               {action.busy === "generate" ? t.actionWorking : t.generate}
               {action.busy === "generate" && <SavingDots />}
@@ -3433,7 +3441,7 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
                 <button
                   key={row.id}
                   type="button"
-                  className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-3 text-center text-sm disabled:opacity-70 ${data.template === row.id ? "border-sky-500/70 bg-sky-500/10 text-white" : "border-slate-800 bg-[#101828] text-slate-300"}`}
+                  className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-3 text-center text-sm disabled:opacity-70 ${data.template === row.id ? `border-sky-500/70 bg-sky-500/10 text-white ${hoverActive}` : `border-slate-800 bg-[#101828] text-slate-300 ${hoverSlate}`}`}
                   disabled={action.busy !== ""}
                   onClick={() => chooseTemplate(row.id)}
                 >
@@ -3618,7 +3626,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
               <li key={lead.waUser}>
                 <button
                   type="button"
-                  className={"w-full rounded px-3 py-2 text-left " + (selected?.waUser === lead.waUser ? "bg-slate-800" : "bg-slate-900")}
+                  className={"w-full rounded px-3 py-2 text-left " + (selected?.waUser === lead.waUser ? `bg-slate-800 ${hoverActive}` : `bg-slate-900 ${hoverSlate}`)}
                   onClick={() => chooseLead(lead)}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -3649,7 +3657,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                 <span>{selected.name || selected.waUser}</span>
                 {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
                 {selected.handover && (
-                  <button type="button" className="inline-flex items-center gap-2 rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={resumeBot}>
+                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={resumeBot}>
                     {action.busy === "resume" && <BusySpinner />}
                     {action.busy === "resume" ? t.actionWorking : t.resumeBot}
                     {action.busy === "resume" && <SavingDots />}
@@ -3677,7 +3685,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                   onChange={(e) => setReply(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
                 />
-                <button type="button" className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={sendReply}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={sendReply}>
                   {action.busy === "reply" && <BusySpinner />}
                   {action.busy === "reply" ? t.actionWorking : t.send}
                   {action.busy === "reply" && <SavingDots />}
@@ -3693,8 +3701,8 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm text-slate-300">{t.crmTagsTitle}</h2>
           <div className="flex gap-2">
-            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(tagRows.concat([{ id: "", label: "", phrases: "", explicitOnly: false, selected: false }]))}>{t.addRow}</button>
-            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(tagRows.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.concat([{ id: "", label: "", phrases: "", explicitOnly: false, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.filter((row) => !row.selected))}>{t.deleteSelected}</button>
           </div>
         </div>
         <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>
@@ -3709,12 +3717,12 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                 <input type="checkbox" checked={!!row.explicitOnly} onChange={(e) => patchTag(index, { explicitOnly: e.target.checked })} />
                 {t.explicitOnly}
               </label>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(moveItem(tagRows, index, -1))}>{t.moveUp}</button>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(moveItem(tagRows, index, 1))}>{t.moveDown}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(moveItem(tagRows, index, -1))}>{t.moveUp}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(moveItem(tagRows, index, 1))}>{t.moveDown}</button>
             </li>
           ))}
         </ul>
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={saveTags}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={saveTags}>
           {action.busy === "tags" && <BusySpinner />}
           {action.busy === "tags" ? t.knowledgeSaving : t.save}
           {action.busy === "tags" && <SavingDots />}
@@ -3733,7 +3741,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                 <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.runningToday ? " · today" : ""}</div>
               </div>
               {promo.active && (
-                <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={action.busy !== ""} onClick={() => deactivatePromo(promo.id)}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => deactivatePromo(promo.id)}>
                   {action.busy === "off:" + promo.id && <BusySpinner onDark />}
                   {action.busy === "off:" + promo.id ? t.actionWorking : t.deactivate}
                   {action.busy === "off:" + promo.id && <SavingDots />}
@@ -3748,7 +3756,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={promoForm.endsOn} onChange={(e) => setPromoForm({ ...promoForm, endsOn: e.target.value })} />
         </div>
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={addPromo}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={addPromo}>
           {action.busy === "promo" && <BusySpinner />}
           {action.busy === "promo" ? t.actionWorking : t.addPromo}
           {action.busy === "promo" && <SavingDots />}
@@ -3794,7 +3802,7 @@ function Marketplace({ company, t }: { company: string; t: Record<string, string
               <>
                 <button
                   type="button"
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70"
+                  className={"mt-3 inline-flex w-full items-center justify-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
                   disabled={action.busy !== ""}
                   onClick={async () => {
                     if (!action.start("hire:" + person.code)) return;
@@ -3821,7 +3829,7 @@ function Marketplace({ company, t }: { company: string; t: Record<string, string
                 {action.busy === "hire:" + person.code && <BusyLine label={t.actionWorking} />}
               </>
             ) : (
-              <button type="button" className="mt-3 w-full rounded bg-slate-800 px-3 py-2 text-sm text-slate-400" disabled>
+              <button type="button" className={"mt-3 w-full rounded bg-slate-800 px-3 py-2 text-sm text-slate-400 " + hoverSlate} disabled>
                 {t.unavailable}
               </button>
             )}
@@ -3943,8 +3951,8 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm text-slate-300">{t.questionsTitle}</h2>
           <div className="flex gap-2">
-            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(questions.concat([{ id: "", field: "", label: "", required: true, selected: false }]))}>{t.addRow}</button>
-            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(questions.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setQuestions(questions.concat([{ id: "", field: "", label: "", required: true, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setQuestions(questions.filter((row) => !row.selected))}>{t.deleteSelected}</button>
           </div>
         </div>
         <ul className="mt-3 space-y-2">
@@ -3956,8 +3964,8 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
                 <input type="checkbox" checked={!!row.required} onChange={(e) => patchQuestion(index, { required: e.target.checked })} />
                 {t.required}
               </label>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(moveItem(questions, index, -1))}>{t.moveUp}</button>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(moveItem(questions, index, 1))}>{t.moveDown}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setQuestions(moveItem(questions, index, -1))}>{t.moveUp}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setQuestions(moveItem(questions, index, 1))}>{t.moveDown}</button>
             </li>
           ))}
         </ul>
@@ -3967,8 +3975,8 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm text-slate-300">{t.handoverTitle}</h2>
           <div className="flex gap-2">
-            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(rules.concat([{ id: "", label: "", phrases: "", required: true, medical: false, selected: false }]))}>{t.addRow}</button>
-            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(rules.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setRules(rules.concat([{ id: "", label: "", phrases: "", required: true, medical: false, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setRules(rules.filter((row) => !row.selected))}>{t.deleteSelected}</button>
           </div>
         </div>
         <ul className="mt-3 space-y-2">
@@ -3985,14 +3993,14 @@ function Intake({ company, t }: { company: string; t: Record<string, string> }) 
                 <input type="checkbox" checked={!!row.medical} onChange={(e) => patchRule(index, { medical: e.target.checked })} />
                 {t.medical}
               </label>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(moveItem(rules, index, -1))}>{t.moveUp}</button>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(moveItem(rules, index, 1))}>{t.moveDown}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setRules(moveItem(rules, index, -1))}>{t.moveUp}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setRules(moveItem(rules, index, 1))}>{t.moveDown}</button>
             </li>
           ))}
         </ul>
       </div>
 
-      <button type="button" className="mt-4 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={save}>
+      <button type="button" className={"mt-4 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={save}>
         {action.busy === "save" && <BusySpinner />}
         {action.busy === "save" ? t.knowledgeSaving : t.save}
         {action.busy === "save" && <SavingDots />}
@@ -4136,7 +4144,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           <h1 className="text-2xl font-semibold">{t.knowledge}</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
         </div>
-        <button type="button" className="rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={() => setPlansOpen(true)}>
+        <button type="button" className={"rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald} onClick={() => setPlansOpen(true)}>
           {t.knowledgeSubscribe}
         </button>
       </div>
@@ -4152,7 +4160,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{t.knowledgeSubscribe}</h2>
-              <button type="button" className="rounded bg-slate-800 px-2 py-1" aria-label="Close" onClick={() => { if (!upgrade.held()) setPlansOpen(false); }}>×</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => { if (!upgrade.held()) setPlansOpen(false); }}>×</button>
             </div>
             <p className="mt-3 text-sm text-slate-400">{t.tierMonthly}</p>
             {upgrade.busy !== "" && <BusyLine label={t.actionUpgrading} />}
@@ -4169,7 +4177,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
                     <div className="flex items-center justify-between gap-3">
                       <div className="font-medium">{plan.title}{current === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
                       {higher && (
-                        <button type="button" className="inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={upgrade.busy !== "" || saving !== "" || deletingId !== null} onClick={() => subscribe(plan.id)}>
+                        <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={upgrade.busy !== "" || saving !== "" || deletingId !== null} onClick={() => subscribe(plan.id)}>
                           {upgrade.busy === plan.id && <BusySpinner />}
                           {upgrade.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
                           {upgrade.busy === plan.id && <SavingDots />}
@@ -4200,7 +4208,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null || upgrade.busy !== ""} onClick={saveText}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={saving !== "" || deletingId !== null || upgrade.busy !== ""} onClick={saveText}>
           {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
           {saving === "text" && <SavingDots />}
@@ -4215,7 +4223,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
         />
-        <button type="button" className="mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={saving !== "" || deletingId !== null || upgrade.busy !== "" || !file} onClick={upload}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={saving !== "" || deletingId !== null || upgrade.busy !== "" || !file} onClick={upload}>
           {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
           {saving === "file" && <SavingDots />}
@@ -4242,7 +4250,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
             <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-medium"><span className="mr-2 text-slate-500">{index + 1}.</span>{row.title}</div>
-                <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={deletingId !== null || saving !== "" || upgrade.busy !== ""} onClick={() => remove(row.id)}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={deletingId !== null || saving !== "" || upgrade.busy !== ""} onClick={() => remove(row.id)}>
                   {deletingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
                   {deletingId === row.id ? t.knowledgeDeleting : t.knowledgeRemove}
                   {deletingId === row.id && <SavingDots />}
@@ -4443,13 +4451,13 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
           {t.promoScheduleEnabled}
         </label>
         <div className="mt-3 flex gap-2">
-          <button type="button" className="inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70" disabled={action.busy !== ""} onClick={save}>
+          <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={save}>
             {action.busy === "save" && <BusySpinner />}
             {action.busy === "save" ? t.knowledgeSaving : t.promoScheduleSave}
             {action.busy === "save" && <SavingDots />}
           </button>
           {form.id && (
-            <button type="button" className="rounded bg-slate-800 px-3 py-2 text-sm" onClick={() => setForm(empty)}>
+            <button type="button" className={"rounded bg-slate-800 px-3 py-2 text-sm " + hoverSlate} onClick={() => setForm(empty)}>
               {t.promoScheduleCancel}
             </button>
           )}
@@ -4474,10 +4482,10 @@ function PromoSchedulePage({ company, t }: { company: string; t: Record<string, 
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => edit(row)}>
+                  <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => edit(row)}>
                     {t.promoScheduleEdit}
                   </button>
-                  <button type="button" className="inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70" disabled={action.busy !== ""} onClick={() => remove(row.id)}>
+                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => remove(row.id)}>
                     {action.busy === "delete:" + row.id && <BusySpinner onDark />}
                     {action.busy === "delete:" + row.id ? t.knowledgeDeleting : t.promoScheduleDelete}
                     {action.busy === "delete:" + row.id && <SavingDots />}
