@@ -10,10 +10,12 @@ public class EmotionService {
             return "neutral";
         }
         String t = text.toLowerCase();
-        if (containsAny(t, "scared", "afraid", "takut", "sakit", "hurt", "pain", "side effect")) {
+        if (containsAny(t, "scared", "afraid", "takut", "sakit", "hurt", "pain", "side effect",
+                "害怕", "疼痛", "副作用")) {
             return "anxious";
         }
-        if (containsAny(t, "expensive", "mahal", "cheap", "murah", "promo", "price", "harga")) {
+        if (containsAny(t, "expensive", "mahal", "cheap", "murah", "promo", "price", "harga",
+                "太贵", "价格", "多少钱")) {
             return "price_sensitive";
         }
         if (containsAny(t,
@@ -21,22 +23,24 @@ public class EmotionService {
                 "shit", "bullshit", "damn", "scam", "sue", "report you",
                 "worst", "useless", "stupid", "idiot",
                 "complaint", "complain", "complaint u",
-                "bodoh", "sial", "babi", "pukimak", "cibai")) {
+                "bodoh", "sial", "babi", "pukimak", "cibai",
+                "投诉", "骗子")) {
             return "angry";
         }
         if (containsAny(t,
                 "angry", "marah", "nobody reply", "lambat", "frustrated",
                 "annoyed", "fed up", "so slow", "waiting", "too long",
-                "again and again", "still waiting", "tak puas", "kenapa lama", "fedup")) {
+                "again and again", "still waiting", "tak puas", "kenapa lama", "fedup",
+                "太慢", "生气", "等太久")) {
             return "frustrated";
         }
-        if (containsAny(t, "excited", "wedding", "holiday", "tak sabar", "gembira")) {
+        if (containsAny(t, "excited", "wedding", "holiday", "tak sabar", "gembira", "开心")) {
             return "excited";
         }
-        if (containsAny(t, "embarrass", "malu", "insecure", "ugly")) {
+        if (containsAny(t, "embarrass", "malu", "insecure", "ugly", "自卑")) {
             return "insecure";
         }
-        if (containsAny(t, "difference", "beza", "confused", "keliru", "which")) {
+        if (containsAny(t, "difference", "beza", "confused", "keliru", "which", "搞不懂")) {
             return "confused";
         }
         return "neutral";

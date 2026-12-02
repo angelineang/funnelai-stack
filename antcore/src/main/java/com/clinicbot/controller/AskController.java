@@ -1,13 +1,14 @@
 package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.DocumentTextExtractor;
+import com.clinicbot.service.KnowledgeIngestService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.TenantService;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -18,13 +19,19 @@ public class AskController {
     private final TenantService tenantService;
     private final RagService ragService;
     private final WhatsAppInboundService whatsAppInboundService;
+    private final KnowledgeIngestService knowledgeIngestService;
+    private final DocumentTextExtractor documentTextExtractor;
 
     public AskController(TenantService tenantService,
                          RagService ragService,
-                         WhatsAppInboundService whatsAppInboundService) {
+                         WhatsAppInboundService whatsAppInboundService,
+                         KnowledgeIngestService knowledgeIngestService,
+                         DocumentTextExtractor documentTextExtractor) {
         this.tenantService = tenantService;
         this.ragService = ragService;
         this.whatsAppInboundService = whatsAppInboundService;
+        this.knowledgeIngestService = knowledgeIngestService;
+        this.documentTextExtractor = documentTextExtractor;
     }
 
     @PostMapping("/ask")
@@ -68,26 +75,30 @@ public class AskController {
     @PostMapping("/ingest")
     public Map<String, Object> ingest(@RequestBody Map<String, String> body) {
         Tenant tenant = tenantService.requireByCode(body.get("tenantCode"));
-        ragService.ingest(tenant, body.get("title"), body.get("content"), body.get("source"));
+        int chunks = knowledgeIngestService.ingestText(
+                tenant, body.get("title"), body.get("content"), body.get("source"));
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("status", "ok");
+        out.put("chunks", chunks);
         return out;
     }
 
     @PostMapping("/ingest/file")
     public Map<String, Object> ingestFile(@RequestParam String tenantCode,
-                                          @RequestParam String title,
+                                          @RequestParam(required = false) String title,
                                           @RequestParam("file") MultipartFile file) throws java.io.IOException {
-        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
-        if (!filename.endsWith(".txt")) {
-            throw new IllegalArgumentException("Only .txt files are accepted");
+        String filename = file.getOriginalFilename() == null ? "upload.txt" : file.getOriginalFilename();
+        if (file.getSize() > 15L * 1024L * 1024L) {
+            throw new IllegalArgumentException("That file is larger than 15 MB.");
         }
         Tenant tenant = tenantService.requireByCode(tenantCode);
-        String content = new String(file.getBytes(), StandardCharsets.UTF_8);
-        ragService.ingest(tenant, title, content, filename);
+        String content = documentTextExtractor.extract(filename, file.getBytes());
+        String usedTitle = title == null || title.trim().isEmpty() ? filename : title;
+        int chunks = knowledgeIngestService.ingestText(tenant, usedTitle, content, filename);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("status", "ok");
-        out.put("title", title);
+        out.put("title", usedTitle);
+        out.put("chunks", chunks);
         return out;
     }
 }

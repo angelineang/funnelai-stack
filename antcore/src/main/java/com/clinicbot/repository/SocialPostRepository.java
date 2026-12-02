@@ -3,6 +3,8 @@ package com.clinicbot.repository;
 import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.SocialPostStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
@@ -10,4 +12,7 @@ import java.util.List;
 public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     List<SocialPost> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<SocialPost> findByStatusAndScheduledAtLessThanEqual(SocialPostStatus status, Instant when);
+
+    @Query("select p.platform, count(p) from SocialPost p where p.tenantId = :tenantId group by p.platform")
+    List<Object[]> countByPlatform(@Param("tenantId") Long tenantId);
 }

@@ -77,6 +77,10 @@ public class LeadConversionService {
         return leadRepository.save(lead);
     }
 
+    public LeadQualifier qualifier() {
+        return leadQualifier;
+    }
+
     public boolean isHandover(Long tenantId, String waUser) {
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenantId, waUser).orElse(null);
         return lead != null && lead.isHandover();

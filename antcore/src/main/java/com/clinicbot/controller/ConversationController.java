@@ -8,15 +8,19 @@ import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
+import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.service.ConversationService;
+import com.clinicbot.service.KnowledgeQuota;
+import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.TenantService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,23 +31,29 @@ public class ConversationController {
 
     private final TenantService tenantService;
     private final ConversationService conversationService;
+    private final LeadRepository leadRepository;
     private final BookingRequestRepository bookingRequestRepository;
     private final PromotionRepository promotionRepository;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
     private final QaCacheEntryRepository qaCacheEntryRepository;
+    private final SubscriptionBillingService subscriptionBillingService;
 
     public ConversationController(TenantService tenantService,
                                   ConversationService conversationService,
+                                  LeadRepository leadRepository,
                                   BookingRequestRepository bookingRequestRepository,
                                   PromotionRepository promotionRepository,
                                   KnowledgeChunkRepository knowledgeChunkRepository,
-                                  QaCacheEntryRepository qaCacheEntryRepository) {
+                                  QaCacheEntryRepository qaCacheEntryRepository,
+                                  SubscriptionBillingService subscriptionBillingService) {
         this.tenantService = tenantService;
         this.conversationService = conversationService;
+        this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
         this.qaCacheEntryRepository = qaCacheEntryRepository;
+        this.subscriptionBillingService = subscriptionBillingService;
     }
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
@@ -112,9 +122,15 @@ public class ConversationController {
     @GetMapping("/bookings/{tenantCode}")
     public Map<String, Object> bookings(@PathVariable String tenantCode) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
+        Map<String, Lead> leadsByWa = new HashMap<String, Lead>();
+        for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
+            if (lead.getWaUser() != null && !leadsByWa.containsKey(lead.getWaUser())) {
+                leadsByWa.put(lead.getWaUser(), lead);
+            }
+        }
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (BookingRequest b : bookingRequestRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
-            rows.add(LeadViews.booking(b));
+            rows.add(LeadViews.bookingDetail(b, leadsByWa.get(b.getWaUser())));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("bookings", rows);
@@ -199,10 +215,15 @@ public class ConversationController {
             row.put("id", c.getId());
             row.put("title", c.getTitle());
             row.put("source", c.getSource());
+            String text = c.getContent() == null ? "" : c.getContent().trim();
+            row.put("snippet", text.length() > 180 ? text.substring(0, 180) : text);
             rows.add(row);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("chunks", rows);
+        out.put("used", knowledgeChunkRepository.countByTenantId(tenant.getId()));
+        out.put("included", KnowledgeQuota.INCLUDED);
+        out.put("paid", subscriptionBillingService.allowsExtraKnowledge(tenant));
         return out;
     }
 

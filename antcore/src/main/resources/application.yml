@@ -25,6 +25,10 @@ spring:
   messages:
     basename: i18n/messages
     encoding: UTF-8
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 15MB
 
 # --- Cheap AI path: OpenAI API directly (gpt-4o-mini) ---
 # Azure OpenAI optional later when you scale
@@ -109,7 +113,7 @@ app:
     enabled: ${APP_MOCK_SOCIAL:true}
   public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
   default-locale: en
-  supported-locales: en,ms
+  supported-locales: en,ms,zh
 
 logging:
   level:

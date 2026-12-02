@@ -1,5 +1,6 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.service.KnowledgeQuotaException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -10,6 +11,11 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(KnowledgeQuotaException.class)
+    public ResponseEntity<Map<String, Object>> quota(KnowledgeQuotaException ex) {
+        return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(message(ex.getMessage()));
+    }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException ex) {

@@ -4,6 +4,10 @@ import com.clinicbot.domain.SubscriptionPlan;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.TenantService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -12,6 +16,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/billing")
 public class BillingController {
+
+    private static final Logger log = LoggerFactory.getLogger(BillingController.class);
 
     private final SubscriptionBillingService subscriptionBillingService;
     private final TenantService tenantService;
@@ -38,10 +44,31 @@ public class BillingController {
     }
 
     @PostMapping("/checkout")
-    public Map<String, Object> checkout(@RequestBody Map<String, String> body) {
-        String tenantCode = body.get("tenantCode");
-        SubscriptionPlan plan = SubscriptionPlan.valueOf(body.getOrDefault("plan", "STARTER"));
-        return subscriptionBillingService.createCheckout(tenantCode, plan);
+    public ResponseEntity<Map<String, Object>> checkout(@RequestBody Map<String, String> body) {
+        try {
+            String tenantCode = body.get("tenantCode");
+            String planName = body.get("plan");
+            if (planName == null || planName.trim().length() == 0) {
+                planName = "STARTER";
+            }
+            SubscriptionPlan plan = SubscriptionPlan.valueOf(planName.trim());
+            return ResponseEntity.ok(subscriptionBillingService.createCheckout(tenantCode, plan));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Invalid checkout" : ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.error("Checkout failed ({})", ex.getClass().getSimpleName());
+            String message = ex.getMessage();
+            if (message == null || message.trim().length() == 0) {
+                message = "Unable to create checkout";
+            }
+            return error(HttpStatus.INTERNAL_SERVER_ERROR, message);
+        }
+    }
+
+    private ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("message", message);
+        return ResponseEntity.status(status).body(out);
     }
 
     @GetMapping("/confirm")

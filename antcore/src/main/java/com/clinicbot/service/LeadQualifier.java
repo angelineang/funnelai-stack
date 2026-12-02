@@ -31,7 +31,7 @@ public class LeadQualifier {
                 "see the doctor", "see doctor");
     }
 
-    private boolean isInterested(String text) {
+    public boolean isInterested(String text) {
         if (text == null) {
             return false;
         }

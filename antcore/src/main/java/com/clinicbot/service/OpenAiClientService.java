@@ -17,6 +17,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.Base64;
+
 /**
  * Chat + embeddings.
  * Priority: mock (local demo) -> Azure OpenAI if endpoint+key are set -> public OpenAI API.
@@ -127,6 +129,58 @@ public class OpenAiClientService {
         } catch (Exception e) {
             log.error("chat failed via {}", provider(), e);
             return new LlmResult("Sorry, I am temporarily unavailable. / Maaf, sistem sementara tidak tersedia.", 0);
+        }
+    }
+
+    /** Reads visible text from a photo. Does not invent lines that are not in the image. */
+    public String readImage(byte[] bytes, String mime) {
+        if ("MOCK".equals(provider())) {
+            throw new IllegalArgumentException("A photo needs the OpenAI key before its text can be stored.");
+        }
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            ArrayNode messages = body.putArray("messages");
+            ObjectNode sys = messages.addObject();
+            sys.put("role", "system");
+            sys.put("content", "Copy every readable fact and line of text from the image. "
+                    + "Do not add anything that is not visible. Plain text only.");
+            ObjectNode user = messages.addObject();
+            user.put("role", "user");
+            ArrayNode content = user.putArray("content");
+            ObjectNode text = content.addObject();
+            text.put("type", "text");
+            text.put("text", "Read this image for the company knowledge base.");
+            ObjectNode image = content.addObject();
+            image.put("type", "image_url");
+            image.putObject("image_url").put("url", "data:" + mime + ";base64,"
+                    + Base64.getEncoder().encodeToString(bytes));
+
+            String url;
+            HttpHeaders headers;
+            if ("AZURE".equals(provider())) {
+                AzureProperties.Openai az = azureProperties.getOpenai();
+                url = trimSlash(az.getEndpoint())
+                        + "/openai/deployments/" + az.getChatDeployment()
+                        + "/chat/completions?api-version=" + az.getApiVersion();
+                headers = azureHeaders(az.getApiKey());
+            } else {
+                body.put("model", openAiProperties.getChatModel());
+                url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+                headers = openAiHeaders();
+            }
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            String extracted = objectMapper.readTree(response.getBody())
+                    .path("choices").path(0).path("message").path("content").asText("").trim();
+            if (extracted.isEmpty()) {
+                throw new IllegalArgumentException("No text could be read from that photo.");
+            }
+            return extracted;
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.error("image read failed via {}", provider(), ex);
+            throw new IllegalArgumentException("That photo could not be read.");
         }
     }
 

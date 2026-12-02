@@ -42,6 +42,7 @@ public class ConversationService {
     private final LeadQualifier leadQualifier;
     private final HandoverRules handoverRules;
     private final CrmTagger crmTagger;
+    private final IntakeSettingsService intakeSettings;
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -52,7 +53,8 @@ public class ConversationService {
                                CustomerProfileExtractor customerProfileExtractor,
                                LeadQualifier leadQualifier,
                                HandoverRules handoverRules,
-                               CrmTagger crmTagger) {
+                               CrmTagger crmTagger,
+                               IntakeSettingsService intakeSettings) {
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
@@ -63,6 +65,7 @@ public class ConversationService {
         this.leadQualifier = leadQualifier;
         this.handoverRules = handoverRules;
         this.crmTagger = crmTagger;
+        this.intakeSettings = intakeSettings;
     }
 
     public HandoverRules handoverRules() {
@@ -85,15 +88,16 @@ public class ConversationService {
 
     /** Merge profile fields, CRM tags, and lead type. Does not set handover (inbound does). */
     @Transactional
-    public Lead enrichLead(Lead lead, String text, String emotion) {
+    public Lead enrichLead(Tenant tenant, Lead lead, String text, String emotion) {
         Map<String, String> extracted = customerProfileExtractor.extract(text);
         mergeProfile(lead, extracted);
-        boolean existing = "existing".equalsIgnoreCase(lead.getVisitType());
-        Set<String> tags = crmTagger.tags(text, existing);
+        intakeSettings.applyExtracted(lead, extracted);
+        Set<String> tags = crmTagger.tags(text, crmTagger.resolve(tenant.getCrmTagList()));
         lead.setCrmTags(mergeTags(lead.getCrmTags(), tags));
 
-        String reason = handoverRules.detect(text, emotion);
-        boolean medical = handoverRules.isMedical(reason) || handoverRules.isMedical(lead.getHandoverReason());
+        String reason = intakeSettings.detect(tenant, text, emotion);
+        boolean medical = intakeSettings.isMedicalRule(tenant, reason)
+                || intakeSettings.isMedicalRule(tenant, lead.getHandoverReason());
         LeadType type = leadQualifier.classify(text, medical || lead.isHandover() && handoverRules.isMedical(lead.getHandoverReason()));
         lead.setLeadType(stronger(lead.getLeadType(), type));
         if (extracted.get("treatment") != null) {
@@ -108,7 +112,7 @@ public class ConversationService {
         lead.setHandover(true);
         lead.setHandoverReason(reason);
         lead.setHandoverAt(Instant.now());
-        if (handoverRules.isMedical(reason)) {
+        if (intakeSettings.isMedicalRule(tenant, reason)) {
             lead.setLeadType(LeadType.URGENT);
         }
         lead.setLastMessageAt(Instant.now());
@@ -207,7 +211,11 @@ public class ConversationService {
     }
 
     public String promoCheckLine(Tenant tenant) {
-        String line = localeService.msg("promo.check", tenant.getLocale());
+        return promoCheckLine(tenant, tenant.getLocale());
+    }
+
+    public String promoCheckLine(Tenant tenant, String locale) {
+        String line = localeService.msg("promo.check", localeCode(tenant, locale));
         if (line == null || line.equals("promo.check")) {
             return "Let me check the latest promotion for you.";
         }
@@ -215,6 +223,10 @@ public class ConversationService {
     }
 
     public String customerHandoverMessage(Tenant tenant, String reason) {
+        return customerHandoverMessage(tenant, reason, tenant.getLocale());
+    }
+
+    public String customerHandoverMessage(Tenant tenant, String reason, String locale) {
         String key = "handover.general";
         if (HandoverRules.EMERGENCY.equals(reason)) {
             key = "handover.emergency";
@@ -223,11 +235,15 @@ public class ConversationService {
         } else if (handoverRules.isMedical(reason)) {
             key = "handover.medical";
         }
-        return localeService.msg(key, tenant.getLocale());
+        return localeService.msg(key, localeCode(tenant, locale));
     }
 
     public String bookingReceivedMessage(Tenant tenant) {
-        String line = localeService.msg("booking.received", tenant.getLocale());
+        return bookingReceivedMessage(tenant, tenant.getLocale());
+    }
+
+    public String bookingReceivedMessage(Tenant tenant, String locale) {
+        String line = localeService.msg("booking.received", localeCode(tenant, locale));
         if (line == null || line.equals("booking.received")) {
             return "I've noted your booking request. Our team will confirm the appointment with you here shortly — the slot is not confirmed yet.";
         }
@@ -281,6 +297,9 @@ public class ConversationService {
         if (blank(booking.getName()) && !blank(lead.getName())) {
             booking.setName(lead.getName());
         }
+        if (blank(booking.getIc()) && !blank(lead.getIc())) {
+            booking.setIc(IntakeSettingsService.clipIc(lead.getIc()));
+        }
         if (blank(booking.getVisitType()) && !blank(lead.getVisitType())) {
             booking.setVisitType(lead.getVisitType());
         }
@@ -319,6 +338,12 @@ public class ConversationService {
 
     public String buildExtraInstructions(Tenant tenant, Lead lead, BookingRequest booking,
                                          List<Promotion> activePromos, boolean asksPromo) {
+        return buildExtraInstructions(tenant, lead, booking, activePromos, asksPromo, tenant.getLocale());
+    }
+
+    public String buildExtraInstructions(Tenant tenant, Lead lead, BookingRequest booking,
+                                         List<Promotion> activePromos, boolean asksPromo, String replyLocale) {
+        String locale = localeCode(tenant, replyLocale);
         StringBuilder sb = new StringBuilder();
         sb.append("Coexistence: the customer stays on this clinic WhatsApp number. "
                 + "Never ask them to message another number. Never invent prices or discounts.\n");
@@ -330,7 +355,7 @@ public class ConversationService {
         if (asksPromo) {
             if (activePromos == null || activePromos.isEmpty()) {
                 sb.append("No verified promotion is active today. Reply with exactly: ")
-                        .append(promoCheckLine(tenant)).append("\n");
+                        .append(promoCheckLine(tenant, locale)).append("\n");
             } else {
                 sb.append("Verified promotions active today (confirm only these):\n");
                 appendPromos(sb, activePromos);
@@ -340,13 +365,13 @@ public class ConversationService {
             appendPromos(sb, activePromos);
         } else {
             sb.append("No verified promotion is active today. If they ask about a promo or trial price, say exactly: ")
-                    .append(promoCheckLine(tenant)).append("\n");
+                    .append(promoCheckLine(tenant, locale)).append("\n");
         }
         if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             List<String> missing = missingBookingFields(booking);
             sb.append("Booking request in progress. Never tell the customer the slot is confirmed. ");
             if (missing.isEmpty()) {
-                sb.append(bookingReceivedMessage(tenant)).append("\n");
+                sb.append(bookingReceivedMessage(tenant, locale)).append("\n");
             } else {
                 sb.append("Still need: ").append(join(missing)).append(". Ask for at most two of these now.\n");
             }
@@ -384,6 +409,7 @@ public class ConversationService {
         }
         if (!blank(extracted.get("name"))) booking.setName(extracted.get("name"));
         if (!blank(extracted.get("phone"))) booking.setPhone(extracted.get("phone"));
+        if (!blank(extracted.get("ic"))) booking.setIc(IntakeSettingsService.clipIc(extracted.get("ic")));
         if (!blank(extracted.get("treatment"))) booking.setTreatment(extracted.get("treatment"));
         if (!blank(extracted.get("preferredDay"))) booking.setPreferredDate(extracted.get("preferredDay"));
         if (!blank(extracted.get("preferredDate"))) booking.setPreferredDate(extracted.get("preferredDate"));
@@ -450,6 +476,7 @@ public class ConversationService {
     private static String profileLine(Lead lead) {
         StringBuilder sb = new StringBuilder();
         appendPair(sb, "name", lead.getName());
+        appendPair(sb, "ic", lead.getIc());
         appendPair(sb, "age", lead.getAge());
         appendPair(sb, "gender", lead.getGender());
         appendPair(sb, "location", lead.getLocation());
@@ -498,6 +525,13 @@ public class ConversationService {
             sb.append(parts.get(i));
         }
         return sb.toString();
+    }
+
+    private static String localeCode(Tenant tenant, String locale) {
+        if (locale != null && !locale.trim().isEmpty()) {
+            return locale;
+        }
+        return tenant == null ? "en" : tenant.getLocale();
     }
 
     private static boolean blank(String s) {

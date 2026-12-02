@@ -14,7 +14,7 @@ public class AppProperties {
     private final MockSocial mockSocial = new MockSocial();
     private String publicBaseUrl = "http://localhost:8080";
     private String defaultLocale = "en";
-    private String supportedLocales = "en,ms";
+    private String supportedLocales = "en,ms,zh";
 
     public Rag getRag() { return rag; }
     public MockAi getMockAi() { return mockAi; }

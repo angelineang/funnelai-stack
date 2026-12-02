@@ -1,0 +1,95 @@
+package com.clinicbot.controller;
+
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.Lead;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+class LeadViewsTest {
+
+    @Test
+    void bookingDetailMapsLeadAndLeavesMissingBlank() {
+        BookingRequest booking = new BookingRequest();
+        booking.setWaUser("601111");
+        booking.setName("Aina");
+        booking.setPhone("012-000");
+        booking.setPreferredDate("Saturday");
+        booking.setIc("901231-14-5678");
+
+        Lead lead = new Lead();
+        lead.setWaUser("601111");
+        lead.setName("Aina");
+        lead.setPhone("012-000");
+        lead.setIc("901231-14-5678");
+        lead.setMainConcern("acne");
+        lead.setOccupation("teacher");
+        lead.setReferralSource("Instagram");
+        lead.setVisitType("first");
+
+        Map<String, Object> row = LeadViews.bookingDetail(booking, lead);
+        assertEquals("Aina", row.get("name"));
+        assertEquals("012-000", row.get("contact"));
+        assertEquals("901231-14-5678", row.get("ic"));
+        assertEquals("Saturday", row.get("preferredDate"));
+        assertEquals("acne", row.get("mainConcern"));
+        assertEquals("teacher", row.get("occupation"));
+        assertNull(row.get("budget"));
+        assertEquals("Instagram", row.get("referralSource"));
+        assertEquals("first", row.get("visitType"));
+        assertNull(row.get("previousTreatments"));
+    }
+
+    @Test
+    void bookingDetailUsesLeadWhenBookingOmitsIcAndName() {
+        BookingRequest booking = new BookingRequest();
+        booking.setWaUser("601999");
+        booking.setPreferredDate("");
+        Lead lead = new Lead();
+        lead.setName("Mei");
+        lead.setIc("880101-10-1234");
+        lead.setPreferredDay("Monday");
+        lead.setPreviousTreatments("none stated");
+
+        Map<String, Object> row = LeadViews.bookingDetail(booking, lead);
+        assertEquals("Mei", row.get("name"));
+        assertEquals("601999", row.get("contact"));
+        assertEquals("880101-10-1234", row.get("ic"));
+        assertEquals("Monday", row.get("preferredDate"));
+        assertEquals("none stated", row.get("previousTreatments"));
+        assertNull(row.get("occupation"));
+        assertNull(row.get("mainConcern"));
+        assertNull(row.get("budget"));
+        assertNull(row.get("referralSource"));
+        assertNull(row.get("visitType"));
+    }
+
+    @Test
+    void activityUsesLeadNameAndPhoneOrFallsBackToWaUser() {
+        ChatLog chat = new ChatLog();
+        chat.setWaUser("601234");
+        chat.setQuestion("Can I book Saturday?");
+        chat.setAnswer("What is your name?");
+        chat.setCreatedAt(Instant.parse("2026-12-02T01:00:00Z"));
+
+        Lead lead = new Lead();
+        lead.setName("Aina");
+        lead.setPhone("012345");
+        Map<String, Object> named = LeadViews.chatActivity(chat, lead);
+        assertEquals("Aina", named.get("name"));
+        assertEquals("012345", named.get("contact"));
+        assertEquals("What is your name?", named.get("answer"));
+        assertEquals("Can I book Saturday?", named.get("question"));
+        assertEquals("2026-12-02T01:00:00Z", named.get("time"));
+
+        Map<String, Object> unnamed = LeadViews.chatActivity(chat, null);
+        assertEquals("601234", unnamed.get("name"));
+        assertEquals("601234", unnamed.get("contact"));
+        assertEquals("What is your name?", unnamed.get("answer"));
+    }
+}

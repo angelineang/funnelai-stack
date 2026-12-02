@@ -1,6 +1,7 @@
 package com.clinicbot.controller;
 
 import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 
@@ -24,6 +25,7 @@ final class LeadViews {
         row.put("waUser", lead.getWaUser());
         row.put("name", lead.getName());
         row.put("phone", lead.getPhone());
+        row.put("ic", lead.getIc());
         row.put("status", lead.getStatus() == null ? null : lead.getStatus().name());
         row.put("leadType", lead.getLeadType() == null ? null : lead.getLeadType().name());
         row.put("tags", tags(lead.getCrmTags()));
@@ -34,6 +36,7 @@ final class LeadViews {
         row.put("campaign", lead.getCampaign());
         row.put("preferredSlot", lead.getPreferredSlot());
         Map<String, Object> profile = new LinkedHashMap<String, Object>();
+        profile.put("ic", lead.getIc());
         profile.put("age", lead.getAge());
         profile.put("gender", lead.getGender());
         profile.put("location", lead.getLocation());
@@ -46,6 +49,7 @@ final class LeadViews {
         profile.put("visitType", lead.getVisitType());
         profile.put("previousTreatments", lead.getPreviousTreatments());
         row.put("profile", profile);
+        row.put("customAnswers", lead.getCustomAnswers());
         row.put("lastMessageAt", lead.getLastMessageAt());
         return row;
     }
@@ -56,6 +60,7 @@ final class LeadViews {
         row.put("waUser", b.getWaUser());
         row.put("name", b.getName());
         row.put("phone", b.getPhone());
+        row.put("ic", b.getIc());
         row.put("treatment", b.getTreatment());
         row.put("preferredDate", b.getPreferredDate());
         row.put("preferredTime", b.getPreferredTime());
@@ -65,6 +70,66 @@ final class LeadViews {
         row.put("createdAt", b.getCreatedAt());
         row.put("sentAt", b.getSentAt());
         return row;
+    }
+
+    /** Booking list row plus the lead fields shown when a row is opened. Missing values stay null. */
+    static Map<String, Object> bookingDetail(BookingRequest b, Lead lead) {
+        Map<String, Object> row = booking(b);
+        String name = first(b.getName(), lead == null ? null : lead.getName());
+        if (blank(name)) {
+            name = b.getWaUser();
+        }
+        row.put("name", name);
+        row.put("contact", first(b.getPhone(), lead == null ? null : lead.getPhone(), b.getWaUser()));
+        row.put("ic", emptyToNull(first(b.getIc(), lead == null ? null : lead.getIc())));
+        if (blank(b.getPreferredDate()) && lead != null && !blank(lead.getPreferredDay())) {
+            row.put("preferredDate", lead.getPreferredDay());
+        }
+        String visit = first(b.getVisitType(), lead == null ? null : lead.getVisitType());
+        row.put("visitType", emptyToNull(visit));
+        row.put("mainConcern", lead == null ? null : emptyToNull(lead.getMainConcern()));
+        row.put("occupation", lead == null ? null : emptyToNull(lead.getOccupation()));
+        row.put("budget", lead == null ? null : emptyToNull(lead.getBudget()));
+        row.put("referralSource", lead == null ? null : emptyToNull(lead.getReferralSource()));
+        row.put("previousTreatments", lead == null ? null : emptyToNull(lead.getPreviousTreatments()));
+        return row;
+    }
+
+    /** One dashboard activity row: chat answer joined to that tenant's lead. */
+    static Map<String, Object> chatActivity(ChatLog chat, Lead lead) {
+        String name = lead != null && !blank(lead.getName()) ? lead.getName().trim() : chat.getWaUser();
+        String contact = lead != null && !blank(lead.getPhone()) ? lead.getPhone().trim() : chat.getWaUser();
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("type", "chat");
+        row.put("name", name);
+        row.put("contact", contact);
+        row.put("answer", chat.getAnswer());
+        row.put("question", chat.getQuestion());
+        row.put("time", chat.getCreatedAt() == null ? null : chat.getCreatedAt().toString());
+        row.put("at", chat.getCreatedAt());
+        row.put("who", name);
+        row.put("text", chat.getAnswer());
+        return row;
+    }
+
+    private static String first(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (!blank(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private static String emptyToNull(String value) {
+        return blank(value) ? null : value.trim();
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.trim().isEmpty();
     }
 
     static Map<String, Object> promotion(Promotion p) {

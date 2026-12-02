@@ -34,6 +34,14 @@ class ConversationRulesTest {
     }
 
     @Test
+    void chineseSafetyPhrasesHandover() {
+        assertEquals(HandoverRules.EMERGENCY, handover.detect("我呼吸困难", "neutral"));
+        assertEquals(HandoverRules.PREGNANCY, handover.detect("我怀孕了可以做激光吗", "neutral"));
+        assertEquals(HandoverRules.COMPLAINT, handover.detect("我要投诉", "neutral"));
+        assertNull(handover.detect("玻尿酸多少钱", "neutral"));
+    }
+
+    @Test
     void ordinaryQuestionsStayWithTheBot() {
         assertNull(handover.detect("What is Rejuran?", "neutral"));
         assertNull(handover.detect("Is consultation free?", "neutral"));
@@ -50,7 +58,7 @@ class ConversationRulesTest {
 
     @Test
     void tagsComeOnlyFromTheClientList() {
-        Set<String> tags = tagger.tags("I have melasma and acne, my BNI friend referred me", false);
+        Set<String> tags = tagger.tags("I have melasma and acne, my BNI friend referred me", tagger.resolve(null));
         assertTrue(tags.contains("Melasma"));
         assertTrue(tags.contains("Acne"));
         assertTrue(tags.contains("BNI"));
@@ -88,6 +96,9 @@ class ConversationRulesTest {
         b.setPreferredTime("3pm");
         b.setVisitType("first");
         assertTrue(ConversationService.missingBookingFields(b).isEmpty());
+        b.setIc("901231-14-5678");
+        assertTrue(ConversationService.missingBookingFields(b).isEmpty());
+        assertFalse(ConversationService.missingBookingFields(b).contains("ic"));
     }
 
     @Test

@@ -7,11 +7,14 @@ type Page =
   | "social"
   | "child"
   | "crm"
+  | "intake"
+  | "knowledge"
+  | "promoSchedule"
   | "market"
   | "analytics"
   | "billing";
 
-type Lang = "en" | "ms";
+type Lang = "en" | "ms" | "zh";
 
 const copy: Record<Lang, Record<string, string>> = {
   en: {
@@ -27,6 +30,8 @@ const copy: Record<Lang, Record<string, string>> = {
     social: "Social Publisher",
     child: "AI Chatbot & Voice",
     crm: "CRM & Integrations",
+    intake: "WhatsApp questions",
+    knowledge: "Knowledge",
     market: "Human Marketplace",
     analytics: "Analytics & Reports",
     billing: "Settings & Billing",
@@ -65,19 +70,21 @@ const copy: Record<Lang, Record<string, string>> = {
     ctr: "CTR",
     cost: "Cost",
     noAd: "Reach, CTR, and cost stay 0 until an ad account exists.",
-    strategies: "Strategies",
+    strategies: "AI-Generated Strategies",
     generate: "Generate new strategy",
     prompt: "Staff prompt",
     notLoaded: "This template is not loaded yet.",
     fromKnowledge: "Loaded from this company's knowledge.",
     staffSaved: "Saved for this company and stage. No model was called and no price was added.",
     noEvents: "No events are stored for this stage.",
-    channels: "Channels",
-    stageTofu: "TOFU Awareness",
-    stageMofu: "MOFU Consideration",
-    stageBofu: "BOFU Decision",
-    stagePost: "Post-sale Retention",
-    stageAdvocacy: "Advocacy Referral",
+    channels: "Active Channels",
+    stageMetrics: "Stage Metrics",
+    industryTemplates: "Industry Templates",
+    stageTofu: "TOFU — Awareness",
+    stageMofu: "MOFU — Consideration",
+    stageBofu: "BOFU — Decision",
+    stagePost: "Post-Sale — Retention",
+    stageAdvocacy: "Advocacy — Referral",
     groupCrm: "CRM",
     groupChat: "Chat",
     groupAds: "Advertising",
@@ -98,6 +105,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmEnds: "Ends",
     crmNoLead: "Select a lead to open the clinic WhatsApp thread.",
     crmBotPaused: "Bot paused — staff continue this chat on the clinic number.",
+    funnelSubtitle: "AI-powered full-funnel strategy engine. Industry-specific logic for every stage.",
     funnelIntro: "Beauty & Wellness is the loaded demo. Other templates save the choice and do not add strategies or prices.",
     socialIntro: "Facebook and Instagram are scheduled. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, and Telegram are saved and not sent.",
     notSent: "Not sent",
@@ -121,7 +129,7 @@ const copy: Record<Lang, Record<string, string>> = {
     videoPrompt: "Video prompt",
     createVideo: "Save video job",
     videoJobs: "Video jobs",
-    videoNote: "Google Veo, Runway, Kling, and Sora have no key. Status stays not connected. No video file is created.",
+    videoNote: "Gemini Omni 1.2 Flash, Runway, Kling, and Sora have no key. Status stays not connected. No video file is created.",
     crmInbox: "WhatsApp inbox",
     crmInboxIntro: "Customers message the clinic number. Staff reply here through the same Meta number. The bot pauses on handover.",
     selectLead: "Select a lead",
@@ -137,7 +145,108 @@ const copy: Record<Lang, Record<string, string>> = {
     deactivate: "Deactivate",
     noLeads: "No leads yet.",
     leadType: "Type",
-    tags: "Tags"
+    tags: "Tags",
+    intakeIntro: "When a customer shows interest or wants to book, the bot asks these questions on WhatsApp, in this order. Each reply is stored on that customer's record.",
+    questionsTitle: "Questions",
+    handoverTitle: "Handover rules",
+    questionLabel: "Question asked on WhatsApp",
+    required: "Mandatory",
+    phrases: "Phrases, separated by commas",
+    medical: "Medical",
+    addRow: "Add",
+    deleteSelected: "Delete selected",
+    moveUp: "Up",
+    moveDown: "Down",
+    saved: "Saved",
+    answers: "Answers stored",
+    knowledgeIntro: "Add the latest facts for this company. Typed notes and the text inside a PDF, Word file, or photo are stored in the knowledge base. The original file is not kept.",
+    knowledgeTitle: "Title",
+    knowledgeText: "Type the latest information",
+    knowledgeSave: "Save text",
+    knowledgeFile: "PDF, Word, JPG, or PNG",
+    knowledgeUpload: "Upload file",
+    knowledgeStored: "Stored knowledge",
+    knowledgeEmpty: "No knowledge is stored yet.",
+    knowledgeRemove: "Remove",
+    knowledgeCount: "{n} of {max} included",
+    knowledgeCountPaid: "{n} stored on a paid plan",
+    crmTagsTitle: "CRM tags",
+    crmTagsIntro: "Tags for this company, in the order they are checked. A message gets a tag when it contains one of that tag's phrases. Explicit-only tags apply only when the customer says the phrase.",
+    tagLabel: "Tag name",
+    explicitOnly: "Explicit only",
+    crmTagsEmpty: "No tags. New messages are not auto-tagged.",
+    promoSchedule: "Promo schedule",
+    promoScheduleIntro: "Send a verified promotion on the clinic WhatsApp number. Choose a monthly day, a custom period, one date, or an interest match.",
+    promoSchedulePick: "Promotion",
+    promoScheduleMode: "When to send",
+    promoScheduleMonthly: "Every month",
+    promoScheduleEvery: "Every N days",
+    promoScheduleOnce: "Specific date",
+    promoScheduleInterest: "Interest match",
+    promoScheduleDay: "Day of month",
+    promoScheduleInterval: "Days between sends",
+    promoScheduleDate: "Send date",
+    promoScheduleEnabled: "Enabled",
+    promoScheduleSave: "Save schedule",
+    promoScheduleSaved: "Saved schedules",
+    promoScheduleEmpty: "No schedules yet.",
+    promoScheduleDelete: "Delete",
+    promoScheduleEdit: "Edit",
+    promoScheduleCancel: "Cancel",
+    promoScheduleHint: "The message is the promotion title and details, plus a line that the clinic can help them book. It does not confirm an appointment. Leads in a staff handover are skipped. The same lead is not sent the same promotion again in that period. A Meta token is required for a live WhatsApp send.",
+    promoScheduleInterestHint: "Sends when the promotion title or details share a word with the lead interest or CRM tags.",
+    promoScheduleNone: "No verified promotions yet. Add one in CRM first.",
+    promoScheduleLast: "Last run",
+    promoSent: "Promotion",
+    bookings: "Booking",
+    bookingEmpty: "No bookings yet.",
+    bookingName: "Name",
+    bookingContact: "Contact",
+    bookingIc: "IC",
+    bookingDate: "Preferred date",
+    bookingConcern: "Main skin concern",
+    bookingOccupation: "Occupation",
+    bookingBudget: "Budget",
+    bookingFound: "How they found Nuvo Clinic",
+    bookingVisit: "First visit or existing customer",
+    bookingPrevious: "Previous aesthetic treatments",
+    activityName: "Name",
+    activityContact: "Contact",
+    activityAnswer: "Answer",
+    activityQuestion: "Question",
+    activityTime: "Time",
+    totalLeads: "Total leads",
+    conversion: "Conversion",
+    conversionBasis: "Converted / leads",
+    aiToday: "AI actions today",
+    funnelPerformance: "Full funnel performance",
+    funnelAware: "Saw our offer",
+    funnelEngage: "Started WhatsApp chat",
+    funnelInterest: "Asked about a treatment",
+    funnelBooking: "Requested a booking",
+    funnelConverted: "Became a customer",
+    platformOverview: "Platform performance overview",
+    metricMessages: "Messages",
+    revenueNote: "No revenue is stored.",
+    analyticsSubtitle: "AI-generated weekly monthly performance reports. All platforms unified.",
+    analyticsImpressions: "Total impressions",
+    analyticsClicks: "Total clicks",
+    analyticsConversions: "Lead conversions",
+    analyticsRevenue: "Revenue generated",
+    analyticsSavings: "AI cost savings",
+    analyticsAdNote: "Impressions and clicks stay 0 until an ad account is connected.",
+    analyticsTrend: "Monthly revenue trend",
+    analyticsWeekly: "Weekly",
+    analyticsMonthly: "Monthly",
+    analyticsQuarterly: "Quarterly",
+    analyticsNoRevenue: "No revenue is stored for this period.",
+    analyticsReports: "AI-Generated Reports",
+    analyticsNoReports: "No reports are stored yet.",
+    analyticsReport: "Report",
+    analyticsDownload: "Download",
+    analyticsSeo: "Google SEO Performance",
+    analyticsSeoOff: "Google Search Console is not connected.",
+    analyticsSeoKeywords: "Keywords tracked"
   },
   ms: {
     login: "Log masuk",
@@ -152,6 +261,8 @@ const copy: Record<Lang, Record<string, string>> = {
     social: "Penerbit sosial",
     child: "Chatbot AI & suara",
     crm: "CRM & integrasi",
+    intake: "Soalan WhatsApp",
+    knowledge: "Pengetahuan",
     market: "Pasaran manusia",
     analytics: "Analitik & laporan",
     billing: "Tetapan & bil",
@@ -190,19 +301,21 @@ const copy: Record<Lang, Record<string, string>> = {
     ctr: "CTR",
     cost: "Kos",
     noAd: "Jangkauan, CTR, dan kos kekal 0 sehingga akaun iklan wujud.",
-    strategies: "Strategi",
+    strategies: "Strategi dijana AI",
     generate: "Jana strategi baharu",
     prompt: "Arahan kakitangan",
     notLoaded: "Templat ini belum dimuatkan.",
     fromKnowledge: "Dimuat dari pengetahuan syarikat ini.",
     staffSaved: "Disimpan untuk syarikat dan peringkat ini. Tiada model dipanggil dan tiada harga ditambah.",
     noEvents: "Tiada peristiwa disimpan untuk peringkat ini.",
-    channels: "Saluran",
-    stageTofu: "TOFU Kesedaran",
-    stageMofu: "MOFU Pertimbangan",
-    stageBofu: "BOFU Keputusan",
-    stagePost: "Selepas jualan Pengekalan",
-    stageAdvocacy: "Advokasi Rujukan",
+    channels: "Saluran aktif",
+    stageMetrics: "Metrik peringkat",
+    industryTemplates: "Templat industri",
+    stageTofu: "TOFU — Kesedaran",
+    stageMofu: "MOFU — Pertimbangan",
+    stageBofu: "BOFU — Keputusan",
+    stagePost: "Selepas jualan — Pengekalan",
+    stageAdvocacy: "Advokasi — Rujukan",
     groupCrm: "CRM",
     groupChat: "Sembang",
     groupAds: "Iklan",
@@ -210,6 +323,7 @@ const copy: Record<Lang, Record<string, string>> = {
     connect: "Sambung",
     connected: "Disambung",
     crmNote: "Sistem ini tidak disambung.",
+    funnelSubtitle: "Enjin strategi corong penuh berkuasa AI. Logik khusus industri untuk setiap peringkat.",
     funnelIntro: "Kecantikan & kesejahteraan ialah demo yang dimuat. Templat lain menyimpan pilihan dan tidak menambah strategi atau harga.",
     socialIntro: "Facebook dan Instagram dijadualkan. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, dan Telegram disimpan dan tidak dihantar.",
     notSent: "Tidak dihantar",
@@ -233,7 +347,7 @@ const copy: Record<Lang, Record<string, string>> = {
     videoPrompt: "Arahan video",
     createVideo: "Simpan kerja video",
     videoJobs: "Kerja video",
-    videoNote: "Google Veo, Runway, Kling, dan Sora tiada kunci. Status kekal tidak disambung. Tiada fail video dicipta.",
+    videoNote: "Gemini Omni 1.2 Flash, Runway, Kling, dan Sora tiada kunci. Status kekal tidak disambung. Tiada fail video dicipta.",
     crmInbox: "Peti masuk WhatsApp",
     crmInboxIntro: "Pelanggan mesej nombor klinik. Staf balas di sini melalui nombor Meta yang sama. Bot berhenti semasa serahan.",
     selectLead: "Pilih prospek",
@@ -249,7 +363,339 @@ const copy: Record<Lang, Record<string, string>> = {
     deactivate: "Nyahaktif",
     noLeads: "Tiada prospek lagi.",
     leadType: "Jenis",
-    tags: "Tag"
+    tags: "Tag",
+    intakeIntro: "Bila pelanggan berminat atau mahu tempah, bot tanya soalan ini di WhatsApp mengikut turutan ini. Setiap jawapan disimpan pada rekod pelanggan itu.",
+    questionsTitle: "Soalan",
+    handoverTitle: "Peraturan serahan",
+    questionLabel: "Soalan yang ditanya di WhatsApp",
+    required: "Wajib",
+    phrases: "Frasa, dipisah dengan koma",
+    medical: "Perubatan",
+    addRow: "Tambah",
+    deleteSelected: "Padam yang dipilih",
+    moveUp: "Naik",
+    moveDown: "Turun",
+    saved: "Disimpan",
+    answers: "Jawapan disimpan",
+    knowledgeIntro: "Tambah fakta terkini untuk syarikat ini. Nota yang ditaip dan teks dalam PDF, fail Word, atau foto disimpan dalam pangkalan pengetahuan. Fail asal tidak disimpan.",
+    knowledgeTitle: "Tajuk",
+    knowledgeText: "Taip maklumat terkini",
+    knowledgeSave: "Simpan teks",
+    knowledgeFile: "PDF, Word, JPG, atau PNG",
+    knowledgeUpload: "Muat naik fail",
+    knowledgeStored: "Pengetahuan disimpan",
+    knowledgeEmpty: "Tiada pengetahuan disimpan lagi.",
+    knowledgeRemove: "Buang",
+    knowledgeCount: "{n} daripada {max} disertakan",
+    knowledgeCountPaid: "{n} disimpan pada pelan berbayar",
+    crmTagsTitle: "Tag CRM",
+    crmTagsIntro: "Tag untuk syarikat ini, mengikut turutan semakan. Mesej mendapat tag bila ia mengandungi salah satu frasa tag itu. Tag eksplisit hanya dipakai bila pelanggan menyebut frasa itu.",
+    tagLabel: "Nama tag",
+    explicitOnly: "Eksplisit sahaja",
+    crmTagsEmpty: "Tiada tag. Mesej baharu tidak ditag secara automatik.",
+    promoSchedule: "Jadual promosi",
+    promoScheduleIntro: "Hantar promosi yang disahkan pada nombor WhatsApp klinik. Pilih hari setiap bulan, tempoh tersuai, satu tarikh, atau padanan minat.",
+    promoSchedulePick: "Promosi",
+    promoScheduleMode: "Bila hendak hantar",
+    promoScheduleMonthly: "Setiap bulan",
+    promoScheduleEvery: "Setiap N hari",
+    promoScheduleOnce: "Tarikh tertentu",
+    promoScheduleInterest: "Padanan minat",
+    promoScheduleDay: "Hari dalam bulan",
+    promoScheduleInterval: "Hari antara hantaran",
+    promoScheduleDate: "Tarikh hantar",
+    promoScheduleEnabled: "Diaktifkan",
+    promoScheduleSave: "Simpan jadual",
+    promoScheduleSaved: "Jadual disimpan",
+    promoScheduleEmpty: "Tiada jadual lagi.",
+    promoScheduleDelete: "Padam",
+    promoScheduleEdit: "Sunting",
+    promoScheduleCancel: "Batal",
+    promoScheduleHint: "Mesej ialah tajuk dan butiran promosi, serta ayat bahawa klinik boleh bantu tempah. Ia tidak mengesahkan temu janji. Prospek yang sedang diserahkan kepada staf dilangkau. Prospek yang sama tidak menerima promosi yang sama lagi dalam tempoh itu. Token Meta diperlukan untuk hantaran WhatsApp sebenar.",
+    promoScheduleInterestHint: "Dihantar bila tajuk atau butiran promosi berkongsi perkataan dengan minat prospek atau tag CRM.",
+    promoScheduleNone: "Tiada promosi disahkan lagi. Tambah satu di CRM dahulu.",
+    promoScheduleLast: "Larian terakhir",
+    promoSent: "Promosi",
+    bookings: "Tempahan",
+    bookingEmpty: "Tiada tempahan lagi.",
+    bookingName: "Nama",
+    bookingContact: "Kenalan",
+    bookingIc: "IC",
+    bookingDate: "Tarikh pilihan",
+    bookingConcern: "Masalah kulit utama",
+    bookingOccupation: "Pekerjaan",
+    bookingBudget: "Bajet",
+    bookingFound: "Bagaimana mereka temui Nuvo Clinic",
+    bookingVisit: "Lawatan pertama atau pelanggan sedia ada",
+    bookingPrevious: "Rawatan estetik sebelum ini",
+    activityName: "Nama",
+    activityContact: "Kenalan",
+    activityAnswer: "Jawapan",
+    activityQuestion: "Soalan",
+    activityTime: "Masa",
+    totalLeads: "Jumlah prospek",
+    conversion: "Penukaran",
+    conversionBasis: "Yang bertukar / prospek",
+    aiToday: "Tindakan AI hari ini",
+    funnelPerformance: "Prestasi corong penuh",
+    funnelAware: "Tengok tawaran kami",
+    funnelEngage: "Mula chat WhatsApp",
+    funnelInterest: "Tanya tentang rawatan",
+    funnelBooking: "Minta tempahan",
+    funnelConverted: "Jadi pelanggan",
+    platformOverview: "Gambaran prestasi platform",
+    metricMessages: "Mesej",
+    revenueNote: "Tiada hasil disimpan.",
+    analyticsSubtitle: "Laporan prestasi mingguan dan bulanan dijana AI. Semua platform disatukan.",
+    analyticsImpressions: "Jumlah teraan",
+    analyticsClicks: "Jumlah klik",
+    analyticsConversions: "Penukaran prospek",
+    analyticsRevenue: "Hasil dijana",
+    analyticsSavings: "Penjimatan kos AI",
+    analyticsAdNote: "Teraan dan klik kekal 0 sehingga akaun iklan disambung.",
+    analyticsTrend: "Trend hasil bulanan",
+    analyticsWeekly: "Mingguan",
+    analyticsMonthly: "Bulanan",
+    analyticsQuarterly: "Suku tahun",
+    analyticsNoRevenue: "Tiada hasil disimpan untuk tempoh ini.",
+    analyticsReports: "Laporan dijana AI",
+    analyticsNoReports: "Tiada laporan disimpan lagi.",
+    analyticsReport: "Laporan",
+    analyticsDownload: "Muat turun",
+    analyticsSeo: "Prestasi SEO Google",
+    analyticsSeoOff: "Google Search Console tidak disambung.",
+    analyticsSeoKeywords: "Kata kunci dijejak"
+  },
+  zh: {
+    login: "登录",
+    email: "公司邮箱",
+    password: "密码",
+    enter: "登录",
+    hint: "请使用为贵公司保存的邮箱和密码。服务器由阿里云托管。不使用 Google 登录。",
+    sample: "示例：billing@demo-clinic.local / demo-clinic",
+    dashboard: "仪表板",
+    engine: "AI 引擎中心",
+    funnel: "漏斗搭建",
+    social: "社交发布",
+    child: "AI 聊天机器人与语音",
+    crm: "CRM 与集成",
+    intake: "WhatsApp 问题",
+    knowledge: "知识库",
+    market: "人才市场",
+    analytics: "分析与报表",
+    billing: "设置与账单",
+    later: "稍后",
+    leads: "潜在客户",
+    actions: "AI 操作",
+    revenue: "收入",
+    activity: "动态",
+    schedule: "排期发布",
+    caption: "文案",
+    campaign: "活动",
+    ask: "询问 AI 助手",
+    question: "问题",
+    send: "发送",
+    save: "保存",
+    persona: "人设",
+    upload: "上传 .txt 知识文件",
+    checkout: "开始结账",
+    logout: "离开",
+    collapse: "收起",
+    expand: "菜单",
+    when: "排期时间",
+    media: "媒体链接",
+    igMedia: "Instagram 需要媒体链接。",
+    posts: "帖子",
+    autoPost: "自动发布",
+    autoPostOff: "自动发布尚未上线。",
+    autoReply: "AI 自动回复",
+    autoReplyOff: "自动回复未连接。",
+    oneReply: "通过 AI 助手回复一次",
+    notConnected: "未连接",
+    r1schedule: "R1 排期",
+    inactive: "未启用",
+    active: "已启用",
+    reach: "触达",
+    ctr: "点击率",
+    cost: "费用",
+    noAd: "在广告账户存在之前，触达、点击率和费用保持为 0。",
+    strategies: "AI 生成的策略",
+    generate: "生成新策略",
+    prompt: "员工提示",
+    notLoaded: "此模板尚未加载。",
+    fromKnowledge: "从本公司的知识库加载。",
+    staffSaved: "已为本公司和此阶段保存。未调用模型，也未添加价格。",
+    noEvents: "此阶段没有已保存的事件。",
+    channels: "活跃渠道",
+    stageMetrics: "阶段指标",
+    industryTemplates: "行业模板",
+    stageTofu: "TOFU — 认知",
+    stageMofu: "MOFU — 考虑",
+    stageBofu: "BOFU — 决策",
+    stagePost: "售后 — 留存",
+    stageAdvocacy: "倡导 — 推荐",
+    groupCrm: "CRM",
+    groupChat: "聊天",
+    groupAds: "广告",
+    groupCommerce: "电商",
+    connect: "连接",
+    connected: "已连接",
+    crmNote: "此系统未连接。",
+    crmLeads: "WhatsApp 潜在客户",
+    crmChat: "同一号码聊天",
+    crmReply: "员工回复",
+    crmResume: "恢复机器人",
+    crmHandover: "转人工",
+    crmPromos: "已核实促销",
+    crmAddPromo: "添加促销",
+    crmTitle: "标题",
+    crmDetails: "详情",
+    crmStarts: "开始",
+    crmEnds: "结束",
+    crmNoLead: "选择一位潜在客户以打开诊所 WhatsApp 对话。",
+    crmBotPaused: "机器人已暂停——员工通过诊所号码继续此对话。",
+    funnelSubtitle: "AI 驱动的全漏斗策略引擎。每个阶段都有行业专属逻辑。",
+    funnelIntro: "美容与健康是已加载的演示。其他模板会保存所选内容，不会添加策略或价格。",
+    socialIntro: "Facebook 和 Instagram 可以排期。TikTok、XHS、LinkedIn、YouTube Shorts、Google Business 和 Telegram 仅保存，不会发送。",
+    notSent: "未发送",
+    notSentDetail: "未发送。未保存服务商密钥，因此未调用该网络。",
+    marketIntro: "来自客户样稿的示例人员。来源：sample。立即聘用会为本公司保存一条请求。",
+    noPayment: "未收取任何费用。",
+    hireNow: "立即聘用",
+    unavailable: "目前不可用",
+    hireSaved: "聘用请求已保存。",
+    requests: "聘用请求",
+    rating: "评分",
+    skills: "技能",
+    perHour: "/小时",
+    spoken: "语音跟进",
+    voiceCold: "冷线索再激活",
+    voicePost: "护理后跟进",
+    voiceWin: "流失老客户挽回",
+    placeCall: "拨打电话",
+    noVoiceKey: "未保存语音服务商密钥。通话不会发出。",
+    videoTitle: "视频标题",
+    videoPrompt: "视频提示",
+    createVideo: "保存视频任务",
+    videoJobs: "视频任务",
+    videoNote: "Gemini Omni 1.2 Flash、Runway、Kling 和 Sora 没有密钥。状态保持未连接。不会生成视频文件。",
+    crmInbox: "WhatsApp 收件箱",
+    crmInboxIntro: "客户向诊所号码发消息。员工在此通过同一个 Meta 号码回复。转人工时机器人会暂停。",
+    selectLead: "选择潜在客户",
+    replyPlaceholder: "以诊所身份回复（同一 WhatsApp 号码）",
+    resumeBot: "恢复机器人",
+    handoverBadge: "转人工",
+    promotions: "已核实促销",
+    promoTitle: "标题",
+    promoDetails: "详情",
+    promoStarts: "开始",
+    promoEnds: "结束",
+    addPromo: "添加促销",
+    deactivate: "停用",
+    noLeads: "还没有潜在客户。",
+    leadType: "类型",
+    tags: "标签",
+    intakeIntro: "当客户表现出兴趣或想预约时，机器人会按此顺序在 WhatsApp 上询问这些问题。每条回复都保存在该客户的记录上。",
+    questionsTitle: "问题",
+    handoverTitle: "转人工规则",
+    questionLabel: "在 WhatsApp 上提出的问题",
+    required: "必填",
+    phrases: "短语，用逗号分隔",
+    medical: "医疗",
+    addRow: "添加",
+    deleteSelected: "删除所选",
+    moveUp: "上移",
+    moveDown: "下移",
+    saved: "已保存",
+    answers: "已保存的回答",
+    knowledgeIntro: "为本公司添加最新事实。输入的笔记，以及 PDF、Word 文件或照片中的文字，会存入知识库。原始文件不会保留。",
+    knowledgeTitle: "标题",
+    knowledgeText: "输入最新信息",
+    knowledgeSave: "保存文字",
+    knowledgeFile: "PDF、Word、JPG 或 PNG",
+    knowledgeUpload: "上传文件",
+    knowledgeStored: "已存储的知识",
+    knowledgeEmpty: "尚未存储知识。",
+    knowledgeRemove: "移除",
+    knowledgeCount: "已包含 {n} / {max}",
+    knowledgeCountPaid: "付费方案已存储 {n} 条",
+    crmTagsTitle: "CRM 标签",
+    crmTagsIntro: "本公司的标签，按检查顺序排列。消息包含某个标签的短语时会打上该标签。仅限明确提及的标签，只有客户说出该短语时才会使用。",
+    tagLabel: "标签名称",
+    explicitOnly: "仅限明确提及",
+    crmTagsEmpty: "没有标签。新消息不会自动打标签。",
+    promoSchedule: "促销排期",
+    promoScheduleIntro: "通过诊所 WhatsApp 号码发送已核实的促销。可选每月某一天、自定义间隔、指定日期，或按兴趣匹配。",
+    promoSchedulePick: "促销",
+    promoScheduleMode: "发送时间",
+    promoScheduleMonthly: "每月",
+    promoScheduleEvery: "每 N 天",
+    promoScheduleOnce: "指定日期",
+    promoScheduleInterest: "兴趣匹配",
+    promoScheduleDay: "每月第几天",
+    promoScheduleInterval: "两次发送间隔天数",
+    promoScheduleDate: "发送日期",
+    promoScheduleEnabled: "启用",
+    promoScheduleSave: "保存排期",
+    promoScheduleSaved: "已保存的排期",
+    promoScheduleEmpty: "还没有排期。",
+    promoScheduleDelete: "删除",
+    promoScheduleEdit: "编辑",
+    promoScheduleCancel: "取消",
+    promoScheduleHint: "消息只包含促销标题和详情，以及诊所可以协助预约的一句说明。不会确认预约。正在由员工接手的客户会被跳过。同一客户在同一周期内不会再次收到同一促销。真实 WhatsApp 发送需要 Meta 令牌。",
+    promoScheduleInterestHint: "当促销标题或详情与客户兴趣或 CRM 标签有相同词语时发送。",
+    promoScheduleNone: "还没有已核实的促销。请先在 CRM 中添加。",
+    promoScheduleLast: "上次运行",
+    promoSent: "促销",
+    bookings: "预约",
+    bookingEmpty: "还没有预约。",
+    bookingName: "姓名",
+    bookingContact: "联系方式",
+    bookingIc: "身份证",
+    bookingDate: "首选日期",
+    bookingConcern: "主要皮肤问题",
+    bookingOccupation: "职业",
+    bookingBudget: "预算",
+    bookingFound: "如何知道 Nuvo Clinic",
+    bookingVisit: "首次到访或现有客户",
+    bookingPrevious: "以往医美疗程",
+    activityName: "姓名",
+    activityContact: "联系方式",
+    activityAnswer: "回答",
+    activityQuestion: "问题",
+    activityTime: "时间",
+    totalLeads: "潜在客户总数",
+    conversion: "转化",
+    conversionBasis: "已转化 / 潜在客户",
+    aiToday: "今日 AI 操作",
+    funnelPerformance: "完整漏斗表现",
+    funnelAware: "看到了我们的优惠",
+    funnelEngage: "开始了 WhatsApp 对话",
+    funnelInterest: "询问了某项护理",
+    funnelBooking: "提出了预约",
+    funnelConverted: "成为了客户",
+    platformOverview: "平台表现概览",
+    metricMessages: "消息",
+    revenueNote: "没有已存储的收入。",
+    analyticsSubtitle: "AI 生成的每周与每月业绩报告。所有平台统一汇总。",
+    analyticsImpressions: "总曝光",
+    analyticsClicks: "总点击",
+    analyticsConversions: "线索转化",
+    analyticsRevenue: "产生的收入",
+    analyticsSavings: "AI 成本节省",
+    analyticsAdNote: "在广告账户连接之前，曝光和点击保持为 0。",
+    analyticsTrend: "月收入趋势",
+    analyticsWeekly: "每周",
+    analyticsMonthly: "每月",
+    analyticsQuarterly: "每季",
+    analyticsNoRevenue: "此期间没有已存储的收入。",
+    analyticsReports: "AI 生成的报告",
+    analyticsNoReports: "还没有已存储的报告。",
+    analyticsReport: "报告",
+    analyticsDownload: "下载",
+    analyticsSeo: "Google SEO 表现",
+    analyticsSeoOff: "尚未连接 Google Search Console。",
+    analyticsSeoKeywords: "已跟踪的关键词"
   }
 };
 
@@ -260,6 +706,9 @@ const nav: { id: Page; key: string; r1: boolean }[] = [
   { id: "social", key: "social", r1: true },
   { id: "child", key: "child", r1: true },
   { id: "crm", key: "crm", r1: true },
+  { id: "intake", key: "intake", r1: true },
+  { id: "knowledge", key: "knowledge", r1: true },
+  { id: "promoSchedule", key: "promoSchedule", r1: true },
   { id: "market", key: "market", r1: true },
   { id: "analytics", key: "analytics", r1: true },
   { id: "billing", key: "billing", r1: true }
@@ -319,6 +768,27 @@ function NavGlyph({ id }: { id: Page }) {
         <svg {...common}>
           <path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1" />
           <path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1" />
+        </svg>
+      );
+    case "intake":
+      return (
+        <svg {...common}>
+          <path d="M8 6h12M8 12h12M8 18h12" />
+          <path d="M4 6h.01M4 12h.01M4 18h.01" />
+        </svg>
+      );
+    case "knowledge":
+      return (
+        <svg {...common}>
+          <path d="M6 4h9l3 3v13H6z" />
+          <path d="M14 4v4h4M8 12h8M8 16h6" />
+        </svg>
+      );
+    case "promoSchedule":
+      return (
+        <svg {...common}>
+          <rect x="4" y="5" width="16" height="15" rx="2" />
+          <path d="M8 3v4M16 3v4M4 10h16" />
         </svg>
       );
     case "market":
@@ -401,7 +871,7 @@ export default function App() {
   }
 
   const itemClass = (id: Page, collapsed: boolean) =>
-    `mb-1 rounded text-sm ${collapsed ? "flex w-10 items-center justify-center py-2" : "block w-full break-words px-3 py-2 text-left"} ${
+    `mb-1 rounded text-sm ${collapsed ? "flex w-10 items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
       page === id ? "bg-teal-900 text-white" : "text-slate-300 hover:bg-slate-900"
     }`;
 
@@ -425,10 +895,18 @@ export default function App() {
         {navOpen ? (
           <>
             <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
-              <div className="text-lg font-semibold text-teal-300">FunnelAI</div>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
+                  F
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="text-base font-semibold text-teal-300">FunnelAI</div>
+                  <div className="text-[10px] font-medium uppercase tracking-wide text-slate-400">PRO PLATFORM</div>
+                </div>
+              </div>
               <button
                 type="button"
-                className="rounded bg-slate-800 px-2 py-1 text-xs"
+                className="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs"
                 aria-expanded={true}
                 aria-label={t.collapse}
                 onClick={() => setNavOpen(false)}
@@ -440,13 +918,17 @@ export default function App() {
               <div className="mb-4 break-words text-xs text-slate-400">{companyName || company}</div>
               {nav.map((item) => (
                 <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
-                  {t[item.key]}
-                  {!item.r1 && <span className="ml-2 text-xs text-amber-300">{t.later}</span>}
+                  <span className="inline-flex shrink-0">
+                    <NavGlyph id={item.id} />
+                  </span>
+                  <span className="min-w-0 break-words">{t[item.key]}</span>
+                  {!item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
                 </button>
               ))}
               <div className="mt-6 flex gap-2">
                 <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
                 <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("zh")}>ZH</button>
               </div>
               <button type="button" className="mt-4 text-left text-xs text-slate-400" onClick={leave}>
                 {t.logout}
@@ -480,6 +962,7 @@ export default function App() {
               <div className="mt-4 flex flex-col gap-1">
                 <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("en")}>EN</button>
                 <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("ms")}>BM</button>
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setLang("zh")}>ZH</button>
               </div>
               <button type="button" className="mt-3 w-10 break-words text-center text-xs leading-tight text-slate-400" aria-label={t.logout} title={t.logout} onClick={leave}>
                 {t.logout}
@@ -495,6 +978,9 @@ export default function App() {
         {page === "social" && <Social company={company} t={t} lang={lang} />}
         {page === "child" && <Child company={company} t={t} />}
         {page === "crm" && <Crm company={company} t={t} />}
+        {page === "intake" && <Intake company={company} t={t} />}
+        {page === "knowledge" && <Knowledge company={company} t={t} />}
+        {page === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
         {page === "market" && <Marketplace company={company} t={t} />}
         {page === "analytics" && <Analytics company={company} t={t} />}
         {page === "billing" && <Billing company={company} t={t} />}
@@ -537,46 +1023,171 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       <div className="mt-4 flex gap-2">
         <button className="rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950" type="submit">{t.enter}</button>
-        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang(lang === "en" ? "ms" : "en")}>{lang === "en" ? "BM" : "EN"}</button>
+        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("en")}>EN</button>
+        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("ms")}>BM</button>
+        <button type="button" className="rounded bg-slate-800 px-3" onClick={() => setLang("zh")}>ZH</button>
       </div>
       <p className="mt-4 text-xs text-slate-500">{t.sample}</p>
     </form>
   );
 }
 
+function shown(value: unknown) {
+  if (value == null) return "";
+  return String(value);
+}
+
 function Dashboard({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [showBookings, setShowBookings] = useState(false);
+  const [bookings, setBookings] = useState<any[] | null>(null);
+  const [bookingError, setBookingError] = useState("");
+  const [openBooking, setOpenBooking] = useState<number | string | null>(null);
+
   useEffect(() => {
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
+
+  async function toggleBookings() {
+    if (showBookings) {
+      setShowBookings(false);
+      return;
+    }
+    setShowBookings(true);
+    setBookingError("");
+    try {
+      const body = await api("/api/bookings/" + company);
+      setBookings(body.bookings || []);
+    } catch (err) {
+      setBookings([]);
+      setBookingError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
   const counts = data.funnel?.counts || {};
+  const labels = data.funnel?.labels || {};
+  const activity = data.activity || [];
+  const platforms = data.platforms || [];
+  const leads = Number(data.leadCount);
+  const conversion = !Number.isFinite(leads) || leads <= 0
+    ? 0
+    : (Number.isFinite(Number(data.conversionPercent)) ? String(data.conversionPercent) + "%" : 0);
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card label={t.leads} value={data.leadCount} />
-        <Card label={t.actions} value={data.aiActions} />
-        <Card label={t.revenue} value={data.revenue} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
+        <button type="button" className="rounded bg-emerald-400 px-4 py-2 text-sm font-medium text-slate-950" onClick={toggleBookings}>
+          {t.bookings}
+        </button>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card label={t.totalLeads} value={data.leadCount} />
+        <Card label={t.conversion} value={conversion} hint={t.conversionBasis} />
+        <Card
+          label={t.revenue}
+          value={data.revenueStored === true ? data.revenue : 0}
+          hint={data.revenueStored === true ? undefined : t.revenueNote}
+        />
+        <Card label={t.aiToday} value={data.aiActionsToday == null ? 0 : data.aiActionsToday} />
+      </div>
+      <h2 className="mt-6 text-lg">{t.funnelPerformance}</h2>
+      <div className="mt-2 grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
         {Object.keys(counts).map((step) => (
-          <div key={step} className="min-w-0 break-words rounded bg-slate-900 p-3">{step}<div className="text-lg">{counts[step]}</div></div>
+          <div key={step} className="min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3">
+            {t[funnelCopyKey(step)] || labels[step] || step}
+            <div className="text-lg">{counts[step]}</div>
+          </div>
         ))}
       </div>
+      <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
+      <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {platforms.map((row: any) => (
+          <li key={row.id} className="min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3">
+            <div className="text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
+            <div className="text-lg">{row.value}</div>
+            <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
+            {!row.connected && <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>}
+          </li>
+        ))}
+      </ul>
+      {showBookings && (
+        <div className="mt-6">
+          <h2 className="text-lg">{t.bookings}</h2>
+          {bookingError && <p className="mt-2 text-sm text-red-300">{bookingError}</p>}
+          {bookings == null && <p className="mt-2 text-sm text-slate-400">Loading…</p>}
+          {bookings != null && bookings.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.bookingEmpty}</p>}
+          {bookings != null && bookings.length > 0 && (
+            <div className="mt-2 overflow-x-auto">
+              <div className="grid min-w-[36rem] grid-cols-4 gap-2 px-3 text-xs text-slate-500">
+                <span>{t.bookingName}</span>
+                <span>{t.bookingContact}</span>
+                <span>{t.bookingIc}</span>
+                <span>{t.bookingDate}</span>
+              </div>
+              <ul className="mt-1 space-y-2 text-sm">
+                {bookings.map((row, i) => {
+                  const key = row.id != null ? row.id : i;
+                  const open = openBooking === key;
+                  return (
+                    <li key={key} className="rounded bg-slate-900">
+                      <button
+                        type="button"
+                        className="grid min-w-[36rem] w-full grid-cols-4 gap-2 break-words px-3 py-2 text-left"
+                        aria-expanded={open}
+                        onClick={() => setOpenBooking(open ? null : key)}
+                      >
+                        <span>{shown(row.name)}</span>
+                        <span>{shown(row.contact)}</span>
+                        <span>{shown(row.ic)}</span>
+                        <span>{shown(row.preferredDate)}</span>
+                      </button>
+                      {open && (
+                        <dl className="grid gap-2 border-t border-slate-800 px-3 py-3 text-xs sm:grid-cols-2">
+                          <div><dt className="text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(row.ic)}</dd></div>
+                          <div><dt className="text-slate-500">{t.bookingConcern}</dt><dd className="break-words">{shown(row.mainConcern)}</dd></div>
+                          <div><dt className="text-slate-500">{t.bookingOccupation}</dt><dd className="break-words">{shown(row.occupation)}</dd></div>
+                          <div><dt className="text-slate-500">{t.bookingBudget}</dt><dd className="break-words">{shown(row.budget)}</dd></div>
+                          <div><dt className="text-slate-500">{t.bookingFound}</dt><dd className="break-words">{shown(row.referralSource)}</dd></div>
+                          <div><dt className="text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(row.visitType)}</dd></div>
+                          <div className="sm:col-span-2"><dt className="text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(row.previousTreatments)}</dd></div>
+                        </dl>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
       <h2 className="mt-6 text-lg">{t.activity}</h2>
       <ul className="mt-2 w-full space-y-2 text-sm">
-        {(data.activity || []).map((row: any, i: number) => (
-          <li key={i} className="w-full break-words rounded bg-slate-900 p-3">{row.type} · {row.who || "—"} · {row.text || ""}</li>
+        {activity.map((row: any, i: number) => (
+          <li key={i} className="w-full break-words rounded bg-slate-900 p-3">
+            <div className="text-xs text-slate-500">{t.activityName} · {t.activityContact} · {t.activityTime}</div>
+            <div>{shown(row.name)} · {shown(row.contact)} · {shown(row.time)}</div>
+            <div className="mt-1 text-xs text-slate-500">{t.activityAnswer}</div>
+            <div className="whitespace-pre-wrap">{shown(row.answer)}</div>
+            <div className="mt-1 text-xs text-slate-500">{t.activityQuestion}</div>
+            <div className="whitespace-pre-wrap text-slate-300">{shown(row.question)}</div>
+          </li>
         ))}
       </ul>
     </section>
   );
 }
 
+function funnelCopyKey(step: string) {
+  if (!step) return "";
+  return "funnel" + step.charAt(0) + step.slice(1).toLowerCase();
+}
+
 const platformLabel: Record<string, string> = {
+  whatsapp: "WhatsApp",
+  "whatsapp-status": "WhatsApp Status",
   facebook: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
@@ -608,14 +1219,18 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
   const [platform, setPlatform] = useState("FACEBOOK");
   const [scheduledAt, setScheduledAt] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
-  const [locale, setLocale] = useState(lang === "ms" ? "ms" : "en");
+  const [locale, setLocale] = useState(lang === "ms" ? "ms" : lang === "zh" ? "zh" : "en");
   const [posts, setPosts] = useState<any[]>([]);
   const [platforms, setPlatforms] = useState<any[]>(fallbackPlatforms);
   const [replyText, setReplyText] = useState("");
   const [reply, setReply] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const days = lang === "ms" ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const days = lang === "ms"
+    ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"]
+    : lang === "zh"
+      ? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+      : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
   async function load() {
     const body = await api("/api/social/" + company);
@@ -673,6 +1288,7 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
           <select className="w-full rounded bg-slate-900 p-2" value={locale} onChange={(e) => setLocale(e.target.value)}>
             <option value="en">EN</option>
             <option value="ms">BM</option>
+            <option value="zh">ZH</option>
           </select>
           <input className="w-full rounded bg-slate-900 p-2" placeholder={t.campaign} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
           <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.caption} value={caption} onChange={(e) => setCaption(e.target.value)} />
@@ -774,96 +1390,378 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
     setChild(saved);
   }
 
+  const skills = [
+    ["qualify", "qualify"],
+    ["book", "book"],
+    ["followUp", "followUp"],
+    ["handoff", "handoff"]
+  ] as const;
+
   return (
-    <section className="grid gap-6 md:grid-cols-2">
-      <form onSubmit={save} className="space-y-2">
+    <section className="space-y-4">
+      <div>
         <h1 className="text-2xl font-semibold">{t.child}</h1>
-        <p className="text-sm text-slate-400">{t.noVoiceKey}</p>
-        <label className="block text-sm">{t.persona}</label>
-        <textarea className="h-28 w-full rounded bg-slate-900 p-2" value={child.persona || ""} onChange={(e) => setChild({ ...child, persona: e.target.value })} />
-        {(["qualify", "book", "followUp", "handoff"] as const).map((skill) => (
-          <label key={skill} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={!!child[skill]} onChange={(e) => setChild({ ...child, [skill]: e.target.checked })} />
-            {skill}
-          </label>
-        ))}
-        <h2 className="pt-2 text-sm">{t.spoken}</h2>
-        {([
-          ["voiceCold", t.voiceCold],
-          ["voicePostTreatment", t.voicePost],
-          ["voiceWinBack", t.voiceWin]
-        ] as const).map(([key, label]) => (
-          <label key={key} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={!!child[key]} onChange={(e) => setChild({ ...child, [key]: e.target.checked })} />
-            {label}
-          </label>
-        ))}
-        <button className="rounded bg-teal-600 px-4 py-2" type="submit">{t.save}</button>
-        <button
-          className="ml-2 rounded bg-slate-700 px-4 py-2"
-          type="button"
-          onClick={async () => {
-            const body = await api("/api/voice/" + company + "/call", { method: "POST" });
-            setCallNote(body.sent ? "" : t.noVoiceKey);
+        <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.noVoiceKey}</p>
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <form onSubmit={save} className="space-y-3 rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+          <label className="block text-sm text-slate-300">{t.persona}</label>
+          <textarea className="h-28 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" value={child.persona || ""} onChange={(e) => setChild({ ...child, persona: e.target.value })} />
+          <h2 className="text-sm font-medium text-slate-100">{t.skills}</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {skills.map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-sm">
+                <input type="checkbox" checked={!!child[key]} onChange={(e) => setChild({ ...child, [key]: e.target.checked })} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <h2 className="text-sm font-medium text-slate-100">{t.spoken}</h2>
+          {([
+            ["voiceCold", t.voiceCold],
+            ["voicePostTreatment", t.voicePost],
+            ["voiceWinBack", t.voiceWin]
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-sm">
+              <input type="checkbox" checked={!!child[key]} onChange={(e) => setChild({ ...child, [key]: e.target.checked })} />
+              {label}
+            </label>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <button className="rounded-lg bg-teal-600 px-4 py-2" type="submit">{t.save}</button>
+            <button
+              className="rounded-lg border border-slate-700 bg-[#101828] px-4 py-2"
+              type="button"
+              onClick={async () => {
+                const body = await api("/api/voice/" + company + "/call", { method: "POST" });
+                setCallNote(body.sent ? "" : t.noVoiceKey);
+              }}
+            >
+              {t.placeCall}
+            </button>
+          </div>
+          {callNote && <p className="text-sm text-amber-200">{callNote}</p>}
+        </form>
+        <form
+          className="space-y-3 rounded-xl border border-slate-800 bg-[#0c1222] p-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const body = await api("/api/ask", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ tenantCode: company, waUser: "60110001111", question })
+            });
+            setAnswer((body.emotion ? "[" + body.emotion + "] " : "") + (body.answer || ""));
           }}
         >
-          {t.placeCall}
-        </button>
-        {callNote && <p className="text-sm text-amber-200">{callNote}</p>}
-      </form>
-      <form
-        className="space-y-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const body = await api("/api/ask", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tenantCode: company, waUser: "60110001111", question })
-          });
-          setAnswer((body.emotion ? "[" + body.emotion + "] " : "") + (body.answer || ""));
-        }}
-      >
-        <h2 className="text-lg">{t.ask}</h2>
-        <textarea className="h-28 w-full rounded bg-slate-900 p-2" placeholder={t.question} value={question} onChange={(e) => setQuestion(e.target.value)} />
-        <button className="rounded bg-slate-700 px-4 py-2">{t.send}</button>
-        {answer && <p className="rounded bg-slate-900 p-3 text-sm">{answer}</p>}
-        <label className="mt-4 block text-sm">{t.upload}</label>
-        <input
-          type="file"
-          accept=".txt"
-          onChange={async (event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            const form = new FormData();
-            form.set("tenantCode", company);
-            form.set("title", file.name);
-            form.set("file", file);
-            await api("/api/ingest/file", { method: "POST", body: form });
-          }}
-        />
-      </form>
+          <h2 className="text-base font-medium text-white">{t.ask}</h2>
+          <textarea className="h-28 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" placeholder={t.question} value={question} onChange={(e) => setQuestion(e.target.value)} />
+          <button className="rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 text-sm">{t.send}</button>
+          {answer && <p className="rounded-lg border border-slate-800 bg-[#101828] p-3 text-sm">{answer}</p>}
+          <label className="block text-sm text-slate-300">{t.upload}</label>
+          <input
+            type="file"
+            accept=".txt"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              const form = new FormData();
+              form.set("tenantCode", company);
+              form.set("title", file.name);
+              form.set("file", file);
+              await api("/api/ingest/file", { method: "POST", body: form });
+            }}
+          />
+        </form>
+      </div>
     </section>
+  );
+}
+
+type RevenueGrain = "week" | "month" | "quarter";
+type RevenuePoint = { label: string; amount: number };
+type StoredReport = { id: string; title: string; detail: string; fileUrl: string | null };
+type SeoKeyword = { query: string; position: number | null; change: number | null; volume: number | null };
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function readChange(data: any, key: string): number | null {
+  const changeKey = key + "Change";
+  if (data && Object.prototype.hasOwnProperty.call(data, changeKey)) {
+    const direct = finiteNumber(data[changeKey]);
+    if (direct != null) return direct;
+  }
+  const changes = data?.changes;
+  if (changes && typeof changes === "object" && Object.prototype.hasOwnProperty.call(changes, key)) {
+    return finiteNumber(changes[key]);
+  }
+  return null;
+}
+
+function formatChange(value: number): string {
+  if (value > 0) return "+" + value + "%";
+  return value + "%";
+}
+
+function readRevenuePoints(data: any, grain: RevenueGrain): RevenuePoint[] | null {
+  const keys: Record<RevenueGrain, string[]> = {
+    week: ["revenueByWeek", "weeklyRevenue"],
+    month: ["revenueByMonth", "monthlyRevenue"],
+    quarter: ["revenueByQuarter", "quarterlyRevenue"]
+  };
+  for (const key of keys[grain]) {
+    if (!data || !Object.prototype.hasOwnProperty.call(data, key)) continue;
+    const raw = data[key];
+    const points: RevenuePoint[] = [];
+    const add = (label: unknown, amount: unknown) => {
+      const value = finiteNumber(amount);
+      if (value == null || typeof label !== "string" || label.trim() === "") return;
+      points.push({ label: label.trim(), amount: value });
+    };
+    if (Array.isArray(raw)) {
+      raw.forEach((item) => {
+        if (!item || typeof item !== "object") return;
+        add(item.label ?? item.month ?? item.period ?? item.week ?? item.quarter, item.amount ?? item.revenue ?? item.value);
+      });
+    } else if (raw && typeof raw === "object") {
+      Object.entries(raw).forEach(([label, amount]) => add(label, amount));
+    }
+    return points;
+  }
+  return null;
+}
+
+function safeFileUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const url = value.trim();
+  if (!url || url.startsWith("//")) return null;
+  if (url.startsWith("/")) return url;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return url;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readReports(data: any): StoredReport[] {
+  const raw = data?.reports;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row: any, index: number) => {
+    if (!row || typeof row !== "object") return [];
+    const title = typeof row.title === "string" && row.title.trim()
+      ? row.title.trim()
+      : typeof row.name === "string" && row.name.trim()
+        ? row.name.trim()
+        : "";
+    const detail = ["cadence", "period", "range", "generatedAt", "createdAt"]
+      .map((key) => row[key])
+      .filter((part) => typeof part === "string" && part.trim() !== "")
+      .join(" · ");
+    const fileUrl = safeFileUrl(row.fileUrl) || safeFileUrl(row.downloadUrl) || safeFileUrl(row.pdfUrl) || safeFileUrl(row.file);
+    const id = row.id == null ? "report-" + index : String(row.id);
+    return [{ id, title, detail, fileUrl }];
+  });
+}
+
+function readSeo(data: any): { connected: boolean; rows: SeoKeyword[] } {
+  const consoleBox = data?.googleSearchConsole;
+  const connected = data?.searchConsoleConnected === true || consoleBox?.connected === true;
+  if (!connected) return { connected: false, rows: [] };
+  const raw = Array.isArray(data?.keywords)
+    ? data.keywords
+    : Array.isArray(data?.seoKeywords)
+      ? data.seoKeywords
+      : Array.isArray(consoleBox?.keywords)
+        ? consoleBox.keywords
+        : [];
+  const rows = raw.flatMap((row: any) => {
+    const query = typeof row?.query === "string" ? row.query.trim() : typeof row?.keyword === "string" ? row.keyword.trim() : "";
+    if (!query) return [];
+    return [{
+      query,
+      position: finiteNumber(row.position ?? row.rank),
+      change: finiteNumber(row.change ?? row.changePercent),
+      volume: finiteNumber(row.volume ?? row.impressions)
+    }];
+  });
+  return { connected: true, rows };
+}
+
+function AnalyticsMetric({ label, value, change }: { label: string; value: number; change: number | null }) {
+  return (
+    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#101624] px-4 py-4">
+      <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
+      <div className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</div>
+      {change != null && (
+        <div className={`mt-2 text-sm font-medium ${change < 0 ? "text-rose-400" : "text-emerald-400"}`}>{formatChange(change)}</div>
+      )}
+    </div>
+  );
+}
+
+function RevenueChart({ points, emptyLabel }: { points: RevenuePoint[] | null; emptyLabel: string }) {
+  const series = points != null && points.length > 0 ? points : [];
+  const max = series.length > 0 ? Math.max(...series.map((point) => point.amount)) : 0;
+  return (
+    <div className="mt-5">
+      <div className="relative h-56">
+        <div className="absolute inset-x-0 top-1 border-t border-slate-800" />
+        <div className="absolute inset-x-0 top-1/3 border-t border-slate-800" />
+        <div className="absolute inset-x-0 top-2/3 border-t border-slate-800" />
+        <div className="absolute inset-x-8 bottom-0 border-t border-slate-500" />
+        <span className="absolute bottom-1 left-0 text-[10px] leading-none text-slate-500">0</span>
+        {series.length > 0 ? (
+          <div className="absolute inset-x-8 bottom-0 top-0 flex items-end gap-2">
+            {series.map((point, index) => {
+              const height = max > 0 ? (point.amount / max) * 100 : 0;
+              return (
+                <div key={point.label + index} className="flex h-full min-w-0 flex-1 flex-col justify-end">
+                  <div className="mb-1 truncate text-center text-[10px] text-teal-100">{point.amount.toLocaleString()}</div>
+                  <div className="flex h-[calc(100%-1.25rem)] items-end">
+                    <div
+                      className="mx-auto w-full max-w-12 rounded-t-md bg-gradient-to-t from-teal-600 to-teal-300"
+                      style={{ height: height + "%" }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="absolute inset-0 flex items-center justify-center px-8 text-center text-sm text-slate-500">{emptyLabel}</p>
+        )}
+      </div>
+      {series.length > 0 && (
+        <div className="mt-2 flex gap-2 pl-8">
+          {series.map((point, index) => (
+            <div key={point.label + index} className="min-w-0 flex-1 truncate text-center text-[10px] text-slate-500">{point.label}</div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
 function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [grain, setGrain] = useState<RevenueGrain>("month");
   useEffect(() => {
     api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
+
+  const impressions = finiteNumber(data.impressions) ?? 0;
+  const clicks = finiteNumber(data.clicks) ?? 0;
+  const conversions = finiteNumber(data.conversionNumerator) ?? finiteNumber(data.funnel?.counts?.CONVERTED) ?? 0;
+  const revenue = data.revenueStored === true ? (finiteNumber(data.revenue) ?? 0) : 0;
+  const savings = finiteNumber(data.aiCostSavings) ?? finiteNumber(data.costSavings) ?? finiteNumber(data.savings) ?? 0;
+  const points = readRevenuePoints(data, grain);
+  const reports = readReports(data);
+  const seo = readSeo(data);
+  const grains: { id: RevenueGrain; label: string }[] = [
+    { id: "week", label: t.analyticsWeekly },
+    { id: "month", label: t.analyticsMonthly },
+    { id: "quarter", label: t.analyticsQuarterly }
+  ];
+
   return (
-    <section>
-      <h1 className="text-2xl font-semibold">{t.analytics}</h1>
-      <div className="mt-4 grid grid-cols-4 gap-3">
-        <Card label="Impressions" value={data.impressions} />
-        <Card label="Clicks" value={data.clicks} />
-        <Card label={t.leads} value={data.leadCount} />
-        <Card label={t.revenue} value={data.revenue} />
+    <section className="space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold text-white">{t.analytics}</h1>
+        <p className="mt-1 text-sm text-slate-400">{t.analyticsSubtitle}</p>
       </div>
-      <p className="mt-4 text-sm text-slate-400">{data.note}</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <AnalyticsMetric label={t.analyticsImpressions} value={impressions} change={readChange(data, "impressions")} />
+        <AnalyticsMetric label={t.analyticsClicks} value={clicks} change={readChange(data, "clicks")} />
+        <AnalyticsMetric label={t.analyticsConversions} value={conversions} change={readChange(data, "conversions")} />
+        <AnalyticsMetric label={t.analyticsRevenue} value={revenue} change={readChange(data, "revenue")} />
+        <AnalyticsMetric label={t.analyticsSavings} value={savings} change={readChange(data, "savings")} />
+      </div>
+      {impressions === 0 && clicks === 0 && <p className="text-sm text-slate-500">{t.analyticsAdNote}</p>}
+      <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-white">{t.analyticsTrend}</h2>
+          <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label={t.analyticsTrend}>
+            {grains.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={grain === item.id}
+                className={`rounded-md px-3 py-1 ${grain === item.id ? "bg-teal-500 font-medium text-slate-950" : "text-slate-400"}`}
+                onClick={() => setGrain(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <RevenueChart points={points} emptyLabel={t.analyticsNoRevenue} />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
+          <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
+          {reports.length === 0 ? (
+            <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
+          ) : (
+            <ul className="mt-4 space-y-2">
+              {reports.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="break-words text-sm font-medium text-slate-100">{row.title || t.analyticsReport}</div>
+                    {row.detail && <div className="mt-1 break-words text-xs text-slate-500">{row.detail}</div>}
+                  </div>
+                  {row.fileUrl && (
+                    <a
+                      href={row.fileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 rounded-lg border border-teal-500 px-3 py-1.5 text-xs font-medium text-teal-300"
+                    >
+                      {t.analyticsDownload}
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
+          <h2 className="text-base font-medium text-white">{t.analyticsSeo}</h2>
+          {seo.connected && seo.rows.length > 0 ? (
+            <ul className="mt-4 space-y-2">
+              {seo.rows.map((row) => (
+                <li key={row.query} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
+                  <span className="min-w-0 break-words text-sm text-slate-200">{row.query}</span>
+                  <span className="shrink-0 text-sm tabular-nums text-slate-300">
+                    {row.position != null ? "#" + row.position : ""}
+                    {row.change != null ? " " + formatChange(row.change) : ""}
+                    {row.volume != null ? " " + row.volume.toLocaleString() : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="mt-4 rounded-xl bg-[#0b1020] px-4 py-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-slate-300">{t.analyticsSeoKeywords}</span>
+                <span className="text-xl font-semibold tabular-nums text-white">0</span>
+              </div>
+              {!seo.connected && <p className="mt-2 text-sm text-slate-500">{t.analyticsSeoOff}</p>}
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
@@ -980,7 +1878,10 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
             return (
               <div key={role.id} className="rounded-lg border border-slate-800 bg-[#101626] p-3">
                 <div className="text-xs uppercase tracking-wide text-slate-500">{role.label}</div>
-                <div className="mt-2 text-emerald-300">{role.engineName || "None connected"}</div>
+                <div className="mt-2 flex items-center gap-2 text-emerald-300">
+                  {role.group === "llm" && role.engineId ? <LlmMark id={role.engineId} name={role.engineName} /> : null}
+                  <span>{role.engineName || "None connected"}</span>
+                </div>
                 <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
                 <button className="mt-3 text-xs text-emerald-400" type="button" onClick={() => setPicking(picking === role.id ? "" : role.id)}>
                   Change engine
@@ -989,8 +1890,9 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
                   <div className="mt-2 space-y-1">
                     {choices.length === 0 && <p className="text-xs text-slate-500">No connected engine for this layer.</p>}
                     {choices.map((engine: any) => (
-                      <button key={engine.id} type="button" className="block w-full rounded bg-slate-900 px-2 py-1 text-left text-xs" onClick={() => assign(role.id, engine.id)}>
-                        {engine.name}
+                      <button key={engine.id} type="button" className="flex w-full items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs" onClick={() => assign(role.id, engine.id)}>
+                        {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                        <span>{engine.name}</span>
                       </button>
                     ))}
                   </div>
@@ -1049,6 +1951,85 @@ function EngineHub({ company, t }: { company: string; t: Record<string, string> 
   );
 }
 
+function llmMarkKind(id?: string, name?: string) {
+  const key = `${id || ""}`.trim().toLowerCase();
+  if (key === "openai" || key === "chatgpt") return "openai";
+  if (key === "claude") return "claude";
+  if (key === "gemini") return "gemini";
+  if (key === "deepseek") return "deepseek";
+  if (key === "qwen") return "qwen";
+  if (key === "llama") return "llama";
+  const label = `${name || ""}`.toLowerCase();
+  if (label.includes("chatgpt") || label.includes("gpt-4") || label.includes("openai")) return "openai";
+  if (label.includes("claude")) return "claude";
+  if (label.includes("gemini")) return "gemini";
+  if (label.includes("deepseek")) return "deepseek";
+  if (label.includes("qwen")) return "qwen";
+  if (label.includes("llama")) return "llama";
+  return "";
+}
+
+function LlmMark({ id, name }: { id?: string; name?: string }) {
+  const kind = llmMarkKind(id, name);
+  if (!kind) return null;
+  const box = "h-5 w-5 shrink-0";
+  if (kind === "openai") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-slate-100`} aria-hidden="true">
+        {[0, 60, 120, 180, 240, 300].map((angle) => (
+          <path
+            key={angle}
+            fill="currentColor"
+            transform={`rotate(${angle} 12 12)`}
+            d="M12 2.4C13.8 2.8 15.3 4.4 15.1 6.4 14.9 8.2 13.6 9.6 12.4 10.2 12.15 10.35 11.85 10.35 11.6 10.2 10.4 9.6 9.1 8.2 8.9 6.4 8.7 4.4 10.2 2.8 12 2.4Z"
+          />
+        ))}
+      </svg>
+    );
+  }
+  if (kind === "claude") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-orange-300`} aria-hidden="true">
+        <path fill="currentColor" d="M12 1.8 13.2 8.2 19.4 4.8 15.6 10.1 22.2 12 15.6 13.9 19.4 19.2 13.2 15.8 12 22.2 10.8 15.8 4.6 19.2 8.4 13.9 1.8 12 8.4 10.1 4.6 4.8 10.8 8.2z" />
+      </svg>
+    );
+  }
+  if (kind === "gemini") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-sky-300`} aria-hidden="true">
+        <path fill="currentColor" d="M12 2.2c.5 5.8 3 9.4 8.2 9.8-4.8.5-7.8 3-8.2 9.8-.5-5.8-3-9.4-8.2-9.8 4.8-.5 7.8-3 8.2-9.8z" />
+      </svg>
+    );
+  }
+  if (kind === "deepseek") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-cyan-300`} aria-hidden="true">
+        <path fill="currentColor" d="M4.8 13.1 2.1 10.3C3.4 11.4 4.6 12.1 5.8 12.4 6.6 10.2 8.8 8.8 11.6 8.6 14 8.2 16.2 8.8 17.6 10.2 19.4 10.6 21.2 12 20.6 13.6 20 15.4 17.6 17.2 14.2 17.4 10.6 17.6 7.6 16.4 6.2 14.8L2.1 16.4C3.2 15.2 4.2 14.2 4.8 13.1Z" />
+        <path d="M15.2 8.6c.4-1.2 1-2.2 1.5-3M16.8 8.8c.6-1.1 1.5-1.9 2.4-2.6" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        <circle cx="17.4" cy="12.6" r="0.55" fill="#101626" />
+      </svg>
+    );
+  }
+  if (kind === "qwen") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-violet-300`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <circle cx="11.5" cy="11.2" r="5.2" />
+        <path d="M15.1 15 18.6 19" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className={`${box} text-amber-200`} aria-hidden="true">
+      <path fill="currentColor" d="M4.6 13.2c.8-.15 1.5.45 1.55 1.15-.7.45-1.6.35-2.15-.25.15-.35.35-.7.6-.9z" />
+      <ellipse cx="10" cy="14.6" rx="5.1" ry="2.9" fill="currentColor" />
+      <path fill="currentColor" d="M11.8 12.8c.8-3.2 2.4-5.2 3.8-6l1.6 1.8c-1.2 1.6-2 3.8-2.4 6.2z" />
+      <ellipse cx="17.1" cy="7.5" rx="3.1" ry="1.85" fill="currentColor" />
+      <path fill="currentColor" d="M15.3 6.3 16.2 2.5 18.1 6.2z" />
+      <path fill="currentColor" d="M6.5 16.2h2.5V20.6H6.5zM11.3 16.4h2.5v4.2h-2.5z" />
+    </svg>
+  );
+}
+
 function EngineList({ title, engines, onConnect }: { title: string; engines: any[]; onConnect: (note: string) => void }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
@@ -1056,14 +2037,17 @@ function EngineList({ title, engines, onConnect }: { title: string; engines: any
       <ul className="mt-3 space-y-2">
         {engines.map((engine) => (
           <li key={engine.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
-            <div>
-              <div>{engine.name}</div>
-              <div className="text-xs text-slate-500">{engine.vendor}</div>
+            <div className="flex min-w-0 items-center gap-2">
+              {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+              <div className="min-w-0">
+                <div>{engine.name}</div>
+                <div className="text-xs text-slate-500">{engine.vendor}</div>
+              </div>
             </div>
             {engine.connected ? (
-              <span className="text-xs text-emerald-400">Connected</span>
+              <span className="shrink-0 text-xs text-emerald-400">Connected</span>
             ) : (
-              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-300" onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
+              <button type="button" className="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-slate-300" onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
                 Connect
               </button>
             )}
@@ -1093,17 +2077,31 @@ const templateBm: Record<string, string> = {
   professional: "Perkhidmatan profesional"
 };
 
-const channelLabel: Record<string, string> = {
-  whatsapp: "WhatsApp",
-  facebook: "Facebook",
-  instagram: "Instagram",
-  tiktok: "TikTok",
-  xhs: "XHS / Redbook",
-  telegram: "Telegram",
-  linkedin: "LinkedIn",
-  youtube: "YouTube",
-  "google-business": "Google Business"
+const templateZh: Record<string, string> = {
+  beauty: "美容与健康",
+  fnb: "餐饮",
+  healthcare: "医疗 / 牙科",
+  education: "教育 / 补习",
+  realestate: "房地产",
+  ecommerce: "电商",
+  automotive: "汽车",
+  professional: "专业服务"
 };
+
+const funnelChannelPills = [
+  { id: "tiktok", label: "TikTok" },
+  { id: "instagram", label: "Instagram" },
+  { id: "facebook", label: "Facebook" },
+  { id: "xhs", label: "XHS/RedBook" },
+  { id: "google-business", label: "Google" },
+  { id: "telegram", label: "Telegram" }
+];
+
+function metricText(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "string" && value.trim() !== "") return value.trim();
+  return "0";
+}
 
 function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string, string>; lang: Lang }) {
   const [data, setData] = useState<any>(null);
@@ -1120,6 +2118,18 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
 
   const selected = (data.stages || []).find((row: any) => row.id === stage) || data.stages?.[0];
   const staff = (data.strategies || []).filter((row: any) => row.stage === stage && row.template === data.template);
+  const knowledgeRows = data.loaded ? (data.knowledge || []) : [];
+  const metrics = [
+    { id: "reach", label: t.reach, value: metricText(selected?.reach) },
+    { id: "ctr", label: t.ctr, value: metricText(selected?.ctr) },
+    { id: "cost", label: t.cost, value: metricText(selected?.cost) }
+  ];
+
+  function templateLabel(row: any) {
+    if (lang === "ms") return templateBm[row.id] || row.name;
+    if (lang === "zh") return templateZh[row.id] || row.name;
+    return row.name;
+  }
 
   async function chooseTemplate(template: string) {
     setError("");
@@ -1151,79 +2161,111 @@ function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.funnel}</h1>
-      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.funnelIntro}</p>
-      <label className="mt-4 block text-sm">Template</label>
-      <select
-        className="mt-1 rounded bg-slate-900 p-2"
-        value={data.template}
-        onChange={(e) => chooseTemplate(e.target.value)}
-      >
-        {(data.templates || []).map((row: any) => (
-          <option key={row.id} value={row.id}>{lang === "ms" ? (templateBm[row.id] || row.name) : row.name}</option>
-        ))}
-      </select>
-      {!data.loaded && (
-        <p className="mt-2 text-sm text-amber-200">{data.templateName}. {t.notLoaded}</p>
-      )}
+      <h1 className="text-2xl font-semibold tracking-tight">{t.funnel}</h1>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.funnelSubtitle}</p>
       <div className="mt-4 flex flex-wrap gap-2">
         {(data.stages || []).map((row: any) => (
           <button
             key={row.id}
             type="button"
-            className={`rounded px-3 py-2 text-sm ${stage === row.id ? "bg-teal-800" : "bg-slate-900"}`}
+            className={`rounded-full border px-3 py-1.5 text-xs sm:text-sm ${stage === row.id ? "border-blue-500 bg-blue-600 text-white" : "border-slate-700 bg-[#121a2f] text-slate-300"}`}
             onClick={() => setStage(row.id)}
           >
             {t[stageKey[row.id]] || row.id}
           </button>
         ))}
       </div>
-      {selected && (
-        <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
-          {(selected.events || []).map((event: any) => (
-            <div key={event.step} className="rounded bg-slate-900 p-3">{event.step}<div className="text-lg">{event.count}</div></div>
-          ))}
-          {!selected.recorded && <div className="rounded bg-slate-900 p-3 md:col-span-2">{t.noEvents}</div>}
-          <div className="rounded bg-slate-900 p-3">{t.reach}<div className="text-lg">{selected.reach}</div></div>
-          <div className="rounded bg-slate-900 p-3">{t.ctr}<div className="text-lg">{selected.ctr}</div></div>
-          <div className="rounded bg-slate-900 p-3">{t.cost}<div className="text-lg">{selected.cost}</div></div>
+      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]">
+        <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+          <h2 className="flex items-center gap-2 text-sm font-medium text-slate-100">
+            <span className="text-sky-400" aria-hidden="true">✦</span>
+            {t.strategies}
+          </h2>
+          <ul className="mt-3 space-y-2 text-sm">
+            {knowledgeRows.map((row: any, index: number) => (
+              <li key={"k-" + index} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
+                <span className="mt-0.5 text-sky-400" aria-hidden="true">✓</span>
+                <div className="min-w-0">
+                  <div className="break-words">{row.title}</div>
+                  <div className="text-xs text-slate-500">{t.fromKnowledge}</div>
+                </div>
+              </li>
+            ))}
+            {staff.map((row: any, index: number) => (
+              <li key={"s-" + index} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
+                <span className="mt-0.5 text-sky-400" aria-hidden="true">✓</span>
+                <div className="min-w-0">
+                  <div className="break-words">{row.title}</div>
+                  <div className="text-xs text-slate-500">{t.staffSaved}</div>
+                </div>
+              </li>
+            ))}
+            {knowledgeRows.length === 0 && staff.length === 0 && (
+              <li className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-3 text-slate-500">
+                {selected && selected.recorded === false ? t.noEvents : "0"}
+              </li>
+            )}
+          </ul>
+          <form onSubmit={generate} className="mt-4 space-y-2">
+            <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+            <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300">
+              <span aria-hidden="true">✦</span>
+              {t.generate}
+            </button>
+          </form>
+          {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
         </div>
-      )}
-      <p className="mt-2 text-xs text-slate-500">{t.noAd}</p>
-      <h2 className="mt-6 text-lg">{t.strategies}</h2>
-      {data.loaded && (
-        <ul className="mt-2 space-y-2 text-sm">
-          {(data.knowledge || []).map((row: any) => (
-            <li key={row.title} className="rounded bg-slate-900 p-3">
-              <div>{row.title}</div>
-              <div className="text-xs text-slate-400">{t.fromKnowledge}</div>
-            </li>
-          ))}
-          {(data.knowledge || []).length === 0 && <li className="text-slate-500">0</li>}
-        </ul>
-      )}
-      <ul className="mt-2 space-y-2 text-sm">
-        {staff.map((row: any, index: number) => (
-          <li key={index} className="rounded bg-slate-900 p-3">
-            <div>{row.title}</div>
-            <div className="text-xs text-slate-400">{t.staffSaved}</div>
-          </li>
-        ))}
-      </ul>
-      <form onSubmit={generate} className="mt-4 max-w-xl space-y-2">
-        <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-        <button className="rounded bg-teal-600 px-4 py-2">{t.generate}</button>
-      </form>
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
-      <h2 className="mt-6 text-lg">{t.channels}</h2>
-      <ul className="mt-2 space-y-2 text-sm">
-        {(data.channels || []).map((row: any) => (
-          <li key={row.id} className="flex justify-between rounded bg-slate-900 px-3 py-2">
-            <span>{channelLabel[row.id] || row.id}</span>
-            <span className={row.active ? "text-teal-300" : "text-slate-500"}>{row.active ? t.active : t.inactive}</span>
-          </li>
-        ))}
-      </ul>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+            <h2 className="text-sm font-medium text-slate-100">{t.stageMetrics}</h2>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {metrics.map((metric) => (
+                <div key={metric.id} className="rounded-lg border border-slate-800 bg-[#101828] px-2 py-3 text-center">
+                  <div className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{metric.label}</div>
+                  <div className="mt-1 text-lg font-semibold text-sky-400 sm:text-xl">{metric.value}</div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-slate-500">{t.noAd}</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+            <h2 className="text-sm font-medium text-slate-100">{t.channels}</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {funnelChannelPills.map((pill) => {
+                const row = (data.channels || []).find((item: any) => item.id === pill.id);
+                const live = row?.active === true;
+                return (
+                  <span
+                    key={pill.id}
+                    className={`rounded-full border px-3 py-1 text-xs ${live ? "border-sky-500/50 bg-sky-500/10 text-sky-200" : "border-slate-800 bg-[#101828] text-slate-500"}`}
+                  >
+                    {pill.label}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+            <h2 className="text-sm font-medium text-slate-100">{t.industryTemplates}</h2>
+            <p className="mt-1 text-xs text-slate-500">{t.funnelIntro}</p>
+            {!data.loaded && (
+              <p className="mt-2 text-sm text-amber-200">{data.templateName}. {t.notLoaded}</p>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(data.templates || []).map((row: any) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  className={`rounded-lg border px-3 py-3 text-center text-sm ${data.template === row.id ? "border-sky-500/70 bg-sky-500/10 text-white" : "border-slate-800 bg-[#101828] text-slate-300"}`}
+                  onClick={() => chooseTemplate(row.id)}
+                >
+                  {templateLabel(row)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -1237,6 +2279,7 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
   const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "" });
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [tagRows, setTagRows] = useState<any[]>([]);
 
   async function loadLeads() {
     const data = await api("/api/leads/" + company);
@@ -1246,13 +2289,17 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
     const data = await api("/api/promotions/" + company);
     setPromos(data.promotions || []);
   }
+  async function loadTags() {
+    const data = await api("/api/settings/tags/" + company);
+    setTagRows(data.tags || []);
+  }
   async function loadInbox(waUser: string) {
     const data = await api("/api/inbox/" + company + "?waUser=" + encodeURIComponent(waUser));
     setMessages(data.messages || []);
   }
 
   useEffect(() => {
-    Promise.all([loadLeads(), loadPromos()]).catch((err) => setError(String(err.message || err)));
+    Promise.all([loadLeads(), loadPromos(), loadTags()]).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
   async function chooseLead(lead: any) {
@@ -1329,6 +2376,35 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
     }
   }
 
+  function patchTag(index: number, patch: Record<string, unknown>) {
+    setTagRows(tagRows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  async function saveTags() {
+    setError("");
+    setNote("");
+    try {
+      const data = await api("/api/settings/tags/" + company, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tags: tagRows
+            .filter((row) => String(row.label || "").trim())
+            .map((row) => ({
+              id: row.id || "",
+              label: row.label,
+              phrases: row.phrases || "",
+              explicitOnly: !!row.explicitOnly
+            }))
+        })
+      });
+      setTagRows(data.tags || []);
+      setNote(t.saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <section>
       <h1 className="text-2xl font-semibold">{t.crm}</h1>
@@ -1381,13 +2457,18 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
                   </button>
                 )}
               </div>
+              <StoredAnswers lead={selected} title={t.answers} />
               <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded bg-slate-900 p-3 text-sm">
-                {messages.map((m) => (
+                {messages.map((m) => {
+                  const promoMsg = m.question === "[promo]" || m.emotion === "promo";
+                  return (
                   <div key={m.id} className="border-b border-slate-800 pb-2 last:border-0">
-                    {m.question && m.question !== "[staff]" && <div className="text-slate-300">Customer: {m.question}</div>}
-                    {m.answer && <div className={m.staff ? "text-teal-300" : "text-slate-400"}>{m.staff ? "Staff" : "Bot"}: {String(m.answer).replace(/^\[staff\]\s*/, "")}</div>}
+                    {m.question && m.question !== "[staff]" && !promoMsg && <div className="text-slate-300">Customer: {m.question}</div>}
+                    {m.answer && !promoMsg && <div className={m.staff ? "text-teal-300" : "text-slate-400"}>{m.staff ? "Staff" : "Bot"}: {String(m.answer).replace(/^\[staff\]\s*/, "")}</div>}
+                    {promoMsg && <div className="whitespace-pre-wrap text-teal-300">{t.promoSent}: {String(m.answer || "")}</div>}
                   </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="mt-3 flex gap-2">
                 <input
@@ -1404,6 +2485,34 @@ function Crm({ company, t }: { company: string; t: Record<string, string> }) {
             </>
           )}
         </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm text-slate-300">{t.crmTagsTitle}</h2>
+          <div className="flex gap-2">
+            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(tagRows.concat([{ id: "", label: "", phrases: "", explicitOnly: false, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(tagRows.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+          </div>
+        </div>
+        <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>
+        {tagRows.length === 0 && <p className="mt-3 text-sm text-slate-500">{t.crmTagsEmpty}</p>}
+        <ul className="mt-3 space-y-2">
+          {tagRows.map((row, index) => (
+            <li key={"tag-" + index} className="flex flex-wrap items-center gap-2 rounded bg-slate-900 p-2 text-sm">
+              <input type="checkbox" checked={!!row.selected} aria-label={t.deleteSelected} onChange={(e) => patchTag(index, { selected: e.target.checked })} />
+              <input className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.tagLabel} value={row.label || ""} onChange={(e) => patchTag(index, { label: e.target.value })} />
+              <input className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.phrases} value={row.phrases || ""} onChange={(e) => patchTag(index, { phrases: e.target.value })} />
+              <label className="flex items-center gap-1 text-xs text-slate-300">
+                <input type="checkbox" checked={!!row.explicitOnly} onChange={(e) => patchTag(index, { explicitOnly: e.target.checked })} />
+                {t.explicitOnly}
+              </label>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(moveItem(tagRows, index, -1))}>{t.moveUp}</button>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setTagRows(moveItem(tagRows, index, 1))}>{t.moveDown}</button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="mt-3 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={saveTags}>{t.save}</button>
       </div>
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
@@ -1513,11 +2622,520 @@ function Marketplace({ company, t }: { company: string; t: Record<string, string
   );
 }
 
-function Card({ label, value }: { label: string; value: number | string }) {
+function StoredAnswers({ lead, title }: { lead: any; title: string }) {
+  const profile = lead.profile || {};
+  const rows = Object.keys(profile)
+    .filter((key) => profile[key])
+    .map((key) => ({ key, value: String(profile[key]) }));
+  let custom: Record<string, string> = {};
+  if (lead.customAnswers) {
+    try {
+      custom = JSON.parse(lead.customAnswers);
+    } catch {
+      custom = {};
+    }
+  }
+  Object.keys(custom).forEach((key) => {
+    if (custom[key]) rows.push({ key, value: String(custom[key]) });
+  });
+  if (rows.length === 0) return null;
   return (
-    <div className="min-w-0 rounded-xl bg-slate-900 p-4">
-      <div className="break-words text-xs uppercase text-slate-400">{label}</div>
-      <div className="mt-1 text-2xl">{value}</div>
+    <div className="mt-2 w-full text-xs text-slate-400">
+      <div className="mb-1 text-slate-300">{title}</div>
+      <dl className="grid gap-1 sm:grid-cols-2">
+        {rows.map((row) => (
+          <div key={row.key}>
+            <dt className="text-slate-500">{row.key}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function moveItem<T>(rows: T[], index: number, dir: -1 | 1) {
+  const next = index + dir;
+  if (next < 0 || next >= rows.length) return rows;
+  const copy = rows.slice();
+  const item = copy[index];
+  copy[index] = copy[next];
+  copy[next] = item;
+  return copy;
+}
+
+function Intake({ company, t }: { company: string; t: Record<string, string> }) {
+  const [questions, setQuestions] = useState<any[]>([]);
+  const [rules, setRules] = useState<any[]>([]);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    api("/api/settings/intake/" + company)
+      .then((data) => {
+        setQuestions(data.questions || []);
+        setRules(data.handoverRules || []);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [company]);
+
+  function patchQuestion(index: number, patch: Record<string, unknown>) {
+    setQuestions(questions.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+  function patchRule(index: number, patch: Record<string, unknown>) {
+    setRules(rules.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  async function save() {
+    setError("");
+    setNote("");
+    try {
+      const data = await api("/api/settings/intake/" + company, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questions: questions.filter((row) => String(row.label || "").trim()),
+          handoverRules: rules.filter((row) => String(row.label || "").trim() && String(row.phrases || "").trim())
+        })
+      });
+      setQuestions(data.questions || []);
+      setRules(data.handoverRules || []);
+      setNote(t.saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.intake}</h1>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.intakeIntro}</p>
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm text-slate-300">{t.questionsTitle}</h2>
+          <div className="flex gap-2">
+            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(questions.concat([{ id: "", field: "", label: "", required: true, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(questions.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+          </div>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {questions.map((row, index) => (
+            <li key={row.id || "q" + index} className="flex flex-wrap items-center gap-2 rounded bg-slate-900 p-2 text-sm">
+              <input type="checkbox" checked={!!row.selected} aria-label={t.deleteSelected} onChange={(e) => patchQuestion(index, { selected: e.target.checked })} />
+              <input className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.questionLabel} value={row.label || ""} onChange={(e) => patchQuestion(index, { label: e.target.value })} />
+              <label className="flex items-center gap-1 text-xs text-slate-300">
+                <input type="checkbox" checked={!!row.required} onChange={(e) => patchQuestion(index, { required: e.target.checked })} />
+                {t.required}
+              </label>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(moveItem(questions, index, -1))}>{t.moveUp}</button>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setQuestions(moveItem(questions, index, 1))}>{t.moveDown}</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm text-slate-300">{t.handoverTitle}</h2>
+          <div className="flex gap-2">
+            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(rules.concat([{ id: "", label: "", phrases: "", required: true, medical: false, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(rules.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+          </div>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {rules.map((row, index) => (
+            <li key={row.id || "r" + index} className="flex flex-wrap items-center gap-2 rounded bg-slate-900 p-2 text-sm">
+              <input type="checkbox" checked={!!row.selected} aria-label={t.deleteSelected} onChange={(e) => patchRule(index, { selected: e.target.checked })} />
+              <input className="w-36 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.handoverTitle} value={row.label || ""} onChange={(e) => patchRule(index, { label: e.target.value })} />
+              <input className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.phrases} value={row.phrases || ""} onChange={(e) => patchRule(index, { phrases: e.target.value })} />
+              <label className="flex items-center gap-1 text-xs text-slate-300">
+                <input type="checkbox" checked={row.required !== false} onChange={(e) => patchRule(index, { required: e.target.checked })} />
+                {t.required}
+              </label>
+              <label className="flex items-center gap-1 text-xs text-slate-300">
+                <input type="checkbox" checked={!!row.medical} onChange={(e) => patchRule(index, { medical: e.target.checked })} />
+                {t.medical}
+              </label>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(moveItem(rules, index, -1))}>{t.moveUp}</button>
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => setRules(moveItem(rules, index, 1))}>{t.moveDown}</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <button type="button" className="mt-4 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={save}>{t.save}</button>
+    </section>
+  );
+}
+
+function Knowledge({ company, t }: { company: string; t: Record<string, string> }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [quota, setQuota] = useState<{ used: number; included: number; paid: boolean } | null>(null);
+
+  async function load() {
+    const data = await api("/api/knowledge/" + company);
+    const chunks = data.chunks || [];
+    setRows(chunks);
+    setQuota({
+      used: typeof data.used === "number" ? data.used : chunks.length,
+      included: typeof data.included === "number" ? data.included : 20,
+      paid: data.paid === true
+    });
+  }
+
+  useEffect(() => {
+    setQuota(null);
+    load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [company]);
+
+  async function saveText() {
+    setError("");
+    setNote("");
+    try {
+      const data = await api("/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantCode: company, title, content, source: "manual" })
+      });
+      setContent("");
+      setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function upload() {
+    if (!file) return;
+    setError("");
+    setNote("");
+    try {
+      const form = new FormData();
+      form.set("tenantCode", company);
+      form.set("title", title || file.name);
+      form.set("file", file);
+      const data = await api("/api/ingest/file", { method: "POST", body: form });
+      setFile(null);
+      setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function remove(id: number) {
+    setError("");
+    setNote("");
+    try {
+      await api("/api/knowledge/" + company + "/" + id, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.knowledge}</h1>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
+      {quota && (
+        <p className="mt-2 text-sm text-slate-300">
+          {quota.paid
+            ? t.knowledgeCountPaid.replace("{n}", String(quota.used))
+            : t.knowledgeCount.replace("{n}", String(quota.used)).replace("{max}", String(quota.included))}
+        </p>
+      )}
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <input
+          className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+          placeholder={t.knowledgeTitle}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <textarea
+          className="mt-3 h-36 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+          placeholder={t.knowledgeText}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+        />
+        <button type="button" className="mt-3 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={saveText}>
+          {t.knowledgeSave}
+        </button>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <label className="block text-sm text-slate-300">{t.knowledgeFile}</label>
+        <input
+          className="mt-2 block text-sm"
+          type="file"
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
+          onChange={(e) => setFile(e.target.files?.[0] || null)}
+        />
+        <button type="button" className="mt-3 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={upload}>
+          {t.knowledgeUpload}
+        </button>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
+          {rows.map((row) => (
+            <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-medium">{row.title}</div>
+                <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => remove(row.id)}>
+                  {t.knowledgeRemove}
+                </button>
+              </div>
+              {row.source && <div className="mt-1 text-xs text-slate-500">{row.source}</div>}
+              {row.snippet && <p className="mt-1 text-xs text-slate-400">{row.snippet}</p>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function PromoSchedulePage({ company, t }: { company: string; t: Record<string, string> }) {
+  const empty = { id: null as number | null, promotionId: "", mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "", enabled: true };
+  const [promos, setPromos] = useState<any[]>([]);
+  const [rows, setRows] = useState<any[]>([]);
+  const [form, setForm] = useState(empty);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+
+  async function load() {
+    const [promoData, scheduleData] = await Promise.all([
+      api("/api/promotions/" + company),
+      api("/api/promo-schedules/" + company)
+    ]);
+    setPromos(promoData.promotions || []);
+    setRows(scheduleData.schedules || []);
+  }
+
+  useEffect(() => {
+    load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [company]);
+
+  function modeLabel(mode: string) {
+    if (mode === "monthly") return t.promoScheduleMonthly;
+    if (mode === "every-n-days") return t.promoScheduleEvery;
+    if (mode === "once") return t.promoScheduleOnce;
+    return t.promoScheduleInterest;
+  }
+
+  function periodText(row: any) {
+    if (row.mode === "monthly") return t.promoScheduleDay + " " + (row.dayOfMonth || "—");
+    if (row.mode === "every-n-days") return t.promoScheduleEvery.replace("N", String(row.intervalDays || "—"));
+    if (row.mode === "once") return (row.runOn || "—");
+    return t.promoScheduleInterestHint;
+  }
+
+  async function save() {
+    if (!form.promotionId) return;
+    setError("");
+    setNote("");
+    const body = {
+      promotionId: Number(form.promotionId),
+      mode: form.mode,
+      dayOfMonth: form.mode === "monthly" ? Number(form.dayOfMonth) : null,
+      intervalDays: form.mode === "every-n-days" ? Number(form.intervalDays) : null,
+      runOn: form.mode === "once" ? form.runOn : null,
+      enabled: form.enabled
+    };
+    try {
+      if (form.id) {
+        await api("/api/promo-schedules/" + company + "/" + form.id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+      } else {
+        await api("/api/promo-schedules/" + company, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+      }
+      setForm(empty);
+      setNote(t.saved);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function remove(id: number) {
+    setError("");
+    setNote("");
+    try {
+      await api("/api/promo-schedules/" + company + "/" + id, { method: "DELETE" });
+      if (form.id === id) setForm(empty);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function edit(row: any) {
+    setForm({
+      id: row.id,
+      promotionId: String(row.promotionId || ""),
+      mode: row.mode || "monthly",
+      dayOfMonth: row.dayOfMonth ? String(row.dayOfMonth) : "1",
+      intervalDays: row.intervalDays ? String(row.intervalDays) : "7",
+      runOn: row.runOn || "",
+      enabled: row.enabled !== false
+    });
+  }
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.promoSchedule}</h1>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.promoScheduleIntro}</p>
+      <p className="mt-2 max-w-3xl text-sm text-slate-500">{t.promoScheduleHint}</p>
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        {promos.length === 0 && <p className="mb-3 text-sm text-slate-500">{t.promoScheduleNone}</p>}
+        <div className="grid gap-2 md:grid-cols-2">
+          <label className="block text-sm text-slate-300">
+            {t.promoSchedulePick}
+            <select
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+              value={form.promotionId}
+              onChange={(e) => setForm({ ...form, promotionId: e.target.value })}
+            >
+              <option value="">{t.promoSchedulePick}</option>
+              {promos.map((promo) => (
+                <option key={promo.id} value={promo.id}>
+                  {promo.title}{promo.active ? "" : " (" + t.inactive + ")"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm text-slate-300">
+            {t.promoScheduleMode}
+            <select
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+              value={form.mode}
+              onChange={(e) => setForm({ ...form, mode: e.target.value })}
+            >
+              <option value="monthly">{t.promoScheduleMonthly}</option>
+              <option value="every-n-days">{t.promoScheduleEvery}</option>
+              <option value="once">{t.promoScheduleOnce}</option>
+              <option value="interest">{t.promoScheduleInterest}</option>
+            </select>
+          </label>
+          {form.mode === "monthly" && (
+            <label className="block text-sm text-slate-300">
+              {t.promoScheduleDay}
+              <input
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                type="number"
+                min={1}
+                max={31}
+                value={form.dayOfMonth}
+                onChange={(e) => setForm({ ...form, dayOfMonth: e.target.value })}
+              />
+            </label>
+          )}
+          {form.mode === "every-n-days" && (
+            <label className="block text-sm text-slate-300">
+              {t.promoScheduleInterval}
+              <input
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                type="number"
+                min={1}
+                max={366}
+                value={form.intervalDays}
+                onChange={(e) => setForm({ ...form, intervalDays: e.target.value })}
+              />
+            </label>
+          )}
+          {form.mode === "once" && (
+            <label className="block text-sm text-slate-300">
+              {t.promoScheduleDate}
+              <input
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                type="date"
+                value={form.runOn}
+                onChange={(e) => setForm({ ...form, runOn: e.target.value })}
+              />
+            </label>
+          )}
+          {form.mode === "interest" && (
+            <p className="self-end text-sm text-slate-400">{t.promoScheduleInterestHint}</p>
+          )}
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-300">
+          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+          {t.promoScheduleEnabled}
+        </label>
+        <div className="mt-3 flex gap-2">
+          <button type="button" className="rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950" onClick={save}>
+            {t.promoScheduleSave}
+          </button>
+          {form.id && (
+            <button type="button" className="rounded bg-slate-800 px-3 py-2 text-sm" onClick={() => setForm(empty)}>
+              {t.promoScheduleCancel}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">{t.promoScheduleSaved}</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {rows.length === 0 && <li className="text-slate-500">{t.promoScheduleEmpty}</li>}
+          {rows.map((row) => (
+            <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-medium">{row.promotionTitle || t.promoSchedulePick}</div>
+                  <div className="text-xs text-slate-400">{modeLabel(row.mode)} · {periodText(row)}</div>
+                  <div className="text-xs text-slate-500">
+                    {row.enabled ? t.active : t.inactive}
+                    {row.lastRunAt ? " · " + t.promoScheduleLast + " " + row.lastRunAt : ""}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => edit(row)}>
+                    {t.promoScheduleEdit}
+                  </button>
+                  <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs" onClick={() => remove(row.id)}>
+                    {t.promoScheduleDelete}
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Card({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
+  return (
+    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#101624] px-4 py-4">
+      <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
+      <div className="mt-3 break-words text-3xl font-semibold tracking-tight text-white">{value}</div>
+      {hint && <p className="mt-2 break-words text-xs text-slate-500">{hint}</p>}
     </div>
   );
 }

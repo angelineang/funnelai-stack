@@ -31,4 +31,12 @@ class EmotionServiceTest {
         assertEquals("neutral", emotionService.classify(
                 "after treatment my skin sensitive, redness"));
     }
+
+    @Test
+    void chinesePhrasesKeepTheSameOrder() {
+        assertEquals("anxious", emotionService.classify("我有点害怕副作用"));
+        assertEquals("price_sensitive", emotionService.classify("这个多少钱，太贵了"));
+        assertEquals("angry", emotionService.classify("我要投诉"));
+        assertEquals("frustrated", emotionService.classify("等太久了，太慢"));
+    }
 }

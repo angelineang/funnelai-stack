@@ -29,6 +29,10 @@ public class BookingRequest {
     @Column(length = 64)
     private String phone;
 
+    /** Copied from the lead when the customer gave an IC. Optional. */
+    @Column(name = "ic", length = 20)
+    private String ic;
+
     @Column(length = 255)
     private String treatment;
 
@@ -63,6 +67,8 @@ public class BookingRequest {
     public void setName(String name) { this.name = name; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public String getIc() { return ic; }
+    public void setIc(String ic) { this.ic = ic; }
     public String getTreatment() { return treatment; }
     public void setTreatment(String treatment) { this.treatment = treatment; }
     public String getPreferredDate() { return preferredDate; }

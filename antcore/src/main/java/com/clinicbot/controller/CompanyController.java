@@ -1,18 +1,22 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.config.MetaProperties;
 import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
-import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
-import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.FunnelTrackingService;
 import com.clinicbot.service.TenantService;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -26,22 +30,25 @@ public class CompanyController {
     private final TenantService tenantService;
     private final LeadRepository leadRepository;
     private final ChatLogRepository chatLogRepository;
-    private final FunnelEventRepository funnelEventRepository;
     private final FunnelTrackingService funnelTrackingService;
     private final ConversationService conversationService;
+    private final SocialPostRepository socialPostRepository;
+    private final MetaProperties metaProperties;
 
     public CompanyController(TenantService tenantService,
                              LeadRepository leadRepository,
                              ChatLogRepository chatLogRepository,
-                             FunnelEventRepository funnelEventRepository,
                              FunnelTrackingService funnelTrackingService,
-                             ConversationService conversationService) {
+                             ConversationService conversationService,
+                             SocialPostRepository socialPostRepository,
+                             MetaProperties metaProperties) {
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
         this.chatLogRepository = chatLogRepository;
-        this.funnelEventRepository = funnelEventRepository;
         this.funnelTrackingService = funnelTrackingService;
         this.conversationService = conversationService;
+        this.socialPostRepository = socialPostRepository;
+        this.metaProperties = metaProperties;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -66,13 +73,29 @@ public class CompanyController {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         List<ChatLog> chats = chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        ZoneId zone = ZoneId.systemDefault();
+        Instant startOfToday = LocalDate.now(zone).atStartOfDay(zone).toInstant();
+        long aiActionsToday = chatLogRepository
+                .countByTenantIdAndCreatedAtGreaterThanEqual(tenant.getId(), startOfToday);
+        Map<String, Object> funnel = funnelTrackingService.summary(tenant.getId(), tenant.getLocale());
+        long leadCount = leads.size();
+        long converted = funnelCount(funnel, "CONVERTED");
+        double conversionPercent = leadCount == 0
+                ? 0.0d
+                : Math.round((converted * 100.0d / leadCount) * 100.0d) / 100.0d;
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("company", tenant.getCode());
-        out.put("leadCount", leads.size());
-        out.put("aiActions", chats.size());
-        out.put("revenue", 0);
-        out.put("funnel", funnelTrackingService.summary(tenant.getId(), tenant.getLocale()));
-        out.put("activity", activity(chats, funnelEventRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())));
+        out.put("leadCount", Long.valueOf(leadCount));
+        out.put("aiActions", Integer.valueOf(chats.size()));
+        out.put("aiActionsToday", Long.valueOf(aiActionsToday));
+        out.put("revenue", Integer.valueOf(0));
+        out.put("revenueStored", Boolean.FALSE);
+        out.put("conversionPercent", Double.valueOf(conversionPercent));
+        out.put("conversionNumerator", Long.valueOf(converted));
+        out.put("conversionDenominator", Long.valueOf(leadCount));
+        out.put("funnel", funnel);
+        out.put("platforms", platforms(tenant, chats.size()));
+        out.put("activity", activity(chats, leads));
         return out;
     }
 
@@ -143,31 +166,85 @@ public class CompanyController {
         return out;
     }
 
-    private List<Map<String, Object>> activity(List<ChatLog> chats, List<FunnelEvent> events) {
+    @SuppressWarnings("unchecked")
+    private static long funnelCount(Map<String, Object> funnel, String step) {
+        Object countsObj = funnel.get("counts");
+        if (!(countsObj instanceof Map)) {
+            return 0L;
+        }
+        Object value = ((Map<String, Object>) countsObj).get(step);
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        return 0L;
+    }
+
+    private List<Map<String, Object>> platforms(Tenant tenant, long whatsappMessages) {
+        Map<SocialPlatform, Long> posts = new HashMap<SocialPlatform, Long>();
+        for (Object[] row : socialPostRepository.countByPlatform(tenant.getId())) {
+            if (row[0] instanceof SocialPlatform && row[1] instanceof Number) {
+                posts.put((SocialPlatform) row[0], Long.valueOf(((Number) row[1]).longValue()));
+            }
+        }
+        boolean whatsapp = accountValue(metaProperties.getWhatsapp().getAccessToken())
+                && (accountValue(tenant.getMetaPhoneNumberId())
+                || accountValue(metaProperties.getWhatsapp().getPhoneNumberId()));
+        boolean facebook = accountValue(metaProperties.getGraph().getPageAccessToken())
+                && accountValue(metaProperties.getGraph().getPageId());
+        boolean instagram = accountValue(metaProperties.getGraph().getPageAccessToken())
+                && accountValue(metaProperties.getGraph().getInstagramBusinessId());
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        rows.add(platform("whatsapp", "messages", whatsappMessages, whatsapp));
+        rows.add(platform("facebook", "posts", posts.get(SocialPlatform.FACEBOOK), facebook));
+        rows.add(platform("instagram", "posts", posts.get(SocialPlatform.INSTAGRAM), instagram));
+        rows.add(platform("tiktok", "posts", posts.get(SocialPlatform.TIKTOK), false));
+        rows.add(platform("xhs", "posts", posts.get(SocialPlatform.XHS), false));
+        rows.add(platform("telegram", "posts", posts.get(SocialPlatform.TELEGRAM), false));
+        rows.add(platform("facebook-groups", "posts", null, false));
+        rows.add(platform("linkedin", "posts", posts.get(SocialPlatform.LINKEDIN), false));
+        rows.add(platform("x", "posts", null, false));
+        rows.add(platform("youtube-shorts", "posts", posts.get(SocialPlatform.YOUTUBE_SHORTS), false));
+        rows.add(platform("google-business", "posts", posts.get(SocialPlatform.GOOGLE_BUSINESS), false));
+        Long statusPosts = posts.get(SocialPlatform.WHATSAPP_STATUS);
+        if (statusPosts != null && statusPosts.longValue() > 0L) {
+            rows.add(platform("whatsapp-status", "posts", statusPosts, false));
+        }
+        return rows;
+    }
+
+    private static Map<String, Object> platform(String id, String metric, Long stored, boolean connected) {
+        long value = stored == null ? 0L : stored.longValue();
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", id);
+        row.put("metric", metric);
+        row.put("value", Long.valueOf(value));
+        row.put("connected", Boolean.valueOf(connected));
+        return row;
+    }
+
+    /** A blank value or the local placeholder is not a stored account. */
+    private static boolean accountValue(String value) {
+        if (value == null) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return trimmed.length() > 0 && !"changeme".equalsIgnoreCase(trimmed);
+    }
+
+    private List<Map<String, Object>> activity(List<ChatLog> chats, List<Lead> leads) {
+        Map<String, Lead> byWa = new HashMap<String, Lead>();
+        for (Lead lead : leads) {
+            if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
+                byWa.put(lead.getWaUser(), lead);
+            }
+        }
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         int n = 0;
         for (ChatLog chat : chats) {
-            if (n >= 8) {
+            if (n >= 20) {
                 break;
             }
-            Map<String, Object> row = new HashMap<String, Object>();
-            row.put("type", "chat");
-            row.put("at", chat.getCreatedAt());
-            row.put("who", chat.getWaUser());
-            row.put("text", chat.getQuestion());
-            rows.add(row);
-            n++;
-        }
-        for (FunnelEvent event : events) {
-            if (n >= 12) {
-                break;
-            }
-            Map<String, Object> row = new HashMap<String, Object>();
-            row.put("type", event.getStep().name());
-            row.put("at", event.getCreatedAt());
-            row.put("who", event.getWaUser());
-            row.put("text", event.getUtmCampaign());
-            rows.add(row);
+            rows.add(LeadViews.chatActivity(chat, byWa.get(chat.getWaUser())));
             n++;
         }
         return rows;

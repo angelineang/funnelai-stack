@@ -162,7 +162,7 @@ public class EngineStackService {
                 : disconnectNote(mockOn)));
         engines.add(engine("qwen", "Qwen", "Alibaba", "llm", false, "Key is not stored yet."));
         engines.add(engine("llama", "Llama", "Meta", "llm", false, "Key is not stored yet."));
-        engines.add(engine("veo", "Google Veo", "Google", "video", false, "Key is not stored yet."));
+        engines.add(engine("gemini-omni-1.2-flash", "Gemini Omni 1.2 Flash", "Google", "video", false, "Key is not stored yet."));
         engines.add(engine("runway", "Runway", "Runway", "video", false, "Key is not stored yet."));
         engines.add(engine("kling", "Kling", "Kuaishou", "video", false, "Key is not stored yet."));
         engines.add(engine("sora", "Sora", "OpenAI", "video", false, "Key is not stored yet."));

@@ -26,7 +26,7 @@ public class I18nConfig {
     public LocaleResolver localeResolver() {
         AcceptHeaderLocaleResolver resolver = new AcceptHeaderLocaleResolver();
         resolver.setDefaultLocale(Locale.ENGLISH);
-        resolver.setSupportedLocales(Arrays.asList(Locale.ENGLISH, new Locale("ms")));
+        resolver.setSupportedLocales(Arrays.asList(Locale.ENGLISH, new Locale("ms"), new Locale("zh")));
         return resolver;
     }
 }

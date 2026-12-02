@@ -86,7 +86,7 @@ public class RagService {
         }
 
         List<String> chunks = topChunks(tenant.getId(), vector, question);
-        String locale = tenant.getLocale() == null ? "en" : tenant.getLocale();
+        String locale = localeService.replyLocale(question, tenant.getLocale());
         String system = buildSystemPrompt(tenant, emotion, locale);
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
@@ -262,12 +262,31 @@ public class RagService {
         String prompt = tenant.getPersonaPrompt()
                 + "\nEmotion=" + emotion
                 + toneInstruction(emotion)
-                + "\nReply in locale=" + locale + " (en or Bahasa Malaysia)."
+                + "\n" + replyLanguageInstruction(tenant, locale)
                 + "\nUse CONTEXT only. Keep 2-5 WhatsApp lines.";
         if (!"angry".equals(emotion)) {
             prompt = prompt + "\nIf suitable, gently include: " + bookingCta;
         }
         return prompt;
+    }
+
+    /** Reply language only. Retrieval stays cosine plus BM25 on the same embedding. */
+    private String replyLanguageInstruction(Tenant tenant, String locale) {
+        String voice = tenant.getBrandVoice() == null ? "" : tenant.getBrandVoice().trim().toLowerCase();
+        if ("manglish".equals(voice)) {
+            return "Reply in an informal Malay-English mix (Manglish).";
+        }
+        if ("yue".equals(voice) || "cantonese".equals(voice)) {
+            return "Reply in Traditional Chinese using Cantonese wording.";
+        }
+        String code = locale == null ? "" : locale.toLowerCase();
+        if (code.startsWith("zh")) {
+            return "Reply in Simplified Chinese.";
+        }
+        if (code.startsWith("ms") || code.startsWith("my") || code.startsWith("bm")) {
+            return "Reply in Malay.";
+        }
+        return "Reply in English.";
     }
 
     /** Tone only. Retrieval is unchanged. Angry is checked before frustrated in EmotionService. */

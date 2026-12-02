@@ -78,8 +78,8 @@ public class SubscriptionBillingService {
             saveEvent(tenant.getId(), PaymentProvider.STRIPE, "checkout.session.created", session.getId());
             return out;
         } catch (Exception e) {
-            log.error("Stripe checkout failed", e);
-            throw new IllegalStateException("Unable to create checkout", e);
+            log.error("Stripe checkout failed ({})", e.getClass().getSimpleName());
+            throw new IllegalStateException("Unable to create checkout");
         }
     }
 
@@ -115,8 +115,8 @@ public class SubscriptionBillingService {
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Stripe confirm failed", e);
-            throw new IllegalStateException("Unable to confirm checkout", e);
+            log.error("Stripe confirm failed ({})", e.getClass().getSimpleName());
+            throw new IllegalStateException("Unable to confirm checkout");
         }
     }
 
@@ -144,6 +144,27 @@ public class SubscriptionBillingService {
 
     public boolean canUseBot(Tenant tenant) {
         return tenant.isActive() && tenant.hasActiveSubscription();
+    }
+
+    /**
+     * Starter, Growth, Agency, and Pro are the existing paid plans.
+     * An active company on one of those plans, with an active or trialing subscription, may store
+     * more than the included knowledge allowance. Trial, past due, canceled, expired, and inactive
+     * companies stay on the included allowance. No separate knowledge price is used.
+     */
+    public boolean allowsExtraKnowledge(Tenant tenant) {
+        return extraKnowledge(tenant);
+    }
+
+    static boolean extraKnowledge(Tenant tenant) {
+        if (tenant == null || !tenant.isActive() || !tenant.hasActiveSubscription()) {
+            return false;
+        }
+        SubscriptionPlan plan = tenant.getSubscriptionPlan();
+        return plan == SubscriptionPlan.STARTER
+                || plan == SubscriptionPlan.GROWTH
+                || plan == SubscriptionPlan.AGENCY
+                || plan == SubscriptionPlan.PRO;
     }
 
     public int channelLimit(SubscriptionPlan plan) {
@@ -195,10 +216,11 @@ public class SubscriptionBillingService {
         out.put("plan", plan.name());
         out.put("status", SubscriptionStatus.ACTIVE.name());
         out.put("endsAt", endsAt.toString());
+        out.put("activeUntil", endsAt.toString());
         out.put("charged", Boolean.FALSE);
         out.put("provider", "MOCK");
         out.put("message", localeService.msg("billing.active", tenant.getLocale())
-                + " " + plan.name() + " is active for 30 days. No card was charged.");
+                + " " + plan.name() + " is active for 30 days, until " + endsAt.toString() + ". No card was charged.");
         saveEvent(tenant.getId(), PaymentProvider.MOCK, "mock_checkout", plan.name());
         return out;
     }

@@ -25,6 +25,10 @@ public class Lead {
     @Column(length = 64)
     private String phone;
 
+    /** Optional Malaysian identity card number. Not required to book. */
+    @Column(name = "ic", length = 20)
+    private String ic;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private LeadStatus status = LeadStatus.NEW;
@@ -79,15 +83,23 @@ public class Lead {
     @Column(name = "lead_type", length = 16)
     private LeadType leadType;
 
-    /** Comma-separated values from CrmTagger.ALLOWED. */
+    /** Comma-separated CRM tag labels already stored on this lead. */
     @Column(name = "crm_tags", length = 500)
     private String crmTags;
 
     @Column(name = "handover")
     private Boolean handover = Boolean.FALSE;
 
-    @Column(name = "handover_reason", length = 32)
+    @Column(name = "handover_reason", length = 64)
     private String handoverReason;
+
+    /** JSON object of answers for custom intake questions. */
+    @Column(name = "custom_answers", columnDefinition = "text")
+    private String customAnswers;
+
+    /** Field key of the intake question the bot just asked on WhatsApp. */
+    @Column(name = "intake_pending", length = 64)
+    private String intakePending;
 
     @Column(name = "handover_at")
     private Instant handoverAt;
@@ -108,6 +120,8 @@ public class Lead {
     public void setName(String name) { this.name = name; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public String getIc() { return ic; }
+    public void setIc(String ic) { this.ic = ic; }
     public LeadStatus getStatus() { return status; }
     public void setStatus(LeadStatus status) { this.status = status; }
     public String getInterestTreatment() { return interestTreatment; }
@@ -148,6 +162,10 @@ public class Lead {
     public void setHandover(boolean handover) { this.handover = handover; }
     public String getHandoverReason() { return handoverReason; }
     public void setHandoverReason(String handoverReason) { this.handoverReason = handoverReason; }
+    public String getCustomAnswers() { return customAnswers; }
+    public void setCustomAnswers(String customAnswers) { this.customAnswers = customAnswers; }
+    public String getIntakePending() { return intakePending; }
+    public void setIntakePending(String intakePending) { this.intakePending = intakePending; }
     public Instant getHandoverAt() { return handoverAt; }
     public void setHandoverAt(Instant handoverAt) { this.handoverAt = handoverAt; }
     public Instant getLastMessageAt() { return lastMessageAt; }

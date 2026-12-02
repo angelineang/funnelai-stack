@@ -26,6 +26,7 @@ public class WhatsAppInboundService {
     private final RagService ragService;
     private final MetaWhatsAppService metaWhatsAppService;
     private final LocaleService localeService;
+    private final IntakeSettingsService intakeSettings;
 
     public WhatsAppInboundService(TenantService tenantService,
                                   SubscriptionBillingService subscriptionBillingService,
@@ -33,7 +34,8 @@ public class WhatsAppInboundService {
                                   ConversationService conversationService,
                                   RagService ragService,
                                   MetaWhatsAppService metaWhatsAppService,
-                                  LocaleService localeService) {
+                                  LocaleService localeService,
+                                  IntakeSettingsService intakeSettings) {
         this.tenantService = tenantService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.leadConversionService = leadConversionService;
@@ -41,6 +43,7 @@ public class WhatsAppInboundService {
         this.ragService = ragService;
         this.metaWhatsAppService = metaWhatsAppService;
         this.localeService = localeService;
+        this.intakeSettings = intakeSettings;
     }
 
     public void handleWebhookPayload(String rawJson) {
@@ -81,6 +84,7 @@ public class WhatsAppInboundService {
     public AskResult processIncoming(String phoneNumberIdOrTo, String fromWaUser, String text) {
         Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
         String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
+        String replyLocale = localeService.replyLocale(text, tenant.getLocale());
 
         if (!subscriptionBillingService.canUseBot(tenant)) {
             String msg = localeService.msg("billing.past_due", tenant.getLocale());
@@ -91,7 +95,10 @@ public class WhatsAppInboundService {
         boolean alreadyHandover = leadConversionService.isHandover(tenant.getId(), fromWaUser);
         Lead lead = leadConversionService.touchLead(tenant, fromWaUser, text);
         String emotion = ragService.emotionOf(tenant, text);
-        lead = conversationService.enrichLead(lead, text, emotion);
+        if (lead.getIntakePending() != null) {
+            lead = intakeSettings.storePendingAnswer(lead, text);
+        }
+        lead = conversationService.enrichLead(tenant, lead, text, emotion);
 
         // Already handed over: store inbound only; do not sales-reply on the clinic number.
         if (alreadyHandover) {
@@ -102,10 +109,10 @@ public class WhatsAppInboundService {
             return AskResult.paused("", emotion, lead);
         }
 
-        String handoverReason = conversationService.handoverRules().detect(text, emotion);
+        String handoverReason = intakeSettings.detect(tenant, text, emotion);
         if (handoverReason != null) {
             lead = conversationService.markHandover(tenant, lead, handoverReason);
-            String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason);
+            String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason, replyLocale);
             ragService.logOnly(tenant, fromWaUser, text, customerMsg, emotion);
             try {
                 metaWhatsAppService.sendText(phoneNumberId, fromWaUser, customerMsg);
@@ -119,6 +126,17 @@ public class WhatsAppInboundService {
             return AskResult.paused(customerMsg, emotion, lead);
         }
 
+        if (intakeSettings.shouldCollect(tenant, lead, text, leadConversionService.qualifier())) {
+            IntakeSettingsService.Question next = intakeSettings.nextMissing(tenant, lead);
+            if (next != null) {
+                String question = intakeLine(tenant, next, replyLocale);
+                lead = intakeSettings.remember(lead, next.field);
+                ragService.logOnly(tenant, fromWaUser, text, question, emotion);
+                metaWhatsAppService.sendText(phoneNumberId, fromWaUser, question);
+                return AskResult.fromLead(question, emotion, false, 0, false, lead);
+            }
+        }
+
         // Profile fields were already applied in enrichLead; booking sync reads from the lead.
         BookingRequest booking = conversationService.syncBooking(tenant, lead, text, null);
         List<Promotion> activePromos = conversationService.activePromotions(tenant);
@@ -126,7 +144,7 @@ public class WhatsAppInboundService {
 
         // Exact promo check line when customer asks and nothing is verified.
         if (asksPromo && activePromos.isEmpty()) {
-            String line = conversationService.promoCheckLine(tenant);
+            String line = conversationService.promoCheckLine(tenant, replyLocale);
             ragService.logOnly(tenant, fromWaUser, text, line, emotion);
             metaWhatsAppService.sendText(phoneNumberId, fromWaUser, line);
             return AskResult.fromLead(line, emotion, false, 0, false, lead);
@@ -137,7 +155,7 @@ public class WhatsAppInboundService {
                 || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus()));
         boolean allowCache = !conversationService.skipCache(asksPromo, bookingInPlay, lead);
         String extra = conversationService.buildExtraInstructions(
-                tenant, lead, booking, activePromos, asksPromo);
+                tenant, lead, booking, activePromos, asksPromo, replyLocale);
 
         AskResult result = ragService.ask(tenant, fromWaUser, text, extra, allowCache);
         String answer = result.getAnswer();
@@ -146,11 +164,29 @@ public class WhatsAppInboundService {
             // Reinforce non-confirmation if model drifted; still prefer model answer.
         }
         if (result.isLowConfidence()) {
-            answer = answer + "\n\n" + localeService.msg("bot.fallback", tenant.getLocale());
+            answer = answer + "\n\n" + localeService.msg("bot.fallback", replyLocale);
         }
         metaWhatsAppService.sendText(phoneNumberId, fromWaUser, answer);
         return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),
                 result.getTokensUsed(), result.isLowConfidence(), lead);
+    }
+
+    /**
+     * Default intake questions have translations. A label saved by the clinic is sent as written.
+     */
+    private String intakeLine(Tenant tenant, IntakeSettingsService.Question question, String replyLocale) {
+        if (question == null || question.label == null) {
+            return "";
+        }
+        if (tenant.getIntakeQuestions() != null && !tenant.getIntakeQuestions().trim().isEmpty()) {
+            return question.label;
+        }
+        String key = "intake." + question.field;
+        String translated = localeService.msg(key, replyLocale);
+        if (translated == null || translated.equals(key)) {
+            return question.label;
+        }
+        return translated;
     }
 
     private String resolvePhoneNumberId(Tenant tenant, String inboundId) {

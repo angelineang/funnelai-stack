@@ -16,7 +16,7 @@ import java.util.Map;
 public class VideoJobService {
 
     static final String NOT_CONNECTED_NOTE =
-            "No video provider key is stored. Google Veo, Runway, Kling, and Sora are not connected. No video file was created.";
+            "No video provider key is stored. Gemini Omni 1.2 Flash, Runway, Kling, and Sora are not connected. No video file was created.";
 
     private final VideoJobRepository videoJobRepository;
 

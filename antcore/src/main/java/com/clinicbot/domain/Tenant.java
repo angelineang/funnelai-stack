@@ -112,15 +112,48 @@ public class Tenant {
     @Column(name = "voice_win_back")
     private Boolean voiceWinBack = Boolean.FALSE;
 
+    /**
+     * Brand-voice chip: en, ms, zh, manglish, or yue.
+     * Null means the chip follows {@link #locale}. Optional so existing rows still start.
+     */
+    @Column(name = "brand_voice", length = 32)
+    private String brandVoice;
+
+    /** Product and service answers. Null on older rows means on. */
+    @Column(name = "skill_faq")
+    private Boolean skillFaq = Boolean.TRUE;
+
+    /** Preference only. Null on older rows means on. This flag does not charge a card. */
+    @Column(name = "skill_payment")
+    private Boolean skillPayment = Boolean.TRUE;
+
     /** WhatsApp number that receives booking requests and handover alerts. Empty means dashboard only. */
     @Column(name = "receptionist_whatsapp", length = 32)
     private String receptionistWhatsapp;
+
+    /** JSON list of intake questions. Null means the Nuvo default list. */
+    @Column(name = "intake_questions", columnDefinition = "text")
+    private String intakeQuestions;
+
+    /** JSON list of handover rules. Null means the built-in rules. */
+    @Column(name = "handover_rules", columnDefinition = "text")
+    private String handoverRules;
+
+    /** JSON list of CRM tags. Null means the default list. "[]" means every tag was deleted. */
+    @Column(name = "crm_tag_list", columnDefinition = "text")
+    private String crmTagList;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
     public String getReceptionistWhatsapp() { return receptionistWhatsapp; }
     public void setReceptionistWhatsapp(String receptionistWhatsapp) { this.receptionistWhatsapp = receptionistWhatsapp; }
+    public String getIntakeQuestions() { return intakeQuestions; }
+    public void setIntakeQuestions(String intakeQuestions) { this.intakeQuestions = intakeQuestions; }
+    public String getHandoverRules() { return handoverRules; }
+    public void setHandoverRules(String handoverRules) { this.handoverRules = handoverRules; }
+    public String getCrmTagList() { return crmTagList; }
+    public void setCrmTagList(String crmTagList) { this.crmTagList = crmTagList; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getCode() { return code; }
@@ -183,6 +216,12 @@ public class Tenant {
     public void setVoicePostTreatment(boolean voicePostTreatment) { this.voicePostTreatment = Boolean.valueOf(voicePostTreatment); }
     public boolean isVoiceWinBack() { return voiceWinBack != null && voiceWinBack.booleanValue(); }
     public void setVoiceWinBack(boolean voiceWinBack) { this.voiceWinBack = Boolean.valueOf(voiceWinBack); }
+    public String getBrandVoice() { return brandVoice; }
+    public void setBrandVoice(String brandVoice) { this.brandVoice = brandVoice; }
+    public boolean isSkillFaq() { return skillFaq == null || skillFaq.booleanValue(); }
+    public void setSkillFaq(boolean skillFaq) { this.skillFaq = Boolean.valueOf(skillFaq); }
+    public boolean isSkillPayment() { return skillPayment == null || skillPayment.booleanValue(); }
+    public void setSkillPayment(boolean skillPayment) { this.skillPayment = Boolean.valueOf(skillPayment); }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
