@@ -9,6 +9,7 @@ import java.util.Optional;
 
 public interface LeadRepository extends JpaRepository<Lead, Long> {
     Optional<Lead> findByTenantIdAndWaUser(Long tenantId, String waUser);
+    List<Lead> findByWaUser(String waUser);
     List<Lead> findByTenantIdAndStatus(Long tenantId, LeadStatus status);
     List<Lead> findByTenantIdOrderByLastMessageAtDesc(Long tenantId);
 }

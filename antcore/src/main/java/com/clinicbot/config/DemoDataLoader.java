@@ -1,6 +1,11 @@
 package com.clinicbot.config;
 
+import com.clinicbot.domain.FunnelEvent;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.FunnelEventRepository;
+import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.MarketplaceService;
 import com.clinicbot.service.PortalAuthService;
@@ -10,6 +15,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
+
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Component
 public class DemoDataLoader implements CommandLineRunner {
@@ -34,22 +42,30 @@ public class DemoDataLoader implements CommandLineRunner {
                     + "and ask one booking question. Never invent a price, discount, or scarcity. "
                     + "If no verified promotion is listed, do not invent one. Do not pile on several treatments. No pressure.";
 
+    private static final String SAMPLE_WA = "60110001111";
+
     private final TenantRepository tenantRepository;
     private final TenantService tenantService;
     private final RagService ragService;
     private final PortalAuthService portalAuthService;
     private final MarketplaceService marketplaceService;
+    private final LeadRepository leadRepository;
+    private final FunnelEventRepository funnelEventRepository;
 
     public DemoDataLoader(TenantRepository tenantRepository,
                           TenantService tenantService,
                           RagService ragService,
                           PortalAuthService portalAuthService,
-                          MarketplaceService marketplaceService) {
+                          MarketplaceService marketplaceService,
+                          LeadRepository leadRepository,
+                          FunnelEventRepository funnelEventRepository) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.ragService = ragService;
         this.portalAuthService = portalAuthService;
         this.marketplaceService = marketplaceService;
+        this.leadRepository = leadRepository;
+        this.funnelEventRepository = funnelEventRepository;
     }
 
     @Override
@@ -63,6 +79,7 @@ public class DemoDataLoader implements CommandLineRunner {
             portalAuthService.ensureSampleOwner(existing);
             portalAuthService.ensureNuvoLogo(existing);
             marketplaceService.ensureSample(existing);
+            fillSampleLead();
             return;
         }
         Tenant t = tenantService.createClinic(
@@ -88,6 +105,50 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.ensureNuvoLogo(t);
         marketplaceService.ensureSample(t);
         log.info("Seeded demo-clinic tenant id={}", t.getId());
+        fillSampleLead();
+    }
+
+    /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */
+    private void fillSampleLead() {
+        Set<Long> tenantIds = new LinkedHashSet<Long>();
+        for (Lead lead : leadRepository.findByWaUser(SAMPLE_WA)) {
+            tenantIds.add(lead.getTenantId());
+        }
+        for (FunnelEvent event : funnelEventRepository.findByWaUser(SAMPLE_WA)) {
+            if (event.getTenantId() != null) {
+                tenantIds.add(event.getTenantId());
+            }
+        }
+        if (tenantIds.isEmpty()) {
+            Tenant demo = tenantRepository.findByCode("demo-clinic").orElse(null);
+            if (demo != null) {
+                tenantIds.add(demo.getId());
+            }
+        }
+        for (Long tenantId : tenantIds) {
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenantId, SAMPLE_WA).orElse(null);
+            if (lead == null) {
+                lead = new Lead();
+                lead.setTenantId(tenantId);
+                lead.setWaUser(SAMPLE_WA);
+                lead.setStatus(LeadStatus.NEW);
+            }
+            if (blank(lead.getName())) lead.setName("Aina Rahman");
+            if (blank(lead.getPhone())) lead.setPhone(SAMPLE_WA);
+            if (blank(lead.getIc())) lead.setIc("901215-14-5528");
+            if (blank(lead.getPreferredDay())) lead.setPreferredDay("2026-12-06 14:30");
+            if (blank(lead.getMainConcern())) lead.setMainConcern("Dull skin and clogged pores");
+            if (blank(lead.getOccupation())) lead.setOccupation("Marketing executive");
+            if (blank(lead.getBudget())) lead.setBudget("RM 300-500");
+            if (blank(lead.getReferralSource())) lead.setReferralSource("Instagram");
+            if (blank(lead.getVisitType())) lead.setVisitType("First visit");
+            if (blank(lead.getPreviousTreatments())) lead.setPreviousTreatments("Basic facial only. No laser.");
+            leadRepository.save(lead);
+        }
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     /** Sets the receptionist persona on demo-clinic and saves that row only. */
