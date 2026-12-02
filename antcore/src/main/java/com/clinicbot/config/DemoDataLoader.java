@@ -119,7 +119,8 @@ public class DemoDataLoader implements CommandLineRunner {
                 tenantRepository.save(nuvo);
             }
             portalAuthService.ensureNuvoLogo(nuvo);
-            portalAuthService.ensureAccount(nuvo, "rannielim", "Rannie Lim", "password@123");
+            portalAuthService.renameLogin("rannielim", "rainelim");
+            portalAuthService.ensureAccount(nuvo, "rainelim", "Raine Lim", "password@123");
         }
         Tenant antcore = tenantRepository.findByCode("antcore").orElse(null);
         if (antcore == null) {

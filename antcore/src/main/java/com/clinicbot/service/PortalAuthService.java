@@ -61,6 +61,23 @@ public class PortalAuthService {
         portalAccessService.ensure(tenant);
     }
 
+    /** Moves an existing sign-in to a new login. Does nothing when the new login is already taken. */
+    @Transactional
+    public void renameLogin(String from, String to) {
+        if (from == null || to == null || to.trim().isEmpty()) {
+            return;
+        }
+        if (portalUserRepository.findByEmailIgnoreCase(to.trim()).isPresent()) {
+            return;
+        }
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(from.trim()).orElse(null);
+        if (user == null) {
+            return;
+        }
+        user.setEmail(to.trim());
+        portalUserRepository.save(user);
+    }
+
     @Transactional
     public void ensureAdmin(String login) {
         if (login == null) {
