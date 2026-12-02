@@ -28,6 +28,10 @@ public class PortalUser {
     @Column(name = "session_token", unique = true, length = 64)
     private String sessionToken;
 
+    /** Last portal use. An idle sign-in is cleared when this is older than the configured limit. */
+    @Column(name = "session_seen_at")
+    private Instant sessionSeenAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -43,6 +47,8 @@ public class PortalUser {
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getSessionToken() { return sessionToken; }
     public void setSessionToken(String sessionToken) { this.sessionToken = sessionToken; }
+    public Instant getSessionSeenAt() { return sessionSeenAt; }
+    public void setSessionSeenAt(Instant sessionSeenAt) { this.sessionSeenAt = sessionSeenAt; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

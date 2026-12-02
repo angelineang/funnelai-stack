@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.PortalUser;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.PortalUserRepository;
@@ -11,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -27,14 +30,17 @@ public class PortalAuthService {
     private final PortalUserRepository portalUserRepository;
     private final TenantRepository tenantRepository;
     private final PortalAccessService portalAccessService;
+    private final AppProperties appProperties;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public PortalAuthService(PortalUserRepository portalUserRepository,
                              TenantRepository tenantRepository,
-                             PortalAccessService portalAccessService) {
+                             PortalAccessService portalAccessService,
+                             AppProperties appProperties) {
         this.portalUserRepository = portalUserRepository;
         this.tenantRepository = tenantRepository;
         this.portalAccessService = portalAccessService;
+        this.appProperties = appProperties;
     }
 
     @Transactional
@@ -61,6 +67,7 @@ public class PortalAuthService {
             return null;
         }
         user.setSessionToken(UUID.randomUUID().toString());
+        user.setSessionSeenAt(Instant.now());
         portalUserRepository.save(user);
         portalAccessService.ensure(tenant);
         Map<String, Object> out = new HashMap<String, Object>();
@@ -71,7 +78,61 @@ public class PortalAuthService {
         out.put("logo", logoDataUrl(tenant));
         out.put("roles", portalAccessService.roleCodes(user));
         out.put("pages", portalAccessService.pagesFor(user));
+        out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         return out;
+    }
+
+    /** Minutes with no portal use before the sign-in is cleared. 0 means the limit is off. */
+    public int idleMinutes() {
+        int minutes = appProperties.getSession().getIdleMinutes();
+        return minutes < 0 ? 0 : minutes;
+    }
+
+    /** Clears the sign-in. A missing token is already signed out. */
+    @Transactional
+    public void logout(String authorization) {
+        String token = bearerToken(authorization);
+        if (token.isEmpty()) {
+            return;
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(token).orElse(null);
+        if (user == null) {
+            return;
+        }
+        user.setSessionToken(null);
+        user.setSessionSeenAt(null);
+        portalUserRepository.save(user);
+    }
+
+    /**
+     * Accepts a live sign-in and records this use.
+     * An idle sign-in is cleared and rejected.
+     */
+    @Transactional
+    public boolean keepAlive(String authorization) {
+        String token = bearerToken(authorization);
+        if (token.isEmpty()) {
+            return false;
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(token).orElse(null);
+        Tenant tenant = user == null ? null : user.getTenant();
+        if (user == null || tenant == null || !tenant.isActive()) {
+            return false;
+        }
+        int limit = idleMinutes();
+        Instant seen = user.getSessionSeenAt();
+        Instant now = Instant.now();
+        if (limit > 0 && seen != null && now.isAfter(seen.plus(limit, ChronoUnit.MINUTES))) {
+            user.setSessionToken(null);
+            user.setSessionSeenAt(null);
+            portalUserRepository.save(user);
+            return false;
+        }
+        if (limit > 0) {
+            user.setSessionSeenAt(now);
+            portalUserRepository.save(user);
+        }
+        return true;
     }
 
     /** Puts the Nuvo mark on demo-clinic once. A logo the company uploaded is left as it is. */
@@ -123,13 +184,12 @@ public class PortalAuthService {
     }
 
     /** The company attached to this sign-in. */
-    @Transactional(readOnly = true)
+    @Transactional
     public Tenant requireSession(String authorization) {
-        String token = bearerToken(authorization);
-        if (token.isEmpty()) {
+        if (!keepAlive(authorization)) {
             throw new PortalForbiddenException("Sign in again to open this company's knowledge.");
         }
-        PortalUser user = portalUserRepository.findBySessionToken(token).orElse(null);
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
         Tenant tenant = user == null ? null : user.getTenant();
         if (tenant == null || !tenant.isActive()) {
             throw new PortalForbiddenException("Sign in again to open this company's knowledge.");
@@ -141,7 +201,7 @@ public class PortalAuthService {
      * Knowledge reads and writes must belong to the company that signed in.
      * A different company code in the request is rejected.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public Tenant requireTenant(String authorization, String tenantCode) {
         Tenant tenant = requireSession(authorization);
         if (tenantCode == null || !tenant.getCode().equals(tenantCode.trim())) {

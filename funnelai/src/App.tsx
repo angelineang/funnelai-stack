@@ -23,6 +23,7 @@ const copy: Record<Lang, Record<string, string>> = {
     password: "Password",
     enter: "Sign in",
     hint: "Use the email and password stored for your company. Alibaba Cloud hosts the server. Google sign-in is not used.",
+    idleSignedOut: "You were signed out after a period of no use.",
     sample: "Sample: billing@demo-clinic.local / demo-clinic",
     dashboard: "Dashboard",
     engine: "AI Engine Hub",
@@ -259,6 +260,7 @@ const copy: Record<Lang, Record<string, string>> = {
     password: "Kata laluan",
     enter: "Log masuk",
     hint: "Guna e-mel dan kata laluan syarikat anda. Alibaba Cloud hanya hos pelayan. Log masuk Google tidak digunakan.",
+    idleSignedOut: "Anda telah log keluar kerana tiada aktiviti.",
     sample: "Contoh: billing@demo-clinic.local / demo-clinic",
     dashboard: "Papan pemuka",
     engine: "Enjin AI",
@@ -482,6 +484,7 @@ const copy: Record<Lang, Record<string, string>> = {
     password: "密码",
     enter: "登录",
     hint: "请使用为贵公司保存的邮箱和密码。服务器由阿里云托管。不使用 Google 登录。",
+    idleSignedOut: "由于一段时间未使用，您已退出登录。",
     sample: "示例：billing@demo-clinic.local / demo-clinic",
     dashboard: "仪表板",
     engine: "AI 引擎中心",
@@ -861,6 +864,9 @@ async function api(path: string, options?: RequestInit) {
     }
   }
   if (!response.ok) {
+    if (response.status === 401 && path.indexOf("/api/auth/login") !== 0) {
+      window.dispatchEvent(new Event("funnelai-session-end"));
+    }
     throw new Error(body.message || body.error || response.statusText || "Request failed");
   }
   return body;
@@ -949,6 +955,92 @@ export default function App() {
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
   }, [company, companyName, mark]);
+
+  useEffect(() => {
+    if (!company) return;
+    let minutes = Number(sessionStorage.getItem("idleMinutes"));
+    if (!Number.isFinite(minutes) || minutes < 0) minutes = 10;
+    let lastTouch = 0;
+    let stopped = false;
+    function mark() {
+      sessionStorage.setItem("lastActivity", String(Date.now()));
+    }
+    async function kick() {
+      if (stopped) return;
+      stopped = true;
+      const token = sessionStorage.getItem("token");
+      sessionStorage.setItem("idleNotice", "1");
+      if (token) {
+        try {
+          await fetch("/api/auth/logout", { method: "POST", headers: { Authorization: "Bearer " + token } });
+        } catch {
+          /* the screen still returns to sign-in */
+        }
+      }
+      leave();
+    }
+    function check() {
+      if (stopped || minutes <= 0) return;
+      const last = Number(sessionStorage.getItem("lastActivity") || Date.now());
+      if (Date.now() - last >= minutes * 60 * 1000) kick();
+    }
+    async function bump() {
+      if (stopped) return;
+      mark();
+      const now = Date.now();
+      if (now - lastTouch < 60000) return;
+      lastTouch = now;
+      const token = sessionStorage.getItem("token");
+      if (!token) return;
+      try {
+        const res = await fetch("/api/auth/touch", { method: "POST", headers: { Authorization: "Bearer " + token } });
+        if (res.status === 401) {
+          kick();
+          return;
+        }
+        if (!res.ok) return;
+        const body = await res.json();
+        const next = Number(body.idleMinutes);
+        if (Number.isFinite(next) && next >= 0) {
+          minutes = next;
+          sessionStorage.setItem("idleMinutes", String(next));
+        }
+      } catch {
+        /* a network miss does not sign the user out */
+      }
+    }
+    mark();
+    const timer = window.setInterval(check, 15000);
+    const events = ["pointerdown", "keydown", "scroll", "touchstart"];
+    events.forEach((name) => window.addEventListener(name, bump));
+    function onEnd() { kick(); }
+    window.addEventListener("funnelai-session-end", onEnd);
+    const token = sessionStorage.getItem("token");
+    if (token) {
+      fetch("/api/auth/session", { headers: { Authorization: "Bearer " + token } })
+        .then(async (res) => {
+          if (stopped) return;
+          if (res.status === 401) {
+            kick();
+            return;
+          }
+          if (!res.ok) return;
+          const body = await res.json();
+          const next = Number(body.idleMinutes);
+          if (Number.isFinite(next) && next >= 0) {
+            minutes = next;
+            sessionStorage.setItem("idleMinutes", String(next));
+          }
+        })
+        .catch(() => { /* keep the stored limit */ });
+    }
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      events.forEach((name) => window.removeEventListener(name, bump));
+      window.removeEventListener("funnelai-session-end", onEnd);
+    };
+  }, [company]);
 
   if (!company) {
     return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name, nextLogo, nextPages) => {
@@ -1089,6 +1181,8 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
   const [email, setEmail] = useState("billing@demo-clinic.local");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [idle] = useState(sessionStorage.getItem("idleNotice") === "1");
+  useEffect(() => { sessionStorage.removeItem("idleNotice"); }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1107,6 +1201,8 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       sessionStorage.setItem("token", session.token || "");
       sessionStorage.setItem("logo", session.logo || "");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
+      sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
+      sessionStorage.removeItem("idleNotice");
       onIn(session.company, session.name || "", session.logo || "", nextPages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot reach antcore");
@@ -1118,6 +1214,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       <div className="text-lg font-semibold text-teal-300">FunnelAI</div>
       <h1 className="mt-4 text-xl font-semibold">{t.login}</h1>
       <p className="mt-2 text-sm text-slate-400">{t.hint}</p>
+      {idle && <p className="mt-2 text-sm text-amber-200">{t.idleSignedOut}</p>}
       <label className="mt-4 block text-sm">{t.email}</label>
       <input className="mt-1 w-full rounded bg-slate-900 p-2" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
       <label className="mt-3 block text-sm">{t.password}</label>
