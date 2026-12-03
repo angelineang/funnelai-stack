@@ -67,6 +67,7 @@ function firstName(displayName: string) {
 
 const labelClass = "text-[11px] font-medium uppercase tracking-wide text-slate-400";
 const fieldClass = "mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1222] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-500";
+const emojiStyle = { fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", emoji, sans-serif' };
 
 function personalityEmoji(id: string) {
   const found = PERSONALITIES.find((item) => item.id === id);
@@ -252,7 +253,7 @@ export function Child({
             const provider = providerCode(String(agent.llmProvider || ""));
             return (
               <article key={agent.id} className="rounded-xl border border-slate-800 bg-[#101624] p-4">
-                <div className="text-2xl" aria-hidden="true">{personalityEmoji(String(agent.personality || ""))}</div>
+                <div className="block text-2xl leading-none" style={emojiStyle} aria-hidden="true">{personalityEmoji(String(agent.personality || ""))}</div>
                 <div className="mt-2 font-medium text-white">{agent.name}</div>
                 <div className="text-xs uppercase tracking-wide text-slate-500">{language}{provider ? " · " + provider : ""}</div>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -357,7 +358,7 @@ export function Child({
                       className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-orange-500 bg-[#0c1222]" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
                       onClick={() => setBotPersonality(item.id)}
                     >
-                      <span className="text-2xl" aria-hidden="true">{item.emoji}</span>
+                      <span className="block text-2xl leading-none" style={emojiStyle} aria-hidden="true">{item.emoji}</span>
                       <span className="mt-2 block text-sm font-medium text-slate-100">{t[key]}</span>
                       <span className="mt-1 block text-xs leading-snug text-slate-400">{t[key + "Detail"]}</span>
                     </button>
