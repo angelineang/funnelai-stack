@@ -1,0 +1,59 @@
+-- One chatbot for Nuvo Clinic (Raine Lim). Safe to run more than once.
+-- Industry code beauty is the existing Beauty & Wellness category.
+-- Personality chatty is the value the create dialog stores for Chatty & Warm.
+-- Provider azure-openai is the server default when the dialog sends none.
+-- Greeting stays blank so the app uses its default greeting.
+-- Picks one tenant: name Nuvo Clinic, else the rainelim login, else slug demo-clinic.
+-- Does not insert when that tenant already has a chatbot.
+-- Does not change any other company.
+
+INSERT INTO chatbot_agent (
+    tenant_id,
+    name,
+    industry,
+    language,
+    llm_provider,
+    greeting,
+    personality,
+    business_context,
+    created_at
+)
+SELECT
+    picked.id,
+    'Nuvo Clinic',
+    'beauty',
+    'en',
+    'azure-openai',
+    '',
+    'chatty',
+    '',
+    NOW()
+FROM (
+    SELECT t.id
+    FROM tenant t
+    WHERE lower(btrim(t.name)) = 'nuvo clinic'
+       OR t.code = 'demo-clinic'
+       OR t.id IN (
+           SELECT u.tenant_id
+           FROM portal_user u
+           WHERE lower(btrim(u.username)) = 'rainelim'
+       )
+    ORDER BY
+        CASE
+            WHEN lower(btrim(t.name)) = 'nuvo clinic' THEN 0
+            WHEN t.id IN (
+                SELECT u.tenant_id
+                FROM portal_user u
+                WHERE lower(btrim(u.username)) = 'rainelim'
+            ) THEN 1
+            WHEN t.code = 'demo-clinic' THEN 2
+            ELSE 3
+        END,
+        t.id
+    LIMIT 1
+) picked
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM chatbot_agent existing
+    WHERE existing.tenant_id = picked.id
+);
