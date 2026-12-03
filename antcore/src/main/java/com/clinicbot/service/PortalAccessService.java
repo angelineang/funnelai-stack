@@ -88,6 +88,10 @@ public class PortalAccessService {
         Set<String> pages = new LinkedHashSet<String>();
         List<PortalUserRole> roles = userRoleRepository.findByUserId(user.getId());
         for (PortalUserRole link : roles) {
+            PortalRole role = roleRepository.findById(link.getRoleId()).orElse(null);
+            if (role == null || !role.isActive() || !role.isPermissionsActive()) {
+                continue;
+            }
             for (PortalRolePermission grant : rolePermissionRepository.findByRoleId(link.getRoleId())) {
                 PortalPermission permission = permissionRepository.findById(grant.getPermissionId()).orElse(null);
                 if (permission != null && PAGES.contains(permission.getCode())) {
@@ -236,6 +240,20 @@ public class PortalAccessService {
             return "staff";
         }
         return codes.get(0);
+    }
+
+    /**
+     * True when this change would leave the company with no owner who can sign in,
+     * or would delete the only owner record.
+     */
+    static boolean blocksOwnerLoss(boolean holdsOwner, boolean userActive, boolean staysOwner, int activeOwners, int totalOwners) {
+        if (!holdsOwner || staysOwner) {
+            return false;
+        }
+        if (!userActive) {
+            return totalOwners <= 1;
+        }
+        return activeOwners <= 1;
     }
 
     /** True when this change would leave the company with no owner. */

@@ -50,6 +50,14 @@ public class AdminController {
         return adminDirectoryService.updateCompany(code, body.get("name"), actor);
     }
 
+    @PutMapping("/companies/{code}/active")
+    public Map<String, Object> setCompanyActive(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @PathVariable String code,
+                                                @RequestBody Map<String, Object> body) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.setCompanyActive(code, flag(body.get("active")), actor);
+    }
+
     @DeleteMapping("/companies/{code}")
     public Map<String, Object> deleteCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @PathVariable String code) {
@@ -70,6 +78,22 @@ public class AdminController {
                                           @RequestBody Map<String, String> body) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.updateRole(roleId, body.get("name"), actor);
+    }
+
+    @PutMapping("/roles/{roleId}/active")
+    public Map<String, Object> setRoleActive(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable Long roleId,
+                                             @RequestBody Map<String, Object> body) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.setRoleActive(roleId, flag(body.get("active")), actor);
+    }
+
+    @PutMapping("/roles/{roleId}/permissions/active")
+    public Map<String, Object> setPermissionsActive(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                    @PathVariable Long roleId,
+                                                    @RequestBody Map<String, Object> body) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.setPermissionsActive(roleId, flag(body.get("active")), actor);
     }
 
     @DeleteMapping("/roles/{roleId}")
@@ -115,11 +139,29 @@ public class AdminController {
         );
     }
 
+    @PutMapping("/users/active")
+    public Map<String, Object> setUserActive(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @RequestBody Map<String, Object> body) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.setUserActive(text(body.get("login")), flag(body.get("active")), actor);
+    }
+
     @DeleteMapping("/users")
     public Map<String, Object> deleteUser(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @RequestParam("login") String login) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.deleteUser(login, actor);
+    }
+
+    private static boolean flag(Object value) {
+        if (value instanceof Boolean) {
+            return ((Boolean) value).booleanValue();
+        }
+        return value != null && "true".equalsIgnoreCase(String.valueOf(value).trim());
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     @SuppressWarnings("unchecked")

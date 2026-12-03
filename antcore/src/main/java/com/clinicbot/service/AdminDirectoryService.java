@@ -63,7 +63,7 @@ public class AdminDirectoryService {
         List<Tenant> visible = new ArrayList<Tenant>();
         List<Map<String, Object>> companies = new ArrayList<Map<String, Object>>();
         for (Tenant tenant : tenantRepository.findAll()) {
-            if (!tenant.isActive()) {
+            if (tenant.isRemoved()) {
                 continue;
             }
             if (!allCompanies && !sameCompany(actor, tenant)) {
@@ -71,16 +71,11 @@ public class AdminDirectoryService {
             }
             portalAccessService.ensure(tenant);
             visible.add(tenant);
-            Map<String, Object> row = new LinkedHashMap<String, Object>();
-            row.put("code", tenant.getCode());
-            row.put("name", tenant.getName());
-            row.put("tier", tenant.getKnowledgePlan());
-            row.put("colony", tenant.getColony());
-            companies.add(row);
+            companies.add(companyRow(tenant));
         }
-        Map<Long, Integer> ownerCounts = new HashMap<Long, Integer>();
+        Map<Long, int[]> ownerTallies = new HashMap<Long, int[]>();
         for (Tenant tenant : visible) {
-            ownerCounts.put(tenant.getId(), Integer.valueOf(ownersOf(tenant)));
+            ownerTallies.put(tenant.getId(), ownerTally(tenant));
         }
         List<Map<String, Object>> permissions = new ArrayList<Map<String, Object>>();
         for (String code : PortalAccessService.PAGES) {
@@ -91,7 +86,7 @@ public class AdminDirectoryService {
         List<Map<String, Object>> roles = new ArrayList<Map<String, Object>>();
         for (PortalRole role : roleRepository.findAll()) {
             Tenant tenant = tenantRepository.findById(role.getTenantId()).orElse(null);
-            if (tenant == null || !tenant.isActive()) {
+            if (tenant == null || tenant.isRemoved()) {
                 continue;
             }
             if (!allCompanies && !sameCompany(actor, tenant)) {
@@ -101,14 +96,21 @@ public class AdminDirectoryService {
         }
         List<Map<String, Object>> users = new ArrayList<Map<String, Object>>();
         for (PortalUser user : portalUserRepository.findAll()) {
+            if (user.getTenant() != null && user.getTenant().isRemoved()) {
+                continue;
+            }
             if (!allCompanies && !sameCompany(actor, user.getTenant())) {
                 continue;
             }
             List<String> codes = portalAccessService.roleCodes(user);
-            int owners = 0;
-            if (user.getTenant() != null && ownerCounts.containsKey(user.getTenant().getId())) {
-                owners = ownerCounts.get(user.getTenant().getId()).intValue();
+            int totalOwners = 0;
+            int activeOwners = 0;
+            if (user.getTenant() != null && ownerTallies.containsKey(user.getTenant().getId())) {
+                int[] tally = ownerTallies.get(user.getTenant().getId());
+                totalOwners = tally[0];
+                activeOwners = tally[1];
             }
+            boolean holdsOwner = codes.contains("owner");
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("login", user.getEmail());
             row.put("name", user.getDisplayName());
@@ -117,7 +119,8 @@ public class AdminDirectoryService {
             row.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
             row.put("roles", codes);
             row.put("role", PortalAccessService.primaryAccountRole(codes));
-            row.put("lastOwner", Boolean.valueOf(codes.contains("owner") && owners <= 1));
+            row.put("active", Boolean.valueOf(user.isActive()));
+            row.put("lastOwner", Boolean.valueOf(holdsOwner && ((user.isActive() && activeOwners <= 1) || totalOwners <= 1)));
             users.add(row);
         }
         out.put("companies", companies);
@@ -136,20 +139,16 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("Company name is required.");
         }
         Tenant existing = tenantRepository.findByCode(slug).orElse(null);
-        if (existing != null && existing.isActive()) {
+        if (existing != null && existing.isActive() && !existing.isRemoved()) {
             throw new IllegalArgumentException("That company already exists.");
         }
         if (existing != null) {
             existing.setActive(true);
+            existing.setRemoved(false);
             existing.setName(title);
             Tenant tenant = tenantService.save(existing);
             portalAccessService.ensure(tenant);
-            Map<String, Object> row = new LinkedHashMap<String, Object>();
-            row.put("code", tenant.getCode());
-            row.put("name", tenant.getName());
-            row.put("tier", tenant.getKnowledgePlan());
-            row.put("colony", tenant.getColony());
-            return row;
+            return companyRow(tenant);
         }
         Tenant tenant = tenantService.createClinic(
                 slug,
@@ -160,17 +159,12 @@ public class AdminDirectoryService {
                 "You are the WhatsApp assistant for " + title + ". Be short and kind."
         );
         portalAccessService.ensure(tenant);
-        Map<String, Object> row = new LinkedHashMap<String, Object>();
-        row.put("code", tenant.getCode());
-        row.put("name", tenant.getName());
-        row.put("tier", tenant.getKnowledgePlan());
-        row.put("colony", tenant.getColony());
-        return row;
+        return companyRow(tenant);
     }
 
     @Transactional
     public Map<String, Object> updateCompany(String code, String name, PortalUser actor) {
-        Tenant tenant = company(code);
+        Tenant tenant = companyAny(code);
         requireCompany(actor, tenant);
         String title = name == null ? "" : name.trim();
         if (title.isEmpty()) {
@@ -178,22 +172,30 @@ public class AdminDirectoryService {
         }
         tenant.setName(title);
         tenant = tenantService.save(tenant);
-        Map<String, Object> row = new LinkedHashMap<String, Object>();
-        row.put("code", tenant.getCode());
-        row.put("name", tenant.getName());
-        row.put("tier", tenant.getKnowledgePlan());
-        row.put("colony", tenant.getColony());
-        return row;
+        return companyRow(tenant);
+    }
+
+    @Transactional
+    public Map<String, Object> setCompanyActive(String code, boolean active, PortalUser actor) {
+        requirePlatform(actor);
+        Tenant tenant = companyAny(code);
+        if (!active && signedInCompany(actor, tenant)) {
+            throw new IllegalArgumentException("You cannot deactivate the company you are signed in to.");
+        }
+        tenant.setActive(active);
+        tenant.setRemoved(false);
+        return companyRow(tenantService.save(tenant));
     }
 
     @Transactional
     public Map<String, Object> deleteCompany(String code, PortalUser actor) {
         requirePlatform(actor);
-        Tenant tenant = company(code);
-        if (actor != null && actor.getTenant() != null && tenant.getCode().equals(actor.getTenant().getCode())) {
+        Tenant tenant = companyAny(code);
+        if (signedInCompany(actor, tenant)) {
             throw new IllegalArgumentException("You cannot delete the company you are signed in to.");
         }
         tenant.setActive(false);
+        tenant.setRemoved(true);
         tenantService.save(tenant);
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("code", tenant.getCode());
@@ -234,6 +236,24 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("Role name is required.");
         }
         role.setName(title);
+        return roleRow(roleRepository.save(role));
+    }
+
+    @Transactional
+    public Map<String, Object> setRoleActive(Long roleId, boolean active, PortalUser actor) {
+        PortalRole role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        requireCompany(actor, tenantOf(role));
+        role.setActive(active);
+        return roleRow(roleRepository.save(role));
+    }
+
+    @Transactional
+    public Map<String, Object> setPermissionsActive(Long roleId, boolean active, PortalUser actor) {
+        PortalRole role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        requireCompany(actor, tenantOf(role));
+        role.setPermissionsActive(active);
         return roleRow(roleRepository.save(role));
     }
 
@@ -342,6 +362,27 @@ public class AdminDirectoryService {
     }
 
     @Transactional
+    public Map<String, Object> setUserActive(String login, boolean active, PortalUser actor) {
+        String userLogin = login == null ? "" : login.trim();
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(userLogin).orElse(null);
+        if (user == null) {
+            throw new IllegalArgumentException("User not found.");
+        }
+        requireCompany(actor, user.getTenant());
+        if (!active && sameLogin(actor, user)) {
+            throw new IllegalArgumentException("You cannot deactivate the signed-in user.");
+        }
+        if (!active) {
+            keepLastOwner(user, null, null);
+            user.setSessionToken(null);
+            user.setSessionSeenAt(null);
+        }
+        user.setActive(active);
+        portalUserRepository.save(user);
+        return userRow(user, user.getTenant());
+    }
+
+    @Transactional
     public Map<String, Object> deleteUser(String login, PortalUser actor) {
         String userLogin = login == null ? "" : login.trim();
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(userLogin).orElse(null);
@@ -349,7 +390,7 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("User not found.");
         }
         requireCompany(actor, user.getTenant());
-        if (actor != null && actor.getEmail() != null && actor.getEmail().equalsIgnoreCase(user.getEmail())) {
+        if (sameLogin(actor, user)) {
             throw new IllegalArgumentException("You cannot delete the signed-in user.");
         }
         keepLastOwner(user, null, null);
@@ -383,7 +424,19 @@ public class AdminDirectoryService {
         boolean staff = "staff".equals(role.getCode());
         row.put("locked", Boolean.valueOf(owner || admin));
         row.put("builtin", Boolean.valueOf(owner || admin || staff));
+        row.put("active", Boolean.valueOf(role.isActive()));
+        row.put("permissionsActive", Boolean.valueOf(role.isPermissionsActive()));
         row.put("permissions", pages);
+        return row;
+    }
+
+    private Map<String, Object> companyRow(Tenant tenant) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("code", tenant.getCode());
+        row.put("name", tenant.getName());
+        row.put("tier", tenant.getKnowledgePlan());
+        row.put("colony", tenant.getColony());
+        row.put("active", Boolean.valueOf(tenant.isActive()));
         return row;
     }
 
@@ -395,6 +448,7 @@ public class AdminDirectoryService {
         row.put("company", tenant == null ? "" : tenant.getCode());
         row.put("roles", codes);
         row.put("role", PortalAccessService.primaryAccountRole(codes));
+        row.put("active", Boolean.valueOf(user.isActive()));
         return row;
     }
 
@@ -412,28 +466,35 @@ public class AdminDirectoryService {
             return;
         }
         boolean holdsOwner = portalAccessService.roleCodes(user).contains("owner");
-        boolean sameCompany = nextTenant != null && user.getTenant().getId().equals(nextTenant.getId());
-        if (PortalAccessService.dropsLastOwner(holdsOwner, nextRole, sameCompany, ownersOf(user.getTenant()))) {
+        boolean stays = nextTenant != null
+                && user.getTenant().getId().equals(nextTenant.getId())
+                && "owner".equals(nextRole);
+        int[] tally = ownerTally(user.getTenant());
+        if (PortalAccessService.blocksOwnerLoss(holdsOwner, user.isActive(), stays, tally[1], tally[0])) {
             throw new IllegalArgumentException("A company must keep at least one owner.");
         }
     }
 
-    private int ownersOf(Tenant tenant) {
+    /** [0] is every owner record, [1] is owners who can still sign in. */
+    private int[] ownerTally(Tenant tenant) {
+        int[] tally = new int[] {0, 0};
         if (tenant == null) {
-            return 0;
+            return tally;
         }
         PortalRole owner = roleRepository.findByTenantIdAndCode(tenant.getId(), "owner").orElse(null);
         if (owner == null) {
-            return 0;
+            return tally;
         }
-        int count = 0;
         for (PortalUserRole link : userRoleRepository.findByRoleId(owner.getId())) {
             PortalUser member = portalUserRepository.findById(link.getUserId()).orElse(null);
             if (member != null && member.getTenant() != null && tenant.getId().equals(member.getTenant().getId())) {
-                count++;
+                tally[0]++;
+                if (member.isActive()) {
+                    tally[1]++;
+                }
             }
         }
-        return count;
+        return tally;
     }
 
     private Tenant tenantOf(PortalRole role) {
@@ -441,10 +502,20 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("Role not found.");
         }
         Tenant tenant = tenantRepository.findById(role.getTenantId()).orElse(null);
-        if (tenant == null || !tenant.isActive()) {
+        if (tenant == null || tenant.isRemoved()) {
             throw new IllegalArgumentException("Choose a company.");
         }
         return tenant;
+    }
+
+    private static boolean signedInCompany(PortalUser actor, Tenant tenant) {
+        return actor != null && actor.getTenant() != null && tenant != null
+                && tenant.getCode().equals(actor.getTenant().getCode());
+    }
+
+    private static boolean sameLogin(PortalUser actor, PortalUser user) {
+        return actor != null && user != null && actor.getEmail() != null
+                && actor.getEmail().equalsIgnoreCase(user.getEmail());
     }
 
     private void requireManager(PortalUser actor) {
@@ -488,9 +559,17 @@ public class AdminDirectoryService {
     }
 
     private Tenant company(String code) {
+        Tenant tenant = companyAny(code);
+        if (!tenant.isActive()) {
+            throw new IllegalArgumentException("Choose a company.");
+        }
+        return tenant;
+    }
+
+    private Tenant companyAny(String code) {
         String slug = code == null ? "" : code.trim();
         Tenant tenant = tenantRepository.findByCode(slug).orElse(null);
-        if (tenant == null || !tenant.isActive()) {
+        if (tenant == null || tenant.isRemoved()) {
             throw new IllegalArgumentException("Choose a company.");
         }
         return tenant;

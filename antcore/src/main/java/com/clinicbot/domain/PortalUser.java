@@ -24,6 +24,10 @@ public class PortalUser {
     @Column(name = "display_name", nullable = false, length = 128)
     private String displayName;
 
+    /** Null on rows created before this column means the user can sign in. */
+    @Column(name = "active")
+    private Boolean active;
+
     /** Present only while this user is signed in. Knowledge calls must send it. */
     @Column(name = "session_token", unique = true, length = 64)
     private String sessionToken;
@@ -45,6 +49,8 @@ public class PortalUser {
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
+    public boolean isActive() { return active == null || active.booleanValue(); }
+    public void setActive(boolean active) { this.active = Boolean.valueOf(active); }
     public String getSessionToken() { return sessionToken; }
     public void setSessionToken(String sessionToken) { this.sessionToken = sessionToken; }
     public Instant getSessionSeenAt() { return sessionSeenAt; }

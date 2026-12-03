@@ -22,6 +22,10 @@ public class Tenant {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Hidden from user config after delete. Null means the company is still listed. */
+    @Column(name = "removed")
+    private Boolean removed;
+
     /** Clinic WhatsApp business number / Meta phone number id mapping key */
     @Column(name = "whatsapp_from", nullable = false, unique = true, length = 64)
     private String whatsappFrom;
@@ -182,6 +186,14 @@ public class Tenant {
     public void setName(String name) { this.name = name; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    /** A null flag on an inactive row is the older soft delete, so that company stays off the list. */
+    public boolean isRemoved() {
+        if (removed != null) {
+            return removed.booleanValue();
+        }
+        return !active;
+    }
+    public void setRemoved(boolean removed) { this.removed = Boolean.valueOf(removed); }
     public String getWhatsappFrom() { return whatsappFrom; }
     public void setWhatsappFrom(String whatsappFrom) { this.whatsappFrom = whatsappFrom; }
     public String getMetaPhoneNumberId() { return metaPhoneNumberId; }

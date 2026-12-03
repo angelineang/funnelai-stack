@@ -9,8 +9,16 @@ function permKey(codes: string[]) {
   return codes.map((code) => String(code)).sort().join("\n");
 }
 
-function useDirectoryTable() {
-  const [filter, setFilter] = useState("");
+type DirTable = {
+  filters: Record<string, string>;
+  setFilter: (key: string, value: string) => void;
+  sortKey: string;
+  sortDir: "asc" | "desc";
+  toggle: (key: string) => void;
+};
+
+function useDirectoryTable(): DirTable {
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const [sortKey, setSortKey] = useState("");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   function toggle(key: string) {
@@ -23,12 +31,22 @@ function useDirectoryTable() {
       return key;
     });
   }
-  return { filter, setFilter, sortKey, sortDir, toggle };
+  function setFilter(key: string, value: string) {
+    setFilters((current) => ({ ...current, [key]: value }));
+  }
+  return { filters, setFilter, sortKey, sortDir, toggle };
 }
 
-function sortFilter(rows: any[], table: { filter: string; sortKey: string; sortDir: "asc" | "desc" }, textOf: (row: any) => string, valueOf: (row: any, key: string) => string) {
-  const needle = table.filter.trim().toLowerCase();
-  const matched = rows.filter((row) => !needle || textOf(row).toLowerCase().indexOf(needle) >= 0);
+function sortFilter(rows: any[], table: DirTable, valueOf: (row: any, key: string) => string) {
+  const keys = Object.keys(table.filters);
+  const matched = rows.filter((row) => {
+    for (let i = 0; i < keys.length; i++) {
+      const needle = String(table.filters[keys[i]] || "").trim().toLowerCase();
+      if (!needle) continue;
+      if (valueOf(row, keys[i]).toLowerCase().indexOf(needle) < 0) return false;
+    }
+    return true;
+  });
   if (!table.sortKey) return matched;
   const dir = table.sortDir === "asc" ? 1 : -1;
   return matched.slice().sort((a, b) => {
@@ -40,15 +58,31 @@ function sortFilter(rows: any[], table: { filter: string; sortKey: string; sortD
   });
 }
 
-function SortHead({ label, column, table }: { label: string; column: string; table: { sortKey: string; sortDir: "asc" | "desc"; toggle: (key: string) => void } }) {
+function ColumnHead({ label, column, table, placeholder }: { label: string; column: string; table: DirTable; placeholder: string }) {
   const mark = table.sortKey === column ? (table.sortDir === "asc" ? " ↑" : " ↓") : "";
   return (
-    <th className="px-2 py-2 text-left font-medium">
+    <th className="px-2 py-2 text-left align-top font-medium">
       <button type="button" className="text-xs uppercase tracking-wide text-slate-400 transition-colors hover:text-slate-200" onClick={() => table.toggle(column)}>
         {label}{mark}
       </button>
+      <input
+        className="mt-1 w-full min-w-[6rem] rounded bg-slate-900 px-2 py-1 text-xs font-normal normal-case tracking-normal text-slate-200"
+        placeholder={placeholder}
+        autoComplete="off"
+        value={table.filters[column] || ""}
+        onChange={(e) => table.setFilter(column, e.target.value)}
+      />
     </th>
   );
+}
+
+function isOn(row: any, field = "active") {
+  const value = row ? row[field] : undefined;
+  return value !== false && value !== "false";
+}
+
+function statusLabel(row: any, t: Record<string, string>, field = "active") {
+  return isOn(row, field) ? (t.active || "Active") : (t.inactive || "Inactive");
 }
 
 const ACCOUNT_ROLES = ["owner", "staff", "admin"];
@@ -67,7 +101,7 @@ function accountRoleOptionLabel(row: { code: string; name?: string }, t: Record<
 
 function accountRoles(rows: any[], companyCode: string, current?: string) {
   return rows
-    .filter((row) => row.company === companyCode && (ACCOUNT_ROLES.indexOf(row.code) >= 0 || (!!current && row.code === current)))
+    .filter((row) => row.company === companyCode && (isOn(row) || (!!current && row.code === current)) && (ACCOUNT_ROLES.indexOf(row.code) >= 0 || (!!current && row.code === current)))
     .slice()
     .sort((a, b) => {
       const ai = ACCOUNT_ROLES.indexOf(a.code);
@@ -81,11 +115,19 @@ function shownRoles(row: any, t: Record<string, string>) {
   return codes.map((code: string) => accountRoleLabel(code, t)).join(", ");
 }
 
+function lineClass(on: boolean) {
+  return "border-t border-slate-800 cursor-pointer " + (on ? "" : "bg-slate-950/70 text-slate-500");
+}
+
 export function UserConfig({ t, onColony }: { t: Record<string, string>; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [tab, setTab] = useState<"company" | "role" | "permission" | "user">("company");
+  const [companyOpen, setCompanyOpen] = useState(false);
+  const [roleOpen, setRoleOpen] = useState(false);
+  const [userOpen, setUserOpen] = useState(false);
+  const [permMode, setPermMode] = useState<"" | "create" | "edit">("");
   const [companyCode, setCompanyCode] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [roleCompany, setRoleCompany] = useState("");
@@ -99,6 +141,7 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
   const [userCompany, setUserCompany] = useState("");
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
+  const [picked, setPicked] = useState<Record<string, string[]>>({ company: [], role: [], permission: [], user: [] });
   const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string } | null>(null);
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
@@ -122,7 +165,7 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
   useEffect(() => {
-    const list = data?.companies || [];
+    const list = (data?.companies || []).filter((row: any) => isOn(row));
     if (list.length === 1) {
       setUserCompany((current) => current || list[0].code);
     }
@@ -132,10 +175,46 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
   const roles = data?.roles || [];
   const permissions = data?.permissions || [];
   const users = data?.users || [];
+  const liveCompanies = companies.filter((row: any) => isOn(row));
   const role = roles.find((row: any) => row.id === selectedRole);
   const companyRoles = accountRoles(roles, userCompany);
   const editRoles = accountRoles(roles, editUser ? editUser.company : "", editUser ? editUser.role : "")
     .filter((row: any) => !editUser || !editUser.lastOwner || row.code === "owner");
+  const permChoices = roles.filter((row: any) => !row.locked);
+
+  function companyChoices(current: string) {
+    return companies.filter((row: any) => isOn(row) || row.code === current);
+  }
+
+  function pickedIds(name: string) {
+    return picked[name] || [];
+  }
+
+  function setPickedIds(name: string, ids: string[]) {
+    setPicked((current) => ({ ...current, [name]: ids }));
+  }
+
+  function togglePick(name: string, id: string) {
+    const ids = pickedIds(name);
+    setPickedIds(name, ids.indexOf(id) >= 0 ? ids.filter((item) => item !== id) : ids.concat(id));
+  }
+
+  function toggleAll(name: string, ids: string[]) {
+    const current = pickedIds(name);
+    const allOn = ids.length > 0 && ids.every((id) => current.indexOf(id) >= 0);
+    if (allOn) {
+      setPickedIds(name, current.filter((id) => ids.indexOf(id) < 0));
+      return;
+    }
+    const next = current.slice();
+    ids.forEach((id) => { if (next.indexOf(id) < 0) next.push(id); });
+    setPickedIds(name, next);
+  }
+
+  function chosen(name: string, rows: any[], idOf: (row: any) => string) {
+    const ids = pickedIds(name);
+    return rows.filter((row) => ids.indexOf(idOf(row)) >= 0);
+  }
 
   async function save(key: string, path: string, method: string, body: unknown, clear: () => void) {
     if (!action.start(key)) return;
@@ -164,20 +243,131 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
     });
   }
 
-  function openRole(row: any) {
+  async function removeMany(key: string, name: string, jobs: Array<() => Promise<unknown>>) {
+    if (!jobs.length) return;
+    if (!window.confirm(t.usersDeleteSelected + "?")) return;
+    if (!action.start(key)) return;
+    setError("");
+    setNote("");
+    let failed = "";
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        try {
+          await jobs[i]();
+        } catch (err) {
+          failed = err instanceof Error ? err.message : "Save failed";
+        }
+      }
+      setPickedIds(name, []);
+      setEditCompany(null);
+      setEditRole(null);
+      setEditUser(null);
+      if (failed) setError(failed);
+      else setNote(t.usersSaved);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  function flip(key: string, path: string, body: unknown, blocked: boolean) {
+    if (blocked) {
+      setNote("");
+      setError(t.usersKeepOwner);
+      return;
+    }
+    save(key, path, "PUT", body, () => {});
+  }
+
+  function openPerm(row: any, mode: "create" | "edit") {
     const id = Number(row.id);
     const nextChecks = Array.isArray(row.permissions) ? row.permissions.slice() : [];
     setSelectedRole(id);
     setChecks(nextChecks);
     setPermSnap(permKey(nextChecks));
+    setPermMode(mode);
   }
 
-  const companyRows = sortFilter(companies, companyTable, (row) => [row.name, row.code, colonyCode(row.colony, row.code)].join(" "), (row, key) => key === "colony" ? colonyCode(row.colony, row.code) : String(row[key] || ""));
-  const roleRows = sortFilter(roles, roleTable, (row) => [row.companyName, row.name, row.code].join(" "), (row, key) => String(row[key] || ""));
-  const permRows = sortFilter(roles, permTable, (row) => [row.companyName, row.name, (row.permissions || []).join(" ")].join(" "), (row, key) => key === "permissions" ? (row.permissions || []).join(", ") : String(row[key] || ""));
-  const userRows = sortFilter(users, userTable, (row) => [row.name, row.login, row.companyName, shownRoles(row, t)].join(" "), (row, key) => key === "roles" ? shownRoles(row, t) : String(row[key] || ""));
+  function closePerm() {
+    setPermMode("");
+    setSelectedRole("");
+    setChecks([]);
+    setPermSnap("");
+  }
+
+  const companyRows = sortFilter(companies, companyTable, (row, key) => {
+    if (key === "status") return statusLabel(row, t);
+    if (key === "colony") return colonyPlan(t, colonyCode(row.colony, row.code)).title || "";
+    return String(row[key] || "");
+  });
+  const roleRows = sortFilter(roles, roleTable, (row, key) => key === "status" ? statusLabel(row, t) : String(row[key] || ""));
+  const permRows = sortFilter(roles, permTable, (row, key) => {
+    if (key === "status") return statusLabel(row, t, "permissionsActive");
+    if (key === "permissions") return (row.permissions || []).join(", ");
+    return String(row[key] || "");
+  });
+  const userRows = sortFilter(users, userTable, (row, key) => {
+    if (key === "status") return statusLabel(row, t);
+    if (key === "roles") return shownRoles(row, t);
+    return String(row[key] || "");
+  });
+
+  const companyPick = companyRows.map((row: any) => String(row.code));
+  const rolePick = roleRows.filter((row: any) => !row.locked && !row.builtin).map((row: any) => String(row.id));
+  const permPick = permRows.filter((row: any) => !row.locked && (row.permissions || []).length).map((row: any) => String(row.id));
+  const userPick = userRows.filter((row: any) => !row.lastOwner).map((row: any) => String(row.login));
 
   const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+  const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal;
+  const createLabel = t.usersCreateAction || "Create";
+
+  function pickBox(name: string, id: string, disabled: boolean) {
+    return (
+      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+        <input type="checkbox" checked={pickedIds(name).indexOf(id) >= 0} disabled={disabled || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => { if (!disabled) togglePick(name, id); }} />
+      </td>
+    );
+  }
+
+  function pickHead(name: string, ids: string[]) {
+    const checked = ids.length > 0 && ids.every((id) => pickedIds(name).indexOf(id) >= 0);
+    return (
+      <th className="w-8 px-2 py-2 align-top">
+        <input type="checkbox" checked={checked} disabled={!ids.length || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => toggleAll(name, ids)} />
+      </th>
+    );
+  }
+
+  function statusCell(row: any, field = "active") {
+    const on = isOn(row, field);
+    return (
+      <td className="px-2 py-2">
+        <span className={"rounded px-1.5 py-0.5 text-[10px] font-medium " + (on ? "bg-teal-900 text-teal-100" : "bg-slate-800 text-slate-400")}>
+          {statusLabel(row, t, field)}
+        </span>
+      </td>
+    );
+  }
+
+  function activeButton(on: boolean, blocked: boolean, onClick: () => void) {
+    return (
+      <button
+        type="button"
+        className={"mr-2 rounded px-2 py-1 text-xs transition-colors hover:bg-slate-800 disabled:opacity-40 " + (on ? "text-amber-200" : "text-teal-200")}
+        title={blocked ? t.usersKeepOwner : undefined}
+        disabled={blocked || action.busy !== ""}
+        onClick={(event) => { event.stopPropagation(); onClick(); }}
+      >
+        {on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")}
+      </button>
+    );
+  }
+
+  function deleteJobs(rows: any[], pathOf: (row: any) => string) {
+    return rows.map((row) => () => api(pathOf(row), { method: "DELETE" }));
+  }
 
   return (
     <section className="space-y-6">
@@ -193,44 +383,65 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
 
       {tab === "company" && (
         <div>
-          <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
-            <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
-            <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-            <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyDirty || action.busy !== ""}>
-              {action.busy === "company" && <BusySpinner onDark />}
-              {action.busy === "company" ? t.knowledgeSaving : t.usersSave}
-              {action.busy === "company" && <SavingDots />}
-            </button>
-          </form>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {!companyOpen && (
+              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setCompanyOpen(true)}>{t.usersNew || "+ New"}</button>
+            )}
+            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("company").length || action.busy !== ""} onClick={() => {
+              const rows = chosen("company", companies, (row) => String(row.code));
+              removeMany("company-delete", "company", deleteJobs(rows, (row) => "/api/admin/companies/" + encodeURIComponent(row.code)));
+            }}>{t.usersDeleteSelected || "Delete selected"}</button>
+          </div>
+          {companyOpen && (
+            <form className="mb-4 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); setCompanyOpen(false); }); }}>
+              <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
+              <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
+              <div className="flex gap-2">
+                <button className={newClass} type="submit" disabled={!companyDirty || action.busy !== ""}>
+                  {action.busy === "company" && <BusySpinner onDark />}
+                  {action.busy === "company" ? t.knowledgeSaving : createLabel}
+                  {action.busy === "company" && <SavingDots />}
+                </button>
+                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setCompanyOpen(false)}>{t.usersCancel}</button>
+              </div>
+            </form>
+          )}
           {action.busy === "company" && <BusyLine label={t.knowledgeSaving} />}
-          <input className="mt-4 w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={companyTable.filter} onChange={(e) => companyTable.setFilter(e.target.value)} />
-          <div className="mt-2 overflow-x-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <SortHead label={t.usersName} column="name" table={companyTable} />
-                  <SortHead label={t.usersCode} column="code" table={companyTable} />
-                  <SortHead label={t.usersColony} column="colony" table={companyTable} />
-                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  {pickHead("company", companyPick)}
+                  <ColumnHead label={t.usersName} column="name" table={companyTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersCode} column="code" table={companyTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersColony} column="colony" table={companyTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersStatus || "Status"} column="status" table={companyTable} placeholder={t.usersFilter} />
+                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
-                {companyRows.map((row: any) => (
-                  <tr key={row.code} className="border-t border-slate-800">
-                    <td className="px-2 py-2">{row.name}</td>
-                    <td className="px-2 py-2">{row.code}</td>
-                    <td className="px-2 py-2">
-                      <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onColony(colonyCode(row.colony, row.code))}>
-                        {colonyPlan(t, colonyCode(row.colony, row.code)).title}
-                      </button>
-                    </td>
-                    <td className="px-2 py-2">
-                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
-                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
-                    </td>
-                  </tr>
-                ))}
-                {companyRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+                {companyRows.map((row: any) => {
+                  const on = isOn(row);
+                  return (
+                    <tr key={row.code} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: !on }, false)}>
+                      {pickBox("company", String(row.code), false)}
+                      <td className="px-2 py-2">{row.name}</td>
+                      <td className="px-2 py-2">{row.code}</td>
+                      <td className="px-2 py-2">
+                        <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={(event) => { event.stopPropagation(); onColony(colonyCode(row.colony, row.code)); }}>
+                          {colonyPlan(t, colonyCode(row.colony, row.code)).title}
+                        </button>
+                      </td>
+                      {statusCell(row)}
+                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                        {activeButton(on, false, () => flip("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: !on }, false))}
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {companyRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -252,44 +463,66 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
 
       {tab === "role" && (
         <div>
-          <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); }); }}>
-            <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
-              <option value="">{t.usersCompany}</option>
-              {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-            </select>
-            <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
-            <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
-            <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleDirty || action.busy !== ""}>
-              {action.busy === "role" && <BusySpinner onDark />}
-              {action.busy === "role" ? t.knowledgeSaving : t.usersSave}
-              {action.busy === "role" && <SavingDots />}
-            </button>
-          </form>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {!roleOpen && (
+              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setRoleOpen(true)}>{t.usersNew || "+ New"}</button>
+            )}
+            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("role").length || action.busy !== ""} onClick={() => {
+              const rows = chosen("role", roles, (row) => String(row.id)).filter((row) => !row.locked && !row.builtin);
+              removeMany("role-delete", "role", deleteJobs(rows, (row) => "/api/admin/roles/" + row.id));
+            }}>{t.usersDeleteSelected || "Delete selected"}</button>
+          </div>
+          {roleOpen && (
+            <form className="mb-4 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
+              <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
+                <option value="">{t.usersCompany}</option>
+                {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+              </select>
+              <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
+              <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
+              <div className="flex gap-2">
+                <button className={newClass} type="submit" disabled={!roleDirty || action.busy !== ""}>
+                  {action.busy === "role" && <BusySpinner onDark />}
+                  {action.busy === "role" ? t.knowledgeSaving : createLabel}
+                  {action.busy === "role" && <SavingDots />}
+                </button>
+                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setRoleOpen(false)}>{t.usersCancel}</button>
+              </div>
+            </form>
+          )}
           {action.busy === "role" && <BusyLine label={t.knowledgeSaving} />}
-          <input className="mt-4 w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={roleTable.filter} onChange={(e) => roleTable.setFilter(e.target.value)} />
-          <div className="mt-2 overflow-x-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <SortHead label={t.usersCompany} column="companyName" table={roleTable} />
-                  <SortHead label={t.usersName} column="name" table={roleTable} />
-                  <SortHead label={t.usersCode} column="code" table={roleTable} />
-                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  {pickHead("role", rolePick)}
+                  <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersName} column="name" table={roleTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersCode} column="code" table={roleTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersStatus || "Status"} column="status" table={roleTable} placeholder={t.usersFilter} />
+                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
-                {roleRows.map((row: any) => (
-                  <tr key={row.id} className="border-t border-slate-800">
-                    <td className="px-2 py-2">{row.companyName}</td>
-                    <td className="px-2 py-2">{row.name}</td>
-                    <td className="px-2 py-2">{row.code}</td>
-                    <td className="px-2 py-2">
-                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
-                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !!row.builtin || action.busy !== ""} onClick={() => remove("role-delete", "/api/admin/roles/" + row.id)}>{t.usersDelete}</button>
-                    </td>
-                  </tr>
-                ))}
-                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+                {roleRows.map((row: any) => {
+                  const on = isOn(row);
+                  const locked = !!row.locked || !!row.builtin;
+                  return (
+                    <tr key={row.id} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("role-active", "/api/admin/roles/" + row.id + "/active", { active: !on }, false)}>
+                      {pickBox("role", String(row.id), locked)}
+                      <td className="px-2 py-2">{row.companyName}</td>
+                      <td className="px-2 py-2">{row.name}</td>
+                      <td className="px-2 py-2">{row.code}</td>
+                      {statusCell(row)}
+                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                        {activeButton(on, false, () => flip("role-active", "/api/admin/roles/" + row.id + "/active", { active: !on }, false))}
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={locked || action.busy !== ""} onClick={() => { if (locked) return; remove("role-delete", "/api/admin/roles/" + row.id); }}>{t.usersDelete}</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -310,34 +543,91 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
 
       {tab === "permission" && (
         <div>
-          <input className="w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={permTable.filter} onChange={(e) => permTable.setFilter(e.target.value)} />
-          <div className="mt-2 overflow-x-auto">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {permMode !== "create" && (
+              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => { setPermMode("create"); setSelectedRole(""); setChecks([]); setPermSnap(""); }}>{t.usersNew || "+ New"}</button>
+            )}
+            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("permission").length || action.busy !== ""} onClick={() => {
+              const rows = chosen("permission", roles, (row) => String(row.id)).filter((row) => !row.locked && (row.permissions || []).length);
+              removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: [] }) })));
+            }}>{t.usersDeleteSelected || "Delete selected"}</button>
+          </div>
+          {permMode === "create" && (
+            <div className="mb-4 space-y-2">
+              <select className="rounded bg-slate-900 p-2" value={selectedRole === "" ? "" : String(selectedRole)} onChange={(e) => {
+                if (e.target.value === "") {
+                  setSelectedRole("");
+                  setChecks([]);
+                  setPermSnap("");
+                  return;
+                }
+                const next = roles.find((row: any) => String(row.id) === e.target.value);
+                if (next) openPerm(next, "create");
+              }}>
+                <option value="">{t.usersRole}</option>
+                {permChoices.map((row: any) => <option key={row.id} value={row.id}>{row.companyName} — {row.name}</option>)}
+              </select>
+              {role && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {permissions.map((item: any) => (
+                    <label key={item.code} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={checks.indexOf(item.code) >= 0}
+                        onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
+                      />
+                      {t[item.code] || item.code}
+                    </label>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button type="button" className={newClass} disabled={!role || !permDirty || action.busy !== ""} onClick={() => { if (!role || !permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", "PUT", { permissions: checks }, () => closePerm()); }}>
+                  {action.busy === "permissions" && <BusySpinner onDark />}
+                  {action.busy === "permissions" ? t.knowledgeSaving : createLabel}
+                  {action.busy === "permissions" && <SavingDots />}
+                </button>
+                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={closePerm}>{t.usersCancel}</button>
+              </div>
+              {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
+            </div>
+          )}
+          <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <SortHead label={t.usersCompany} column="companyName" table={permTable} />
-                  <SortHead label={t.usersRole} column="name" table={permTable} />
-                  <SortHead label={t.usersPermission} column="permissions" table={permTable} />
-                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  {pickHead("permission", permPick)}
+                  <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersRole} column="name" table={permTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersPermission} column="permissions" table={permTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersStatus || "Status"} column="status" table={permTable} placeholder={t.usersFilter} />
+                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
-                {permRows.map((row: any) => (
-                  <tr key={row.id} className="border-t border-slate-800">
-                    <td className="px-2 py-2">{row.companyName}</td>
-                    <td className="px-2 py-2">{row.name}</td>
-                    <td className="px-2 py-2 text-slate-300">{(row.permissions || []).join(", ") || "—"}</td>
-                    <td className="px-2 py-2">
-                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openRole(row)}>{t.usersEdit}</button>
-                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => { if (row.locked || !window.confirm(t.usersDelete + "?")) return; save("permissions", "/api/admin/roles/" + row.id + "/permissions", "PUT", { permissions: [] }, () => { setChecks([]); setPermSnap(permKey([])); setSelectedRole(""); }); }}>{t.usersDelete}</button>
-                    </td>
-                  </tr>
-                ))}
-                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+                {permRows.map((row: any) => {
+                  const on = isOn(row, "permissionsActive");
+                  const locked = !!row.locked || !(row.permissions || []).length;
+                  return (
+                    <tr key={row.id} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: !on }, false)}>
+                      {pickBox("permission", String(row.id), locked)}
+                      <td className="px-2 py-2">{row.companyName}</td>
+                      <td className="px-2 py-2">{row.name}</td>
+                      <td className="px-2 py-2 text-slate-300">{(row.permissions || []).join(", ") || "—"}</td>
+                      {statusCell(row, "permissionsActive")}
+                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                        {activeButton(on, false, () => flip("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: !on }, false))}
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(row, "edit")}>{t.usersEdit}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => { if (row.locked || !(row.permissions || []).length || !window.confirm(t.usersDelete + "?")) return; save("permissions", "/api/admin/roles/" + row.id + "/permissions", "PUT", { permissions: [] }, () => { setChecks([]); setPermSnap(permKey([])); setSelectedRole(""); setPermMode(""); }); }}>{t.usersDelete}</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
-          {role && (
+          {permMode === "edit" && role && (
             <div className="mt-4 space-y-2">
               {role.locked && <p className="text-sm text-slate-400">{t.usersLocked}</p>}
               <div className="grid gap-2 sm:grid-cols-2">
@@ -370,51 +660,73 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
 
       {tab === "user" && (
         <div>
-          <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); }); }}>
-            <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
-            <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
-            <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
-            <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
-              <option value="">{t.usersCompany}</option>
-              {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-            </select>
-            <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
-              <option value="">{t.usersRole}</option>
-              {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
-            </select>
-            <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userDirty || action.busy !== ""}>
-              {action.busy === "user" && <BusySpinner onDark />}
-              {action.busy === "user" ? t.knowledgeSaving : t.usersSave}
-              {action.busy === "user" && <SavingDots />}
-            </button>
-          </form>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {!userOpen && (
+              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setUserOpen(true)}>{t.usersNew || "+ New"}</button>
+            )}
+            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("user").length || action.busy !== ""} onClick={() => {
+              const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !row.lastOwner).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
+              removeMany("user-delete", "user", deleteJobs(rows, (row) => "/api/admin/users?login=" + encodeURIComponent(row.login)));
+            }}>{t.usersDeleteSelected || "Delete selected"}</button>
+          </div>
+          {userOpen && (
+            <form className="mb-4 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); setUserOpen(false); }); }}>
+              <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
+              <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
+              <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
+                <option value="">{t.usersCompany}</option>
+                {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+              </select>
+              <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
+                <option value="">{t.usersRole}</option>
+                {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
+              </select>
+              <div className="flex gap-2">
+                <button className={newClass} type="submit" disabled={!userDirty || action.busy !== ""}>
+                  {action.busy === "user" && <BusySpinner onDark />}
+                  {action.busy === "user" ? t.knowledgeSaving : createLabel}
+                  {action.busy === "user" && <SavingDots />}
+                </button>
+                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setUserOpen(false)}>{t.usersCancel}</button>
+              </div>
+            </form>
+          )}
           {action.busy === "user" && <BusyLine label={t.knowledgeSaving} />}
-          <input className="mt-4 w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={userTable.filter} onChange={(e) => userTable.setFilter(e.target.value)} />
-          <div className="mt-2 overflow-x-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <SortHead label={t.usersName} column="name" table={userTable} />
-                  <SortHead label={t.usersLogin} column="login" table={userTable} />
-                  <SortHead label={t.usersCompany} column="companyName" table={userTable} />
-                  <SortHead label={t.usersRole} column="roles" table={userTable} />
-                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  {pickHead("user", userPick)}
+                  <ColumnHead label={t.usersName} column="name" table={userTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersRole} column="roles" table={userTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersStatus || "Status"} column="status" table={userTable} placeholder={t.usersFilter} />
+                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
-                {userRows.map((row: any) => (
-                  <tr key={row.login} className="border-t border-slate-800">
-                    <td className="px-2 py-2">{row.name}</td>
-                    <td className="px-2 py-2">{row.login}</td>
-                    <td className="px-2 py-2">{row.companyName}</td>
-                    <td className="px-2 py-2">{shownRoles(row, t)}</td>
-                    <td className="px-2 py-2">
-                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner })}>{t.usersEdit}</button>
-                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={!!row.lastOwner || action.busy !== ""} onClick={() => { if (row.lastOwner) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
-                    </td>
-                  </tr>
-                ))}
-                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={5}>{t.usersEmpty}</td></tr>}
+                {userRows.map((row: any) => {
+                  const on = isOn(row);
+                  const block = !!row.lastOwner && on;
+                  return (
+                    <tr key={row.login} className={lineClass(on)} title={block ? t.usersKeepOwner : (on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate"))} onClick={() => flip("user-active", "/api/admin/users/active", { login: row.login, active: !on }, block)}>
+                      {pickBox("user", String(row.login), !!row.lastOwner)}
+                      <td className="px-2 py-2">{row.name}</td>
+                      <td className="px-2 py-2">{row.login}</td>
+                      <td className="px-2 py-2">{row.companyName}</td>
+                      <td className="px-2 py-2">{shownRoles(row, t)}</td>
+                      {statusCell(row)}
+                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                        {activeButton(on, block, () => flip("user-active", "/api/admin/users/active", { login: row.login, active: !on }, block))}
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner })}>{t.usersEdit}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={!!row.lastOwner || action.busy !== ""} onClick={() => { if (row.lastOwner) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={7}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -425,7 +737,7 @@ export function UserConfig({ t, onColony }: { t: Record<string, string>; onColon
               <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
               <select className="rounded bg-slate-900 p-2 disabled:opacity-70" value={editUser.company} disabled={editUser.lastOwner} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
                 <option value="">{t.usersCompany}</option>
-                {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+                {companyChoices(editUser.company).map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
               </select>
               <select className="rounded bg-slate-900 p-2" value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}>
                 <option value="">{t.usersRole}</option>

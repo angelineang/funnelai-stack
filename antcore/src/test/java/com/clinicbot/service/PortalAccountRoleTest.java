@@ -31,6 +31,17 @@ class PortalAccountRoleTest {
     }
 
     @Test
+    void deactivatingOrDeletingKeepsAnOwnerWhoCanSignIn() {
+        assertTrue(PortalAccessService.blocksOwnerLoss(true, true, false, 1, 1));
+        assertTrue(PortalAccessService.blocksOwnerLoss(true, true, false, 1, 2));
+        assertTrue(PortalAccessService.blocksOwnerLoss(true, false, false, 0, 1));
+        assertFalse(PortalAccessService.blocksOwnerLoss(true, true, true, 1, 1));
+        assertFalse(PortalAccessService.blocksOwnerLoss(true, true, false, 2, 2));
+        assertFalse(PortalAccessService.blocksOwnerLoss(true, false, false, 1, 2));
+        assertFalse(PortalAccessService.blocksOwnerLoss(false, true, false, 1, 1));
+    }
+
+    @Test
     void lastOwnerCannotBeRemoved() {
         assertTrue(PortalAccessService.dropsLastOwner(true, "staff", true, 1));
         assertTrue(PortalAccessService.dropsLastOwner(true, "admin", true, 1));

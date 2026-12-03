@@ -122,7 +122,7 @@ public class PortalAuthService {
             return null;
         }
         Tenant tenant = user.getTenant();
-        if (tenant == null || !tenant.isActive()) {
+        if (tenant == null || !tenant.isActive() || !user.isActive()) {
             return null;
         }
         user.setSessionToken(UUID.randomUUID().toString());
@@ -234,6 +234,12 @@ public class PortalAuthService {
         }
         PortalUser user = portalUserRepository.findBySessionToken(token).orElse(null);
         Tenant tenant = user == null ? null : user.getTenant();
+        if (user != null && !user.isActive()) {
+            user.setSessionToken(null);
+            user.setSessionSeenAt(null);
+            portalUserRepository.save(user);
+            return false;
+        }
         if (user == null || tenant == null || !tenant.isActive()) {
             return false;
         }
