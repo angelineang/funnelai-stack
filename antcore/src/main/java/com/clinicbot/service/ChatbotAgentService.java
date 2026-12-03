@@ -23,13 +23,13 @@ public class ChatbotAgentService {
     private static final Map<String, String> LANGUAGES = new LinkedHashMap<String, String>();
 
     static {
-        PERSONALITIES.put("gentle", "Gentle & Empathetic (warm, patient, soft-spoken; healthcare, wellness, counseling)");
-        PERSONALITIES.put("professional", "Professional & Direct (clear, concise; B2B, legal, finance, consulting)");
-        PERSONALITIES.put("playful", "Playful & Friendly (chatty, fun, emojis; F&B, lifestyle, fashion, youth)");
-        PERSONALITIES.put("confident", "Confident & Cocky (bold, assertive; luxury, performance, lifestyle premium)");
-        PERSONALITIES.put("calm", "Calm & Trustworthy (measured, reassuring; insurance, medical, financial)");
-        PERSONALITIES.put("chatty", "Chatty & Warm (hospitality-first; hotels, restaurants, aesthetics)");
-        PERSONALITIES.put("expert", "Expert & Technical (deep product knowledge, precise; engineering, automotive, specialty equipment)");
+        PERSONALITIES.put("gentle", "Gentle & Empathetic. Warm, patient, soft-spoken. Best for healthcare, wellness, counseling.");
+        PERSONALITIES.put("professional", "Professional & Direct. Clear, concise, business-like. Best for B2B, legal, finance, consulting.");
+        PERSONALITIES.put("playful", "Playful & Friendly. Chatty, fun, uses emojis. Best for F&B, lifestyle, fashion, youth brands.");
+        PERSONALITIES.put("confident", "Confident & Cocky. Bold, assertive, with swagger. Best for luxury, performance, lifestyle premium brands.");
+        PERSONALITIES.put("calm", "Calm & Trustworthy. Measured, reassuring, patient. Best for insurance, medical, financial services.");
+        PERSONALITIES.put("chatty", "Chatty & Warm. Hospitality-first, remembers the customer. Best for hotels, restaurants, aesthetics.");
+        PERSONALITIES.put("expert", "Expert & Technical. Deep product knowledge, precise, no fluff. Best for engineering, automotive, specialty equipment.");
         LANGUAGES.put("en", "English");
         LANGUAGES.put("ms", "Bahasa Malaysia");
         LANGUAGES.put("zh", "Mandarin");
@@ -80,9 +80,9 @@ public class ChatbotAgentService {
         String industry = clip(text(body, "industry"), 128);
         String provider = clip(text(body, "llmProvider"), 64);
         if (provider.isEmpty()) {
-            provider = "azure-openai";
+            provider = "openai";
         }
-        if (!provider.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+        if (!CompanyModelKeyService.isProvider(provider)) {
             throw new IllegalArgumentException("Choose a language model.");
         }
         String greeting = clip(text(body, "greeting"), 1000);
@@ -156,7 +156,8 @@ public class ChatbotAgentService {
         if (!industry.isEmpty()) {
             text.append(" Industry: ").append(industry).append(".");
         }
-        text.append(" Personality: ").append(personalityLine).append(".");
+        text.append(" Personality and tone: ").append(personalityLine);
+        text.append(" Use that tone in every reply.");
         text.append(" Reply in ").append(languageName).append(".");
         if (greeting.isEmpty()) {
             text.append(" Open with a short default greeting in that personality.");

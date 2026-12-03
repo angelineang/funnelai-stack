@@ -3,7 +3,30 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
-import { hoverSlate, hoverTeal } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
+
+/** Language models ChatbotAgentService accepts. Video and voice engines are not included. */
+const BACKEND_LLMS = [
+  { id: "openai", label: "ChatGPT / GPT-4o" },
+  { id: "claude", label: "Claude" },
+  { id: "gemini", label: "Gemini" },
+  { id: "deepseek", label: "DeepSeek" },
+  { id: "qwen", label: "Qwen" },
+  { id: "llama", label: "Llama" }
+];
+
+function llmChoices(body: any) {
+  const allowed = new Set(BACKEND_LLMS.map((item) => item.id));
+  const engines = Array.isArray(body && body.engines) ? body.engines : [];
+  const options: { id: string; label: string }[] = [];
+  engines.forEach((engine: any) => {
+    const id = String(engine && engine.id || "");
+    if (!engine || engine.group !== "llm" || !allowed.has(id)) return;
+    if (options.some((option) => option.id === id)) return;
+    options.push({ id, label: String(engine.name || id) });
+  });
+  return options.length > 0 ? options : BACKEND_LLMS.slice();
+}
 
 const PERSONALITIES = [
   { id: "gentle", mark: "Ge" },
@@ -41,6 +64,9 @@ function firstName(displayName: string) {
   return part.toLowerCase();
 }
 
+const labelClass = "text-[11px] font-medium uppercase tracking-wide text-slate-400";
+const fieldClass = "mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1222] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-500";
+
 function personalityMark(id: string) {
   const found = PERSONALITIES.find((item) => item.id === id);
   return found ? found.mark : "Ai";
@@ -64,7 +90,7 @@ export function Child({
   const [botName, setBotName] = useState("");
   const [botIndustry, setBotIndustry] = useState("");
   const [botLanguage, setBotLanguage] = useState("en");
-  const [botProvider, setBotProvider] = useState("");
+  const [botProvider, setBotProvider] = useState("openai");
   const [botGreeting, setBotGreeting] = useState("");
   const [botPersonality, setBotPersonality] = useState("gentle");
   const [botContext, setBotContext] = useState("");
@@ -96,7 +122,13 @@ export function Child({
     setBotContext("");
     setBotPersonality("gentle");
     setBotLanguage("en");
-    setBotProvider(providers[0] ? providers[0].id : "");
+    setBotProvider(providers.some((item) => item.id === "openai") ? "openai" : providers[0] ? providers[0].id : "openai");
+  }
+
+  function closeDialog() {
+    if (action.busy !== "") return;
+    resetForm();
+    setCreating(false);
   }
 
   useEffect(() => {
@@ -118,27 +150,31 @@ export function Child({
     api("/api/engines/" + company)
       .then((body) => {
         if (stopped) return;
-        const connected = (body.engines || []).filter((engine: any) => engine.group === "llm" && engine.connected);
-        const azure = body.provider === "AZURE";
-        const options: { id: string; label: string }[] = [];
-        if (azure) options.push({ id: "azure-openai", label: "Azure OpenAI (platform)" });
-        connected.forEach((engine: any) => {
-          if (engine.id === "openai" && azure) return;
-          if (options.some((option) => option.id === engine.id)) return;
-          options.push({ id: String(engine.id), label: String(engine.name || engine.id) });
-        });
+        const options = llmChoices(body);
         setProviders(options);
-        setBotProvider((current) => (options.some((option) => option.id === current) ? current : options[0] ? options[0].id : ""));
+        setBotProvider((current) => (options.some((option) => option.id === current) ? current : options[0].id));
       })
       .catch(() => {
         if (stopped) return;
-        setProviders([{ id: "azure-openai", label: "Azure OpenAI (platform)" }]);
-        setBotProvider((current) => current || "azure-openai");
+        setProviders(BACKEND_LLMS);
+        setBotProvider((current) => (BACKEND_LLMS.some((option) => option.id === current) ? current : "openai"));
       });
     return () => {
       stopped = true;
     };
   }, [company]);
+
+  useEffect(() => {
+    if (!creating) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && action.busy === "") {
+        resetForm();
+        setCreating(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [creating, action.busy, providers]);
 
   async function createBot(event: FormEvent) {
     event.preventDefault();
@@ -152,7 +188,7 @@ export function Child({
           name: botName.trim(),
           industry: botIndustry.trim(),
           language: botLanguage,
-          llmProvider: botProvider || "azure-openai",
+          llmProvider: botProvider || "openai",
           greeting: botGreeting.trim(),
           personality: botPersonality,
           context: botContext.trim()
@@ -203,71 +239,7 @@ export function Child({
       </div>
       <div>
         <h2 className="text-lg font-medium text-white">{t.chatYours}</h2>
-        {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
-        {creating && (
-          <form className="mt-3 space-y-4 rounded-xl border border-slate-800 bg-[#101624] p-4" onSubmit={createBot}>
-            <h3 className="text-sm font-medium text-white">{t.chatBasics}</h3>
-            <div className="grid gap-3 md:grid-cols-2">
-              <label className="block text-sm text-slate-300">{t.chatBotName}
-                <input className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0c1222] p-2" value={botName} onChange={(e) => setBotName(e.target.value)} />
-              </label>
-              <label className="block text-sm text-slate-300">{t.chatIndustry}
-                <input className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0c1222] p-2" value={botIndustry} onChange={(e) => setBotIndustry(e.target.value)} />
-              </label>
-              <label className="block text-sm text-slate-300">{t.chatLanguage}
-                <select className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0c1222] p-2" value={botLanguage} onChange={(e) => setBotLanguage(e.target.value)}>
-                  {LANGUAGES.map((item) => <option key={item.id} value={item.id}>{t[item.key]}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm text-slate-300">{t.chatProvider}
-                <select className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0c1222] p-2" value={botProvider} onChange={(e) => setBotProvider(e.target.value)}>
-                  {providers.map((item) => (
-                    <option key={item.id} value={item.id}>{item.id === "azure-openai" ? t.azureOpenAi : item.label}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label className="block text-sm text-slate-300">{t.chatGreeting}
-              <input className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0c1222] p-2" value={botGreeting} onChange={(e) => setBotGreeting(e.target.value)} />
-            </label>
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium text-white">{t.chatPersonality}</legend>
-              {PERSONALITIES.map((item) => {
-                const selected = botPersonality === item.id;
-                return (
-                  <label key={item.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${selected ? "border-orange-500 bg-[#0c1222]" : "border-slate-800 bg-[#0c1222]"}`}>
-                    <input className="mt-1" type="radio" name="bot-personality" checked={selected} onChange={() => setBotPersonality(item.id)} />
-                    <span>
-                      <span className="font-medium text-slate-100">{t["bot" + item.id.charAt(0).toUpperCase() + item.id.slice(1)]}</span>
-                      <span className="block text-slate-400">{t["bot" + item.id.charAt(0).toUpperCase() + item.id.slice(1) + "Detail"]}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-            <label className="block text-sm text-slate-300">{t.chatContext}
-              <textarea className="mt-1 h-24 w-full rounded-lg border border-slate-800 bg-[#0c1222] p-2" value={botContext} onChange={(e) => setBotContext(e.target.value)} />
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                className={"rounded-lg border border-slate-600 px-4 py-2 text-sm " + hoverSlate}
-                type="button"
-                onClick={() => {
-                  resetForm();
-                  setCreating(false);
-                }}
-              >
-                {t.chatCancel}
-              </button>
-              <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm disabled:opacity-70 " + hoverTeal} type="submit" disabled={botName.trim() === "" || action.busy !== ""}>
-                {action.busy === "create-bot" && <BusySpinner onDark />}
-                {action.busy === "create-bot" ? t.knowledgeSaving : t.chatCreateBot}
-                {action.busy === "create-bot" && <SavingDots />}
-              </button>
-            </div>
-            {action.busy === "create-bot" && <BusyLine label={t.knowledgeSaving} />}
-          </form>
-        )}
+        {error && !creating && <p className="mt-2 text-sm text-red-300">{error}</p>}
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           {(agents || []).map((agent) => {
             const channels = storedCount(agent.channelCount != null ? agent.channelCount : agent.channels);
@@ -302,13 +274,109 @@ export function Child({
             <button
               type="button"
               className="flex min-h-[8rem] items-center justify-center rounded-xl border border-dashed border-slate-600 bg-transparent px-4 py-6 text-sm text-slate-300 transition-colors hover:border-orange-500 hover:text-white"
-              onClick={() => setCreating(true)}
+              onClick={() => {
+                resetForm();
+                setError("");
+                setCreating(true);
+              }}
             >
               {t.chatCreate}
             </button>
           )}
         </div>
       </div>
+      {creating && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          onClick={closeDialog}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-chatbot-title"
+            className="mt-6 w-full max-w-5xl space-y-4 rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={createBot}
+          >
+            <div>
+              <h2 id="create-chatbot-title" className="text-xl font-medium text-white">{t.chatCreateTitle}</h2>
+              <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.chatCreateLead}</p>
+            </div>
+            <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+              <h3 className="text-sm font-medium text-white">{t.chatBasics}</h3>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <label className="block">
+                  <span className={labelClass}>{t.chatBotName}</span>
+                  <input className={fieldClass} placeholder={t.chatNamePh} value={botName} autoFocus onChange={(e) => setBotName(e.target.value)} />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>{t.chatIndustry}</span>
+                  <input className={fieldClass} placeholder={t.chatIndustryPh} value={botIndustry} onChange={(e) => setBotIndustry(e.target.value)} />
+                </label>
+                <label className="block">
+                  <span className={labelClass}>{t.chatLanguage}</span>
+                  <select className={fieldClass} value={botLanguage} onChange={(e) => setBotLanguage(e.target.value)}>
+                    {LANGUAGES.map((item) => <option key={item.id} value={item.id}>{t[item.key]}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelClass}>{t.chatProvider}</span>
+                  <select className={fieldClass} value={botProvider} onChange={(e) => setBotProvider(e.target.value)}>
+                    {providers.map((item) => (
+                      <option key={item.id} value={item.id}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block md:col-span-2">
+                  <span className={labelClass}>{t.chatGreeting}</span>
+                  <input className={fieldClass} placeholder={t.chatGreetingPh} value={botGreeting} onChange={(e) => setBotGreeting(e.target.value)} />
+                </label>
+              </div>
+            </section>
+            <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+              <h3 className="text-sm font-medium text-white">{t.chatPersonality}</h3>
+              <p className="mt-1 text-sm text-slate-400">{t.chatVibe}</p>
+              <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4" role="radiogroup" aria-label={t.chatPersonality}>
+                {PERSONALITIES.map((item) => {
+                  const selected = botPersonality === item.id;
+                  const key = "bot" + item.id.charAt(0).toUpperCase() + item.id.slice(1);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-orange-500 bg-orange-500/10" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
+                      onClick={() => setBotPersonality(item.id)}
+                    >
+                      <span className="block text-sm font-medium text-slate-100">{t[key]}</span>
+                      <span className="mt-1 block text-xs leading-snug text-slate-400">{t[key + "Detail"]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+              <label className="block">
+                <span className="text-sm font-medium text-white">{t.chatContext}</span>
+                <textarea className={fieldClass + " h-24"} placeholder={t.chatContextPh} value={botContext} onChange={(e) => setBotContext(e.target.value)} />
+              </label>
+            </section>
+            {error && <p className="text-sm text-red-300">{error}</p>}
+            {action.busy === "create-bot" && <BusyLine label={t.knowledgeSaving} />}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button className={"rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-100 " + hoverSlate} type="button" onClick={closeDialog}>
+                {t.chatCancel}
+              </button>
+              <button className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white transition-colors enabled:hover:bg-orange-400 disabled:opacity-70" type="submit" disabled={botName.trim() === "" || action.busy !== ""}>
+                {action.busy === "create-bot" && <BusySpinner onDark />}
+                {action.busy === "create-bot" ? t.knowledgeSaving : t.chatCreateBot}
+                {action.busy === "create-bot" && <SavingDots />}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }
