@@ -440,6 +440,7 @@ body.in #site{display:none}body.in #app{display:grid}
 
 <script>
 {
+try {
 const ANT=document.querySelector('.emblem img').src;
 const feats=[
  ['AI Engine Hub','Run on the Antcore Orchestrated LLM, or connect your own OpenAI, Claude or Gemini key.','M12 2l8 4.5v9L12 20l-8-4.5v-9z M12 8v8 M8 10l4-2 4 2'],
@@ -531,10 +532,11 @@ else{
 
 const wl=document.getElementById('wl');
 wl.addEventListener('submit',e=>{e.preventDefault();document.getElementById('wln').textContent='Thank you. We will be in touch at '+document.getElementById('wle').value+'.';wl.reset();});
+} catch (e) { /* visuals must not block the sign-in screen */ }
 
 /* sign-in — portal session, then the existing dashboard */
 const modal=document.getElementById('modal'),sf=document.getElementById('sf'),serr=document.getElementById('serr');
-const openM=()=>{modal.classList.add('on');setTimeout(()=>document.getElementById('se').focus(),30)};
+const openM=()=>{modal.classList.add('on');serr.textContent='';const saved=localStorage.getItem('antcoreEmail')||'';if(saved){document.getElementById('se').value=saved;document.getElementById('sr').checked=true}setTimeout(()=>document.getElementById('se').focus(),30)};
 const closeM=()=>modal.classList.remove('on');
 document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',openM));
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeM));
@@ -555,6 +557,8 @@ function storeSession(session){
   sessionStorage.setItem('companyName', session.name||'');
   sessionStorage.setItem('token', session.token||'');
   sessionStorage.setItem('logo', session.logo||'');
+  sessionStorage.setItem('email', session.email||'');
+  sessionStorage.setItem('tokenLabel', session.tokenLabel||'platform_tokens');
   sessionStorage.setItem('pages', JSON.stringify(nextPages));
   sessionStorage.setItem('idleMinutes', String(Number(session.idleMinutes)>=0?session.idleMinutes:10));
   sessionStorage.setItem('tier', session.tier||'REGULAR');
@@ -594,6 +598,8 @@ sf.addEventListener('submit',async e=>{
   if(btn)btn.disabled=true;
   try{
     storeSession(await signIn(email,password));
+    if(document.getElementById('sr').checked)localStorage.setItem('antcoreEmail', email);
+    else localStorage.removeItem('antcoreEmail');
     location.assign(portalNext());
   }catch(err){
     serr.textContent=err&&err.message?err.message:'Cannot reach antcore';

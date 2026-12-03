@@ -124,6 +124,7 @@ public class PortalAuthService {
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         out.put("tier", tenant.getKnowledgePlan());
+        out.put("tokenLabel", tokenLabel(tenant));
         return out;
     }
 
@@ -140,8 +141,31 @@ public class PortalAuthService {
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         out.put("pages", portalAccessService.pagesFor(user));
+        out.put("email", user.getEmail());
+        out.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
         out.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
+        out.put("tokenLabel", tokenLabel(user.getTenant()));
         return out;
+    }
+
+    /** Platform or bring-your-own-key token label shown beside the signed-in company. */
+    public static String tokenLabel(Tenant tenant) {
+        if (tenant == null || tenant.getLlmMode() == null) {
+            return "platform_tokens";
+        }
+        return tenant.getLlmMode().name().toLowerCase() + "_tokens";
+    }
+
+    @Transactional
+    public void replacePassword(PortalUser user, String password) {
+        if (user == null) {
+            throw new IllegalArgumentException("User not found.");
+        }
+        if (password == null || password.length() < 8) {
+            throw new IllegalArgumentException("Password must be at least 8 characters.");
+        }
+        user.setPasswordHash(encoder.encode(password));
+        portalUserRepository.save(user);
     }
 
     /** Minutes with no portal use before the sign-in is cleared. 0 means the limit is off. */

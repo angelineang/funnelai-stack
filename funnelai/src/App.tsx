@@ -45,7 +45,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "Human Marketplace",
     analytics: "Analytics & Reports",
     billing: "Settings & Billing",
-    users: "Users",
+    users: "User config",
     later: "Later",
     leads: "Prospects",
     actions: "AI actions",
@@ -61,7 +61,7 @@ const copy: Record<Lang, Record<string, string>> = {
     persona: "Persona",
     upload: "Upload a .txt knowledge file",
     checkout: "Start checkout",
-    logout: "Leave",
+    logout: "Sign out",
     collapse: "Collapse",
     expand: "Menu",
     when: "Scheduled time",
@@ -311,7 +311,14 @@ const copy: Record<Lang, Record<string, string>> = {
     usersSave: "Save",
     usersSaved: "Saved.",
     usersLocked: "Owner and admin keep every page.",
-    usersEmpty: "Nothing here yet."
+    usersEmpty: "Nothing here yet.",
+    signedIn: "Signed in",
+    soon: "Soon",
+    usersFilter: "Filter",
+    usersEdit: "Edit",
+    usersDelete: "Delete",
+    usersCancel: "Cancel",
+    usersActions: "Actions"
   },
   ms: {
     login: "Log masuk",
@@ -332,7 +339,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "Pasaran manusia",
     analytics: "Analitik & laporan",
     billing: "Tetapan & bil",
-    users: "Pengguna",
+    users: "Konfig pengguna",
     later: "Kemudian",
     leads: "Prospek",
     actions: "Tindakan AI",
@@ -585,7 +592,14 @@ const copy: Record<Lang, Record<string, string>> = {
     usersSave: "Simpan",
     usersSaved: "Disimpan.",
     usersLocked: "Pemilik dan admin kekal dengan setiap halaman.",
-    usersEmpty: "Tiada apa-apa lagi."
+    usersEmpty: "Tiada apa-apa lagi.",
+    signedIn: "Sudah log masuk",
+    soon: "Soon",
+    usersFilter: "Tapis",
+    usersEdit: "Sunting",
+    usersDelete: "Padam",
+    usersCancel: "Batal",
+    usersActions: "Tindakan"
   },
   zh: {
     login: "登录",
@@ -606,7 +620,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "人才市场",
     analytics: "分析与报表",
     billing: "设置与账单",
-    users: "用户",
+    users: "用户配置",
     later: "稍后",
     leads: "潜在客户",
     actions: "AI 操作",
@@ -872,23 +886,30 @@ const copy: Record<Lang, Record<string, string>> = {
     usersSave: "保存",
     usersSaved: "已保存。",
     usersLocked: "拥有者和管理员保留全部页面。",
-    usersEmpty: "这里还没有内容。"
+    usersEmpty: "这里还没有内容。",
+    signedIn: "已登录",
+    soon: "Soon",
+    usersFilter: "筛选",
+    usersEdit: "编辑",
+    usersDelete: "删除",
+    usersCancel: "取消",
+    usersActions: "操作"
   }
 };
 
-const nav: { id: Page; key: string; r1: boolean }[] = [
+const nav: { id: Page; key: string; r1: boolean; soon?: boolean }[] = [
   { id: "dashboard", key: "dashboard", r1: true },
   { id: "engine", key: "engine", r1: true },
   { id: "funnel", key: "funnel", r1: true },
-  { id: "social", key: "social", r1: true },
+  { id: "social", key: "social", r1: true, soon: true },
   { id: "child", key: "child", r1: true },
   { id: "crm", key: "crm", r1: true },
   { id: "intake", key: "intake", r1: true },
   { id: "knowledge", key: "knowledge", r1: true },
   { id: "promoSchedule", key: "promoSchedule", r1: true },
-  { id: "market", key: "market", r1: true },
+  { id: "market", key: "market", r1: true, soon: true },
   { id: "analytics", key: "analytics", r1: true },
-  { id: "billing", key: "billing", r1: true },
+  { id: "billing", key: "billing", r1: true, soon: true },
   { id: "users", key: "users", r1: true }
 ];
 
@@ -1167,6 +1188,8 @@ export default function App() {
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
+  const [email, setEmail] = useState(sessionStorage.getItem("email") || "");
+  const [tokenLabel, setTokenLabel] = useState(sessionStorage.getItem("tokenLabel") || "platform_tokens");
   const [pages, setPages] = useState<Page[]>(storedPages);
   const [tier, setTier] = useState(sessionStorage.getItem("tier") || "REGULAR");
   const [tierOpen, setTierOpen] = useState(false);
@@ -1230,6 +1253,8 @@ export default function App() {
     sessionStorage.removeItem("companyName");
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("logo");
+    sessionStorage.removeItem("email");
+    sessionStorage.removeItem("tokenLabel");
     sessionStorage.removeItem("pages");
     sessionStorage.removeItem("tier");
     setCompany("");
@@ -1237,6 +1262,8 @@ export default function App() {
     setTierOpen(false);
     setCompanyName("");
     setLogo("");
+    setEmail("");
+    setTokenLabel("platform_tokens");
     setPages(nav.map((item) => item.id));
   }
 
@@ -1367,6 +1394,14 @@ export default function App() {
             sessionStorage.setItem("tier", body.tier);
             setTier(body.tier);
           }
+          if (typeof body.email === "string" && body.email) {
+            sessionStorage.setItem("email", body.email);
+            setEmail(body.email);
+          }
+          if (typeof body.tokenLabel === "string" && body.tokenLabel) {
+            sessionStorage.setItem("tokenLabel", body.tokenLabel);
+            setTokenLabel(body.tokenLabel);
+          }
         })
         .catch(() => { /* keep the stored limit */ });
     }
@@ -1379,16 +1414,34 @@ export default function App() {
   }, [company]);
 
   if (!company) {
-    const next = window.location.pathname + window.location.search;
-    const safe = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/login";
-    window.location.replace("/landing.html?signin=1&next=" + encodeURIComponent(safe));
-    return null;
+    return (
+      <Login
+        t={t}
+        lang={lang}
+        setLang={setLang}
+        onIn={(code, name, nextLogo, nextPages) => {
+          setCompany(code);
+          setCompanyName(name);
+          setLogo(nextLogo);
+          setPages(nextPages);
+          setEmail(sessionStorage.getItem("email") || "");
+          setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
+          setTier(sessionStorage.getItem("tier") || "REGULAR");
+        }}
+      />
+    );
   }
 
-  const itemClass = (id: Page, collapsed: boolean) =>
-    `mb-1 rounded text-sm ${collapsed ? "flex w-10 items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
-      page === id ? `bg-teal-900 text-white ${hoverActive}` : `text-slate-300 ${hoverSlate}`
+  const itemClass = (id: Page, collapsed: boolean, soon?: boolean) =>
+    `mb-1 rounded text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
+      soon
+        ? `text-slate-500 ${hoverSlate}`
+        : page === id
+          ? `bg-teal-900 text-white ${hoverActive}`
+          : `text-slate-300 ${hoverSlate}`
     }`;
+
+  const currentNav = nav.find((item) => item.id === page);
 
   return (
     <div className="flex min-h-screen">
@@ -1409,25 +1462,8 @@ export default function App() {
       >
         {navOpen ? (
           <>
-            <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                {company === "antcore" && mark ? (
-                  <img src={mark} alt={companyName} className="h-12 max-w-[12rem] object-contain object-left" />
-                ) : (
-                  <>
-                    {mark ? (
-                      <img src={mark} alt="" className="h-12 w-12 shrink-0 bg-black object-contain" />
-                    ) : (
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-400 text-sm font-bold text-slate-950" aria-hidden="true">
-                        {(companyName || "F").trim().charAt(0).toUpperCase() || "F"}
-                      </span>
-                    )}
-                    <div className="min-w-0 leading-tight">
-                      <div className="break-words text-base font-semibold text-teal-300">{companyName || "FunnelAI"}</div>
-                    </div>
-                  </>
-                )}
-              </div>
+            <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
+              <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="h-8 max-w-[9.5rem] object-contain object-left" />
               <button
                 type="button"
                 className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate}
@@ -1438,22 +1474,15 @@ export default function App() {
                 {t.collapse}
               </button>
             </div>
-            <button
-              type="button"
-              className={"mb-4 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100 " + hoverTealSoft}
-              onClick={() => openTier(companyName || company, tier, true)}
-            >
-              {tierName(tier)}
-            </button>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="mb-4 break-words text-xs text-slate-400">{companyName || company}</div>
               {visibleNav.map((item) => (
-                <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
+                <button key={item.id} type="button" className={itemClass(item.id, false, item.soon)} onClick={() => choosePage(item.id)}>
                   <span className="inline-flex shrink-0">
                     <NavGlyph id={item.id} />
                   </span>
                   <span className="min-w-0 break-words">{t[item.key]}</span>
-                  {!item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
+                  {item.soon && <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>}
+                  {!item.soon && !item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
                 </button>
               ))}
               <div className="mt-6 flex gap-2">
@@ -1461,23 +1490,29 @@ export default function App() {
                 <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
                 <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
               </div>
-              <button type="button" className="mt-4 rounded px-1.5 py-0.5 text-left text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" onClick={leave}>
+            </div>
+            <div className="mt-3 shrink-0 border-t border-slate-800 pt-3">
+              {mark ? <img src={mark} alt="" className="mb-2 max-h-14 max-w-full object-contain object-left" /> : null}
+              <button
+                type="button"
+                className={"mb-3 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100 " + hoverTealSoft}
+                onClick={() => openTier(companyName || company, tier, true)}
+              >
+                {tierName(tier)}
+              </button>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
+              <div className="mt-1 break-all text-xs text-slate-100">{email || "—"}</div>
+              <div className="mt-2 inline-flex max-w-full truncate rounded-full bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-teal-50">
+                {company} · {tokenLabel}
+              </div>
+              <button type="button" className="mt-3 block rounded px-1.5 py-0.5 text-left text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100" onClick={leave}>
                 {t.logout}
               </button>
             </div>
           </>
         ) : (
           <>
-            {mark ? (
-              <img src={mark} alt="" className="mb-2 h-8 w-8 shrink-0 rounded-lg bg-black object-contain" />
-            ) : null}
-            <button
-              type="button"
-              className="mb-2 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60 hover:text-teal-200"
-              onClick={() => openTier(companyName || company, tier, true)}
-            >
-              {tierName(tier)}
-            </button>
+            <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mb-2 h-6 w-10 object-contain object-left" />
             <button
               type="button"
               className={"mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100 " + hoverSlate}
@@ -1492,12 +1527,13 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  className={itemClass(item.id, true)}
-                  aria-label={t[item.key]}
-                  title={t[item.key]}
+                  className={itemClass(item.id, true, item.soon)}
+                  aria-label={item.soon ? t[item.key] + " " + t.soon : t[item.key]}
+                  title={item.soon ? t[item.key] + " · " + t.soon : t[item.key]}
                   onClick={() => choosePage(item.id)}
                 >
                   <NavGlyph id={item.id} />
+                  {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
                 </button>
               ))}
               <div className="mt-4 flex flex-col gap-1">
@@ -1505,7 +1541,17 @@ export default function App() {
                 <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
                 <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
               </div>
-              <button type="button" className="mt-3 w-10 break-words rounded text-center text-xs leading-tight text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" aria-label={t.logout} title={t.logout} onClick={leave}>
+            </div>
+            <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
+              {mark ? <img src={mark} alt="" className="mb-1 h-8 w-8 object-contain" /> : null}
+              <button
+                type="button"
+                className="mb-1 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60"
+                onClick={() => openTier(companyName || company, tier, true)}
+              >
+                {tierName(tier)}
+              </button>
+              <button type="button" className="w-10 break-words rounded text-center text-[10px] leading-tight text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" aria-label={t.logout} title={t.logout} onClick={leave}>
                 {t.logout}
               </button>
             </div>
@@ -1513,19 +1559,29 @@ export default function App() {
         )}
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-6">
-        {page === "dashboard" && <Dashboard company={company} t={t} />}
-        {page === "engine" && <EngineHub company={company} t={t} />}
-        {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
-        {page === "social" && <Social company={company} t={t} lang={lang} />}
-        {page === "child" && <Child company={company} t={t} />}
-        {page === "crm" && <Crm company={company} t={t} />}
-        {page === "intake" && <Intake company={company} t={t} />}
-        {page === "knowledge" && <Knowledge company={company} t={t} />}
-        {page === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
-        {page === "market" && <Marketplace company={company} t={t} />}
-        {page === "analytics" && <Analytics company={company} t={t} />}
-        {page === "billing" && <Billing company={company} t={t} />}
-        {page === "users" && <UserConfig t={t} company={company} onTier={openTier} />}
+        {currentNav && currentNav.soon ? (
+          <section className="mx-auto max-w-lg py-16 text-center">
+            <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto h-8" />
+            <h1 className="mt-6 text-2xl font-semibold">{t[currentNav.key]}</h1>
+            <p className="mt-3 text-sm font-semibold uppercase tracking-wide text-amber-200">{t.soon}</p>
+          </section>
+        ) : (
+          <>
+            {page === "dashboard" && <Dashboard company={company} t={t} />}
+            {page === "engine" && <EngineHub company={company} t={t} />}
+            {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
+            {page === "social" && <Social company={company} t={t} lang={lang} />}
+            {page === "child" && <Child company={company} t={t} />}
+            {page === "crm" && <Crm company={company} t={t} />}
+            {page === "intake" && <Intake company={company} t={t} />}
+            {page === "knowledge" && <Knowledge company={company} t={t} />}
+            {page === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
+            {page === "market" && <Marketplace company={company} t={t} />}
+            {page === "analytics" && <Analytics company={company} t={t} />}
+            {page === "billing" && <Billing company={company} t={t} />}
+            {page === "users" && <UserConfig t={t} company={company} onTier={openTier} />}
+          </>
+        )}
       </main>
       {tierOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>
@@ -1569,12 +1625,15 @@ export default function App() {
 }
 
 function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (code: string, name: string, logo: string, pages: Page[]) => void; lang: Lang; setLang: (l: Lang) => void }) {
-  const [email, setEmail] = useState("billing@demo-clinic.local");
+  const [email, setEmail] = useState(() => localStorage.getItem("antcoreEmail") || "");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(() => !!localStorage.getItem("antcoreEmail"));
   const [error, setError] = useState("");
   const action = useActionLock();
   const [idle] = useState(sessionStorage.getItem("idleNotice") === "1");
   useEffect(() => { sessionStorage.removeItem("idleNotice"); }, []);
+  void lang;
+  void setLang;
 
   const loginReady = email.trim() !== "" && password.trim() !== "";
 
@@ -1596,10 +1655,14 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       sessionStorage.setItem("companyName", session.name || "");
       sessionStorage.setItem("token", session.token || "");
       sessionStorage.setItem("logo", session.logo || "");
+      sessionStorage.setItem("email", session.email || email.trim());
+      sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
       sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
       sessionStorage.setItem("tier", session.tier || "REGULAR");
       sessionStorage.removeItem("idleNotice");
+      if (remember) localStorage.setItem("antcoreEmail", email.trim());
+      else localStorage.removeItem("antcoreEmail");
       onIn(session.company, session.name || "", session.logo || "", nextPages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot reach antcore");
@@ -1609,29 +1672,73 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
   }
 
   return (
-    <form onSubmit={submit} className="mx-auto mt-24 max-w-md rounded-xl border border-slate-800 bg-slate-950 p-6">
-      <div className="text-lg font-semibold text-teal-300">FunnelAI</div>
-      <h1 className="mt-4 text-xl font-semibold">{t.login}</h1>
-      <p className="mt-2 text-sm text-slate-400">{t.hint}</p>
-      {idle && <p className="mt-2 text-sm text-amber-200">{t.idleSignedOut}</p>}
-      <label className="mt-4 block text-sm">{t.email}</label>
-      <input className="mt-1 w-full rounded bg-slate-900 p-2" type="text" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <label className="mt-3 block text-sm">{t.password}</label>
-      <input className="mt-1 w-full rounded bg-slate-900 p-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
-      <div className="mt-4 flex gap-2">
-        <button className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-4 py-2 font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} type="submit" disabled={!loginReady || action.busy !== ""}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#03060c]/80 p-4 backdrop-blur-md">
+      <form onSubmit={submit} className="relative w-full max-w-[420px] rounded-3xl border border-[#d8b46a]/20 bg-gradient-to-b from-[#101c35] to-[#081022] px-8 py-9 shadow-[0_40px_80px_-20px_rgba(0,0,0,.7)]">
+        <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto mb-6 h-8" />
+        <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">Welcome back</h1>
+        <p className="mb-6 mt-2 text-center text-sm text-[#a9b0bf]">Sign in to your Antcore workspace</p>
+        {idle && <p className="mb-3 text-center text-sm text-amber-200">{t.idleSignedOut}</p>}
+        <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="signin-email">Email</label>
+        <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="signin-password">Password</label>
+        <input id="signin-password" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <div className="mt-3 flex items-center justify-between text-sm text-[#a9b0bf]">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="h-4 w-4 accent-[#d8b46a]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Remember me
+          </label>
+          <a className="text-[#f1dba4]" href="/landing.html#access">No account?</a>
+        </div>
+        <button className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-br from-[#f6e2ad] via-[#d8b46a] to-[#9c7838] px-4 py-3 text-sm font-semibold text-[#1a1206] transition hover:brightness-110 disabled:opacity-70" type="submit" disabled={!loginReady || action.busy !== ""}>
           {action.busy === "login" && <BusySpinner />}
-          {action.busy === "login" ? t.actionSigningIn : t.enter}
+          {action.busy === "login" ? t.actionSigningIn : "Sign in"}
           {action.busy === "login" && <SavingDots />}
         </button>
-        <button type="button" className={"rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setLang("en")}>EN</button>
-        <button type="button" className={"rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
-        <button type="button" className={"rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
-      </div>
-      {action.busy === "login" && <BusyLine label={t.actionSigningIn} />}
-      <p className="mt-4 text-xs text-slate-500">{t.sample}</p>
-    </form>
+        {error && <p className="mt-3 min-h-[1.3em] text-center text-sm text-[#f0a08c]" role="alert">{error}</p>}
+      </form>
+    </div>
+  );
+}
+
+function useDirectoryTable() {
+  const [filter, setFilter] = useState("");
+  const [sortKey, setSortKey] = useState("");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  function toggle(key: string) {
+    setSortKey((current) => {
+      if (current === key) {
+        setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
+        return current;
+      }
+      setSortDir("asc");
+      return key;
+    });
+  }
+  return { filter, setFilter, sortKey, sortDir, toggle };
+}
+
+function sortFilter(rows: any[], table: { filter: string; sortKey: string; sortDir: "asc" | "desc" }, textOf: (row: any) => string, valueOf: (row: any, key: string) => string) {
+  const needle = table.filter.trim().toLowerCase();
+  const matched = rows.filter((row) => !needle || textOf(row).toLowerCase().indexOf(needle) >= 0);
+  if (!table.sortKey) return matched;
+  const dir = table.sortDir === "asc" ? 1 : -1;
+  return matched.slice().sort((a, b) => {
+    const av = valueOf(a, table.sortKey).toLowerCase();
+    const bv = valueOf(b, table.sortKey).toLowerCase();
+    if (av < bv) return -1 * dir;
+    if (av > bv) return 1 * dir;
+    return 0;
+  });
+}
+
+function SortHead({ label, column, table }: { label: string; column: string; table: { sortKey: string; sortDir: "asc" | "desc"; toggle: (key: string) => void } }) {
+  const mark = table.sortKey === column ? (table.sortDir === "asc" ? " ↑" : " ↓") : "";
+  return (
+    <th className="px-2 py-2 text-left font-medium">
+      <button type="button" className="text-xs uppercase tracking-wide text-slate-400 transition-colors hover:text-slate-200" onClick={() => table.toggle(column)}>
+        {label}{mark}
+      </button>
+    </th>
   );
 }
 
@@ -1639,6 +1746,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">("company");
   const [companyCode, setCompanyCode] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [roleCompany, setRoleCompany] = useState("");
@@ -1652,11 +1760,23 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const [userCompany, setUserCompany] = useState("");
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
+  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string } | null>(null);
+  const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
+  const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string } | null>(null);
+  const companyTable = useDirectoryTable();
+  const roleTable = useDirectoryTable();
+  const permTable = useDirectoryTable();
+  const userTable = useDirectoryTable();
   const action = useActionLock();
   const companyDirty = companyCode.trim() !== "" && companyName.trim() !== "";
   const roleDirty = roleCompany.trim() !== "" && roleCode.trim() !== "" && roleName.trim() !== "";
   const userDirty = login.trim() !== "" && person.trim() !== "" && password.trim() !== "" && userCompany.trim() !== "" && userRole.trim() !== "";
   const permDirty = permKey(checks) !== permSnap;
+  const companyEditDirty = !!editCompany && editCompany.name.trim() !== "" && editCompany.name.trim() !== editCompany.base;
+  const roleEditDirty = !!editRole && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
+  const userEditDirty = !!editUser && editUser.name.trim() !== "" && editUser.company.trim() !== "" && editUser.role.trim() !== "" && (
+    editUser.name.trim() !== editUser.baseName || editUser.password !== "" || editUser.company !== editUser.baseCompany || editUser.role !== editUser.baseRole
+  );
 
   async function load() {
     setData(await api("/api/admin/directory"));
@@ -1669,17 +1789,16 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const users = data?.users || [];
   const role = roles.find((row: any) => row.id === selectedRole);
   const companyRoles = roles.filter((row: any) => row.company === userCompany);
+  const editRoles = roles.filter((row: any) => editUser && row.company === editUser.company);
 
-  async function save(key: string, path: string, body: unknown, clear: () => void) {
+  async function save(key: string, path: string, method: string, body: unknown, clear: () => void) {
     if (!action.start(key)) return;
     setError("");
     setNote("");
     try {
-      await api(path, {
-        method: path.indexOf("/permissions") >= 0 ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
+      await api(path, body == null
+        ? { method }
+        : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       clear();
       setNote(t.usersSaved);
       await load();
@@ -1690,135 +1809,295 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
     }
   }
 
+  function remove(key: string, path: string) {
+    if (!window.confirm(t.usersDelete + "?")) return;
+    save(key, path, "DELETE", null, () => {
+      setEditCompany(null);
+      setEditRole(null);
+      setEditUser(null);
+    });
+  }
+
+  function openRole(row: any) {
+    const id = Number(row.id);
+    const nextChecks = Array.isArray(row.permissions) ? row.permissions.slice() : [];
+    setSelectedRole(id);
+    setChecks(nextChecks);
+    setPermSnap(permKey(nextChecks));
+  }
+
+  const companyRows = sortFilter(companies, companyTable, (row) => [row.name, row.code, row.tier].join(" "), (row, key) => String(row[key] || ""));
+  const roleRows = sortFilter(roles, roleTable, (row) => [row.companyName, row.name, row.code].join(" "), (row, key) => String(row[key] || ""));
+  const permRows = sortFilter(roles, permTable, (row) => [row.companyName, row.name, (row.permissions || []).join(" ")].join(" "), (row, key) => key === "permissions" ? (row.permissions || []).join(", ") : String(row[key] || ""));
+  const userRows = sortFilter(users, userTable, (row) => [row.name, row.login, row.companyName, (row.roles || []).join(" ")].join(" "), (row, key) => key === "roles" ? (row.roles || []).join(", ") : String(row[key] || ""));
+
+  const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+
   return (
-    <section className="space-y-8">
+    <section className="space-y-6">
       <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+      <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+        <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>
+        <button type="button" className={tabClass("role")} onClick={() => setTab("role")}>{t.usersRole}</button>
+        <button type="button" className={tabClass("permission")} onClick={() => setTab("permission")}>{t.usersPermission}</button>
+        <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
+      </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
 
-      <div>
-        <h2 className="text-lg">{t.usersCompany}</h2>
-        <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {companies.map((row: any) => (
-            <li key={row.code}>
-              {row.name} · {row.code} ·{" "}
-              <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onTier(row.name || row.code, row.tier || "REGULAR", row.code === company)}>
-                {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
-              </button>
-            </li>
-          ))}
-          {companies.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
-        </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
-          <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
-          <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyDirty || action.busy !== ""}>
-            {action.busy === "company" && <BusySpinner onDark />}
-            {action.busy === "company" ? t.knowledgeSaving : t.usersSave}
-            {action.busy === "company" && <SavingDots />}
-          </button>
-        </form>
-        {action.busy === "company" && <BusyLine label={t.knowledgeSaving} />}
-      </div>
-
-      <div>
-        <h2 className="text-lg">{t.usersRole}</h2>
-        <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {roles.map((row: any) => <li key={row.id}>{row.companyName} · {row.name} ({row.code})</li>)}
-          {roles.length === 0 && <li className="text-slate-500">{t.usersEmpty}</li>}
-        </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); }); }}>
-          <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
-            <option value="">{t.usersCompany}</option>
-            {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-          </select>
-          <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
-          <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
-          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleDirty || action.busy !== ""}>
-            {action.busy === "role" && <BusySpinner onDark />}
-            {action.busy === "role" ? t.knowledgeSaving : t.usersSave}
-            {action.busy === "role" && <SavingDots />}
-          </button>
-        </form>
-        {action.busy === "role" && <BusyLine label={t.knowledgeSaving} />}
-      </div>
-
-      <div>
-        <h2 className="text-lg">{t.usersPermission}</h2>
-        <select className="mt-2 rounded bg-slate-900 p-2" value={selectedRole} onChange={(e) => {
-          const id = Number(e.target.value);
-          setSelectedRole(e.target.value === "" ? "" : id);
-          const next = roles.find((row: any) => row.id === id);
-          const nextChecks = next && Array.isArray(next.permissions) ? next.permissions.slice() : [];
-          setChecks(nextChecks);
-          setPermSnap(permKey(nextChecks));
-        }}>
-          <option value="">{t.usersRole}</option>
-          {roles.map((row: any) => <option key={row.id} value={row.id}>{row.companyName} · {row.name}</option>)}
-        </select>
-        {role && (
-          <div className="mt-3 space-y-2">
-            {role.locked && <p className="text-sm text-slate-400">{t.usersLocked}</p>}
-            <div className="grid gap-2 sm:grid-cols-2">
-              {permissions.map((item: any) => (
-                <label key={item.code} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={role.locked || checks.indexOf(item.code) >= 0}
-                    disabled={role.locked}
-                    onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
-                  />
-                  {t[item.code] || item.code}
-                </label>
-              ))}
-            </div>
-            {!role.locked && (
-              <>
-                <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
-                  {action.busy === "permissions" && <BusySpinner onDark />}
-                  {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
-                  {action.busy === "permissions" && <SavingDots />}
-                </button>
-                {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
-              </>
-            )}
+      {tab === "company" && (
+        <div>
+          <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); }); }}>
+            <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
+            <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
+            <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyDirty || action.busy !== ""}>
+              {action.busy === "company" && <BusySpinner onDark />}
+              {action.busy === "company" ? t.knowledgeSaving : t.usersSave}
+              {action.busy === "company" && <SavingDots />}
+            </button>
+          </form>
+          {action.busy === "company" && <BusyLine label={t.knowledgeSaving} />}
+          <input className="mt-4 w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={companyTable.filter} onChange={(e) => companyTable.setFilter(e.target.value)} />
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <SortHead label={t.usersName} column="name" table={companyTable} />
+                  <SortHead label={t.usersCode} column="code" table={companyTable} />
+                  <SortHead label="Tier" column="tier" table={companyTable} />
+                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {companyRows.map((row: any) => (
+                  <tr key={row.code} className="border-t border-slate-800">
+                    <td className="px-2 py-2">{row.name}</td>
+                    <td className="px-2 py-2">{row.code}</td>
+                    <td className="px-2 py-2">
+                      <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onTier(row.name || row.code, row.tier || "REGULAR", row.code === company)}>
+                        {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
+                      </button>
+                    </td>
+                    <td className="px-2 py-2">
+                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
+                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
+                    </td>
+                  </tr>
+                ))}
+                {companyRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+              </tbody>
+            </table>
           </div>
-        )}
-      </div>
-
-      <div>
-        <h2 className="text-lg">{t.usersCreate}</h2>
-        <ul className="mt-2 space-y-1 text-sm text-slate-300">
-          {users.map((row: any) => (
-            <li key={row.login}>
-              {row.name} · {row.login} · {row.companyName} ·{" "}
-              <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onTier(row.name || row.login, row.tier || "REGULAR", row.company === company)}>
-                {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
+          {editCompany && (
+            <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!companyEditDirty) return; save("company-edit", "/api/admin/companies/" + encodeURIComponent(editCompany.code), "PUT", { name: editCompany.name }, () => setEditCompany(null)); }}>
+              <span className="text-sm text-slate-400">{editCompany.code}</span>
+              <input className="rounded bg-slate-900 p-2" value={editCompany.name} onChange={(e) => setEditCompany({ ...editCompany, name: e.target.value })} />
+              <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyEditDirty || action.busy !== ""}>
+                {action.busy === "company-edit" && <BusySpinner onDark />}
+                {action.busy === "company-edit" ? t.knowledgeSaving : t.usersSave}
+                {action.busy === "company-edit" && <SavingDots />}
               </button>
-              {" · "}{(row.roles || []).join(", ")}
-            </li>
-          ))}
-        </ul>
-        <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); }); }}>
-          <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
-          <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
-          <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
-          <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
-            <option value="">{t.usersCompany}</option>
-            {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-          </select>
-          <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
-            <option value="">{t.usersRole}</option>
-            {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
-          </select>
-          <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userDirty || action.busy !== ""}>
-            {action.busy === "user" && <BusySpinner onDark />}
-            {action.busy === "user" ? t.knowledgeSaving : t.usersSave}
-            {action.busy === "user" && <SavingDots />}
-          </button>
-        </form>
-        {action.busy === "user" && <BusyLine label={t.knowledgeSaving} />}
-      </div>
+              <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
+            </form>
+          )}
+          {action.busy === "company-edit" && <BusyLine label={t.knowledgeSaving} />}
+        </div>
+      )}
+
+      {tab === "role" && (
+        <div>
+          <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); }); }}>
+            <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
+              <option value="">{t.usersCompany}</option>
+              {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+            </select>
+            <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
+            <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
+            <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleDirty || action.busy !== ""}>
+              {action.busy === "role" && <BusySpinner onDark />}
+              {action.busy === "role" ? t.knowledgeSaving : t.usersSave}
+              {action.busy === "role" && <SavingDots />}
+            </button>
+          </form>
+          {action.busy === "role" && <BusyLine label={t.knowledgeSaving} />}
+          <input className="mt-4 w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={roleTable.filter} onChange={(e) => roleTable.setFilter(e.target.value)} />
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <SortHead label={t.usersCompany} column="companyName" table={roleTable} />
+                  <SortHead label={t.usersName} column="name" table={roleTable} />
+                  <SortHead label={t.usersCode} column="code" table={roleTable} />
+                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roleRows.map((row: any) => (
+                  <tr key={row.id} className="border-t border-slate-800">
+                    <td className="px-2 py-2">{row.companyName}</td>
+                    <td className="px-2 py-2">{row.name}</td>
+                    <td className="px-2 py-2">{row.code}</td>
+                    <td className="px-2 py-2">
+                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
+                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || action.busy !== ""} onClick={() => remove("role-delete", "/api/admin/roles/" + row.id)}>{t.usersDelete}</button>
+                    </td>
+                  </tr>
+                ))}
+                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {editRole && (
+            <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!roleEditDirty) return; save("role-edit", "/api/admin/roles/" + editRole.id, "PUT", { name: editRole.name }, () => setEditRole(null)); }}>
+              <input className="rounded bg-slate-900 p-2" value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
+              <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleEditDirty || action.busy !== ""}>
+                {action.busy === "role-edit" && <BusySpinner onDark />}
+                {action.busy === "role-edit" ? t.knowledgeSaving : t.usersSave}
+                {action.busy === "role-edit" && <SavingDots />}
+              </button>
+              <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditRole(null)}>{t.usersCancel}</button>
+            </form>
+          )}
+          {action.busy === "role-edit" && <BusyLine label={t.knowledgeSaving} />}
+        </div>
+      )}
+
+      {tab === "permission" && (
+        <div>
+          <input className="w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={permTable.filter} onChange={(e) => permTable.setFilter(e.target.value)} />
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <SortHead label={t.usersCompany} column="companyName" table={permTable} />
+                  <SortHead label={t.usersRole} column="name" table={permTable} />
+                  <SortHead label={t.usersPermission} column="permissions" table={permTable} />
+                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {permRows.map((row: any) => (
+                  <tr key={row.id} className="border-t border-slate-800">
+                    <td className="px-2 py-2">{row.companyName}</td>
+                    <td className="px-2 py-2">{row.name}</td>
+                    <td className="px-2 py-2 text-slate-300">{(row.permissions || []).join(", ") || "—"}</td>
+                    <td className="px-2 py-2">
+                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openRole(row)}>{t.usersEdit}</button>
+                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => { if (row.locked || !window.confirm(t.usersDelete + "?")) return; save("permissions", "/api/admin/roles/" + row.id + "/permissions", "PUT", { permissions: [] }, () => { setChecks([]); setPermSnap(permKey([])); setSelectedRole(""); }); }}>{t.usersDelete}</button>
+                    </td>
+                  </tr>
+                ))}
+                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {role && (
+            <div className="mt-4 space-y-2">
+              {role.locked && <p className="text-sm text-slate-400">{t.usersLocked}</p>}
+              <div className="grid gap-2 sm:grid-cols-2">
+                {permissions.map((item: any) => (
+                  <label key={item.code} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={role.locked || checks.indexOf(item.code) >= 0}
+                      disabled={role.locked}
+                      onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
+                    />
+                    {t[item.code] || item.code}
+                  </label>
+                ))}
+              </div>
+              {!role.locked && (
+                <>
+                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", "PUT", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
+                    {action.busy === "permissions" && <BusySpinner onDark />}
+                    {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
+                    {action.busy === "permissions" && <SavingDots />}
+                  </button>
+                  {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "user" && (
+        <div>
+          <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); }); }}>
+            <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
+            <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
+            <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
+              <option value="">{t.usersCompany}</option>
+              {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+            </select>
+            <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
+              <option value="">{t.usersRole}</option>
+              {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
+            </select>
+            <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userDirty || action.busy !== ""}>
+              {action.busy === "user" && <BusySpinner onDark />}
+              {action.busy === "user" ? t.knowledgeSaving : t.usersSave}
+              {action.busy === "user" && <SavingDots />}
+            </button>
+          </form>
+          {action.busy === "user" && <BusyLine label={t.knowledgeSaving} />}
+          <input className="mt-4 w-full max-w-xs rounded bg-slate-900 p-2 text-sm" placeholder={t.usersFilter} value={userTable.filter} onChange={(e) => userTable.setFilter(e.target.value)} />
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <SortHead label={t.usersName} column="name" table={userTable} />
+                  <SortHead label={t.usersLogin} column="login" table={userTable} />
+                  <SortHead label={t.usersCompany} column="companyName" table={userTable} />
+                  <SortHead label={t.usersRole} column="roles" table={userTable} />
+                  <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {userRows.map((row: any) => (
+                  <tr key={row.login} className="border-t border-slate-800">
+                    <td className="px-2 py-2">{row.name}</td>
+                    <td className="px-2 py-2">{row.login}</td>
+                    <td className="px-2 py-2">{row.companyName}</td>
+                    <td className="px-2 py-2">{(row.roles || []).join(", ")}</td>
+                    <td className="px-2 py-2">
+                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: (row.roles || [])[0] || "", baseRole: (row.roles || [])[0] || "" })}>{t.usersEdit}</button>
+                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login))}>{t.usersDelete}</button>
+                    </td>
+                  </tr>
+                ))}
+                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={5}>{t.usersEmpty}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {editUser && (
+            <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userEditDirty) return; save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editUser.company, role: editUser.role }, () => setEditUser(null)); }}>
+              <div className="text-sm text-slate-400 sm:col-span-2">{editUser.login}</div>
+              <input className="rounded bg-slate-900 p-2" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
+              <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
+              <select className="rounded bg-slate-900 p-2" value={editUser.company} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
+                <option value="">{t.usersCompany}</option>
+                {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+              </select>
+              <select className="rounded bg-slate-900 p-2" value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}>
+                <option value="">{t.usersRole}</option>
+                {editRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
+              </select>
+              <div className="flex gap-2">
+                <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userEditDirty || action.busy !== ""}>
+                  {action.busy === "user-edit" && <BusySpinner onDark />}
+                  {action.busy === "user-edit" ? t.knowledgeSaving : t.usersSave}
+                  {action.busy === "user-edit" && <SavingDots />}
+                </button>
+                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditUser(null)}>{t.usersCancel}</button>
+              </div>
+            </form>
+          )}
+          {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
+        </div>
+      )}
     </section>
   );
 }
@@ -2522,6 +2801,23 @@ function Social({ company, t, lang }: { company: string; t: Record<string, strin
   );
 }
 
+const BOT_PERSONALITIES: { id: string; title: string; detail: string }[] = [
+  { id: "gentle", title: "Gentle & Empathetic", detail: "Warm, patient, soft-spoken. Healthcare, wellness, counseling." },
+  { id: "professional", title: "Professional & Direct", detail: "Clear, concise. B2B, legal, finance, consulting." },
+  { id: "playful", title: "Playful & Friendly", detail: "Chatty, fun, emojis. F&B, lifestyle, fashion, youth." },
+  { id: "confident", title: "Confident & Cocky", detail: "Bold, assertive. Luxury, performance, lifestyle premium." },
+  { id: "calm", title: "Calm & Trustworthy", detail: "Measured, reassuring. Insurance, medical, financial." },
+  { id: "chatty", title: "Chatty & Warm", detail: "Hospitality-first. Hotels, restaurants, aesthetics." },
+  { id: "expert", title: "Expert & Technical", detail: "Deep product knowledge, precise. Engineering, automotive, specialty equipment." }
+];
+
+const BOT_LANGUAGES = [
+  { id: "en", label: "English" },
+  { id: "ms", label: "Bahasa Malaysia" },
+  { id: "zh", label: "Mandarin" },
+  { id: "yue", label: "Cantonese" }
+];
+
 function Child({ company, t }: { company: string; t: Record<string, string> }) {
   const [child, setChild] = useState<any>(null);
   const [question, setQuestion] = useState("");
@@ -2529,15 +2825,42 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
   const [callNote, setCallNote] = useState("");
   const [error, setError] = useState("");
   const [personaSnap, setPersonaSnap] = useState("");
+  const [agents, setAgents] = useState<any[]>([]);
+  const [providers, setProviders] = useState<{ id: string; label: string }[]>([{ id: "azure-openai", label: "Azure OpenAI (platform)" }]);
+  const [botName, setBotName] = useState("");
+  const [botIndustry, setBotIndustry] = useState("");
+  const [botLanguage, setBotLanguage] = useState("en");
+  const [botProvider, setBotProvider] = useState("azure-openai");
+  const [botGreeting, setBotGreeting] = useState("");
+  const [botPersonality, setBotPersonality] = useState("gentle");
+  const [botContext, setBotContext] = useState("");
+  const [botNote, setBotNote] = useState("");
   const action = useActionLock();
   const personaDirty = !!child && personaKey(child) !== personaSnap;
   const questionDirty = question.trim() !== "";
+  const botDirty = botName.trim() !== "";
 
   useEffect(() => {
     api("/api/child/" + company).then((body) => {
       setChild(body);
       setPersonaSnap(personaKey(body));
     }).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  useEffect(() => {
+    api("/api/child/" + company + "/agents").then((body) => setAgents(body.agents || [])).catch(() => setAgents([]));
+    api("/api/engines/" + company).then((body) => {
+      const connected = (body.engines || []).filter((engine: any) => engine.group === "llm" && engine.connected);
+      const azure = body.provider === "AZURE";
+      const options: { id: string; label: string }[] = [{ id: "azure-openai", label: "Azure OpenAI (platform)" }];
+      connected.forEach((engine: any) => {
+        if (engine.id === "openai" && azure) return;
+        if (options.some((option) => option.id === engine.id)) return;
+        options.push({ id: String(engine.id), label: String(engine.name || engine.id) });
+      });
+      setProviders(options);
+      setBotProvider((current) => options.some((option) => option.id === current) ? current : options[0].id);
+    }).catch(() => setProviders([{ id: "azure-openai", label: "Azure OpenAI (platform)" }]));
   }, [company]);
 
   if (!child) return error ? <p className="text-red-300">{error}</p> : <p>Loading…</p>;
@@ -2585,6 +2908,117 @@ function Child({ company, t }: { company: string; t: Record<string, string> }) {
         <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.noVoiceKey}</p>
         {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       </div>
+      <form
+        className="space-y-4 rounded-xl border border-slate-800 bg-[#0c1222] p-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!botDirty) return;
+          if (!action.start("create-bot")) return;
+          setError("");
+          setBotNote("");
+          try {
+            const saved = await api("/api/child/" + company + "/agents", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: botName.trim(),
+                industry: botIndustry.trim(),
+                language: botLanguage,
+                llmProvider: botProvider,
+                greeting: botGreeting.trim(),
+                personality: botPersonality,
+                context: botContext.trim()
+              })
+            });
+            setAgents(saved.agents || []);
+            const next = await api("/api/child/" + company);
+            setChild(next);
+            setPersonaSnap(personaKey(next));
+            setBotName("");
+            setBotIndustry("");
+            setBotGreeting("");
+            setBotContext("");
+            setBotPersonality("gentle");
+            setBotLanguage("en");
+            setBotNote(saved.agent && saved.agent.name ? String(saved.agent.name) : "");
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            action.finish();
+          }
+        }}
+      >
+        <h2 className="text-lg font-medium">Create chatbot</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          <label className="block text-sm text-slate-300">Bot name
+            <input className="mt-1 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" placeholder="Shown to customers" value={botName} onChange={(e) => setBotName(e.target.value)} />
+          </label>
+          <label className="block text-sm text-slate-300">Industry
+            <input className="mt-1 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" value={botIndustry} onChange={(e) => setBotIndustry(e.target.value)} />
+          </label>
+          <label className="block text-sm text-slate-300">Primary language
+            <select className="mt-1 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" value={botLanguage} onChange={(e) => setBotLanguage(e.target.value)}>
+              {BOT_LANGUAGES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm text-slate-300">LLM provider
+            <select className="mt-1 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" value={botProvider} onChange={(e) => setBotProvider(e.target.value)}>
+              {providers.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="block text-sm text-slate-300">Greeting message
+          <input className="mt-1 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" placeholder="Blank means the default greeting" value={botGreeting} onChange={(e) => setBotGreeting(e.target.value)} />
+        </label>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-slate-100">Personality</legend>
+          {BOT_PERSONALITIES.map((item) => (
+            <label key={item.id} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-sm">
+              <input className="mt-1" type="radio" name="bot-personality" checked={botPersonality === item.id} onChange={() => setBotPersonality(item.id)} />
+              <span><span className="font-medium text-slate-100">{item.title}</span><span className="block text-slate-400">{item.detail}</span></span>
+            </label>
+          ))}
+        </fieldset>
+        <label className="block text-sm text-slate-300">Extra business context
+          <textarea className="mt-1 h-24 w-full rounded-lg border border-slate-800 bg-[#101828] p-2" value={botContext} onChange={(e) => setBotContext(e.target.value)} />
+        </label>
+        <p className="text-xs text-slate-400">Optional. Facts also go in Knowledge after you create the chatbot.</p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className={"rounded-lg border border-slate-700 bg-[#101828] px-4 py-2 " + hoverSlate}
+            type="button"
+            onClick={() => {
+              setBotName("");
+              setBotIndustry("");
+              setBotGreeting("");
+              setBotContext("");
+              setBotPersonality("gentle");
+              setBotLanguage("en");
+              setBotProvider(providers[0] ? providers[0].id : "azure-openai");
+              setBotNote("");
+            }}
+          >
+            Cancel
+          </button>
+          <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!botDirty || action.busy !== ""}>
+            {action.busy === "create-bot" && <BusySpinner onDark />}
+            {action.busy === "create-bot" ? t.knowledgeSaving : "Create chatbot"}
+            {action.busy === "create-bot" && <SavingDots />}
+          </button>
+        </div>
+        {action.busy === "create-bot" && <BusyLine label={t.knowledgeSaving} />}
+        {botNote && <p className="text-sm text-teal-200">Created {botNote}.</p>}
+        {agents.length > 0 && (
+          <ul className="space-y-2 text-sm">
+            {agents.map((agent) => (
+              <li key={agent.id} className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-2">
+                <div className="font-medium text-slate-100">{agent.name}</div>
+                <div className="text-slate-400">{agent.personalityLabel || agent.personality} · {agent.language} · {agent.llmProvider}{agent.industry ? " · " + agent.industry : ""}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </form>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <form onSubmit={save} className="space-y-3 rounded-xl border border-slate-800 bg-[#0c1222] p-4">
           <label className="block text-sm text-slate-300">{t.persona}</label>

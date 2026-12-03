@@ -1,0 +1,164 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.ChatbotAgent;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatbotAgentRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Stores a chatbot for the signed-in company and writes its persona onto that company. */
+@Service
+public class ChatbotAgentService {
+
+    private static final Map<String, String> PERSONALITIES = new LinkedHashMap<String, String>();
+    private static final Map<String, String> LANGUAGES = new LinkedHashMap<String, String>();
+
+    static {
+        PERSONALITIES.put("gentle", "Gentle & Empathetic (warm, patient, soft-spoken; healthcare, wellness, counseling)");
+        PERSONALITIES.put("professional", "Professional & Direct (clear, concise; B2B, legal, finance, consulting)");
+        PERSONALITIES.put("playful", "Playful & Friendly (chatty, fun, emojis; F&B, lifestyle, fashion, youth)");
+        PERSONALITIES.put("confident", "Confident & Cocky (bold, assertive; luxury, performance, lifestyle premium)");
+        PERSONALITIES.put("calm", "Calm & Trustworthy (measured, reassuring; insurance, medical, financial)");
+        PERSONALITIES.put("chatty", "Chatty & Warm (hospitality-first; hotels, restaurants, aesthetics)");
+        PERSONALITIES.put("expert", "Expert & Technical (deep product knowledge, precise; engineering, automotive, specialty equipment)");
+        LANGUAGES.put("en", "English");
+        LANGUAGES.put("ms", "Bahasa Malaysia");
+        LANGUAGES.put("zh", "Mandarin");
+        LANGUAGES.put("yue", "Cantonese");
+    }
+
+    private final PortalAuthService portalAuthService;
+    private final TenantService tenantService;
+    private final ChatbotAgentRepository chatbotAgentRepository;
+
+    public ChatbotAgentService(PortalAuthService portalAuthService,
+                               TenantService tenantService,
+                               ChatbotAgentRepository chatbotAgentRepository) {
+        this.portalAuthService = portalAuthService;
+        this.tenantService = tenantService;
+        this.chatbotAgentRepository = chatbotAgentRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> list(String authorization, String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return listView(tenant);
+    }
+
+    @Transactional
+    public Map<String, Object> create(String authorization, String tenantCode, Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String name = text(body, "name");
+        if (name.isEmpty() || name.length() > 128) {
+            throw new IllegalArgumentException("Bot name is required.");
+        }
+        String personality = text(body, "personality");
+        String personalityLine = PERSONALITIES.get(personality);
+        if (personalityLine == null) {
+            throw new IllegalArgumentException("Choose one personality.");
+        }
+        String language = text(body, "language");
+        if (language.isEmpty()) {
+            language = "en";
+        }
+        String languageName = LANGUAGES.get(language);
+        if (languageName == null) {
+            throw new IllegalArgumentException("Choose a language.");
+        }
+        String industry = clip(text(body, "industry"), 128);
+        String provider = clip(text(body, "llmProvider"), 64);
+        if (provider.isEmpty()) {
+            provider = "azure-openai";
+        }
+        if (!provider.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+            throw new IllegalArgumentException("Choose a language model.");
+        }
+        String greeting = clip(text(body, "greeting"), 1000);
+        String context = text(body, "context");
+        if (context.length() > 8000) {
+            context = context.substring(0, 8000);
+        }
+        ChatbotAgent agent = new ChatbotAgent();
+        agent.setTenantId(tenant.getId());
+        agent.setName(name);
+        agent.setIndustry(industry);
+        agent.setLanguage(language);
+        agent.setLlmProvider(provider);
+        agent.setGreeting(greeting);
+        agent.setPersonality(personality);
+        agent.setBusinessContext(context);
+        agent = chatbotAgentRepository.save(agent);
+        tenant.setPersonaPrompt(personaText(name, personalityLine, languageName, greeting, industry, context));
+        tenant.setLocale(language.equals("yue") ? "zh" : language);
+        tenant.setBrandVoice(language);
+        tenantService.save(tenant);
+        Map<String, Object> out = listView(tenant);
+        out.put("agent", agentRow(agent));
+        return out;
+    }
+
+    private Map<String, Object> listView(Tenant tenant) {
+        List<Map<String, Object>> agents = new ArrayList<Map<String, Object>>();
+        for (ChatbotAgent agent : chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId())) {
+            agents.add(agentRow(agent));
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("company", tenant.getCode());
+        out.put("agents", agents);
+        return out;
+    }
+
+    private static Map<String, Object> agentRow(ChatbotAgent agent) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", agent.getId());
+        row.put("name", agent.getName());
+        row.put("industry", agent.getIndustry() == null ? "" : agent.getIndustry());
+        row.put("language", agent.getLanguage());
+        row.put("llmProvider", agent.getLlmProvider());
+        row.put("greeting", agent.getGreeting() == null ? "" : agent.getGreeting());
+        row.put("personality", agent.getPersonality());
+        row.put("personalityLabel", PERSONALITIES.get(agent.getPersonality()));
+        row.put("context", agent.getBusinessContext() == null ? "" : agent.getBusinessContext());
+        row.put("createdAt", agent.getCreatedAt() == null ? "" : agent.getCreatedAt().toString());
+        return row;
+    }
+
+    private static String personaText(String name, String personalityLine, String languageName,
+                                      String greeting, String industry, String context) {
+        StringBuilder text = new StringBuilder();
+        text.append("You are ").append(name).append(", the chatbot for this company.");
+        if (!industry.isEmpty()) {
+            text.append(" Industry: ").append(industry).append(".");
+        }
+        text.append(" Personality: ").append(personalityLine).append(".");
+        text.append(" Reply in ").append(languageName).append(".");
+        if (greeting.isEmpty()) {
+            text.append(" Open with a short default greeting in that personality.");
+        } else {
+            text.append(" Greeting: ").append(greeting).append(".");
+        }
+        if (!context.isEmpty()) {
+            text.append("\nBusiness context:\n").append(context);
+        }
+        return text.toString();
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) {
+            return "";
+        }
+        return String.valueOf(body.get(key)).trim();
+    }
+
+    private static String clip(String value, int max) {
+        if (value.length() <= max) {
+            return value;
+        }
+        return value.substring(0, max);
+    }
+}
