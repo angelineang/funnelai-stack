@@ -1,11 +1,14 @@
 package com.clinicbot.config;
 
+import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatbotAgentRepository;
 import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.PortalUserRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.MarketplaceService;
 import com.clinicbot.service.PortalAuthService;
@@ -51,6 +54,8 @@ public class DemoDataLoader implements CommandLineRunner {
     private final MarketplaceService marketplaceService;
     private final LeadRepository leadRepository;
     private final FunnelEventRepository funnelEventRepository;
+    private final ChatbotAgentRepository chatbotAgentRepository;
+    private final PortalUserRepository portalUserRepository;
 
     public DemoDataLoader(TenantRepository tenantRepository,
                           TenantService tenantService,
@@ -58,7 +63,9 @@ public class DemoDataLoader implements CommandLineRunner {
                           PortalAuthService portalAuthService,
                           MarketplaceService marketplaceService,
                           LeadRepository leadRepository,
-                          FunnelEventRepository funnelEventRepository) {
+                          FunnelEventRepository funnelEventRepository,
+                          ChatbotAgentRepository chatbotAgentRepository,
+                          PortalUserRepository portalUserRepository) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.ragService = ragService;
@@ -66,6 +73,8 @@ public class DemoDataLoader implements CommandLineRunner {
         this.marketplaceService = marketplaceService;
         this.leadRepository = leadRepository;
         this.funnelEventRepository = funnelEventRepository;
+        this.chatbotAgentRepository = chatbotAgentRepository;
+        this.portalUserRepository = portalUserRepository;
     }
 
     @Override
@@ -146,6 +155,7 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.assignRole("angelineang", "admin");
         portalAuthService.ensureSiteOwners();
         portalAuthService.backfillUsernames();
+        ensureNuvoChatbot();
     }
 
     /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */
@@ -198,6 +208,68 @@ public class DemoDataLoader implements CommandLineRunner {
      */
     static String industryForNuvoClinic() {
         return "beauty";
+    }
+
+    /** Value the create dialog stores for Chatty & Warm. */
+    static String personalityForNuvoChatbot() {
+        return "chatty";
+    }
+
+    /** Server default when the create dialog does not send a provider. */
+    static String providerForNuvoChatbot() {
+        return "azure-openai";
+    }
+
+    /**
+     * One chatbot for Nuvo Clinic. Name, then the rainelim login, then slug demo-clinic.
+     * Skips the insert when that tenant already has a chatbot. Does not touch other companies.
+     */
+    private void ensureNuvoChatbot() {
+        Tenant tenant = nuvoTenant();
+        if (tenant == null || tenant.getId() == null) {
+            log.info("Nuvo Clinic chatbot skipped: no matching tenant");
+            return;
+        }
+        if (!chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId()).isEmpty()) {
+            log.info("Nuvo Clinic chatbot already present for tenant id={}", tenant.getId());
+            return;
+        }
+        ChatbotAgent agent = new ChatbotAgent();
+        agent.setTenantId(tenant.getId());
+        agent.setName("Nuvo Clinic");
+        agent.setIndustry(industryForNuvoClinic());
+        agent.setLanguage("en");
+        agent.setLlmProvider(providerForNuvoChatbot());
+        agent.setGreeting("");
+        agent.setPersonality(personalityForNuvoChatbot());
+        agent.setBusinessContext("");
+        agent = chatbotAgentRepository.save(agent);
+        log.info("Created Nuvo Clinic chatbot id={} for tenant id={}", agent.getId(), tenant.getId());
+    }
+
+    private Tenant nuvoTenant() {
+        Tenant named = null;
+        Tenant bySlug = null;
+        for (Tenant tenant : tenantRepository.findAll()) {
+            String name = tenant.getName() == null ? "" : tenant.getName().trim().toLowerCase();
+            if (named == null && "nuvo clinic".equals(name)) {
+                named = tenant;
+            }
+            if (bySlug == null && "demo-clinic".equals(tenant.getCode())) {
+                bySlug = tenant;
+            }
+        }
+        if (named != null) {
+            return named;
+        }
+        Long rainelimTenantId = portalUserRepository.findTenantIdByUsernameIgnoreCase("rainelim").orElse(null);
+        if (rainelimTenantId != null) {
+            Tenant byLogin = tenantRepository.findById(rainelimTenantId).orElse(null);
+            if (byLogin != null) {
+                return byLogin;
+            }
+        }
+        return bySlug;
     }
 
     /** Sets the receptionist persona on demo-clinic and saves that row only. */

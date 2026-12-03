@@ -34,4 +34,5 @@ jobs:
             cd /opt/funnelai
             git fetch origin
             git reset --hard origin/main
+            sh antcore/sql/apply-nuvo-clinic-chatbot.sh || echo "Nuvo chatbot SQL did not run; the app seeds it on startup"
             docker compose up -d --build

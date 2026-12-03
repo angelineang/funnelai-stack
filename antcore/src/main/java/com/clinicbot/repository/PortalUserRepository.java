@@ -16,6 +16,10 @@ public interface PortalUserRepository extends JpaRepository<PortalUser, Long> {
     @Query("select u from PortalUser u where u.username is not null and lower(u.username) = lower(:username)")
     Optional<PortalUser> findByUsernameIgnoreCase(@Param("username") String username);
 
+    /** Tenant id for that sign-in. Loaded in the query so the company can be read after the session closes. */
+    @Query("select u.tenant.id from PortalUser u where u.username is not null and lower(u.username) = lower(:username)")
+    Optional<Long> findTenantIdByUsernameIgnoreCase(@Param("username") String username);
+
     Optional<PortalUser> findBySessionToken(String sessionToken);
     java.util.List<PortalUser> findByTenant_Id(Long tenantId);
 }
