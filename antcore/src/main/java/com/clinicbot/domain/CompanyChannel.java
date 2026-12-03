@@ -1,0 +1,69 @@
+package com.clinicbot.domain;
+
+import org.hibernate.annotations.Type;
+
+import javax.persistence.*;
+import java.time.Instant;
+
+/** One company's own Facebook, TikTok, or Xiaohongshu login. The token never leaves the server. */
+@Entity
+@Table(name = "company_channel", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "platform"}))
+public class CompanyChannel {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "tenant_id", nullable = false)
+    private Long tenantId;
+
+    @Column(nullable = false, length = 16)
+    private String platform;
+
+    @Column(name = "account_id", length = 128)
+    private String accountId;
+
+    @Column(name = "account_name", length = 200)
+    private String accountName;
+
+    @Type(type = "text")
+    @Column(name = "access_token")
+    private String accessToken;
+
+    @Column(name = "reach_count")
+    private Long reachCount;
+
+    @Column(name = "click_count")
+    private Long clickCount;
+
+    @Column(name = "impression_count")
+    private Long impressionCount;
+
+    @Column(name = "spend_amount")
+    private Double spendAmount;
+
+    @Column(name = "synced_at")
+    private Instant syncedAt;
+
+    public Long getId() { return id; }
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+    public String getPlatform() { return platform; }
+    public void setPlatform(String platform) { this.platform = platform; }
+    public String getAccountId() { return accountId; }
+    public void setAccountId(String accountId) { this.accountId = accountId; }
+    public String getAccountName() { return accountName; }
+    public void setAccountName(String accountName) { this.accountName = accountName; }
+    public String getAccessToken() { return accessToken; }
+    public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
+    public Long getReachCount() { return reachCount; }
+    public void setReachCount(Long reachCount) { this.reachCount = reachCount; }
+    public Long getClickCount() { return clickCount; }
+    public void setClickCount(Long clickCount) { this.clickCount = clickCount; }
+    public Long getImpressionCount() { return impressionCount; }
+    public void setImpressionCount(Long impressionCount) { this.impressionCount = impressionCount; }
+    public Double getSpendAmount() { return spendAmount; }
+    public void setSpendAmount(Double spendAmount) { this.spendAmount = spendAmount; }
+    public Instant getSyncedAt() { return syncedAt; }
+    public void setSyncedAt(Instant syncedAt) { this.syncedAt = syncedAt; }
+}

@@ -36,6 +36,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [note, setNote] = useState("");
   const [quota, setQuota] = useState<{ used: number; included: number | null; paid: boolean; plan: string; unlimited: boolean } | null>(null);
   const [plansOpen, setPlansOpen] = useState(false);
+  const [composer, setComposer] = useState<"" | "text" | "file">("");
   const [saving, setSaving] = useState<"" | "text" | "file">("");
   const [selected, setSelected] = useState<string[]>([]);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
@@ -49,6 +50,17 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const selectionDeleting = deleting && selected.length > 0 && deletingIds.length === selected.length && deletingIds.every((id) => selected.includes(id));
   const locked = saving !== "" || deleting || upgrade.busy !== "";
   const allSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
+  const atLimit = quota != null && !quota.unlimited && quota.included != null && quota.used >= quota.included;
+
+  function openComposer(kind: "text" | "file") {
+    if (atLimit) {
+      setError(t.knowledgeLimit);
+      setComposer("");
+      return;
+    }
+    setError("");
+    setComposer(kind);
+  }
 
   async function load() {
     const token = listToken.current;
@@ -104,9 +116,11 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       });
       setContent("");
       setTextSnap(title + "\n");
+      setComposer("");
       setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
     } finally {
       knowledgeLock.current = "";
       setSaving("");
@@ -132,9 +146,11 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       form.set("file", file);
       const data = await api("/api/ingest/file", { method: "POST", body: form });
       setFile(null);
+      setComposer("");
       setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
     } finally {
       knowledgeLock.current = "";
       setSaving("");
@@ -214,9 +230,17 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           <h1 className="text-2xl font-semibold">{t.knowledge}</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
         </div>
-        <button type="button" className={"rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald} onClick={() => setPlansOpen(true)}>
-          {t.knowledgeSubscribe}
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => openComposer("text")}>
+            {t.knowledgeSave}
+          </button>
+          <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => openComposer("file")}>
+            {t.knowledgeUpload}
+          </button>
+          <button type="button" className={"rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald} onClick={() => setPlansOpen(true)}>
+            {t.knowledgeSubscribe}
+          </button>
+        </div>
       </div>
       {quota && (
         <p className="mt-2 text-sm text-slate-300">
@@ -262,43 +286,56 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           </div>
         </div>
       )}
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {(atLimit || error) && <p className="mt-2 text-sm text-red-300">{atLimit ? t.knowledgeLimit : error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <input
-          className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-          placeholder={t.knowledgeTitle}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <textarea
-          className="mt-3 h-36 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-          placeholder={t.knowledgeText}
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-        />
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!textDirty || locked} onClick={saveText}>
-          {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
-          {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
-          {saving === "text" && <SavingDots />}
-        </button>
-      </div>
-
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <label className="block text-sm text-slate-300">{t.knowledgeFile}</label>
-        <input
-          className="mt-2 block text-sm"
-          type="file"
-          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
-          onChange={(e) => setFile(e.target.files?.[0] || null)}
-        />
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={locked || !file} onClick={upload}>
-          {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
-          {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
-          {saving === "file" && <SavingDots />}
-        </button>
-      </div>
+      {composer !== "" && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!locked) setComposer(""); }}>
+          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg">{composer === "text" ? t.knowledgeSave : t.knowledgeUpload}</h2>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => { if (!locked) setComposer(""); }}>×</button>
+            </div>
+            {composer === "text" && (
+              <div className="mt-4">
+                <input
+                  className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                  placeholder={t.knowledgeTitle}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <textarea
+                  className="mt-3 h-36 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                  placeholder={t.knowledgeText}
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                />
+                <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!textDirty || locked} onClick={saveText}>
+                  {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
+                  {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
+                  {saving === "text" && <SavingDots />}
+                </button>
+              </div>
+            )}
+            {composer === "file" && (
+              <div className="mt-4">
+                <label className="block text-sm text-slate-300">{t.knowledgeFile}</label>
+                <input
+                  className="mt-2 block text-sm"
+                  type="file"
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
+                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                />
+                <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={locked || !file} onClick={upload}>
+                  {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
+                  {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
+                  {saving === "file" && <SavingDots />}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

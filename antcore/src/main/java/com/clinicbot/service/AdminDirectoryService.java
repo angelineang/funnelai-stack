@@ -134,13 +134,14 @@ public class AdminDirectoryService {
     }
 
     @Transactional
-    public Map<String, Object> createCompany(String code, String name, PortalUser actor) {
+    public Map<String, Object> createCompany(String code, String name, String industry, PortalUser actor) {
         requirePlatform(actor);
         String slug = slug(code, "Company code");
         String title = name == null ? "" : name.trim();
         if (title.isEmpty()) {
             throw new IllegalArgumentException("Company name is required.");
         }
+        String category = requireIndustry(industry);
         Tenant existing = tenantRepository.findByCode(slug).orElse(null);
         if (existing != null && existing.isActive() && !existing.isRemoved()) {
             throw new IllegalArgumentException("That company already exists.");
@@ -149,6 +150,7 @@ public class AdminDirectoryService {
             existing.setActive(true);
             existing.setRemoved(false);
             existing.setName(title);
+            existing.setIndustryTemplate(category);
             Tenant tenant = tenantService.save(existing);
             portalAccessService.ensure(tenant);
             return companyRow(tenant);
@@ -161,12 +163,14 @@ public class AdminDirectoryService {
                 slug,
                 "You are the WhatsApp assistant for " + title + ". Be short and kind."
         );
+        tenant.setIndustryTemplate(category);
+        tenant = tenantService.save(tenant);
         portalAccessService.ensure(tenant);
         return companyRow(tenant);
     }
 
     @Transactional
-    public Map<String, Object> updateCompany(String code, String name, PortalUser actor) {
+    public Map<String, Object> updateCompany(String code, String name, String industry, PortalUser actor) {
         Tenant tenant = companyAny(code);
         requireCompany(actor, tenant);
         String title = name == null ? "" : name.trim();
@@ -174,6 +178,9 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("Company name is required.");
         }
         tenant.setName(title);
+        if (industry != null && !industry.trim().isEmpty()) {
+            tenant.setIndustryTemplate(requireIndustry(industry));
+        }
         tenant = tenantService.save(tenant);
         return companyRow(tenant);
     }
@@ -463,6 +470,8 @@ public class AdminDirectoryService {
         row.put("name", tenant.getName());
         row.put("tier", tenant.getKnowledgePlan());
         row.put("colony", tenant.getColony());
+        row.put("industry", tenant.getIndustryTemplate());
+        row.put("industryName", IndustryCatalog.name(tenant.getIndustryTemplate()));
         row.put("active", Boolean.valueOf(tenant.isActive()));
         row.put("logo", PortalAuthService.logoPath(tenant));
         return row;
@@ -630,6 +639,14 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("Choose a company.");
         }
         return tenant;
+    }
+
+    private static String requireIndustry(String industry) {
+        String category = industry == null ? "" : industry.trim().toLowerCase();
+        if (!IndustryCatalog.known(category)) {
+            throw new IllegalArgumentException("Choose an industry.");
+        }
+        return category;
     }
 
     private static String slug(String raw, String label) {

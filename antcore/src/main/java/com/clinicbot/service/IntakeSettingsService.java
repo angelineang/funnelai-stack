@@ -304,7 +304,7 @@ public class IntakeSettingsService {
             r.label = text(row.get("label"));
             r.phrases = text(row.get("phrases"));
             r.id = text(row.get("id"));
-            if (blank(r.label) || blank(r.phrases)) {
+            if (blank(r.phrases)) {
                 continue;
             }
             if (blank(r.id)) {

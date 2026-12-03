@@ -4,6 +4,8 @@ import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
+import { industries, industryLabel } from "../lib/industries";
+import type { Lang } from "../lib/types";
 
 function permKey(codes: string[]) {
   return codes.map((code) => String(code)).sort().join("\n");
@@ -120,7 +122,7 @@ function lineClass(on: boolean) {
   return "border-t border-slate-800 cursor-pointer " + (on ? "" : "bg-slate-950/70 text-slate-500");
 }
 
-export function UserConfig({ t, onAccount, onColony }: { t: Record<string, string>; onAccount: () => void; onColony: (code: string) => void }) {
+export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string, string>; lang: Lang; onAccount: () => void; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -131,6 +133,7 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
   const [permMode, setPermMode] = useState<"" | "create" | "edit">("");
   const [companyCode, setCompanyCode] = useState("");
   const [companyName, setCompanyName] = useState("");
+  const [companyIndustry, setCompanyIndustry] = useState("");
   const [roleCompany, setRoleCompany] = useState("");
   const [roleCode, setRoleCode] = useState("");
   const [roleName, setRoleName] = useState("");
@@ -143,7 +146,7 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
   const [picked, setPicked] = useState<Record<string, string[]>>({ company: [], role: [], permission: [], user: [] });
-  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string } | null>(null);
+  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string; industry: string; baseIndustry: string } | null>(null);
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
   const companyTable = useDirectoryTable();
@@ -151,11 +154,13 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
   const permTable = useDirectoryTable();
   const userTable = useDirectoryTable();
   const action = useActionLock();
-  const companyDirty = companyCode.trim() !== "" && companyName.trim() !== "";
+  const companyDirty = companyCode.trim() !== "" && companyName.trim() !== "" && companyIndustry !== "";
   const roleDirty = roleCompany.trim() !== "" && roleCode.trim() !== "" && roleName.trim() !== "";
   const userDirty = login.trim() !== "" && person.trim() !== "" && password.trim() !== "" && userCompany.trim() !== "" && userRole.trim() !== "";
   const permDirty = permKey(checks) !== permSnap;
-  const companyEditDirty = !!editCompany && editCompany.name.trim() !== "" && editCompany.name.trim() !== editCompany.base;
+  const companyEditDirty = !!editCompany && editCompany.name.trim() !== "" && editCompany.industry !== "" && (
+    editCompany.name.trim() !== editCompany.base || editCompany.industry !== editCompany.baseIndustry
+  );
   const roleEditDirty = !!editRole && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
   const userEditDirty = !!editUser && editUser.name.trim() !== "" && editUser.company.trim() !== "" && editUser.role.trim() !== "" && (
     editUser.name.trim() !== editUser.baseName || editUser.password !== "" || editUser.company !== editUser.baseCompany || editUser.role !== editUser.baseRole
@@ -301,6 +306,7 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
   const companyRows = sortFilter(companies, companyTable, (row, key) => {
     if (key === "status") return statusLabel(row, t);
     if (key === "colony") return colonyPlan(t, colonyCode(row.colony, row.code)).title || "";
+    if (key === "industry") return industryLabel(String(row.industry || ""), lang);
     return String(row[key] || "");
   });
   const roleRows = sortFilter(roles, roleTable, (row, key) => key === "status" ? statusLabel(row, t) : String(row[key] || ""));
@@ -397,9 +403,13 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
             }}>{t.usersDeleteSelected || "Delete selected"}</button>
           </div>
           {companyOpen && (
-            <form className="mb-4 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName }, () => { setCompanyCode(""); setCompanyName(""); setCompanyOpen(false); }); }}>
+            <form className="mb-4 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
+              <select className="rounded bg-slate-900 p-2" value={companyIndustry} onChange={(e) => setCompanyIndustry(e.target.value)}>
+                <option value="">{t.usersIndustryChoose || "Choose industry"}</option>
+                {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
+              </select>
               <div className="flex gap-2">
                 <button className={newClass} type="submit" disabled={!companyDirty || action.busy !== ""}>
                   {action.busy === "company" && <BusySpinner onDark />}
@@ -419,6 +429,7 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
                   <ColumnHead label={t.usersName} column="name" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersColony} column="colony" table={companyTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersIndustry || "Industry"} column="industry" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={companyTable} placeholder={t.usersFilter} />
                   <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
@@ -436,24 +447,29 @@ export function UserConfig({ t, onAccount, onColony }: { t: Record<string, strin
                           {colonyPlan(t, colonyCode(row.colony, row.code)).title}
                         </button>
                       </td>
+                      <td className="px-2 py-2">{industryLabel(String(row.industry || ""), lang)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activeButton(on, false, () => flip("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: !on }, false))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "", industry: String(row.industry || ""), baseIndustry: String(row.industry || "") })}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
                       </td>
                     </tr>
                   );
                 })}
-                {companyRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
+                {companyRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={7}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
           {editCompany && (
             <div className="mt-3 space-y-3">
-              <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!companyEditDirty) return; save("company-edit", "/api/admin/companies/" + encodeURIComponent(editCompany.code), "PUT", { name: editCompany.name }, () => setEditCompany(null)); }}>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!companyEditDirty) return; save("company-edit", "/api/admin/companies/" + encodeURIComponent(editCompany.code), "PUT", { name: editCompany.name, industry: editCompany.industry }, () => setEditCompany(null)); }}>
                 <span className="text-sm text-slate-400">{editCompany.code}</span>
                 <input className="rounded bg-slate-900 p-2" value={editCompany.name} onChange={(e) => setEditCompany({ ...editCompany, name: e.target.value })} />
+                <select className="rounded bg-slate-900 p-2" value={editCompany.industry} onChange={(e) => setEditCompany({ ...editCompany, industry: e.target.value })}>
+                  <option value="">{t.usersIndustryChoose || "Choose industry"}</option>
+                  {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
+                </select>
                 <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyEditDirty || action.busy !== ""}>
                   {action.busy === "company-edit" && <BusySpinner onDark />}
                   {action.busy === "company-edit" ? t.knowledgeSaving : t.usersSave}

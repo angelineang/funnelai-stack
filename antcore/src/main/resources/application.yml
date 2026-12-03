@@ -96,6 +96,15 @@ meta:
     page-id: ${META_PAGE_ID:changeme}
     instagram-business-id: ${META_IG_BUSINESS_ID:}
 
+channels:
+  public-base-url: ${APP_PUBLIC_BASE_URL:https://antcore.ai}
+  facebook-app-id: ${META_APP_ID:}
+  facebook-app-secret: ${META_APP_SECRET:}
+  tiktok-app-id: ${TIKTOK_APP_ID:}
+  tiktok-app-secret: ${TIKTOK_APP_SECRET:}
+  xhs-app-id: ${XHS_APP_ID:}
+  xhs-app-secret: ${XHS_APP_SECRET:}
+
 payment:
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:sk_test_changeme}

@@ -4,6 +4,10 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class IntakeSettingsTest {
@@ -78,5 +82,33 @@ class IntakeSettingsTest {
         assertEquals("901231-14-5678-EXTRA", lead.getIc());
         assertEquals(20, lead.getIc().length());
         assertEquals(lead.getIc(), settings.value(lead, "ic"));
+    }
+
+    @Test
+    void listPositionIsTheSavedOrderAndAPhraseDoesNotNeedAName() {
+        Map<String, Object> budget = new LinkedHashMap<String, Object>();
+        budget.put("field", "budget");
+        budget.put("label", "What is your budget?");
+        Map<String, Object> name = new LinkedHashMap<String, Object>();
+        name.put("field", "name");
+        name.put("label", "What is your name?");
+        java.util.List<IntakeSettingsService.Question> questions = settings.questionsFrom(Arrays.asList(budget, name));
+        assertEquals("budget", questions.get(0).field);
+        assertEquals(0, questions.get(0).order);
+        assertEquals("name", questions.get(1).field);
+        assertEquals(1, questions.get(1).order);
+
+        Map<String, Object> named = new LinkedHashMap<String, Object>();
+        named.put("label", "Refund");
+        named.put("phrases", "refund");
+        Map<String, Object> unnamed = new LinkedHashMap<String, Object>();
+        unnamed.put("label", " ");
+        unnamed.put("phrases", "lawyer, sue");
+        java.util.List<IntakeSettingsService.Rule> rules = settings.rulesFrom(Arrays.asList(named, unnamed));
+        assertEquals(2, rules.size());
+        assertEquals(0, rules.get(0).order);
+        assertEquals("", rules.get(1).label);
+        assertEquals("lawyer, sue", rules.get(1).phrases);
+        assertEquals(1, rules.get(1).order);
     }
 }

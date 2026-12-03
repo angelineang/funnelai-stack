@@ -337,6 +337,8 @@ const copy: Record<Lang, Record<string, string>> = {
     editPhoto: "Edit photo",
     editPhotoHint: "PNG, JPG, WEBP, or GIF. 3MB or smaller.",
     usersColony: "Colony",
+    usersIndustry: "Industry",
+    usersIndustryChoose: "Choose industry",
     colonySprout: "Sprout",
     colonySproutFor: "For solo founders and single outlets",
     colonySprout1: "1 AI chatbot",
@@ -676,6 +678,8 @@ const copy: Record<Lang, Record<string, string>> = {
     editPhoto: "Sunting foto",
     editPhotoHint: "PNG, JPG, WEBP, atau GIF. 3MB atau lebih kecil.",
     usersColony: "Koloni",
+    usersIndustry: "Industri",
+    usersIndustryChoose: "Pilih industri",
     colonySprout: "Sprout",
     colonySproutFor: "Untuk pengasas solo dan satu cawangan",
     colonySprout1: "1 chatbot AI",
@@ -1028,6 +1032,8 @@ const copy: Record<Lang, Record<string, string>> = {
     editPhoto: "编辑照片",
     editPhotoHint: "PNG、JPG、WEBP 或 GIF。不超过 3MB。",
     usersColony: "群落",
+    usersIndustry: "行业",
+    usersIndustryChoose: "选择行业",
     colonySprout: "Sprout",
     colonySproutFor: "适合独立创始人和单店",
     colonySprout1: "1 个 AI 聊天机器人",
@@ -1278,6 +1284,47 @@ function canChangePhoto(roles: string[], pages: Page[]) {
   if (roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0) return true;
   if (roles.indexOf("staff") >= 0) return false;
   return pages.indexOf("users") >= 0;
+}
+
+function langButtonClass(code: Lang, current: Lang) {
+  const on = code === current;
+  if (code === "en") {
+    return on
+      ? "rounded bg-sky-500 px-2 py-1 text-xs font-semibold text-white"
+      : "rounded border border-sky-900 bg-slate-900 px-2 py-1 text-xs text-sky-300 hover:bg-sky-950";
+  }
+  if (code === "ms") {
+    return on
+      ? "rounded bg-emerald-400 px-2 py-1 text-xs font-semibold text-slate-950"
+      : "rounded border border-emerald-900 bg-slate-900 px-2 py-1 text-xs text-emerald-300 hover:bg-emerald-950";
+  }
+  return on
+    ? "rounded bg-amber-400 px-2 py-1 text-xs font-semibold text-slate-950"
+    : "rounded border border-amber-900 bg-slate-900 px-2 py-1 text-xs text-amber-200 hover:bg-amber-950";
+}
+
+function LanguageSwitch({ lang, setLang, stacked }: { lang: Lang; setLang: (next: Lang) => void; stacked?: boolean }) {
+  const items: { id: Lang; label: string; name: string }[] = [
+    { id: "en", label: "EN", name: "English" },
+    { id: "ms", label: "BM", name: "Bahasa Melayu" },
+    { id: "zh", label: "ZH", name: "中文" }
+  ];
+  return (
+    <div className={stacked ? "mt-4 flex flex-col gap-1" : "mt-6 flex gap-2"} role="group" aria-label="Language">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={langButtonClass(item.id, lang)}
+          aria-pressed={lang === item.id}
+          title={item.name}
+          onClick={() => setLang(item.id)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function storedPages(): Page[] {
@@ -1540,16 +1587,12 @@ export default function App() {
     );
   }
 
-  const itemClass = (id: Page, collapsed: boolean, soon?: boolean) =>
+  const itemClass = (id: Page, collapsed: boolean) =>
     `mb-1 rounded text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
-      soon
-        ? `text-slate-500 ${hoverSlate}`
-        : page === id
-          ? `bg-teal-900 text-white ${hoverActive}`
-          : `text-slate-300 ${hoverSlate}`
+      page === id
+        ? `bg-teal-900 text-white ${hoverActive}`
+        : `text-slate-300 ${hoverSlate}`
     }`;
-
-  const currentNav = nav.find((item) => item.id === page);
 
   return (
     <div className="flex min-h-screen">
@@ -1586,7 +1629,7 @@ export default function App() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {visibleNav.map((item) => (
-                <button key={item.id} type="button" className={itemClass(item.id, false, item.soon)} onClick={() => choosePage(item.id)}>
+                <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
                   <span className="inline-flex shrink-0">
                     <NavGlyph id={item.id} />
                   </span>
@@ -1595,11 +1638,7 @@ export default function App() {
                   {!item.soon && !item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
                 </button>
               ))}
-              <div className="mt-6 flex gap-2">
-                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("en")}>EN</button>
-                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
-                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
-              </div>
+              <LanguageSwitch lang={lang} setLang={setLang} />
             </div>
             <div className="mt-3 shrink-0">
               <CompanyMark open src={bottomLogo} label={t.accountTitle || "User details"} onOpen={openAccount} />
@@ -1632,7 +1671,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  className={itemClass(item.id, true, item.soon)}
+                  className={itemClass(item.id, true)}
                   aria-label={item.soon ? t[item.key] + " " + t.soon : t[item.key]}
                   title={item.soon ? t[item.key] + " · " + t.soon : t[item.key]}
                   onClick={() => choosePage(item.id)}
@@ -1641,11 +1680,7 @@ export default function App() {
                   {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
                 </button>
               ))}
-              <div className="mt-4 flex flex-col gap-1">
-                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("en")}>EN</button>
-                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("ms")}>BM</button>
-                <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
-              </div>
+              <LanguageSwitch lang={lang} setLang={setLang} stacked />
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
               <CompanyMark open={false} src={bottomLogo} label={t.accountTitle || "User details"} onOpen={openAccount} />
@@ -1677,12 +1712,6 @@ export default function App() {
             canEdit={canChangePhoto(roles, pages)}
             onLogo={showLogo}
           />
-        ) : currentNav && currentNav.soon ? (
-          <section className="mx-auto max-w-lg py-16 text-center">
-            <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto h-8" />
-            <h1 className="mt-6 text-2xl font-semibold">{t[currentNav.key]}</h1>
-            <p className="mt-3 text-sm font-semibold uppercase tracking-wide text-amber-200">{t.soon}</p>
-          </section>
         ) : (
           <>
             {page === "dashboard" && <Dashboard company={company} t={t} />}
@@ -1697,7 +1726,7 @@ export default function App() {
             {page === "market" && <Marketplace company={company} t={t} />}
             {page === "analytics" && <Analytics company={company} t={t} />}
             {page === "billing" && <Billing company={company} t={t} />}
-            {page === "users" && <UserConfig t={t} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
+            {page === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
           </>
         )}
       </main>

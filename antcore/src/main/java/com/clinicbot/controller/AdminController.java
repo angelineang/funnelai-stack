@@ -39,7 +39,7 @@ public class AdminController {
     public Map<String, Object> createCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @RequestBody Map<String, String> body) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.createCompany(body.get("code"), body.get("name"), actor);
+        return adminDirectoryService.createCompany(body.get("code"), body.get("name"), body.get("industry"), actor);
     }
 
     @PutMapping("/companies/{code}")
@@ -47,7 +47,7 @@ public class AdminController {
                                              @PathVariable String code,
                                              @RequestBody Map<String, String> body) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.updateCompany(code, body.get("name"), actor);
+        return adminDirectoryService.updateCompany(code, body.get("name"), body.get("industry"), actor);
     }
 
     @PutMapping("/companies/{code}/active")

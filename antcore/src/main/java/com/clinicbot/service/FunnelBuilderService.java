@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.KnowledgeChunk;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.KnowledgeChunkRepository;
@@ -19,17 +20,6 @@ import java.util.Map;
 @Service
 public class FunnelBuilderService {
 
-    private static final String[][] TEMPLATES = {
-            {"beauty", "Beauty & Wellness"},
-            {"fnb", "F&B / Restaurant"},
-            {"healthcare", "Healthcare / Dental"},
-            {"education", "Education / Tuition"},
-            {"realestate", "Real Estate"},
-            {"ecommerce", "E-commerce"},
-            {"automotive", "Automotive"},
-            {"professional", "Professional Services"}
-    };
-
     private static final String[][] STAGES = {
             {"TOFU", "AWARE"},
             {"MOFU", "ENGAGE,INTEREST"},
@@ -42,17 +32,20 @@ public class FunnelBuilderService {
     private final TenantRepository tenantRepository;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
     private final FunnelTrackingService funnelTrackingService;
+    private final ChannelConnectService channelConnectService;
     private final ObjectMapper objectMapper;
 
     public FunnelBuilderService(TenantService tenantService,
                                 TenantRepository tenantRepository,
                                 KnowledgeChunkRepository knowledgeChunkRepository,
                                 FunnelTrackingService funnelTrackingService,
+                                ChannelConnectService channelConnectService,
                                 ObjectMapper objectMapper) {
         this.tenantService = tenantService;
         this.tenantRepository = tenantRepository;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
         this.funnelTrackingService = funnelTrackingService;
+        this.channelConnectService = channelConnectService;
         this.objectMapper = objectMapper;
     }
 
@@ -61,9 +54,37 @@ public class FunnelBuilderService {
         String template = tenant.getIndustryTemplate();
         boolean loaded = "beauty".equals(template);
         Map<String, Object> summary = funnelTrackingService.summary(tenant.getId(), "en");
+        List<CompanyChannel> linked = channelConnectService.fresh(tenant.getId());
+        long reach = 0L;
+        long impressions = 0L;
+        long clicks = 0L;
+        double spend = 0D;
+        StringBuilder sources = new StringBuilder();
+        for (CompanyChannel channel : linked) {
+            if (channel.getReachCount() != null) {
+                reach += channel.getReachCount().longValue();
+            }
+            if (channel.getImpressionCount() != null) {
+                impressions += channel.getImpressionCount().longValue();
+            }
+            if (channel.getClickCount() != null) {
+                clicks += channel.getClickCount().longValue();
+            }
+            if (channel.getSpendAmount() != null) {
+                spend += channel.getSpendAmount().doubleValue();
+            }
+            if (channel.getAccountName() != null && channel.getAccountName().length() > 0) {
+                if (sources.length() > 0) {
+                    sources.append(", ");
+                }
+                sources.append(channel.getAccountName());
+            }
+        }
+        String ctr = impressions <= 0 ? "0" : String.format(java.util.Locale.US, "%.2f%%", (clicks * 100D) / impressions);
+        String cost = String.format(java.util.Locale.US, "%.2f", spend);
 
         List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>();
-        for (String[] row : TEMPLATES) {
+        for (String[] row : IndustryCatalog.all()) {
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", row[0]);
             item.put("name", row[1]);
@@ -88,9 +109,10 @@ public class FunnelBuilderService {
             }
             row.put("recorded", Boolean.valueOf(recorded));
             row.put("events", events);
-            row.put("reach", Integer.valueOf(0));
-            row.put("ctr", Integer.valueOf(0));
-            row.put("cost", Integer.valueOf(0));
+            boolean ads = "TOFU".equals(stage[0]);
+            row.put("reach", Long.valueOf(ads ? reach : 0L));
+            row.put("ctr", ads ? ctr : "0");
+            row.put("cost", ads ? cost : "0");
             stages.add(row);
         }
 
@@ -115,7 +137,8 @@ public class FunnelBuilderService {
         out.put("stages", stages);
         out.put("knowledge", knowledge);
         out.put("strategies", readStrategies(tenant));
-        out.put("channels", channels());
+        out.put("channels", channels(linked));
+        out.put("channelSource", sources.toString());
         return out;
     }
 
@@ -187,37 +210,44 @@ public class FunnelBuilderService {
         return objectMapper.createArrayNode();
     }
 
-    private static List<Map<String, Object>> channels() {
+    private static List<Map<String, Object>> channels(List<CompanyChannel> linked) {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        rows.add(channel("whatsapp", true));
-        rows.add(channel("facebook", true));
-        rows.add(channel("instagram", true));
-        rows.add(channel("tiktok", false));
-        rows.add(channel("xhs", false));
-        rows.add(channel("telegram", false));
-        rows.add(channel("linkedin", false));
-        rows.add(channel("youtube", false));
-        rows.add(channel("google-business", false));
+        rows.add(channel("whatsapp", true, "", false));
+        rows.add(channel("facebook", connected(linked, "facebook"), accountName(linked, "facebook"), true));
+        rows.add(channel("instagram", false, "", false));
+        rows.add(channel("tiktok", connected(linked, "tiktok"), accountName(linked, "tiktok"), true));
+        rows.add(channel("xhs", connected(linked, "xhs"), accountName(linked, "xhs"), true));
+        rows.add(channel("telegram", false, "", false));
+        rows.add(channel("linkedin", false, "", false));
+        rows.add(channel("youtube", false, "", false));
+        rows.add(channel("google-business", false, "", false));
         return rows;
     }
 
-    private static Map<String, Object> channel(String id, boolean active) {
+    private static Map<String, Object> channel(String id, boolean active, String accountName, boolean connectable) {
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", id);
         row.put("active", Boolean.valueOf(active));
+        row.put("accountName", accountName);
+        row.put("connectable", Boolean.valueOf(connectable));
         return row;
     }
 
-    private static String templateName(String id) {
-        if (id == null) {
-            return null;
-        }
-        for (String[] row : TEMPLATES) {
-            if (row[0].equals(id)) {
-                return row[1];
+    private static boolean connected(List<CompanyChannel> linked, String platform) {
+        return accountName(linked, platform).length() > 0;
+    }
+
+    private static String accountName(List<CompanyChannel> linked, String platform) {
+        for (CompanyChannel row : linked) {
+            if (platform.equals(row.getPlatform()) && row.getAccountName() != null && row.getAccountName().length() > 0) {
+                return row.getAccountName();
             }
         }
-        return null;
+        return "";
+    }
+
+    private static String templateName(String id) {
+        return IndustryCatalog.name(id);
     }
 
     private static boolean knownStage(String stage) {

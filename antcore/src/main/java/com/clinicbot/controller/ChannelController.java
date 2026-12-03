@@ -1,0 +1,54 @@
+package com.clinicbot.controller;
+
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.ChannelConnectService;
+import com.clinicbot.service.PortalAuthService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import javax.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/channels")
+public class ChannelController {
+
+    private final PortalAuthService portalAuthService;
+    private final ChannelConnectService channelConnectService;
+
+    public ChannelController(PortalAuthService portalAuthService, ChannelConnectService channelConnectService) {
+        this.portalAuthService = portalAuthService;
+        this.channelConnectService = channelConnectService;
+    }
+
+    @GetMapping("/{tenantCode}/{platform}/start")
+    public ResponseEntity<Map<String, Object>> start(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                     @PathVariable String tenantCode,
+                                                     @PathVariable String platform) {
+        try {
+            Tenant tenant = portalAuthService.requireModelKeyEditor(authorization, tenantCode);
+            return ResponseEntity.ok(channelConnectService.start(tenant, platform));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/callback/{platform}")
+    public void callback(@PathVariable String platform,
+                         @RequestParam(value = "code", required = false) String code,
+                         @RequestParam(value = "auth_code", required = false) String authCode,
+                         @RequestParam(value = "state", required = false) String state,
+                         HttpServletResponse response) throws IOException {
+        String granted = code == null || code.trim().isEmpty() ? authCode : code;
+        String next = channelConnectService.finish(platform, granted, state);
+        response.sendRedirect(next);
+    }
+
+    private static Map<String, Object> error(String message) {
+        Map<String, Object> err = new HashMap<String, Object>();
+        err.put("message", message);
+        return err;
+    }
+}

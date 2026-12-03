@@ -3,6 +3,7 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
+import { industryLabel } from "../lib/industries";
 import type { Lang } from "../lib/types";
 
 const stageKey: Record<string, string> = {
@@ -11,28 +12,6 @@ const stageKey: Record<string, string> = {
   BOFU: "stageBofu",
   POST: "stagePost",
   ADVOCACY: "stageAdvocacy"
-};
-
-const templateBm: Record<string, string> = {
-  beauty: "Kecantikan & kesejahteraan",
-  fnb: "F&B / Restoran",
-  healthcare: "Penjagaan kesihatan / Pergigian",
-  education: "Pendidikan / Tuisyen",
-  realestate: "Hartanah",
-  ecommerce: "E-dagang",
-  automotive: "Automotif",
-  professional: "Perkhidmatan profesional"
-};
-
-const templateZh: Record<string, string> = {
-  beauty: "美容与健康",
-  fnb: "餐饮",
-  healthcare: "医疗 / 牙科",
-  education: "教育 / 补习",
-  realestate: "房地产",
-  ecommerce: "电商",
-  automotive: "汽车",
-  professional: "专业服务"
 };
 
 const funnelChannelPills = [
@@ -72,23 +51,18 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
     { id: "cost", label: t.cost, value: metricText(selected?.cost) }
   ];
 
-  function templateLabel(row: any) {
-    if (lang === "ms") return templateBm[row.id] || row.name;
-    if (lang === "zh") return templateZh[row.id] || row.name;
-    return row.name;
-  }
-
-  async function chooseTemplate(template: string) {
-    if (!action.start("template:" + template)) return;
+  async function connectChannel(platform: string) {
+    if (!action.start("channel:" + platform)) return;
     setError("");
     try {
-      setData(await api("/api/funnel/" + company + "/template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ template })
-      }));
+      const started = await api("/api/channels/" + company + "/" + platform + "/start");
+      if (started.url) {
+        window.location.href = started.url;
+        return;
+      }
+      setError("Cannot open the business login.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Cannot save template");
+      setError(err instanceof Error ? err.message : "Cannot connect this channel");
     } finally {
       action.finish();
     }
@@ -118,6 +92,9 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
     <section>
       <h1 className="text-2xl font-semibold tracking-tight">{t.funnel}</h1>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.funnelSubtitle}</p>
+      {industryLabel(data.template, lang) && (
+        <p className="mt-1 text-sm text-slate-300">{t.usersIndustry || "Industry"} · {industryLabel(data.template, lang)}</p>
+      )}
       <div className="mt-4 flex flex-wrap gap-2">
         {(data.stages || []).map((row: any) => (
           <button
@@ -179,7 +156,9 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-xs text-slate-500">{t.noAd}</p>
+            <p className="mt-3 text-xs text-slate-500">
+              {data.channelSource ? "Last 30 days from " + data.channelSource : t.noAd}
+            </p>
           </div>
           <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
             <h2 className="text-sm font-medium text-slate-100">{t.channels}</h2>
@@ -187,6 +166,21 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
               {funnelChannelPills.map((pill) => {
                 const row = (data.channels || []).find((item: any) => item.id === pill.id);
                 const live = row?.active === true;
+                const connectable = row?.connectable === true;
+                const label = live && row?.accountName ? pill.label + " · " + row.accountName : pill.label;
+                if (connectable) {
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      className={`rounded-full border px-3 py-1 text-xs disabled:opacity-70 ${live ? "border-sky-500/50 bg-sky-500/10 text-sky-200 " + hoverActive : "border-slate-800 bg-[#101828] text-slate-300 " + hoverSlate}`}
+                      disabled={action.busy !== ""}
+                      onClick={() => connectChannel(pill.id)}
+                    >
+                      {action.busy === "channel:" + pill.id ? t.actionWorking : live ? label : "Connect " + pill.label}
+                    </button>
+                  );
+                }
                 return (
                   <span
                     key={pill.id}
@@ -197,29 +191,6 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 );
               })}
             </div>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
-            <h2 className="text-sm font-medium text-slate-100">{t.industryTemplates}</h2>
-            <p className="mt-1 text-xs text-slate-500">{t.funnelIntro}</p>
-            {!data.loaded && (
-              <p className="mt-2 text-sm text-amber-200">{data.templateName}. {t.notLoaded}</p>
-            )}
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {(data.templates || []).map((row: any) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-3 text-center text-sm disabled:opacity-70 ${data.template === row.id ? `border-sky-500/70 bg-sky-500/10 text-white ${hoverActive}` : `border-slate-800 bg-[#101828] text-slate-300 ${hoverSlate}`}`}
-                  disabled={action.busy !== ""}
-                  onClick={() => chooseTemplate(row.id)}
-                >
-                  {action.busy === "template:" + row.id && <BusySpinner onDark />}
-                  {action.busy === "template:" + row.id ? t.actionWorking : templateLabel(row)}
-                  {action.busy === "template:" + row.id && <SavingDots />}
-                </button>
-              ))}
-            </div>
-            {action.busy.indexOf("template:") === 0 && <BusyLine label={t.actionWorking} />}
           </div>
         </div>
       </div>
