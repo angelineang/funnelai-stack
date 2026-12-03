@@ -25,7 +25,8 @@ public class PortalAuthService {
     public static final String SAMPLE_EMAIL = "billing@demo-clinic.local";
     public static final String SAMPLE_PASSWORD = "demo-clinic";
 
-    private static final int MAX_LOGO_BYTES = 512 * 1024;
+    /** Reject company logos larger than 3MB. */
+    public static final int MAX_LOGO_BYTES = 3 * 1024 * 1024;
 
     private final PortalUserRepository portalUserRepository;
     private final TenantRepository tenantRepository;
@@ -119,7 +120,7 @@ public class PortalAuthService {
         out.put("name", tenant.getName());
         out.put("email", user.getEmail());
         out.put("token", user.getSessionToken());
-        out.put("logo", logoDataUrl(tenant));
+        out.put("logo", logoPath(tenant));
         out.put("roles", portalAccessService.roleCodes(user));
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
@@ -294,20 +295,55 @@ public class PortalAuthService {
     @Transactional
     public String saveLogo(String authorization, byte[] bytes) {
         Tenant tenant = requireSession(authorization);
+        checkLogo(bytes);
+        tenant.setLogoMime(imageMime(bytes));
+        tenant.setLogoBase64(Base64.getEncoder().encodeToString(bytes));
+        tenantRepository.save(tenant);
+        return logoDataUrl(tenant);
+    }
+
+    /** The stored company logo, or null when this company has none. */
+    @Transactional(readOnly = true)
+    public LogoFile readLogo(String companyCode) {
+        if (companyCode == null || companyCode.trim().isEmpty()) {
+            return null;
+        }
+        Tenant tenant = tenantRepository.findByCode(companyCode.trim()).orElse(null);
+        if (tenant == null || tenant.getLogoBase64() == null || tenant.getLogoBase64().isEmpty()
+                || tenant.getLogoMime() == null || tenant.getLogoMime().isEmpty()) {
+            return null;
+        }
+        try {
+            return new LogoFile(Base64.getDecoder().decode(tenant.getLogoBase64()), tenant.getLogoMime());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    /** Bytes and type of a company logo already stored for the sidebar. */
+    public static final class LogoFile {
+        private final byte[] bytes;
+        private final String mime;
+
+        public LogoFile(byte[] bytes, String mime) {
+            this.bytes = bytes;
+            this.mime = mime;
+        }
+
+        public byte[] getBytes() { return bytes; }
+        public String getMime() { return mime; }
+    }
+
+    static void checkLogo(byte[] bytes) {
         if (bytes == null || bytes.length == 0) {
             throw new IllegalArgumentException("Choose a logo image.");
         }
         if (bytes.length > MAX_LOGO_BYTES) {
-            throw new IllegalArgumentException("Logo must be 512 KB or smaller.");
+            throw new IllegalArgumentException("Logo must be 3MB or smaller.");
         }
-        String mime = imageMime(bytes);
-        if (mime == null) {
+        if (imageMime(bytes) == null) {
             throw new IllegalArgumentException("Use a PNG, JPG, WEBP, or GIF logo.");
         }
-        tenant.setLogoMime(mime);
-        tenant.setLogoBase64(Base64.getEncoder().encodeToString(bytes));
-        tenantRepository.save(tenant);
-        return logoDataUrl(tenant);
     }
 
     /** The company attached to this sign-in. */
@@ -335,6 +371,15 @@ public class PortalAuthService {
             throw new PortalForbiddenException("This knowledge belongs to another company.");
         }
         return tenant;
+    }
+
+    static String logoPath(Tenant tenant) {
+        if (tenant == null || tenant.getCode() == null || tenant.getCode().isEmpty()
+                || tenant.getLogoBase64() == null || tenant.getLogoBase64().isEmpty()
+                || tenant.getLogoMime() == null || tenant.getLogoMime().isEmpty()) {
+            return "";
+        }
+        return "/api/auth/logo/" + tenant.getCode();
     }
 
     static String logoDataUrl(Tenant tenant) {

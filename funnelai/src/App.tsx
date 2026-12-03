@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 
 const hoverEmerald = "transition-colors enabled:hover:bg-emerald-300";
 const hoverTeal = "transition-colors enabled:hover:bg-teal-500";
@@ -1268,7 +1268,7 @@ export default function App() {
   }
 
   const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
-  const mark = company === "demo-clinic" ? "/nuvo-logo.png" : (logo || "");
+  const mark = logo || "";
 
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
@@ -1492,7 +1492,7 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 shrink-0 border-t border-slate-800 pt-3">
-              {mark ? <img src={mark} alt="" className="mb-2 max-h-14 max-w-full object-contain object-left" /> : null}
+              {mark ? <img src={mark} alt="Company logo" className="mb-2 max-h-14 max-w-full object-contain object-left" /> : null}
               <button
                 type="button"
                 className={"mb-3 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100 " + hoverTealSoft}
@@ -1543,7 +1543,7 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
-              {mark ? <img src={mark} alt="" className="mb-1 h-8 w-8 object-contain" /> : null}
+              {mark ? <img src={mark} alt="Company logo" className="mb-1 h-8 w-8 object-contain" /> : null}
               <button
                 type="button"
                 className="mb-1 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60"
@@ -1624,10 +1624,24 @@ export default function App() {
   );
 }
 
+const MAX_LOGO_BYTES = 3 * 1024 * 1024;
+
+function logoProblem(file: File | null) {
+  if (!file) return "";
+  const name = file.name.toLowerCase();
+  const extOk = /\.(png|jpe?g|webp|gif)$/.test(name);
+  const typeOk = file.type === "" || file.type === "image/png" || file.type === "image/jpeg" || file.type === "image/webp" || file.type === "image/gif";
+  if (!extOk && !typeOk) return "Use a PNG, JPG, WEBP, or GIF logo.";
+  if (file.size > MAX_LOGO_BYTES) return "Logo must be 3MB or smaller.";
+  return "";
+}
+
 function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (code: string, name: string, logo: string, pages: Page[]) => void; lang: Lang; setLang: (l: Lang) => void }) {
   const [email, setEmail] = useState(() => localStorage.getItem("antcoreEmail") || "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(() => !!localStorage.getItem("antcoreEmail"));
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState("");
   const [error, setError] = useState("");
   const action = useActionLock();
   const [idle] = useState(sessionStorage.getItem("idleNotice") === "1");
@@ -1637,9 +1651,41 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
 
   const loginReady = email.trim() !== "" && password.trim() !== "";
 
+  const logoInput = useRef<HTMLInputElement>(null);
+
+  function onLogo(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
+    const problem = logoProblem(file);
+    setLogoFile(file);
+    setError(problem);
+    if (problem || !file) {
+      setLogoPreview("");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setLogoPreview(typeof reader.result === "string" ? reader.result : "");
+    reader.readAsDataURL(file);
+  }
+
+  function clearLogo() {
+    setLogoFile(null);
+    setLogoPreview("");
+    setError("");
+    if (logoInput.current) logoInput.current.value = "";
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!loginReady) return;
+    const problem = logoProblem(logoFile);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (logoFile && logoFile.size > MAX_LOGO_BYTES) {
+      setError("Logo must be 3MB or smaller.");
+      return;
+    }
     if (!action.start("login")) return;
     setError("");
     try {
@@ -1648,13 +1694,27 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password })
       });
+      let nextLogo = session.logo || "";
+      if (logoFile) {
+        if (logoFile.size > MAX_LOGO_BYTES) {
+          throw new Error("Logo must be 3MB or smaller.");
+        }
+        const data = new FormData();
+        data.append("file", logoFile);
+        await api("/api/auth/logo", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + (session.token || "") },
+          body: data
+        });
+        nextLogo = "/api/auth/logo/" + encodeURIComponent(session.company) + "?v=" + Date.now();
+      }
       const nextPages = Array.isArray(session.pages)
         ? nav.map((item) => item.id).filter((id) => session.pages.indexOf(id) >= 0)
         : nav.map((item) => item.id);
       sessionStorage.setItem("company", session.company);
       sessionStorage.setItem("companyName", session.name || "");
       sessionStorage.setItem("token", session.token || "");
-      sessionStorage.setItem("logo", session.logo || "");
+      sessionStorage.setItem("logo", nextLogo);
       sessionStorage.setItem("email", session.email || email.trim());
       sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
@@ -1663,7 +1723,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       sessionStorage.removeItem("idleNotice");
       if (remember) localStorage.setItem("antcoreEmail", email.trim());
       else localStorage.removeItem("antcoreEmail");
-      onIn(session.company, session.name || "", session.logo || "", nextPages);
+      onIn(session.company, session.name || "", nextLogo, nextPages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot reach antcore");
     } finally {
@@ -1673,7 +1733,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#03060c]/80 p-4 backdrop-blur-md">
-      <form onSubmit={submit} className="relative w-full max-w-[420px] rounded-3xl border border-[#d8b46a]/20 bg-gradient-to-b from-[#101c35] to-[#081022] px-8 py-9 shadow-[0_40px_80px_-20px_rgba(0,0,0,.7)]">
+      <form onSubmit={submit} className="relative max-h-[calc(100vh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-3xl border border-[#d8b46a]/20 bg-gradient-to-b from-[#101c35] to-[#081022] px-8 py-9 shadow-[0_40px_80px_-20px_rgba(0,0,0,.7)]">
         <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto mb-6 h-8" />
         <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">Welcome back</h1>
         <p className="mb-6 mt-2 text-center text-sm text-[#a9b0bf]">Sign in to your Antcore workspace</p>
@@ -1682,6 +1742,13 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
         <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
         <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="signin-password">Password</label>
         <input id="signin-password" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="signin-logo">Company logo</label>
+        <div className="rounded-xl border border-dashed border-[#d8b46a]/50 bg-white/5 px-3 py-3">
+          <input ref={logoInput} id="signin-logo" className="block w-full text-sm text-[#f4eee2] file:mr-3 file:rounded-full file:border-0 file:bg-[#d8b46a] file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-[#1a1206]" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif" aria-describedby="signin-logo-hint" onChange={onLogo} />
+          <p id="signin-logo-hint" className="mt-2 text-xs text-[#a9b0bf]">PNG, JPG, WEBP, or GIF. 3MB or smaller.</p>
+          {logoPreview ? <img src={logoPreview} alt="Company logo preview" className="mt-2 h-12 max-w-full object-contain object-left" /> : null}
+          {logoFile ? <button type="button" className="mt-2 text-xs text-[#f1dba4]" onClick={clearLogo}>Remove logo</button> : null}
+        </div>
         <div className="mt-3 flex items-center justify-between text-sm text-[#a9b0bf]">
           <label className="flex items-center gap-2">
             <input type="checkbox" className="h-4 w-4 accent-[#d8b46a]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />

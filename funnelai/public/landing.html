@@ -236,7 +236,7 @@ footer img{height:26px;display:block}
 /* modal */
 .modal{position:fixed;inset:0;z-index:50;display:none;place-items:center;padding:16px;background:rgba(3,6,12,.72);backdrop-filter:blur(8px)}
 .modal.on{display:grid}
-.box{width:min(420px,100%);padding:36px 32px;border-radius:24px;border:1px solid var(--line);background:linear-gradient(180deg,#101c35,#081022);box-shadow:0 40px 80px -20px rgba(0,0,0,.7);position:relative}
+.box{width:min(420px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:36px 32px;border-radius:24px;border:1px solid var(--line);background:linear-gradient(180deg,#101c35,#081022);box-shadow:0 40px 80px -20px rgba(0,0,0,.7);position:relative}
 .box .x{position:absolute;top:12px;right:12px;width:44px;height:44px;border-radius:50%;border:0;background:transparent;color:var(--mute);font-size:24px;cursor:pointer}
 .box img{height:30px;margin:0 auto 22px;display:block}
 .box h2{font-size:32px;text-align:center}
@@ -247,6 +247,12 @@ footer img{height:26px;display:block}
 .box .err{color:#f0a08c;font-size:14px;min-height:1.3em;margin-top:10px;text-align:center}
 .box .row{display:flex;justify-content:space-between;font-size:14px;margin-top:12px;color:var(--mute)}
 .box .row a{color:var(--gold2)}
+.box .logo-box{margin-top:14px;border:1px dashed rgba(216,180,106,.5);border-radius:12px;padding:12px;background:rgba(255,255,255,.04)}
+.box .logo-box label{margin:0 0 8px}
+.box .logo-box input{width:100%;border:0;background:transparent;padding:0;min-height:auto;border-radius:0;color:var(--ink)}
+.box .logo-hint{margin:8px 0 0;font-size:12px;color:var(--mute)}
+.box .logo-box img{height:48px;width:auto;max-width:100%;margin:10px 0 0;object-fit:contain}
+.box .logo-clear{margin-top:8px;border:0;background:transparent;color:var(--gold2);font:13px Manrope,sans-serif;cursor:pointer;padding:0}
 /* dashboard */
 #app{display:none;min-height:100vh;grid-template-columns:260px minmax(0,1fr)}
 body.in #site{display:none}body.in #app{display:grid}
@@ -424,6 +430,13 @@ body.in #site{display:none}body.in #app{display:grid}
     <p class="sub">Sign in to your Antcore workspace</p>
     <label for="se">Email</label><input id="se" type="email" autocomplete="email" placeholder="you@company.com">
     <label for="sp">Password</label><input id="sp" type="password" autocomplete="current-password" placeholder="••••••••">
+    <div class="logo-box">
+      <label for="slogo">Company logo</label>
+      <input id="slogo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif" aria-describedby="slogo-hint">
+      <p class="logo-hint" id="slogo-hint">PNG, JPG, WEBP, or GIF. 3MB or smaller.</p>
+      <img id="slogo-preview" alt="Company logo preview" hidden>
+      <button type="button" class="logo-clear" id="slogo-clear" hidden>Remove logo</button>
+    </div>
     <div class="row"><label style="margin:0;display:flex;gap:8px;align-items:center"><input type="checkbox" id="sr" style="flex:none;min-height:auto;width:16px;height:16px;accent-color:#d8b46a"> Remember me</label><a href="#access" data-close>No account?</a></div>
     <button class="btn gold" type="submit">Sign in</button>
     <p class="err" id="serr" role="alert"></p>
@@ -564,6 +577,31 @@ function storeSession(session){
   sessionStorage.setItem('tier', session.tier||'REGULAR');
   sessionStorage.removeItem('idleNotice');
 }
+const MAX_LOGO_BYTES=3*1024*1024;
+function chosenLogo(){
+  const input=document.getElementById('slogo');
+  return input&&input.files&&input.files[0]?input.files[0]:null;
+}
+function logoProblem(file){
+  if(!file)return '';
+  const name=String(file.name||'').toLowerCase();
+  const extOk=/\.(png|jpe?g|webp|gif)$/.test(name);
+  const typeOk=!file.type||file.type==='image/png'||file.type==='image/jpeg'||file.type==='image/webp'||file.type==='image/gif';
+  if(!extOk&&!typeOk)return 'Use a PNG, JPG, WEBP, or GIF logo.';
+  if(file.size>MAX_LOGO_BYTES)return 'Logo must be 3MB or smaller.';
+  return '';
+}
+async function readBody(response){
+  const text=await response.text();
+  let body={};
+  if(text){
+    try{body=JSON.parse(text)}catch(e){
+      throw new Error(response.ok?'Unexpected response':(response.statusText||'Request failed'));
+    }
+  }
+  if(!response.ok)throw new Error(body.message||body.error||response.statusText||'Request failed');
+  return body;
+}
 async function signIn(email,password){
   if(!String(email||'').trim()||!String(password||'').trim())throw new Error('Email and password are required.');
   let response;
@@ -576,15 +614,52 @@ async function signIn(email,password){
   }catch(e){
     throw new Error('Cannot reach antcore');
   }
-  const text=await response.text();
-  let body={};
-  if(text){
-    try{body=JSON.parse(text)}catch(e){
-      throw new Error(response.ok?'Unexpected response':(response.statusText||'Request failed'));
-    }
+  return readBody(response);
+}
+async function uploadLogo(token,file){
+  if(!file||file.size>MAX_LOGO_BYTES)throw new Error('Logo must be 3MB or smaller.');
+  const data=new FormData();
+  data.append('file',file);
+  let response;
+  try{
+    response=await fetch('/api/auth/logo',{
+      method:'POST',
+      headers:{Authorization:'Bearer '+token},
+      body:data
+    });
+  }catch(e){
+    throw new Error('Cannot reach antcore');
   }
-  if(!response.ok)throw new Error(body.message||body.error||response.statusText||'Request failed');
-  return body;
+  return readBody(response);
+}
+const slogo=document.getElementById('slogo');
+const sprev=document.getElementById('slogo-preview');
+if(slogo){
+  slogo.addEventListener('change',()=>{
+    const file=chosenLogo();
+    const problem=logoProblem(file);
+    serr.textContent=problem;
+    if(!sprev)return;
+    const clear=document.getElementById('slogo-clear');
+    if(clear)clear.hidden=!file;
+    if(problem||!file){
+      sprev.hidden=true;
+      sprev.removeAttribute('src');
+      return;
+    }
+    const reader=new FileReader();
+    reader.onload=()=>{sprev.src=String(reader.result||'');sprev.hidden=false;};
+    reader.readAsDataURL(file);
+  });
+}
+const slogoClear=document.getElementById('slogo-clear');
+if(slogoClear){
+  slogoClear.addEventListener('click',()=>{
+    if(slogo)slogo.value='';
+    if(sprev){sprev.hidden=true;sprev.removeAttribute('src');}
+    slogoClear.hidden=true;
+    serr.textContent='';
+  });
 }
 let signing=false;
 sf.addEventListener('submit',async e=>{
@@ -593,11 +668,20 @@ sf.addEventListener('submit',async e=>{
   serr.textContent='';
   const email=document.getElementById('se').value.trim();
   const password=document.getElementById('sp').value;
+  const file=chosenLogo();
+  const problem=logoProblem(file);
+  if(problem){serr.textContent=problem;return;}
   const btn=sf.querySelector('[type="submit"]');
   signing=true;
   if(btn)btn.disabled=true;
   try{
-    storeSession(await signIn(email,password));
+    const session=await signIn(email,password);
+    if(file){
+      if(file.size>MAX_LOGO_BYTES)throw new Error('Logo must be 3MB or smaller.');
+      await uploadLogo(session.token,file);
+      session.logo='/api/auth/logo/'+encodeURIComponent(session.company)+'?v='+Date.now();
+    }
+    storeSession(session);
     if(document.getElementById('sr').checked)localStorage.setItem('antcoreEmail', email);
     else localStorage.removeItem('antcoreEmail');
     location.assign(portalNext());
