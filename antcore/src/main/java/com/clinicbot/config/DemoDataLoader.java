@@ -72,9 +72,7 @@ public class DemoDataLoader implements CommandLineRunner {
     public void run(String... args) {
         Tenant existing = tenantRepository.findByCode("demo-clinic").orElse(null);
         if (existing != null) {
-            if (existing.getIndustryTemplate() == null || "beauty".equals(existing.getIndustryTemplate())) {
-                existing.setIndustryTemplate("beauty");
-            }
+            existing.setIndustryTemplate(industryForNuvoClinic());
             applyDemoClinicPersona(existing);
             portalAuthService.ensureSampleOwner(existing);
             portalAuthService.ensureNuvoLogo(existing);
@@ -91,7 +89,7 @@ public class DemoDataLoader implements CommandLineRunner {
                 "billing@demo-clinic.local",
                 DEMO_CLINIC_PERSONA
         );
-        t.setIndustryTemplate("beauty");
+        t.setIndustryTemplate(industryForNuvoClinic());
         tenantRepository.save(t);
         ragService.ingest(t, "Hydrafacial",
                 "Hydrafacial is a gentle facial. Mild tingling, about 45 minutes, usually no downtime. Suitable for dull skin and clogged pores.",
@@ -120,6 +118,7 @@ public class DemoDataLoader implements CommandLineRunner {
             }
             nuvo.setKnowledgePlan("VIP");
             nuvo.setColony("sprout");
+            nuvo.setIndustryTemplate(industryForNuvoClinic());
             tenantRepository.save(nuvo);
             portalAuthService.ensureNuvoLogo(nuvo);
             portalAuthService.renameLogin("rannielim", "rainelim");
@@ -190,6 +189,15 @@ public class DemoDataLoader implements CommandLineRunner {
 
     private static boolean blank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    /**
+     * Industry for Nuvo Clinic (Raine Lim, tenant code demo-clinic).
+     * This company is a beauty clinic. A stored real-estate code is not kept.
+     * The code beauty is the existing Beauty and Wellness category.
+     */
+    static String industryForNuvoClinic() {
+        return "beauty";
     }
 
     /** Sets the receptionist persona on demo-clinic and saves that row only. */
