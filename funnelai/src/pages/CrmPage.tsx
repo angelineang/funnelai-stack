@@ -1,0 +1,360 @@
+import { useEffect, useState } from "react";
+import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { useActionLock } from "../lib/actionLock";
+import { api } from "../lib/api";
+import { fieldKey } from "../lib/fieldKey";
+import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
+import { moveItem } from "../lib/moveItem";
+
+function tagKey(rows: any[]) {
+  return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
+}
+
+export function Crm({ company, t }: { company: string; t: Record<string, string> }) {
+  const [leads, setLeads] = useState<any[]>([]);
+  const [selected, setSelected] = useState<any>(null);
+  const [messages, setMessages] = useState<any[]>([]);
+  const [reply, setReply] = useState("");
+  const [promos, setPromos] = useState<any[]>([]);
+  const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "" });
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [tagRows, setTagRows] = useState<any[]>([]);
+  const [tagSnap, setTagSnap] = useState("");
+  const action = useActionLock();
+  const tagDirty = tagKey(tagRows) !== tagSnap;
+  const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn]) !== fieldKey(["", "", "", ""]);
+  const replyDirty = reply.trim() !== "";
+
+  async function loadLeads() {
+    const data = await api("/api/leads/" + company);
+    setLeads(data.leads || []);
+  }
+  async function loadPromos() {
+    const data = await api("/api/promotions/" + company);
+    setPromos(data.promotions || []);
+  }
+  async function loadTags() {
+    const data = await api("/api/settings/tags/" + company);
+    const tags = data.tags || [];
+    setTagRows(tags);
+    setTagSnap(tagKey(tags));
+  }
+  async function loadInbox(waUser: string) {
+    const data = await api("/api/inbox/" + company + "?waUser=" + encodeURIComponent(waUser));
+    setMessages(data.messages || []);
+  }
+
+  useEffect(() => {
+    Promise.all([loadLeads(), loadPromos(), loadTags()]).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  async function chooseLead(lead: any) {
+    setSelected(lead);
+    setError("");
+    try {
+      await loadInbox(lead.waUser);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function sendReply() {
+    if (!selected || !reply.trim()) return;
+    if (!action.start("reply")) return;
+    setError("");
+    try {
+      await api("/api/inbox/" + company + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selected.waUser, text: reply.trim() })
+      });
+      setReply("");
+      await loadInbox(selected.waUser);
+      await loadLeads();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function resumeBot() {
+    if (!selected) return;
+    if (!action.start("resume")) return;
+    setError("");
+    try {
+      const lead = await api("/api/inbox/" + company + "/handover/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selected.waUser })
+      });
+      setSelected({ ...selected, ...lead });
+      await loadLeads();
+      setNote(t.resumeBot);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function addPromo() {
+    if (!promoDirty) return;
+    if (!action.start("promo")) return;
+    setError("");
+    try {
+      await api("/api/promotions/" + company, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(promoForm)
+      });
+      setPromoForm({ title: "", details: "", startsOn: "", endsOn: "" });
+      await loadPromos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function deactivatePromo(id: number) {
+    if (!action.start("off:" + id)) return;
+    setError("");
+    try {
+      await api("/api/promotions/" + company + "/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: false })
+      });
+      await loadPromos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  function patchTag(index: number, patch: Record<string, unknown>) {
+    setTagRows(tagRows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  async function saveTags() {
+    if (!tagDirty) return;
+    if (!action.start("tags")) return;
+    setError("");
+    setNote("");
+    try {
+      const data = await api("/api/settings/tags/" + company, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tags: tagRows
+            .filter((row) => String(row.label || "").trim())
+            .map((row) => ({
+              id: row.id || "",
+              label: row.label,
+              phrases: row.phrases || "",
+              explicitOnly: !!row.explicitOnly
+            }))
+        })
+      });
+      const tags = data.tags || [];
+      setTagRows(tags);
+      setTagSnap(tagKey(tags));
+      setNote(t.saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold">{t.crm}</h1>
+      <p className="mt-1 text-sm text-slate-400">{t.crmInboxIntro}</p>
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <h2 className="text-sm text-slate-300">{t.leads}</h2>
+          <ul className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto text-sm">
+            {leads.length === 0 && <li className="text-slate-500">{t.noLeads}</li>}
+            {leads.map((lead) => (
+              <li key={lead.waUser}>
+                <button
+                  type="button"
+                  className={"w-full rounded px-3 py-2 text-left " + (selected?.waUser === lead.waUser ? `bg-slate-800 ${hoverActive}` : `bg-slate-900 ${hoverSlate}`)}
+                  onClick={() => chooseLead(lead)}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{lead.name || lead.waUser}</span>
+                    {lead.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}</span>}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">{t.leadType}: {lead.leadType || "—"} · {lead.status}</div>
+                  {(lead.tags || []).length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {(lead.tags || []).map((tag: string) => (
+                        <span key={tag} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{tag}</span>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 xl:col-span-2">
+          <h2 className="text-sm text-slate-300">{t.crmInbox}</h2>
+          {!selected ? (
+            <p className="mt-3 text-sm text-slate-500">{t.selectLead}</p>
+          ) : (
+            <>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span>{selected.name || selected.waUser}</span>
+                {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
+                {selected.handover && (
+                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={resumeBot}>
+                    {action.busy === "resume" && <BusySpinner />}
+                    {action.busy === "resume" ? t.actionWorking : t.resumeBot}
+                    {action.busy === "resume" && <SavingDots />}
+                  </button>
+                )}
+              </div>
+              <StoredAnswers lead={selected} title={t.answers} />
+              <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded bg-slate-900 p-3 text-sm">
+                {messages.map((m) => {
+                  const promoMsg = m.question === "[promo]" || m.emotion === "promo";
+                  return (
+                  <div key={m.id} className="border-b border-slate-800 pb-2 last:border-0">
+                    {m.question && m.question !== "[staff]" && !promoMsg && <div className="text-slate-300">Customer: {m.question}</div>}
+                    {m.answer && !promoMsg && <div className={m.staff ? "text-teal-300" : "text-slate-400"}>{m.staff ? "Staff" : "Bot"}: {String(m.answer).replace(/^\[staff\]\s*/, "")}</div>}
+                    {promoMsg && <div className="whitespace-pre-wrap text-teal-300">{t.promoSent}: {String(m.answer || "")}</div>}
+                  </div>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <input
+                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                  placeholder={t.replyPlaceholder}
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
+                />
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!replyDirty || action.busy !== ""} onClick={sendReply}>
+                  {action.busy === "reply" && <BusySpinner />}
+                  {action.busy === "reply" ? t.actionWorking : t.send}
+                  {action.busy === "reply" && <SavingDots />}
+                </button>
+              </div>
+              {(action.busy === "reply" || action.busy === "resume") && <BusyLine label={t.actionWorking} />}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm text-slate-300">{t.crmTagsTitle}</h2>
+          <div className="flex gap-2">
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.concat([{ id: "", label: "", phrases: "", explicitOnly: false, selected: false }]))}>{t.addRow}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+          </div>
+        </div>
+        <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>
+        {tagRows.length === 0 && <p className="mt-3 text-sm text-slate-500">{t.crmTagsEmpty}</p>}
+        <ul className="mt-3 space-y-2">
+          {tagRows.map((row, index) => (
+            <li key={"tag-" + index} className="flex flex-wrap items-center gap-2 rounded bg-slate-900 p-2 text-sm">
+              <input type="checkbox" checked={!!row.selected} aria-label={t.deleteSelected} onChange={(e) => patchTag(index, { selected: e.target.checked })} />
+              <input className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.tagLabel} value={row.label || ""} onChange={(e) => patchTag(index, { label: e.target.value })} />
+              <input className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.phrases} value={row.phrases || ""} onChange={(e) => patchTag(index, { phrases: e.target.value })} />
+              <label className="flex items-center gap-1 text-xs text-slate-300">
+                <input type="checkbox" checked={!!row.explicitOnly} onChange={(e) => patchTag(index, { explicitOnly: e.target.checked })} />
+                {t.explicitOnly}
+              </label>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(moveItem(tagRows, index, -1))}>{t.moveUp}</button>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(moveItem(tagRows, index, 1))}>{t.moveDown}</button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!tagDirty || action.busy !== ""} onClick={saveTags}>
+          {action.busy === "tags" && <BusySpinner />}
+          {action.busy === "tags" ? t.knowledgeSaving : t.save}
+          {action.busy === "tags" && <SavingDots />}
+        </button>
+        {action.busy === "tags" && <BusyLine label={t.knowledgeSaving} />}
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">{t.promotions}</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {promos.map((promo) => (
+            <li key={promo.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-900 px-3 py-2">
+              <div>
+                <div className="font-medium">{promo.title} {!promo.active && <span className="text-xs text-slate-500">({t.inactive})</span>}</div>
+                <div className="text-xs text-slate-400">{promo.details}</div>
+                <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.runningToday ? " · today" : ""}</div>
+              </div>
+              {promo.active && (
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => deactivatePromo(promo.id)}>
+                  {action.busy === "off:" + promo.id && <BusySpinner onDark />}
+                  {action.busy === "off:" + promo.id ? t.actionWorking : t.deactivate}
+                  {action.busy === "off:" + promo.id && <SavingDots />}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoTitle} value={promoForm.title} onChange={(e) => setPromoForm({ ...promoForm, title: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={promoForm.details} onChange={(e) => setPromoForm({ ...promoForm, details: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={promoForm.endsOn} onChange={(e) => setPromoForm({ ...promoForm, endsOn: e.target.value })} />
+        </div>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!promoDirty || action.busy !== ""} onClick={addPromo}>
+          {action.busy === "promo" && <BusySpinner />}
+          {action.busy === "promo" ? t.actionWorking : t.addPromo}
+          {action.busy === "promo" && <SavingDots />}
+        </button>
+        {(action.busy === "promo" || action.busy.indexOf("off:") === 0) && <BusyLine label={t.actionWorking} />}
+      </div>
+    </section>
+  );
+}
+
+function StoredAnswers({ lead, title }: { lead: any; title: string }) {
+  const profile = lead.profile || {};
+  const rows = Object.keys(profile)
+    .filter((key) => profile[key])
+    .map((key) => ({ key, value: String(profile[key]) }));
+  let custom: Record<string, string> = {};
+  if (lead.customAnswers) {
+    try {
+      custom = JSON.parse(lead.customAnswers);
+    } catch {
+      custom = {};
+    }
+  }
+  Object.keys(custom).forEach((key) => {
+    if (custom[key]) rows.push({ key, value: String(custom[key]) });
+  });
+  if (rows.length === 0) return null;
+  return (
+    <div className="mt-2 w-full text-xs text-slate-400">
+      <div className="mb-1 text-slate-300">{title}</div>
+      <dl className="grid gap-1 sm:grid-cols-2">
+        {rows.map((row) => (
+          <div key={row.key}>
+            <dt className="text-slate-500">{row.key}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
