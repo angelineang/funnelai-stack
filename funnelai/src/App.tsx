@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { api } from "./lib/api";
+import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "./lib/logo";
 import { colonyCode, colonyPlan } from "./lib/colony";
 import { hoverActive, hoverSlate, hoverTealChip } from "./lib/hover";
 import { nav } from "./lib/nav";
@@ -1141,6 +1142,21 @@ function applyCompanyTab(name: string, mark: string) {
   document.title = name ? name : "FunnelAI";
 }
 
+function SidebarLogo({ open, src, canSet, onPick }: { open: boolean; src: string; canSet: boolean; onPick: () => void }) {
+  if (!src && !canSet) return null;
+  const img = src ? (
+    <img src={src} alt="Company logo" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />
+  ) : (
+    <span className={open ? "block h-12 w-full rounded border border-dashed border-slate-600" : "block h-8 w-8 rounded border border-dashed border-slate-600"} />
+  );
+  if (!canSet) return <div className={open ? "mb-2" : "mb-1"}>{img}</div>;
+  return (
+    <button type="button" className={(open ? "mb-2 block w-full text-left" : "mb-1") + " rounded"} aria-label="Company logo" title="Company logo" onClick={onPick}>
+      {img}
+    </button>
+  );
+}
+
 function storedPages(): Page[] {
   try {
     const raw = sessionStorage.getItem("pages");
@@ -1166,6 +1182,8 @@ export default function App() {
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
+  const [logoError, setLogoError] = useState("");
+  const logoFile = useRef<HTMLInputElement>(null);
   const t = copy[lang];
 
   function choosePage(id: Page) {
@@ -1194,6 +1212,7 @@ export default function App() {
     setColonyOpen("");
     setCompanyName("");
     setLogo("");
+    setLogoError("");
     setEmail("");
     setTokenLabel("platform_tokens");
     setPages(nav.map((item) => item.id));
@@ -1201,7 +1220,34 @@ export default function App() {
 
   const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
   const mark = logo || "";
-  const bottomLogo = company.trim().toLowerCase() === "antcore" ? "" : mark;
+  const antcoreHome = company.trim().toLowerCase() === "antcore";
+  const bottomLogo = antcoreHome ? "" : mark;
+  const canSetLogo = !!company && !antcoreHome && pages.indexOf("users") >= 0;
+
+  function showLogo(code: string, next: string) {
+    if (code.trim().toLowerCase() !== company.trim().toLowerCase()) return;
+    sessionStorage.setItem("logo", next);
+    setLogo(next);
+    setLogoError("");
+  }
+
+  async function onSidebarLogo(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
+    event.target.value = "";
+    if (!canSetLogo) return;
+    const problem = logoProblem(file);
+    if (problem || !file) {
+      setLogoError(problem);
+      return;
+    }
+    setLogoError("");
+    try {
+      const next = await uploadCompanyLogo(file, company);
+      showLogo(company, next);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : "Logo must be 3MB or smaller.");
+    }
+  }
 
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
@@ -1379,6 +1425,7 @@ export default function App() {
             : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start border-r border-slate-800 bg-slate-950 py-3"
         }
       >
+        <input ref={logoFile} className="hidden" type="file" tabIndex={-1} accept={LOGO_ACCEPT} onChange={onSidebarLogo} />
         {navOpen ? (
           <>
             <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
@@ -1411,7 +1458,8 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 shrink-0 border-t border-slate-800 pt-3">
-              {bottomLogo ? <img src={bottomLogo} alt="Company logo" className="mb-2 max-h-14 max-w-full object-contain object-left" /> : null}
+              <SidebarLogo open src={bottomLogo} canSet={canSetLogo} onPick={() => logoFile.current && logoFile.current.click()} />
+              {logoError ? <p className="mb-2 text-[10px] leading-tight text-red-300" role="alert">{logoError}</p> : null}
               <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
               <div className="mt-1 break-all text-xs text-slate-100">{email || "—"}</div>
               <button
@@ -1459,7 +1507,8 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
-              {bottomLogo ? <img src={bottomLogo} alt="Company logo" className="mb-1 h-8 w-8 object-contain" /> : null}
+              <SidebarLogo open={false} src={bottomLogo} canSet={canSetLogo} onPick={() => logoFile.current && logoFile.current.click()} />
+              {logoError ? <p className="mb-1 w-10 text-center text-[10px] leading-tight text-red-300" role="alert">{logoError}</p> : null}
               <button
                 type="button"
                 className="mb-1 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60"
@@ -1495,7 +1544,7 @@ export default function App() {
             {page === "market" && <Marketplace company={company} t={t} />}
             {page === "analytics" && <Analytics company={company} t={t} />}
             {page === "billing" && <Billing company={company} t={t} />}
-            {page === "users" && <UserConfig t={t} onColony={(code) => setColonyOpen(colonyCode(code))} />}
+            {page === "users" && <UserConfig t={t} company={company} logo={logo} onLogo={showLogo} onColony={(code) => setColonyOpen(colonyCode(code))} />}
           </>
         )}
       </main>

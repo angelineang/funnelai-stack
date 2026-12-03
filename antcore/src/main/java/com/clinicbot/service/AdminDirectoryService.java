@@ -437,6 +437,7 @@ public class AdminDirectoryService {
         row.put("tier", tenant.getKnowledgePlan());
         row.put("colony", tenant.getColony());
         row.put("active", Boolean.valueOf(tenant.isActive()));
+        row.put("logo", PortalAuthService.logoPath(tenant));
         return row;
     }
 

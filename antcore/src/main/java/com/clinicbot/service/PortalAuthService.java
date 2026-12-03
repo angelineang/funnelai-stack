@@ -317,14 +317,34 @@ public class PortalAuthService {
         }
     }
 
+    /**
+     * Stores a logo for the signed-in company.
+     * Antcore may pass another company while editing it.
+     * Staff who cannot manage that company are rejected.
+     */
     @Transactional
-    public String saveLogo(String authorization, byte[] bytes) {
-        Tenant tenant = requireSession(authorization);
+    public String saveLogo(String authorization, byte[] bytes, String companyCode) {
+        PortalUser user = requireAdmin(authorization);
+        Tenant own = user.getTenant();
+        Tenant tenant = own;
+        String requested = companyCode == null ? "" : companyCode.trim();
+        if (!requested.isEmpty() && (own == null || !requested.equals(own.getCode()))) {
+            if (own == null || !"antcore".equals(own.getCode())) {
+                throw new PortalForbiddenException("You can only manage users of your own company.");
+            }
+            tenant = tenantRepository.findByCode(requested).orElse(null);
+            if (tenant == null || tenant.isRemoved()) {
+                throw new IllegalArgumentException("Choose a company.");
+            }
+        }
+        if (tenant == null) {
+            throw new PortalForbiddenException("Sign in again.");
+        }
         checkLogo(bytes);
         tenant.setLogoMime(imageMime(bytes));
         tenant.setLogoBase64(Base64.getEncoder().encodeToString(bytes));
         tenantRepository.save(tenant);
-        return logoDataUrl(tenant);
+        return logoPath(tenant);
     }
 
     /** The stored company logo, or null when this company has none. */

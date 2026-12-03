@@ -55,16 +55,18 @@ public class AuthController {
 
     @PostMapping("/logo")
     public Map<String, Object> logo(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                    @RequestParam("file") MultipartFile file) throws IOException {
+                                    @RequestParam("file") MultipartFile file,
+                                    @RequestParam(value = "company", required = false) String company) throws IOException {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Choose a logo image.");
         }
         if (file.getSize() > PortalAuthService.MAX_LOGO_BYTES) {
             throw new IllegalArgumentException("Logo must be 3MB or smaller.");
         }
-        portalAuthService.saveLogo(authorization, file.getBytes());
+        String path = portalAuthService.saveLogo(authorization, file.getBytes(), company);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("ok", Boolean.TRUE);
+        out.put("logo", path);
         return out;
     }
 
