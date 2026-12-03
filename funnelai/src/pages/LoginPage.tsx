@@ -38,6 +38,8 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       sessionStorage.setItem("companyName", session.name || "");
       sessionStorage.setItem("token", session.token || "");
       sessionStorage.setItem("logo", nextLogo);
+      if (String(session.company || "").trim().toLowerCase() === "antcore" && nextLogo) sessionStorage.setItem("logoCustom", "1");
+      else sessionStorage.removeItem("logoCustom");
       sessionStorage.setItem("email", session.email || email.trim());
       sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));

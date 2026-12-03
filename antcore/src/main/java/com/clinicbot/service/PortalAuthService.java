@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -134,7 +135,7 @@ public class PortalAuthService {
         out.put("name", tenant.getName());
         out.put("email", user.getEmail());
         out.put("token", user.getSessionToken());
-        out.put("logo", logoPath(tenant));
+        out.put("logo", sidebarLogo(tenant));
         out.put("roles", portalAccessService.roleCodes(user));
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
@@ -425,6 +426,55 @@ public class PortalAuthService {
             return "";
         }
         return "/api/auth/logo/" + tenant.getCode();
+    }
+
+    /**
+     * Path for the bottom-left sidebar slot.
+     * Antcore keeps that slot blank while the only stored image is the bundled wordmark.
+     * A logo they choose is stored on the tenant and returned here.
+     */
+    static String sidebarLogo(Tenant tenant) {
+        if (isBundledAntcoreMark(tenant)) {
+            return "";
+        }
+        return logoPath(tenant);
+    }
+
+    /** True when this Antcore row still has the bundled wordmark, not a logo someone chose. */
+    static boolean isBundledAntcoreMark(Tenant tenant) {
+        if (tenant == null || tenant.getCode() == null || !"antcore".equals(tenant.getCode().trim().toLowerCase())) {
+            return false;
+        }
+        if (tenant.getLogoBase64() == null || tenant.getLogoBase64().isEmpty()) {
+            return false;
+        }
+        byte[] bundled = bundledBytes("/antcore-logo.png");
+        if (bundled == null || bundled.length == 0) {
+            return false;
+        }
+        try {
+            return Arrays.equals(Base64.getDecoder().decode(tenant.getLogoBase64()), bundled);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private static byte[] bundledBytes(String path) {
+        InputStream in = PortalAuthService.class.getResourceAsStream(path);
+        if (in == null) {
+            return null;
+        }
+        try {
+            return readAll(in);
+        } catch (IOException ex) {
+            return null;
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                /* the bytes are already read */
+            }
+        }
     }
 
     static String logoDataUrl(Tenant tenant) {

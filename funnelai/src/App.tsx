@@ -1143,16 +1143,21 @@ function applyCompanyTab(name: string, mark: string) {
 }
 
 function SidebarLogo({ open, src, canSet, onPick }: { open: boolean; src: string; canSet: boolean; onPick: () => void }) {
-  if (!src && !canSet) return null;
   const img = src ? (
-    <img src={src} alt="Company logo" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />
+    <img src={src} alt="" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />
   ) : (
-    <span className={open ? "block h-12 w-full rounded border border-dashed border-slate-600" : "block h-8 w-8 rounded border border-dashed border-slate-600"} />
+    <span className={(open ? "block h-12 w-full" : "block h-8 w-8") + " rounded border border-dashed border-slate-600" + (canSet ? " group-hover:border-teal-500" : "")} />
   );
-  if (!canSet) return <div className={open ? "mb-2" : "mb-1"}>{img}</div>;
   return (
-    <button type="button" className={(open ? "mb-2 block w-full text-left" : "mb-1") + " rounded"} aria-label="Company logo" title="Company logo" onClick={onPick}>
+    <button
+      type="button"
+      className={(open ? "group mb-2 block w-full text-left" : "group mb-1") + (canSet ? " cursor-pointer" : " cursor-default") + " rounded"}
+      aria-label={canSet ? "Change logo" : "Company logo"}
+      title={canSet ? "Change logo" : undefined}
+      onClick={onPick}
+    >
       {img}
+      {canSet && open ? <span className="mt-1 hidden text-[10px] leading-tight text-slate-400 group-hover:block">Change logo</span> : null}
     </button>
   );
 }
@@ -1175,6 +1180,7 @@ export default function App() {
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
+  const [logoCustom, setLogoCustom] = useState(() => sessionStorage.getItem("logoCustom") === "1");
   const [email, setEmail] = useState(sessionStorage.getItem("email") || "");
   const [tokenLabel, setTokenLabel] = useState(sessionStorage.getItem("tokenLabel") || "platform_tokens");
   const [pages, setPages] = useState<Page[]>(storedPages);
@@ -1202,6 +1208,7 @@ export default function App() {
     sessionStorage.removeItem("companyName");
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("logo");
+    sessionStorage.removeItem("logoCustom");
     sessionStorage.removeItem("email");
     sessionStorage.removeItem("tokenLabel");
     sessionStorage.removeItem("pages");
@@ -1212,6 +1219,7 @@ export default function App() {
     setColonyOpen("");
     setCompanyName("");
     setLogo("");
+    setLogoCustom(false);
     setLogoError("");
     setEmail("");
     setTokenLabel("platform_tokens");
@@ -1221,14 +1229,25 @@ export default function App() {
   const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
-  const bottomLogo = antcoreHome ? "" : mark;
-  const canSetLogo = !!company && !antcoreHome && pages.indexOf("users") >= 0;
+  const bottomLogo = antcoreHome && !logoCustom ? "" : mark;
+  const canSetLogo = !!company && pages.indexOf("users") >= 0;
 
   function showLogo(code: string, next: string) {
     if (code.trim().toLowerCase() !== company.trim().toLowerCase()) return;
     sessionStorage.setItem("logo", next);
+    sessionStorage.setItem("logoCustom", "1");
     setLogo(next);
+    setLogoCustom(true);
     setLogoError("");
+  }
+
+  function pickLogo() {
+    if (!canSetLogo) {
+      setLogoError("Only an owner or admin can change the logo.");
+      return;
+    }
+    setLogoError("");
+    if (logoFile.current) logoFile.current.click();
   }
 
   async function onSidebarLogo(event: ChangeEvent<HTMLInputElement>) {
@@ -1388,6 +1407,7 @@ export default function App() {
           setCompany(code);
           setCompanyName(name);
           setLogo(nextLogo);
+          setLogoCustom(sessionStorage.getItem("logoCustom") === "1");
           setPages(nextPages);
           setEmail(sessionStorage.getItem("email") || "");
           setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
@@ -1458,7 +1478,7 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 shrink-0 border-t border-slate-800 pt-3">
-              <SidebarLogo open src={bottomLogo} canSet={canSetLogo} onPick={() => logoFile.current && logoFile.current.click()} />
+              <SidebarLogo open src={bottomLogo} canSet={canSetLogo} onPick={pickLogo} />
               {logoError ? <p className="mb-2 text-[10px] leading-tight text-red-300" role="alert">{logoError}</p> : null}
               <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
               <div className="mt-1 break-all text-xs text-slate-100">{email || "—"}</div>
@@ -1507,7 +1527,7 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
-              <SidebarLogo open={false} src={bottomLogo} canSet={canSetLogo} onPick={() => logoFile.current && logoFile.current.click()} />
+              <SidebarLogo open={false} src={bottomLogo} canSet={canSetLogo} onPick={pickLogo} />
               {logoError ? <p className="mb-1 w-10 text-center text-[10px] leading-tight text-red-300" role="alert">{logoError}</p> : null}
               <button
                 type="button"
