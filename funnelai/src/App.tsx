@@ -1379,12 +1379,10 @@ export default function App() {
   }, [company]);
 
   if (!company) {
-    return <Login lang={lang} setLang={setLang} t={t} onIn={(code, name, nextLogo, nextPages) => {
-      setCompany(code);
-      setCompanyName(name);
-      setLogo(nextLogo);
-      setPages(nextPages.length > 0 ? nextPages : nav.map((item) => item.id));
-    }} />;
+    const next = window.location.pathname + window.location.search;
+    const safe = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/login";
+    window.location.replace("/landing.html?signin=1&next=" + encodeURIComponent(safe));
+    return null;
   }
 
   const itemClass = (id: Page, collapsed: boolean) =>

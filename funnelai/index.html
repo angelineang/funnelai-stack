@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FunnelAI</title>
+    <script>
+      (function () {
+        try {
+          if (sessionStorage.getItem("token")) return;
+          var path = location.pathname || "/";
+          if (path === "/" || path === "/landing.html") return;
+          var next = path + location.search;
+          var safe = next.charAt(0) === "/" && next.charAt(1) !== "/" && next.charAt(1) !== "\\" ? next : "/login";
+          location.replace("/landing.html?signin=1&next=" + encodeURIComponent(safe));
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
