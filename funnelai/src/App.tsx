@@ -1520,7 +1520,11 @@ function AccountChevron({ className }: { className?: string }) {
 
 function AccountMark({ open, src }: { open: boolean; src: string }) {
   if (src) {
-    return <img src={src} alt="" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />;
+    const wordmark = src === "/antcore-wordmark.webp";
+    const box = open
+      ? "max-h-14 max-w-full object-contain object-left"
+      : (wordmark ? "h-6 w-10 object-contain" : "h-8 w-8 object-contain");
+    return <img src={src} alt="" className={box} />;
   }
   return (
     <span
@@ -1773,7 +1777,11 @@ export default function App() {
   const screen: Page = siteSuperuser ? "users" : page;
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
-  const bottomLogo = antcoreHome && !logoCustom ? "" : mark;
+  // The Antcore tenant keeps an empty photo until someone uploads one.
+  // A website superuser already owns the software, so their account photo is the existing wordmark.
+  const bottomLogo = antcoreHome && !logoCustom
+    ? (siteSuperuser ? "/antcore-wordmark.webp" : "")
+    : mark;
   const signedInName = displayName.trim() || email.trim() || username.trim();
 
   function showLogo(code: string, next: string) {
