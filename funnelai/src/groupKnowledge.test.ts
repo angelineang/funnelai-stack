@@ -1,4 +1,4 @@
-import { groupKnowledge, previewKnowledge } from "./groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
 
 function assert(cond: boolean, message: string) {
   if (!cond) throw new Error(message);
@@ -15,6 +15,8 @@ assert(combined[0].id === "k1" && combined[0].title === "Price list", "readable 
 assert(combined[0].content === "first\nsecond\nthird", "chunks joined in part order");
 assert(combined[0].parts === 3 && combined[0].chunkIds.join(",") === "2,3,4", "part count and chunk ids");
 assert(combined[1].title === "Hours" && combined[1].parts === 1 && combined[1].content === "Open 10 to 7", "single save stays one row");
+assert(combined[0].createdAt === "2026-01-01T00:00:01Z" && combined[0].status === "" && combined[0].fileSize === null, "finished file keeps its earliest date and no status");
+assert(isKnowledgeFile(combined[0]) === true && isKnowledgeFile(combined[1]) === false, "file source is FILE and typed knowledge is TEXT");
 
 const sameTitle = groupKnowledge([
   { id: 1, title: "Hours", documentKey: "a", documentTitle: "Hours", source: "manual", content: "Open 10" },
@@ -74,5 +76,54 @@ assert(groupKnowledge([]).length === 0 && groupKnowledge(null).length === 0, "em
 const preview = previewKnowledge("word ".repeat(200));
 assert(preview.truncated && preview.text.endsWith("…") && preview.text.length < 200 * 5, "long text previews without dropping the source string");
 assert(previewKnowledge("Short note").text === "Short note" && previewKnowledge("Short note").truncated === false, "short text stays whole");
+
+const sized = groupKnowledge([
+  { id: 1, title: "Menu (1)", documentKey: "f", documentTitle: "Treatment menu Q4 2026", source: "Aftercare_booklet_2026.pdf", fileName: "Aftercare_booklet_2026.pdf", fileSize: Math.round(2.3 * 1024 * 1024), content: "A", createdAt: "2026-11-30T04:00:00Z" },
+  { id: 2, title: "Menu (2)", documentKey: "f", documentTitle: "Treatment menu Q4 2026", source: "Aftercare_booklet_2026.pdf", fileName: "Aftercare_booklet_2026.pdf", fileSize: Math.round(2.3 * 1024 * 1024), content: "B", createdAt: "2026-11-30T04:00:01Z" }
+]);
+assert(sized.length === 1 && sized[0].title === "Treatment menu Q4 2026" && sized[0].parts === 2, "uploaded file stays one document");
+assert(sized[0].fileName === "Aftercare_booklet_2026.pdf" && sized[0].status === "" && formatKnowledgeSize(sized[0].fileSize) === "2.3MB", "file name and size come from the upload");
+
+const addedOn = new Date(2026, 10, 30, 15, 0, 0);
+const failedOn = new Date(2026, 10, 29, 9, 0, 0);
+const open = groupKnowledge([
+  {
+    id: "extracting-1",
+    documentKey: "extracting-1",
+    documentTitle: "Aftercare booklet.pdf",
+    source: "Aftercare_booklet_2026.pdf",
+    fileName: "Aftercare_booklet_2026.pdf",
+    fileSize: Math.round(2.3 * 1024 * 1024),
+    status: "EXTRACTING",
+    content: "",
+    parts: 0,
+    createdAt: addedOn.toISOString()
+  },
+  {
+    id: "failed-1",
+    documentKey: "failed-1",
+    documentTitle: "Blurry scan.pdf",
+    source: "scan.pdf",
+    fileName: "scan.pdf",
+    fileSize: Math.round(869.1 * 1024),
+    status: "FAILED",
+    error: "That file could not be read. Use a text PDF, Word file, or a clear photo.",
+    content: "",
+    parts: 0,
+    createdAt: failedOn.toISOString()
+  }
+]);
+assert(open.length === 2 && open[0].status === "FAILED" && open[1].status === "EXTRACTING", "open uploads sort by the real date");
+assert(open[0].parts === 0 && open[0].chunkIds.length === 0 && open[0].content === "", "a failed upload has no chunk body");
+assert(open[0].error === "That file could not be read. Use a text PDF, Word file, or a clear photo.", "the server error is kept");
+assert(formatKnowledgeSize(open[0].fileSize) === "869.1KB" && formatKnowledgeDate(open[0].createdAt) === "11/29/2026", "failed file size and date");
+assert(formatKnowledgeDate(open[1].createdAt) === "11/30/2026" && open[1].error === "", "extracting has no error line");
+assert(formatKnowledgeDate("") === "" && formatKnowledgeSize(null) === "" && formatKnowledgeSize(-1) === "", "missing date and size stay blank");
+
+const newest = sortKnowledgeByDate(combined, "desc");
+assert(newest[0].id === "k2" && newest[1].id === "k1", "newest first puts the later save above the earlier one");
+const oldest = sortKnowledgeByDate(newest, "asc");
+assert(oldest[0].id === "k1" && oldest[1].id === "k2", "oldest first restores date order");
+assert(combined[0].id === "k1", "date sort does not reorder the grouped list");
 
 console.log("groupKnowledge tests passed");

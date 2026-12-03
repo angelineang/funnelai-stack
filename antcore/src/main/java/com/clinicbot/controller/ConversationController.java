@@ -226,6 +226,16 @@ public class ConversationController {
     public Map<String, Object> knowledge(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        List<KnowledgeDocument> documents = knowledgeDocumentRepository.findByTenantId(tenant.getId());
+        Map<String, KnowledgeDocument> byKey = new HashMap<String, KnowledgeDocument>();
+        for (int i = 0; i < documents.size(); i++) {
+            KnowledgeDocument doc = documents.get(i);
+            String key = doc.getDocumentKey() == null ? "" : doc.getDocumentKey().trim();
+            if (!key.isEmpty()) {
+                byKey.put(key, doc);
+            }
+        }
+        Set<String> seen = new HashSet<String>();
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (KnowledgeChunk c : knowledgeChunkRepository.findByTenantId(tenant.getId())) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
@@ -238,7 +248,20 @@ public class ConversationController {
             row.put("content", text);
             row.put("snippet", text.length() > 180 ? text.substring(0, 180) : text);
             row.put("createdAt", c.getCreatedAt() == null ? null : c.getCreatedAt().toString());
+            String key = c.getDocumentKey() == null ? "" : c.getDocumentKey().trim();
+            if (!key.isEmpty()) {
+                seen.add(key);
+                addDocumentFields(row, byKey.get(key));
+            }
             rows.add(row);
+        }
+        for (int i = 0; i < documents.size(); i++) {
+            KnowledgeDocument doc = documents.get(i);
+            String key = doc.getDocumentKey() == null ? "" : doc.getDocumentKey().trim();
+            if (key.isEmpty() || seen.contains(key) || !openStatus(doc.getStatus())) {
+                continue;
+            }
+            rows.add(pendingRow(doc));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("chunks", rows);
@@ -351,11 +374,57 @@ public class ConversationController {
 
     private int deleteDocument(Long tenantId, String documentKey) {
         List<KnowledgeChunk> all = knowledgeChunkRepository.findByTenantIdAndDocumentKey(tenantId, documentKey);
-        if (all.isEmpty()) {
-            return 0;
+        int removed = 0;
+        if (!all.isEmpty()) {
+            knowledgeChunkRepository.deleteAll(all);
+            removed = all.size();
         }
-        knowledgeChunkRepository.deleteAll(all);
-        return all.size();
+        List<KnowledgeDocument> docs = knowledgeDocumentRepository.findByTenantIdAndDocumentKey(tenantId, documentKey);
+        if (!docs.isEmpty()) {
+            knowledgeDocumentRepository.deleteAll(docs);
+            if (removed == 0) {
+                removed = docs.size();
+            }
+        }
+        return removed;
+    }
+
+    private static boolean openStatus(String status) {
+        return KnowledgeDocument.EXTRACTING.equals(status) || KnowledgeDocument.FAILED.equals(status);
+    }
+
+    private static void addDocumentFields(Map<String, Object> row, KnowledgeDocument doc) {
+        if (doc == null) {
+            return;
+        }
+        if (doc.getFileName() != null && !doc.getFileName().trim().isEmpty()) {
+            row.put("fileName", doc.getFileName());
+        }
+        if (doc.getFileSize() != null) {
+            row.put("fileSize", doc.getFileSize());
+        }
+        if (!openStatus(doc.getStatus())) {
+            return;
+        }
+        row.put("status", doc.getStatus());
+        if (doc.getError() != null && !doc.getError().trim().isEmpty()) {
+            row.put("error", doc.getError());
+        }
+    }
+
+    private static Map<String, Object> pendingRow(KnowledgeDocument doc) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", doc.getDocumentKey());
+        row.put("title", doc.getTitle());
+        row.put("documentKey", doc.getDocumentKey());
+        row.put("documentTitle", doc.getTitle());
+        row.put("source", doc.getSource() == null || doc.getSource().trim().isEmpty() ? doc.getFileName() : doc.getSource());
+        row.put("content", "");
+        row.put("snippet", "");
+        row.put("parts", Integer.valueOf(0));
+        row.put("createdAt", doc.getCreatedAt() == null ? null : doc.getCreatedAt().toString());
+        addDocumentFields(row, doc);
+        return row;
     }
 
     private static String knowledgeToken(Object item) {

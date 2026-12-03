@@ -9,7 +9,13 @@ export type KnowledgeChunkInput = {
   createdAt?: string | null;
   chunkIds?: Array<number | string> | null;
   parts?: number | null;
+  fileName?: string | null;
+  fileSize?: number | string | null;
+  status?: string | null;
+  error?: string | null;
 };
+
+export type KnowledgeStatus = "" | "EXTRACTING" | "FAILED";
 
 export type KnowledgeRecord = {
   id: string;
@@ -19,6 +25,11 @@ export type KnowledgeRecord = {
   content: string;
   parts: number;
   chunkIds: number[];
+  createdAt: string;
+  fileName: string;
+  fileSize: number | null;
+  status: KnowledgeStatus;
+  error: string;
 };
 
 const MAX_PART = 40;
@@ -27,6 +38,60 @@ export const KNOWLEDGE_PREVIEW_CHARS = 480;
 
 function textOf(value: string | null | undefined) {
   return (value || "").trim();
+}
+
+function statusOf(value: string | null | undefined): KnowledgeStatus {
+  const status = textOf(value).toUpperCase();
+  if (status === "EXTRACTING" || status === "FAILED") return status;
+  return "";
+}
+
+function earliestAt(chunks: KnowledgeChunkInput[]) {
+  let best = "";
+  let bestStamp = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const raw = textOf(chunks[i].createdAt);
+    const stamp = Date.parse(raw);
+    if (!raw || Number.isNaN(stamp)) continue;
+    if (!best || stamp < bestStamp) {
+      best = raw;
+      bestStamp = stamp;
+    }
+  }
+  return best;
+}
+
+function fileNameOf(chunks: KnowledgeChunkInput[]) {
+  for (let i = 0; i < chunks.length; i++) {
+    const name = textOf(chunks[i].fileName);
+    if (name) return name;
+  }
+  return "";
+}
+
+function fileSizeOf(chunks: KnowledgeChunkInput[]) {
+  for (let i = 0; i < chunks.length; i++) {
+    const raw = chunks[i].fileSize;
+    if (raw == null || raw === "") continue;
+    const size = typeof raw === "number" ? raw : Number(raw);
+    if (Number.isFinite(size) && size >= 0) return size;
+  }
+  return null;
+}
+
+function mergedState(chunks: KnowledgeChunkInput[]) {
+  let failed = false;
+  let error = "";
+  for (let i = 0; i < chunks.length; i++) {
+    const status = statusOf(chunks[i].status);
+    if (status === "EXTRACTING") return { status: "EXTRACTING" as KnowledgeStatus, error: "" };
+    if (status === "FAILED") {
+      failed = true;
+      if (!error) error = textOf(chunks[i].error);
+    }
+  }
+  if (failed) return { status: "FAILED" as KnowledgeStatus, error };
+  return { status: "" as KnowledgeStatus, error: "" };
 }
 
 function chunkId(chunk: KnowledgeChunkInput) {
@@ -72,14 +137,21 @@ function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): Knowledge
   });
   const chunkIds = ordered.map(chunkId).filter((id) => id > 0);
   const key = textOf(documentKey);
+  const state = mergedState(ordered);
+  const pendingOnly = ordered.length === 1 && ordered[0].parts === 0 && state.status !== "";
   return {
     id: key || (chunkIds.length ? "chunks-" + chunkIds.join("-") : "knowledge"),
     documentKey: key,
     title: readableTitle(ordered),
     source: textOf(ordered[0].source),
     content: ordered.map(chunkText).filter((text) => text.length > 0).join("\n"),
-    parts: ordered.length,
-    chunkIds
+    parts: pendingOnly ? 0 : ordered.length,
+    chunkIds,
+    createdAt: earliestAt(ordered),
+    fileName: fileNameOf(ordered),
+    fileSize: fileSizeOf(ordered),
+    status: state.status,
+    error: state.error
   };
 }
 
@@ -131,7 +203,8 @@ function groupLoose(chunks: KnowledgeChunkInput[]) {
 function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
   const chunkIds = (row.chunkIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0);
   const key = textOf(row.documentKey);
-  const parts = typeof row.parts === "number" && row.parts > 0 ? row.parts : Math.max(chunkIds.length, 1);
+  const state = mergedState([row]);
+  const parts = typeof row.parts === "number" && row.parts >= 0 ? row.parts : Math.max(chunkIds.length, 1);
   return {
     id: key || String(row.id || (chunkIds.length ? "chunks-" + chunkIds.join("-") : "knowledge")),
     documentKey: key,
@@ -139,11 +212,21 @@ function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
     source: textOf(row.source),
     content: chunkText(row),
     parts,
-    chunkIds
+    chunkIds,
+    createdAt: earliestAt([row]),
+    fileName: fileNameOf([row]),
+    fileSize: fileSizeOf([row]),
+    status: state.status,
+    error: state.error
   };
 }
 
-function byFirstChunk(a: KnowledgeRecord, b: KnowledgeRecord) {
+function byDocument(a: KnowledgeRecord, b: KnowledgeRecord) {
+  const leftAt = Date.parse(a.createdAt || "");
+  const rightAt = Date.parse(b.createdAt || "");
+  const leftStamp = Number.isNaN(leftAt) ? 0 : leftAt;
+  const rightStamp = Number.isNaN(rightAt) ? 0 : rightAt;
+  if (leftStamp && rightStamp && leftStamp !== rightStamp) return leftStamp - rightStamp;
   const left = a.chunkIds[0] || 0;
   const right = b.chunkIds[0] || 0;
   if (left !== right) return left - right;
@@ -152,10 +235,29 @@ function byFirstChunk(a: KnowledgeRecord, b: KnowledgeRecord) {
   return 0;
 }
 
+export function isKnowledgeFile(row: KnowledgeRecord) {
+  const source = row.source.trim().toLowerCase();
+  if (source !== "" && source !== "manual") return true;
+  return row.fileName.trim() !== "";
+}
+
+export function formatKnowledgeDate(iso: string) {
+  const date = new Date(iso || "");
+  if (Number.isNaN(date.getTime())) return "";
+  return date.getMonth() + 1 + "/" + date.getDate() + "/" + date.getFullYear();
+}
+
+export function formatKnowledgeSize(bytes: number | null) {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + "MB";
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + "KB";
+  return Math.round(bytes) + "B";
+}
+
 export function groupKnowledge(raw: KnowledgeChunkInput[] | null | undefined): KnowledgeRecord[] {
   const rows = Array.isArray(raw) ? raw : [];
   if (rows.length > 0 && rows.every((row) => Array.isArray(row.chunkIds))) {
-    return rows.map(fromGrouped).sort(byFirstChunk);
+    return rows.map(fromGrouped).sort(byDocument);
   }
   const sorted = rows.slice().sort((a, b) => chunkId(a) - chunkId(b));
   const keyed: KnowledgeChunkInput[][] = [];
@@ -179,8 +281,24 @@ export function groupKnowledge(raw: KnowledgeChunkInput[] | null | undefined): K
   const records = keyed.map((chunks) => toRecord(chunks, textOf(chunks[0].documentKey)));
   const looseGroups = groupLoose(loose);
   for (let i = 0; i < looseGroups.length; i++) records.push(toRecord(looseGroups[i], ""));
-  records.sort(byFirstChunk);
+  records.sort(byDocument);
   return records;
+}
+
+function addedMillis(iso: string) {
+  const ms = Date.parse(iso || "");
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+export function sortKnowledgeByDate(rows: KnowledgeRecord[], order: "asc" | "desc") {
+  const dir = order === "asc" ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    const delta = addedMillis(a.createdAt) - addedMillis(b.createdAt);
+    if (delta !== 0) return delta * dir;
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
+  });
 }
 
 export function previewKnowledge(content: string) {

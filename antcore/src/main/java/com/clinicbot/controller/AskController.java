@@ -1,7 +1,7 @@
 package com.clinicbot.controller;
 
-import com.clinicbot.domain.Tenant;
 import com.clinicbot.domain.KnowledgeDocument;
+import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.DocumentTextExtractor;
 import com.clinicbot.service.KnowledgeIngestService;
 import com.clinicbot.service.KnowledgeUploadService;
@@ -21,17 +21,20 @@ public class AskController {
     private final RagService ragService;
     private final WhatsAppInboundService whatsAppInboundService;
     private final KnowledgeIngestService knowledgeIngestService;
+    private final KnowledgeUploadService knowledgeUploadService;
     private final DocumentTextExtractor documentTextExtractor;
     private final PortalAuthService portalAuthService;
 
     public AskController(RagService ragService,
                          WhatsAppInboundService whatsAppInboundService,
                          KnowledgeIngestService knowledgeIngestService,
+                         KnowledgeUploadService knowledgeUploadService,
                          DocumentTextExtractor documentTextExtractor,
                          PortalAuthService portalAuthService) {
         this.ragService = ragService;
         this.whatsAppInboundService = whatsAppInboundService;
         this.knowledgeIngestService = knowledgeIngestService;
+        this.knowledgeUploadService = knowledgeUploadService;
         this.documentTextExtractor = documentTextExtractor;
         this.portalAuthService = portalAuthService;
     }

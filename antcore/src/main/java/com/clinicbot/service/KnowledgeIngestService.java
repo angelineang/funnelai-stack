@@ -32,6 +32,10 @@ public class KnowledgeIngestService {
     }
 
     public int ingestText(Tenant tenant, String title, String content, String source) {
+        return ingestText(tenant, title, content, source, null);
+    }
+
+    public int ingestText(Tenant tenant, String title, String content, String source, String documentKey) {
         String cleanTitle = title == null ? "" : title.trim();
         if (cleanTitle.isEmpty()) {
             throw new IllegalArgumentException("Add a title for this knowledge.");
@@ -46,10 +50,15 @@ public class KnowledgeIngestService {
         }
         long stored = knowledgeChunkRepository.countByTenantId(tenant.getId());
         KnowledgeQuota.requireRoom(stored, parts.size(), KnowledgeQuota.limit(tenant.getKnowledgePlan()));
-        String documentKey = UUID.randomUUID().toString();
+        String key = documentKey == null ? "" : documentKey.trim();
+        if (key.isEmpty()) {
+            key = UUID.randomUUID().toString();
+        } else if (key.length() > 64) {
+            key = key.substring(0, 64);
+        }
         for (int i = 0; i < parts.size(); i++) {
             String partTitle = parts.size() == 1 ? cleanTitle : cleanTitle + " (" + (i + 1) + ")";
-            ragService.ingest(tenant, partTitle, parts.get(i), cleanSource, documentKey, cleanTitle);
+            ragService.ingest(tenant, partTitle, parts.get(i), cleanSource, key, cleanTitle);
         }
         return parts.size();
     }
