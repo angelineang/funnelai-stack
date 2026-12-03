@@ -33,7 +33,7 @@ const copy: Record<Lang, Record<string, string>> = {
     engine: "AI Engine Hub",
     funnel: "Funnel Builder",
     social: "Social Publisher",
-    child: "AI Chatbot & Voice",
+    child: "Chatbot agent",
     crm: "CRM & Integrations",
     intake: "WhatsApp questions",
     knowledge: "Train the bot",

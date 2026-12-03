@@ -239,7 +239,7 @@ export function Child({
         </article>
       </div>
       <div>
-        <h2 className="text-lg font-medium text-white">{t.chatYours}</h2>
+        <h2 className="text-lg font-medium text-white">Chatbot agent</h2>
         {error && !creating && <p className="mt-2 text-sm text-red-300">{error}</p>}
         <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {(agents || []).map((agent) => {
@@ -288,7 +288,7 @@ export function Child({
             }}
           >
             <span className="text-2xl leading-none" aria-hidden="true">+</span>
-            <span>{String(t.chatCreate || "Create new chatbot").replace(/^\+\s*/, "")}</span>
+            <span>Create new chatbot agent</span>
           </button>
         </div>
       </div>
@@ -306,7 +306,7 @@ export function Child({
             onSubmit={createBot}
           >
             <div>
-              <h2 id="create-chatbot-title" className="text-2xl font-medium text-white">{t.chatCreateTitle || "Create a chatbot"}</h2>
+              <h2 id="create-chatbot-title" className="text-2xl font-medium text-white">Create new chatbot agent</h2>
               <p className="mt-1 max-w-3xl text-sm text-slate-400">{CREATE_LEAD}</p>
             </div>
             <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
