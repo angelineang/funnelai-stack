@@ -57,6 +57,7 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "Upload a .txt knowledge file",
     checkout: "Start checkout",
     logout: "Sign out",
+    account: "Account",
     collapse: "Collapse sidebar",
     expand: "Expand sidebar",
     when: "Scheduled time",
@@ -503,6 +504,7 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "Muat naik fail pengetahuan .txt",
     checkout: "Mula pembayaran",
     logout: "Keluar",
+    account: "Akaun",
     collapse: "Tutup bar sisi",
     expand: "Buka bar sisi",
     when: "Masa jadual",
@@ -936,6 +938,7 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "上传 .txt 知识文件",
     checkout: "开始结账",
     logout: "离开",
+    account: "账户",
     collapse: "收起侧边栏",
     expand: "展开侧边栏",
     when: "排期时间",
@@ -1503,25 +1506,95 @@ function applyCompanyTab(name: string, mark: string) {
   document.title = name ? name : "FunnelAI";
 }
 
-function CompanyMark({ open, src, label, onOpen }: { open: boolean; src: string; label: string; onOpen: () => void }) {
-  if (!src) return null;
+function AccountChevron({ className }: { className?: string }) {
   return (
-    <button type="button" className={open ? "mb-3 block w-full text-left" : "mb-2"} aria-label={label} onClick={onOpen}>
-      <img src={src} alt="" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />
+    <svg className={className || "h-3.5 w-3.5 shrink-0"} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M9 6l6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function AccountMark({ open, src }: { open: boolean; src: string }) {
+  if (src) {
+    return <img src={src} alt="" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={(open ? "block h-12 w-full" : "block h-8 w-8") + " rounded border border-dashed border-slate-500 group-hover:border-teal-300 group-focus-visible:border-teal-300"}
+    />
+  );
+}
+
+function AccountButton({
+  open,
+  src,
+  name,
+  label,
+  current,
+  onOpen
+}: {
+  open: boolean;
+  src: string;
+  name: string;
+  label: string;
+  current: boolean;
+  onOpen: () => void;
+}) {
+  const shown = name || "—";
+  const focus = " focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-300";
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className={
+          "group mb-2 flex w-full flex-col items-center rounded border px-0.5 py-1 text-center transition-colors hover:border-slate-600 hover:bg-slate-800 " +
+          (current ? "border-teal-500 bg-slate-800 text-white" : "border-transparent text-slate-200") +
+          focus
+        }
+        aria-current={current ? "page" : undefined}
+        title={label + " · " + shown}
+        onClick={onOpen}
+      >
+        <AccountMark open={false} src={src} />
+        <span className="mt-1 inline-flex max-w-full items-center justify-center gap-0.5 text-[10px] font-semibold leading-none text-teal-200">
+          {label}
+          <AccountChevron className="h-2.5 w-2.5 shrink-0" />
+        </span>
+        <span className="mt-0.5 line-clamp-2 w-full break-all text-[9px] leading-tight text-slate-300">{shown}</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={
+        "group mb-3 flex w-full flex-col rounded-xl border bg-[#0c1220] p-3 text-left transition-colors hover:border-teal-400 hover:bg-slate-900 " +
+        (current ? "border-teal-400" : "border-slate-700") +
+        focus
+      }
+      aria-current={current ? "page" : undefined}
+      title={label + " · " + shown}
+      onClick={onOpen}
+    >
+      <AccountMark open src={src} />
+      <span className="mt-2 flex items-center justify-between gap-2 text-xs font-semibold text-teal-200">
+        <span>{label}</span>
+        <AccountChevron />
+      </span>
+      <span className="mt-1 break-all text-xs leading-snug text-slate-100">{shown}</span>
     </button>
   );
 }
 
 function SignedInBox({
   t,
-  email,
   colony,
   tokenLabel,
   onColony,
   onLeave
 }: {
   t: Record<string, string>;
-  email: string;
   colony: string;
   tokenLabel: string;
   onColony: () => void;
@@ -1529,11 +1602,9 @@ function SignedInBox({
 }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-[#0c1220] p-3">
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
-      <div className="mt-1 break-all text-xs leading-snug text-slate-100">{email || "—"}</div>
       <button
         type="button"
-        className={"mt-2 inline-flex max-w-full truncate rounded-full bg-teal-600 px-2.5 py-0.5 text-left text-[11px] font-medium text-white " + hoverTealChip}
+        className={"inline-flex max-w-full truncate rounded-full bg-teal-600 px-2.5 py-0.5 text-left text-[11px] font-medium text-white " + hoverTealChip}
         onClick={onColony}
       >
         {colony} · {tokenLabel}
@@ -1689,6 +1760,7 @@ export default function App() {
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   const bottomLogo = antcoreHome && !logoCustom ? "" : mark;
+  const signedInName = displayName.trim() || email.trim() || username.trim();
 
   function showLogo(code: string, next: string) {
     if (code.trim().toLowerCase() !== company.trim().toLowerCase()) return;
@@ -1932,10 +2004,16 @@ export default function App() {
               <LanguageSwitch lang={lang} setLang={setLang} />
             </div>
             <div className="mt-3 shrink-0">
-              <CompanyMark open src={bottomLogo} label={t.accountTitle || "User details"} onOpen={openAccount} />
+              <AccountButton
+                open
+                src={bottomLogo}
+                name={signedInName}
+                label={t.account}
+                current={accountOpen}
+                onOpen={openAccount}
+              />
               <SignedInBox
                 t={t}
-                email={email}
                 colony={colony}
                 tokenLabel={tokenLabel}
                 onColony={() => setColonyOpen(colony)}
@@ -1975,7 +2053,14 @@ export default function App() {
               <LanguageSwitch lang={lang} setLang={setLang} stacked />
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
-              <CompanyMark open={false} src={bottomLogo} label={t.accountTitle || "User details"} onOpen={openAccount} />
+              <AccountButton
+                open={false}
+                src={bottomLogo}
+                name={signedInName}
+                label={t.account}
+                current={accountOpen}
+                onOpen={openAccount}
+              />
               <button
                 type="button"
                 className="mb-1 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60"
