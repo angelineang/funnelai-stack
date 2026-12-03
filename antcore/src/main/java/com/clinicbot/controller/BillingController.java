@@ -73,6 +73,26 @@ public class BillingController {
         return ResponseEntity.status(status).body(out);
     }
 
+    @PostMapping("/portal")
+    public ResponseEntity<Map<String, Object>> portal(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @RequestBody(required = false) Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
+        try {
+            return ResponseEntity.ok(subscriptionBillingService.createPortal(tenant));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Invalid billing portal" : ex.getMessage());
+        } catch (IllegalStateException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Stripe is not configured" : ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.error("Billing portal failed ({})", ex.getClass().getSimpleName());
+            String message = ex.getMessage();
+            if (message == null || message.trim().length() == 0) {
+                message = "Unable to open the billing portal";
+            }
+            return error(HttpStatus.INTERNAL_SERVER_ERROR, message);
+        }
+    }
+
     @GetMapping("/confirm")
     public Map<String, Object> confirm(@RequestParam("session_id") String sessionId) {
         return subscriptionBillingService.confirmCheckout(sessionId);

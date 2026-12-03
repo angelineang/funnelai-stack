@@ -129,6 +129,7 @@ public class SubscriptionBillingService {
         Tenant tenant = tenantRepository.findByCode(tenantCode)
                 .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
         tenant.setSubscriptionPlan(plan);
+        rememberColony(tenant, plan);
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
         tenant.setStripeCustomerId(stripeCustomerId);
         tenant.setStripeSubscriptionId(subscriptionId);
@@ -185,7 +186,10 @@ public class SubscriptionBillingService {
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("tenant", tenant.getCode());
         out.put("plan", tenant.getSubscriptionPlan().name());
+        out.put("colony", tenant.getColony());
         out.put("status", tenant.getSubscriptionStatus().name());
+        out.put("llmMode", tenant.getLlmMode() == null ? "PLATFORM" : tenant.getLlmMode().name());
+        out.put("stripeConfigured", Boolean.valueOf(hasStripeSecret()));
         out.put("channelLimit", channelLimit(tenant.getSubscriptionPlan()));
         out.put("botAllowed", canUseBot(tenant));
         out.put("endsAt", tenant.getSubscriptionEndsAt());
@@ -197,7 +201,9 @@ public class SubscriptionBillingService {
         Tenant tenant = tenantRepository.findByCode(tenantCode)
                 .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
         if (planName != null && planName.length() > 0) {
-            tenant.setSubscriptionPlan(SubscriptionPlan.valueOf(planName));
+            SubscriptionPlan plan = SubscriptionPlan.valueOf(planName);
+            tenant.setSubscriptionPlan(plan);
+            rememberColony(tenant, plan);
         }
         SubscriptionStatus status = SubscriptionStatus.valueOf(statusName);
         tenant.setSubscriptionStatus(status);
@@ -212,12 +218,14 @@ public class SubscriptionBillingService {
     private Map<String, Object> activateWithoutCharge(Tenant tenant, SubscriptionPlan plan) {
         Instant endsAt = Instant.now().plus(30, ChronoUnit.DAYS);
         tenant.setSubscriptionPlan(plan);
+        rememberColony(tenant, plan);
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
         tenant.setSubscriptionEndsAt(endsAt);
         tenantRepository.save(tenant);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("tenant", tenant.getCode());
         out.put("plan", plan.name());
+        out.put("colony", tenant.getColony());
         out.put("status", SubscriptionStatus.ACTIVE.name());
         out.put("endsAt", endsAt.toString());
         out.put("activeUntil", endsAt.toString());
@@ -314,6 +322,71 @@ public class SubscriptionBillingService {
             return 1;
         }
         return 0;
+    }
+
+    /**
+     * Stripe Billing Portal for the signed-in company. Requires a configured secret and a stored customer.
+     * Free has no Stripe price, so this is only the card, invoice, and cancel portal.
+     */
+    public Map<String, Object> createPortal(Tenant tenant) {
+        if (!hasStripeSecret()) {
+            throw new IllegalStateException("Stripe is not configured");
+        }
+        String customer = tenant.getStripeCustomerId();
+        if (customer == null || customer.trim().length() == 0) {
+            throw new IllegalStateException("No Stripe customer is stored for this company");
+        }
+        try {
+            Stripe.apiKey = paymentProperties.getStripe().getSecretKey();
+            com.stripe.param.billingportal.SessionCreateParams params =
+                    com.stripe.param.billingportal.SessionCreateParams.builder()
+                            .setCustomer(customer.trim())
+                            .setReturnUrl(portalReturnUrl())
+                            .build();
+            com.stripe.model.billingportal.Session session =
+                    com.stripe.model.billingportal.Session.create(params);
+            Map<String, Object> out = new HashMap<String, Object>();
+            out.put("provider", "STRIPE");
+            out.put("configured", Boolean.TRUE);
+            out.put("portalUrl", session.getUrl());
+            saveEvent(tenant.getId(), PaymentProvider.STRIPE, "billing.portal", session.getId());
+            return out;
+        } catch (Exception e) {
+            log.error("Stripe portal failed ({})", e.getClass().getSimpleName());
+            throw new IllegalStateException("Unable to open the billing portal");
+        }
+    }
+
+    /** Paid checkout plans line up with the colony shown on the billing cards. Trial stays as it is. */
+    private static void rememberColony(Tenant tenant, SubscriptionPlan plan) {
+        if (plan == SubscriptionPlan.STARTER) {
+            tenant.setColony("sprout");
+        } else if (plan == SubscriptionPlan.GROWTH) {
+            tenant.setColony("grove");
+        } else if (plan == SubscriptionPlan.AGENCY || plan == SubscriptionPlan.PRO) {
+            tenant.setColony("canopy");
+        }
+    }
+
+    private String portalReturnUrl() {
+        String success = paymentProperties.getStripe().getSuccessUrl();
+        if (success != null) {
+            int query = success.indexOf('?');
+            String bare = query >= 0 ? success.substring(0, query) : success;
+            int scheme = bare.indexOf("://");
+            if (scheme > 0) {
+                int slash = bare.indexOf('/', scheme + 3);
+                if (slash > 0) {
+                    return bare.substring(0, slash) + "/";
+                }
+                return bare + "/";
+            }
+        }
+        String base = appProperties.getPublicBaseUrl();
+        if (base == null || base.trim().length() == 0) {
+            return "http://localhost:8080/";
+        }
+        return base.endsWith("/") ? base : base + "/";
     }
 
     private boolean hasStripeSecret() {

@@ -13,6 +13,25 @@ export function colonyTitleKey(code: Colony) {
   return "colonySprout";
 }
 
+/** Token allowance shown on the billing cards, keyed by colony. */
+export const colonyTokenQuota: Record<Colony | "free", number> = {
+  free: 50000,
+  sprout: 500000,
+  grove: 5000000,
+  canopy: 50000000
+};
+
+/** Colony written by checkout. A paid Stripe plan maps onto sprout, grove, or canopy. */
+export function colonyFromCheckout(body: { colony?: unknown; plan?: unknown } | null | undefined): Colony | "" {
+  const colony = typeof body?.colony === "string" ? body.colony.trim().toLowerCase() : "";
+  if (colony === "sprout" || colony === "grove" || colony === "canopy") return colony;
+  const plan = typeof body?.plan === "string" ? body.plan.trim().toUpperCase() : "";
+  if (plan === "GROWTH") return "grove";
+  if (plan === "AGENCY" || plan === "PRO") return "canopy";
+  if (plan === "STARTER") return "sprout";
+  return "";
+}
+
 export function colonyPlan(t: Record<string, string>, value: string) {
   const code = colonyCode(value);
   const key = colonyTitleKey(code);

@@ -2,10 +2,14 @@ package com.clinicbot.service;
 
 import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.ChatbotAgentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,13 +39,16 @@ public class ChatbotAgentService {
     private final PortalAuthService portalAuthService;
     private final TenantService tenantService;
     private final ChatbotAgentRepository chatbotAgentRepository;
+    private final ChatLogRepository chatLogRepository;
 
     public ChatbotAgentService(PortalAuthService portalAuthService,
                                TenantService tenantService,
-                               ChatbotAgentRepository chatbotAgentRepository) {
+                               ChatbotAgentRepository chatbotAgentRepository,
+                               ChatLogRepository chatLogRepository) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.chatbotAgentRepository = chatbotAgentRepository;
+        this.chatLogRepository = chatLogRepository;
     }
 
     @Transactional(readOnly = true)
@@ -110,7 +117,21 @@ public class ChatbotAgentService {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("company", tenant.getCode());
         out.put("agents", agents);
+        out.put("usage", monthUsage(tenant));
         return out;
+    }
+
+    /** Company totals for the UTC month. Chatbots do not store their own counters. */
+    private Map<String, Object> monthUsage(Tenant tenant) {
+        Instant since = YearMonth.now(ZoneOffset.UTC).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Long tokens = chatLogRepository.sumTokensUsedSince(tenant.getId(), since);
+        long messages = chatLogRepository.countByTenantIdAndCreatedAtGreaterThanEqual(tenant.getId(), since);
+        long cacheHits = chatLogRepository.countByTenantIdAndCreatedAtGreaterThanEqualAndCacheHit(tenant.getId(), since, true);
+        Map<String, Object> usage = new LinkedHashMap<String, Object>();
+        usage.put("tokensMonth", Long.valueOf(tokens == null ? 0L : tokens.longValue()));
+        usage.put("messagesMonth", Long.valueOf(messages));
+        usage.put("cacheHitsMonth", Long.valueOf(cacheHits));
+        return usage;
     }
 
     private static Map<String, Object> agentRow(ChatbotAgent agent) {
