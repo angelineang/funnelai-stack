@@ -2,6 +2,7 @@ import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "../lib/logo";
 
 function roleLabel(roles: string[], t: Record<string, string>) {
+  if (roles.indexOf("superuser") >= 0) return t.roleSuperuser || "Superuser";
   if (roles.indexOf("owner") >= 0) return t.roleOwner || "Owner";
   if (roles.indexOf("admin") >= 0) return t.roleAdmin || "Admin";
   if (roles.indexOf("staff") >= 0) return t.roleStaff || "Staff";

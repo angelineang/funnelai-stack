@@ -91,6 +91,7 @@ function accountRoleLabel(code: string, t: Record<string, string>) {
   if (code === "owner") return t.roleOwner || "Owner";
   if (code === "staff") return t.roleStaff || "Staff";
   if (code === "admin") return t.roleAdmin || "Admin";
+  if (code === "superuser") return t.roleSuperuser || "Superuser";
   return code;
 }
 
@@ -101,7 +102,7 @@ function accountRoleOptionLabel(row: { code: string; name?: string }, t: Record<
 
 function accountRoles(rows: any[], companyCode: string, current?: string) {
   return rows
-    .filter((row) => row.company === companyCode && (isOn(row) || (!!current && row.code === current)) && (ACCOUNT_ROLES.indexOf(row.code) >= 0 || (!!current && row.code === current)))
+    .filter((row) => row.code !== "superuser" && row.company === companyCode && (isOn(row) || (!!current && row.code === current)) && (ACCOUNT_ROLES.indexOf(row.code) >= 0 || (!!current && row.code === current)))
     .slice()
     .sort((a, b) => {
       const ai = ACCOUNT_ROLES.indexOf(a.code);

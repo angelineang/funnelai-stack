@@ -17,6 +17,7 @@ class PortalAccountRoleTest {
         assertTrue(PortalAccessService.roleCanManageUsers(Arrays.asList("admin")));
         assertTrue(PortalAccessService.roleCanManageUsers(Arrays.asList("owner", "staff")));
         assertFalse(PortalAccessService.roleCanManageUsers(Arrays.asList("staff")));
+        assertFalse(PortalAccessService.roleCanManageUsers(Arrays.asList("superuser")));
         assertFalse(PortalAccessService.roleCanManageUsers(Collections.<String>emptyList()));
         assertTrue(PortalAccessService.staffCannotManageUsers(Arrays.asList("staff")));
         assertFalse(PortalAccessService.staffCannotManageUsers(Arrays.asList("staff", "admin")));
@@ -27,6 +28,9 @@ class PortalAccountRoleTest {
         assertEquals("owner", PortalAccessService.primaryAccountRole(Arrays.asList("staff", "admin", "owner")));
         assertEquals("admin", PortalAccessService.primaryAccountRole(Arrays.asList("staff", "admin")));
         assertEquals("staff", PortalAccessService.primaryAccountRole(Arrays.asList("staff")));
+        assertEquals("owner", PortalAccessService.primaryAccountRole(Arrays.asList("superuser", "owner")));
+        assertEquals("admin", PortalAccessService.primaryAccountRole(Arrays.asList("superuser", "admin")));
+        assertEquals("superuser", PortalAccessService.primaryAccountRole(Arrays.asList("superuser")));
         assertEquals("", PortalAccessService.primaryAccountRole(Collections.<String>emptyList()));
     }
 
@@ -50,5 +54,38 @@ class PortalAccountRoleTest {
         assertFalse(PortalAccessService.dropsLastOwner(true, "owner", true, 1));
         assertFalse(PortalAccessService.dropsLastOwner(true, "staff", true, 2));
         assertFalse(PortalAccessService.dropsLastOwner(false, "staff", true, 1));
+    }
+
+    @Test
+    void superuserIsOnlyDarrylAndAngeline() {
+        assertTrue(PortalAccessService.isSiteOwnerLogin("darryllim"));
+        assertTrue(PortalAccessService.isSiteOwnerLogin("AngelineAng"));
+        assertTrue(PortalAccessService.isSiteOwnerLogin(" darryllim "));
+        assertFalse(PortalAccessService.isSiteOwnerLogin("rainelim"));
+        assertFalse(PortalAccessService.isSiteOwnerLogin("billing@demo-clinic.local"));
+        assertFalse(PortalAccessService.isSiteOwnerLogin("darryl"));
+        assertFalse(PortalAccessService.isSiteOwnerLogin(null));
+        assertTrue(PortalAccessService.isSuperuserCode("superuser"));
+        assertTrue(PortalAccessService.isSuperuserCode(" Superuser "));
+        assertFalse(PortalAccessService.isSuperuserCode("owner"));
+        assertTrue(PortalAccessService.superuserAccess(Arrays.asList("superuser"), "darryllim", null));
+        assertTrue(PortalAccessService.superuserAccess(Arrays.asList("owner", "superuser"), "someone@example.com", "angelineang"));
+        assertFalse(PortalAccessService.superuserAccess(Arrays.asList("superuser"), "rainelim", "rainelim"));
+        assertFalse(PortalAccessService.superuserAccess(Arrays.asList("owner"), "darryllim", "darryllim"));
+        assertFalse(PortalAccessService.superuserAccess(Arrays.asList("admin"), "angelineang", null));
+        assertFalse(PortalAccessService.superuserAccess(Arrays.asList("owner"), "billing@demo-clinic.local", null));
+        assertTrue(PortalAccessService.managesUsers(Arrays.asList("owner"), "rainelim", null));
+        assertTrue(PortalAccessService.managesUsers(Arrays.asList("admin"), "nuvo-admin", null));
+        assertTrue(PortalAccessService.managesUsers(Arrays.asList("superuser"), "darryllim", null));
+        assertFalse(PortalAccessService.managesUsers(Arrays.asList("superuser"), "rainelim", "rainelim"));
+        assertFalse(PortalAccessService.managesUsers(Arrays.asList("staff"), "rainelim", null));
+    }
+
+    @Test
+    void onlyASuperuserMayOpenAnotherCompany() {
+        assertTrue(PortalAccessService.canReachCompany(true, false));
+        assertTrue(PortalAccessService.canReachCompany(true, true));
+        assertTrue(PortalAccessService.canReachCompany(false, true));
+        assertFalse(PortalAccessService.canReachCompany(false, false));
     }
 }

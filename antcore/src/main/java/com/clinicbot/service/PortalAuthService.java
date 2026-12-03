@@ -116,7 +116,7 @@ public class PortalAuthService {
         portalAccessService.grantAdmin(user);
     }
 
-    /** Sets one company role. Does not change the stored password. */
+    /** Sets one company role. Does not change the stored password or grant superuser. */
     @Transactional
     public void assignRole(String login, String roleCode) {
         if (login == null || roleCode == null) {
@@ -124,6 +124,29 @@ public class PortalAuthService {
         }
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
         portalAccessService.assignSingleRole(user, roleCode);
+    }
+
+    /**
+     * Gives Darryl Lim and Angeline Ang the one website superuser role.
+     * Raine and the demo owner are left as company owners.
+     * Stored passwords are not changed.
+     */
+    @Transactional
+    public void ensureSiteOwners() {
+        Tenant website = tenantRepository.findByCode("antcore").orElse(null);
+        if (website == null) {
+            return;
+        }
+        grantSiteOwner(website, "darryllim");
+        grantSiteOwner(website, "angelineang");
+    }
+
+    private void grantSiteOwner(Tenant website, String login) {
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(login).orElse(null);
+        if (user == null) {
+            user = portalUserRepository.findByUsernameIgnoreCase(login).orElse(null);
+        }
+        portalAccessService.grantSuperuser(user, website);
     }
 
     @Transactional
@@ -321,6 +344,30 @@ public class PortalAuthService {
         return user;
     }
 
+    /**
+     * Owner or admin of the signed-in company may see a masked model key and change it.
+     * Staff may use the engine list, but not the key.
+     */
+    @Transactional(readOnly = true)
+    public boolean canEditModelKeys(String authorization) {
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        return user != null && portalAccessService.canManageUsers(user);
+    }
+
+    /** Signed-in company, and only when this user is an owner or admin of it. */
+    @Transactional
+    public Tenant requireModelKeyEditor(String authorization, String tenantCode) {
+        Tenant tenant = requireTenant(authorization, tenantCode);
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user != null && portalAccessService.canManageUsers(user)) {
+            return tenant;
+        }
+        if (user != null && PortalAccessService.staffCannotManageUsers(portalAccessService.roleCodes(user))) {
+            throw new PortalForbiddenException("Staff cannot view or edit model keys.");
+        }
+        throw new PortalForbiddenException("Only an owner or admin can manage model keys.");
+    }
+
     /** Clears the sign-in. A missing token is already signed out. */
     @Transactional
     public void logout(String authorization) {
@@ -434,8 +481,8 @@ public class PortalAuthService {
 
     /**
      * Stores a logo for the signed-in company.
-     * Antcore may pass another company while editing it.
-     * Staff who cannot manage that company are rejected.
+     * A website superuser may pass another company while editing it.
+     * Anyone else asking for another company is rejected.
      */
     @Transactional
     public String saveLogo(String authorization, byte[] bytes, String companyCode) {
@@ -444,7 +491,7 @@ public class PortalAuthService {
         Tenant tenant = own;
         String requested = companyCode == null ? "" : companyCode.trim();
         if (!requested.isEmpty() && (own == null || !requested.equals(own.getCode()))) {
-            if (own == null || !"antcore".equals(own.getCode())) {
+            if (!portalAccessService.isSuperuser(user)) {
                 throw new PortalForbiddenException("You can only manage users of your own company.");
             }
             tenant = tenantRepository.findByCode(requested).orElse(null);
@@ -525,17 +572,32 @@ public class PortalAuthService {
 
     /**
      * Workspace reads and writes belong to the company that signed in.
-     * A different company code in the request is rejected.
-     * User config is separate and may still manage other companies.
+     * A website superuser may open another company.
+     * Anyone else who asks for a different company is rejected.
      */
     @Transactional
     public Tenant requireTenant(String authorization, String tenantCode) {
-        Tenant tenant = requireSession(authorization);
+        if (!keepAlive(authorization)) {
+            throw new PortalForbiddenException("Sign in again to open this company.");
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        Tenant home = user == null ? null : user.getTenant();
+        if (user == null || !user.isActive() || home == null || !home.isActive()) {
+            throw new PortalForbiddenException("Sign in again to open this company.");
+        }
         String requested = tenantCode == null ? "" : tenantCode.trim();
-        if (tenant.getCode() == null || requested.isEmpty() || !tenant.getCode().equals(requested)) {
+        boolean same = home.getCode() != null && home.getCode().equals(requested);
+        if (!PortalAccessService.canReachCompany(portalAccessService.isSuperuser(user), same)) {
             throw new PortalForbiddenException("This belongs to another company.");
         }
-        return tenant;
+        if (same) {
+            return home;
+        }
+        Tenant other = tenantRepository.findByCode(requested).orElse(null);
+        if (other == null || !other.isActive() || other.isRemoved()) {
+            throw new PortalForbiddenException("This belongs to another company.");
+        }
+        return other;
     }
 
     static String logoPath(Tenant tenant) {

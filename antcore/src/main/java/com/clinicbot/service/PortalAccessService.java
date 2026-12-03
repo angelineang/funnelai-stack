@@ -26,13 +26,17 @@ import java.util.Set;
 
 /**
  * Page access for the portal.
- * Owner and admin are granted every page, including pages added later, and can manage users.
+ * Owner and admin can manage users and roles for their own company.
+ * Superuser is one role, and only the two website owners hold it. They can open every company.
  * Staff is created with every page once. Removing a staff page stays removed.
- * Staff can use the workspace and cannot manage users.
+ * Staff can use the workspace and cannot manage users or roles.
+ * A company cannot create another superuser.
  * A row in portal_user_permission allows or blocks one page for one user and wins over roles.
  */
 @Service
 public class PortalAccessService {
+
+    public static final String SUPERUSER = "superuser";
 
     public static final List<String> PAGES = Arrays.asList(
             "dashboard",
@@ -85,11 +89,16 @@ public class PortalAccessService {
 
     @Transactional(readOnly = true)
     public List<String> pagesFor(PortalUser user) {
+        if (isSuperuser(user)) {
+            List<String> all = new ArrayList<String>(PAGES);
+            all.add("users");
+            return all;
+        }
         Set<String> pages = new LinkedHashSet<String>();
         List<PortalUserRole> roles = userRoleRepository.findByUserId(user.getId());
         for (PortalUserRole link : roles) {
             PortalRole role = roleRepository.findById(link.getRoleId()).orElse(null);
-            if (role == null || !role.isActive() || !role.isPermissionsActive()) {
+            if (role == null || !role.isActive() || !role.isPermissionsActive() || isSuperuserCode(role.getCode())) {
                 continue;
             }
             for (PortalRolePermission grant : rolePermissionRepository.findByRoleId(link.getRoleId())) {
@@ -125,10 +134,43 @@ public class PortalAccessService {
         return ordered;
     }
 
-    /** Owner and admin may create and delete users. Staff may not. */
+    /** Owner and admin may manage their own company. The two website owners may manage every company. Staff may not. */
     @Transactional(readOnly = true)
     public boolean canManageUsers(PortalUser user) {
-        return user != null && roleCanManageUsers(roleCodes(user));
+        if (user == null) {
+            return false;
+        }
+        List<String> codes = roleCodes(user);
+        return managesUsers(codes, user.getEmail(), user.getUsername());
+    }
+
+    /** True only when this person is Darryl or Angeline and holds the superuser role. */
+    @Transactional(readOnly = true)
+    public boolean isSuperuser(PortalUser user) {
+        if (user == null) {
+            return false;
+        }
+        return superuserAccess(roleCodes(user), user.getEmail(), user.getUsername());
+    }
+
+    /**
+     * Adds the website superuser role without removing this person's company role.
+     * Refuses every login except the two website owners, and only on the Antcore company.
+     */
+    @Transactional
+    public void grantSuperuser(PortalUser user, Tenant website) {
+        if (user == null || user.getId() == null || website == null) {
+            return;
+        }
+        if (!isSiteOwnerLogin(user.getEmail()) && !isSiteOwnerLogin(user.getUsername())) {
+            return;
+        }
+        if (website.getCode() == null || !"antcore".equals(website.getCode().trim().toLowerCase())) {
+            return;
+        }
+        ensure(website);
+        PortalRole role = ensureRole(website, SUPERUSER, "Superuser", true);
+        grantRole(user.getId(), role.getId());
     }
 
     @Transactional(readOnly = true)
@@ -173,6 +215,9 @@ public class PortalAccessService {
         if (user == null || user.getTenant() == null || roleCode == null || roleCode.trim().isEmpty()) {
             return;
         }
+        if (isSuperuserCode(roleCode)) {
+            return;
+        }
         ensure(user.getTenant());
         PortalRole role = roleRepository.findByTenantIdAndCode(user.getTenant().getId(), roleCode.trim().toLowerCase()).orElse(null);
         if (role == null) {
@@ -181,14 +226,19 @@ public class PortalAccessService {
         assignSingleRole(user, role);
     }
 
-    /** Replaces every role on this user with one company role. */
+    /**
+     * Replaces every company role on this user with one role.
+     * A website owner's superuser role is kept, so a company edit cannot take it away.
+     */
     @Transactional
     public void assignSingleRole(PortalUser user, PortalRole role) {
         if (user == null || role == null || user.getId() == null) {
             return;
         }
         List<PortalUserRole> links = new ArrayList<PortalUserRole>(userRoleRepository.findByUserId(user.getId()));
+        Long keptSuperuser = keptSuperuserRoleId(user, links);
         if (links.size() == 1 && role.getId().equals(links.get(0).getRoleId())) {
+            restoreSuperuser(user.getId(), role.getId(), keptSuperuser);
             return;
         }
         for (PortalUserRole link : links) {
@@ -198,6 +248,41 @@ public class PortalAccessService {
             userRoleRepository.flush();
         }
         grantRole(user.getId(), role.getId());
+        restoreSuperuser(user.getId(), role.getId(), keptSuperuser);
+    }
+
+    static boolean managesUsers(List<String> roleCodes, String email, String username) {
+        return roleCanManageUsers(roleCodes) || superuserAccess(roleCodes, email, username);
+    }
+
+    /** Darryl Lim and Angeline Ang are the only website owners. */
+    static boolean isSiteOwnerLogin(String login) {
+        if (login == null) {
+            return false;
+        }
+        String key = login.trim().toLowerCase();
+        return "darryllim".equals(key) || "angelineang".equals(key);
+    }
+
+    static boolean isSuperuserCode(String code) {
+        return code != null && SUPERUSER.equals(code.trim().toLowerCase());
+    }
+
+    /** Superuser reaches every company. Everyone else stays on their own company. */
+    static boolean canReachCompany(boolean superuser, boolean sameCompany) {
+        return superuser || sameCompany;
+    }
+
+    static boolean superuserAccess(List<String> roleCodes, String email, String username) {
+        if (roleCodes == null || (!isSiteOwnerLogin(email) && !isSiteOwnerLogin(username))) {
+            return false;
+        }
+        for (String code : roleCodes) {
+            if (isSuperuserCode(code)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean roleCanManageUsers(List<String> roleCodes) {
@@ -238,6 +323,9 @@ public class PortalAccessService {
         }
         if (codes.contains("staff")) {
             return "staff";
+        }
+        if (codes.contains(SUPERUSER)) {
+            return SUPERUSER;
         }
         return codes.get(0);
     }
@@ -307,6 +395,29 @@ public class PortalAccessService {
             }
         }
         return role;
+    }
+
+    private Long keptSuperuserRoleId(PortalUser user, List<PortalUserRole> links) {
+        if (user == null || links == null) {
+            return null;
+        }
+        if (!isSiteOwnerLogin(user.getEmail()) && !isSiteOwnerLogin(user.getUsername())) {
+            return null;
+        }
+        for (PortalUserRole link : links) {
+            PortalRole existing = roleRepository.findById(link.getRoleId()).orElse(null);
+            if (existing != null && isSuperuserCode(existing.getCode())) {
+                return existing.getId();
+            }
+        }
+        return null;
+    }
+
+    private void restoreSuperuser(Long userId, Long assignedRoleId, Long superuserRoleId) {
+        if (superuserRoleId == null || superuserRoleId.equals(assignedRoleId)) {
+            return;
+        }
+        grantRole(userId, superuserRoleId);
     }
 
     private void grantRole(Long userId, Long roleId) {

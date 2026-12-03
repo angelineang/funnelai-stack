@@ -92,6 +92,9 @@ public class AdminDirectoryService {
             if (!allCompanies && !sameCompany(actor, tenant)) {
                 continue;
             }
+            if (PortalAccessService.isSuperuserCode(role.getCode()) && !allCompanies) {
+                continue;
+            }
             roles.add(roleRow(role));
         }
         List<Map<String, Object>> users = new ArrayList<Map<String, Object>>();
@@ -208,6 +211,9 @@ public class AdminDirectoryService {
         Tenant tenant = company(companyCode);
         requireCompany(actor, tenant);
         String slug = slug(code, "Role code");
+        if (PortalAccessService.isSuperuserCode(slug)) {
+            throw new PortalForbiddenException("A company cannot create a superuser.");
+        }
         if ("owner".equals(slug) || "admin".equals(slug) || "staff".equals(slug)) {
             throw new IllegalArgumentException("That role already exists for every company.");
         }
@@ -217,6 +223,9 @@ public class AdminDirectoryService {
         String title = name == null ? "" : name.trim();
         if (title.isEmpty()) {
             title = slug;
+        }
+        if (PortalAccessService.isSuperuserCode(title)) {
+            throw new PortalForbiddenException("A company cannot create a superuser.");
         }
         PortalRole role = new PortalRole();
         role.setTenantId(tenant.getId());
@@ -230,10 +239,14 @@ public class AdminDirectoryService {
     public Map<String, Object> updateRole(Long roleId, String name, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         String title = name == null ? "" : name.trim();
         if (title.isEmpty()) {
             throw new IllegalArgumentException("Role name is required.");
+        }
+        if (PortalAccessService.isSuperuserCode(title)) {
+            throw new PortalForbiddenException("A company cannot create a superuser.");
         }
         role.setName(title);
         return roleRow(roleRepository.save(role));
@@ -243,6 +256,7 @@ public class AdminDirectoryService {
     public Map<String, Object> setRoleActive(Long roleId, boolean active, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         role.setActive(active);
         return roleRow(roleRepository.save(role));
@@ -252,6 +266,7 @@ public class AdminDirectoryService {
     public Map<String, Object> setPermissionsActive(Long roleId, boolean active, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         role.setPermissionsActive(active);
         return roleRow(roleRepository.save(role));
@@ -261,6 +276,7 @@ public class AdminDirectoryService {
     public Map<String, Object> deleteRole(Long roleId, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         if ("owner".equals(role.getCode()) || "admin".equals(role.getCode()) || "staff".equals(role.getCode())) {
             throw new IllegalArgumentException("Owner, staff, and admin stay on the company.");
@@ -282,6 +298,7 @@ public class AdminDirectoryService {
     public Map<String, Object> savePermissions(Long roleId, List<String> codes, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         if ("owner".equals(role.getCode()) || "admin".equals(role.getCode())) {
             throw new IllegalArgumentException("Owner and admin keep every page.");
@@ -323,6 +340,9 @@ public class AdminDirectoryService {
         if (password == null || password.length() < 8) {
             throw new IllegalArgumentException("Password must be at least 8 characters.");
         }
+        if (PortalAccessService.isSiteOwnerLogin(userLogin)) {
+            throw new PortalForbiddenException("The website owners stay superusers.");
+        }
         Tenant tenant = company(companyCode);
         requireCompany(actor, tenant);
         portalAccessService.ensure(tenant);
@@ -342,12 +362,16 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("User not found.");
         }
         requireCompany(actor, user.getTenant());
+        protectSiteOwner(actor, user);
         String name = displayName == null ? "" : displayName.trim();
         if (name.isEmpty()) {
             throw new IllegalArgumentException("Name is required.");
         }
         Tenant tenant = company(companyCode);
         requireCompany(actor, tenant);
+        if (siteOwner(user) && user.getTenant() != null && tenant != null && !user.getTenant().getId().equals(tenant.getId())) {
+            throw new PortalForbiddenException("The website owners stay superusers.");
+        }
         portalAccessService.ensure(tenant);
         PortalRole role = accountRole(tenant, roleCode);
         keepLastOwner(user, tenant, role.getCode());
@@ -373,6 +397,7 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("You cannot deactivate the signed-in user.");
         }
         if (!active) {
+            keepSiteOwner(user);
             keepLastOwner(user, null, null);
             user.setSessionToken(null);
             user.setSessionSeenAt(null);
@@ -393,6 +418,7 @@ public class AdminDirectoryService {
         if (sameLogin(actor, user)) {
             throw new IllegalArgumentException("You cannot delete the signed-in user.");
         }
+        keepSiteOwner(user);
         keepLastOwner(user, null, null);
         for (PortalUserRole link : userRoleRepository.findByUserId(user.getId())) {
             userRoleRepository.delete(link);
@@ -422,8 +448,9 @@ public class AdminDirectoryService {
         boolean owner = "owner".equals(role.getCode());
         boolean admin = "admin".equals(role.getCode());
         boolean staff = "staff".equals(role.getCode());
-        row.put("locked", Boolean.valueOf(owner || admin));
-        row.put("builtin", Boolean.valueOf(owner || admin || staff));
+        boolean superuser = PortalAccessService.isSuperuserCode(role.getCode());
+        row.put("locked", Boolean.valueOf(owner || admin || superuser));
+        row.put("builtin", Boolean.valueOf(owner || admin || staff || superuser));
         row.put("active", Boolean.valueOf(role.isActive()));
         row.put("permissionsActive", Boolean.valueOf(role.isPermissionsActive()));
         row.put("permissions", pages);
@@ -455,11 +482,34 @@ public class AdminDirectoryService {
 
     private PortalRole accountRole(Tenant tenant, String roleCode) {
         String roleName = roleCode == null ? "" : roleCode.trim().toLowerCase();
+        if (PortalAccessService.isSuperuserCode(roleName)) {
+            throw new PortalForbiddenException("A company cannot create a superuser.");
+        }
         PortalRole role = roleRepository.findByTenantIdAndCode(tenant.getId(), roleName).orElse(null);
         if (role == null) {
             throw new IllegalArgumentException("Choose a role from that company.");
         }
         return role;
+    }
+
+    /** A company admin cannot edit the website owners. The two superusers can. */
+    private void protectSiteOwner(PortalUser actor, PortalUser target) {
+        if (!siteOwner(target) || portalAccessService.isSuperuser(actor)) {
+            return;
+        }
+        throw new PortalForbiddenException("The website owners stay superusers.");
+    }
+
+    /** Nobody can delete or deactivate Darryl or Angeline. */
+    private void keepSiteOwner(PortalUser user) {
+        if (siteOwner(user)) {
+            throw new PortalForbiddenException("The website owners stay superusers.");
+        }
+    }
+
+    private static boolean siteOwner(PortalUser user) {
+        return user != null && (PortalAccessService.isSiteOwnerLogin(user.getEmail())
+                || PortalAccessService.isSiteOwnerLogin(user.getUsername()));
     }
 
     private void keepLastOwner(PortalUser user, Tenant nextTenant, String nextRole) {
@@ -531,9 +581,15 @@ public class AdminDirectoryService {
         }
     }
 
-    /** Antcore can manage every company. Every other owner or admin stays on their own company. */
+    /** The two website owners can manage every company. Every other owner or admin stays on their own company. */
     private boolean platform(PortalUser actor) {
-        return actor != null && actor.getTenant() != null && "antcore".equals(actor.getTenant().getCode());
+        return portalAccessService.isSuperuser(actor);
+    }
+
+    private void rejectSuperuserChange(PortalRole role) {
+        if (role != null && PortalAccessService.isSuperuserCode(role.getCode())) {
+            throw new PortalForbiddenException("A company cannot create a superuser.");
+        }
     }
 
     private boolean sameCompany(PortalUser actor, Tenant tenant) {
@@ -546,7 +602,7 @@ public class AdminDirectoryService {
         if (target == null) {
             throw new IllegalArgumentException("Choose a company.");
         }
-        if (platform(actor) || sameCompany(actor, target)) {
+        if (PortalAccessService.canReachCompany(platform(actor), sameCompany(actor, target))) {
             return;
         }
         throw new PortalForbiddenException("You can only manage users of your own company.");

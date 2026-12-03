@@ -202,6 +202,7 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeCount: "{n} of {max} included",
     knowledgeCountPaid: "{n} stored · VIP",
     knowledgeSubscribe: "Subscribe knowledge base",
+    knowledgeLimit: "Subscribe more. This knowledge base is full.",
     knowledgeRegular: "Regular",
     knowledgeRegularDetail: "10 items",
     knowledgePremium: "Premium",
@@ -369,6 +370,7 @@ const copy: Record<Lang, Record<string, string>> = {
     roleOwner: "Owner",
     roleStaff: "Staff",
     roleAdmin: "Admin",
+    roleSuperuser: "Superuser",
     usersKeepOwner: "A company must keep at least one owner."
   },
   ms: {
@@ -539,6 +541,7 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeCount: "{n} daripada {max} disertakan",
     knowledgeCountPaid: "{n} disimpan · VIP",
     knowledgeSubscribe: "Langgan pangkalan pengetahuan",
+    knowledgeLimit: "Langgan lagi. Pangkalan pengetahuan ini sudah penuh.",
     knowledgeRegular: "Biasa",
     knowledgeRegularDetail: "10 item",
     knowledgePremium: "Premium",
@@ -706,6 +709,7 @@ const copy: Record<Lang, Record<string, string>> = {
     roleOwner: "Pemilik",
     roleStaff: "Kakitangan",
     roleAdmin: "Admin",
+    roleSuperuser: "Superuser",
     usersKeepOwner: "Syarikat mesti menyimpan sekurang-kurangnya seorang pemilik."
   },
   zh: {
@@ -889,6 +893,7 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeCount: "已包含 {n} / {max}",
     knowledgeCountPaid: "已存储 {n} 条 · VIP",
     knowledgeSubscribe: "订阅知识库",
+    knowledgeLimit: "请再订阅。知识库已满。",
     knowledgeRegular: "普通",
     knowledgeRegularDetail: "10 条",
     knowledgePremium: "高级",
@@ -1056,6 +1061,7 @@ const copy: Record<Lang, Record<string, string>> = {
     roleOwner: "拥有者",
     roleStaff: "员工",
     roleAdmin: "管理员",
+    roleSuperuser: "超级用户",
     usersKeepOwner: "公司必须保留至少一位拥有者。"
   }
 };
