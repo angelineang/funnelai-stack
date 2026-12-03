@@ -26,8 +26,9 @@ import java.util.Set;
 
 /**
  * Page access for the portal.
- * Owner is granted every page, including pages added later.
+ * Owner and admin are granted every page, including pages added later, and can manage users.
  * Staff is created with every page once. Removing a staff page stays removed.
+ * Staff can use the workspace and cannot manage users.
  * A row in portal_user_permission allows or blocks one page for one user and wins over roles.
  */
 @Service
@@ -74,6 +75,7 @@ public class PortalAccessService {
         Map<String, PortalPermission> permissions = ensurePermissions();
         PortalRole owner = ensureRole(tenant, "owner", "Owner", true);
         ensureRole(tenant, "staff", "Staff", false);
+        ensureRole(tenant, "admin", "Admin", true);
         for (PortalUser user : portalUserRepository.findByTenant_Id(tenant.getId())) {
             if (userRoleRepository.findByUserId(user.getId()).isEmpty()) {
                 grantRole(user.getId(), owner.getId());
@@ -113,10 +115,16 @@ public class PortalAccessService {
                 ordered.add(code);
             }
         }
-        if (isAdmin(user)) {
+        if (canManageUsers(user)) {
             ordered.add("users");
         }
         return ordered;
+    }
+
+    /** Owner and admin may create and delete users. Staff may not. */
+    @Transactional(readOnly = true)
+    public boolean canManageUsers(PortalUser user) {
+        return user != null && roleCanManageUsers(roleCodes(user));
     }
 
     @Transactional(readOnly = true)
@@ -132,7 +140,7 @@ public class PortalAccessService {
         return false;
     }
 
-    /** System admin. This role can open user configuration. Owner and staff cannot. */
+    /** Gives this user the admin role as well as any role they already hold. */
     @Transactional
     public void grantAdmin(PortalUser user) {
         if (user == null || user.getTenant() == null) {
@@ -153,6 +161,92 @@ public class PortalAccessService {
             }
         }
         return codes;
+    }
+
+    /** One account role for this user. Does not change the password. */
+    @Transactional
+    public void assignSingleRole(PortalUser user, String roleCode) {
+        if (user == null || user.getTenant() == null || roleCode == null || roleCode.trim().isEmpty()) {
+            return;
+        }
+        ensure(user.getTenant());
+        PortalRole role = roleRepository.findByTenantIdAndCode(user.getTenant().getId(), roleCode.trim().toLowerCase()).orElse(null);
+        if (role == null) {
+            return;
+        }
+        assignSingleRole(user, role);
+    }
+
+    /** Replaces every role on this user with one company role. */
+    @Transactional
+    public void assignSingleRole(PortalUser user, PortalRole role) {
+        if (user == null || role == null || user.getId() == null) {
+            return;
+        }
+        List<PortalUserRole> links = new ArrayList<PortalUserRole>(userRoleRepository.findByUserId(user.getId()));
+        if (links.size() == 1 && role.getId().equals(links.get(0).getRoleId())) {
+            return;
+        }
+        for (PortalUserRole link : links) {
+            userRoleRepository.delete(link);
+        }
+        if (!links.isEmpty()) {
+            userRoleRepository.flush();
+        }
+        grantRole(user.getId(), role.getId());
+    }
+
+    static boolean roleCanManageUsers(List<String> roleCodes) {
+        if (roleCodes == null) {
+            return false;
+        }
+        for (String code : roleCodes) {
+            if ("owner".equals(code) || "admin".equals(code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean staffCannotManageUsers(List<String> roleCodes) {
+        if (roleCodes == null) {
+            return false;
+        }
+        boolean staff = false;
+        for (String code : roleCodes) {
+            if ("staff".equals(code)) {
+                staff = true;
+            }
+        }
+        return staff && !roleCanManageUsers(roleCodes);
+    }
+
+    /** The account role shown in user config when a person still has more than one. */
+    static String primaryAccountRole(List<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return "";
+        }
+        if (codes.contains("owner")) {
+            return "owner";
+        }
+        if (codes.contains("admin")) {
+            return "admin";
+        }
+        if (codes.contains("staff")) {
+            return "staff";
+        }
+        return codes.get(0);
+    }
+
+    /** True when this change would leave the company with no owner. */
+    static boolean dropsLastOwner(boolean holdsOwner, String nextRole, boolean sameCompany, int owners) {
+        if (!holdsOwner || owners > 1) {
+            return false;
+        }
+        if (!sameCompany) {
+            return true;
+        }
+        return nextRole == null || !"owner".equals(nextRole);
     }
 
     private Map<String, PortalPermission> ensurePermissions() {

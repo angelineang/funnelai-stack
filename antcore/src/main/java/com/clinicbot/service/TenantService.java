@@ -47,6 +47,7 @@ public class TenantService {
         t.setKbIndex("kb-" + code);
         t.setQaIndex("qa-" + code);
         t.setLlmMode(LlmMode.PLATFORM);
+        t.setColony("sprout");
         t.setSubscriptionPlan(SubscriptionPlan.TRIAL);
         t.setSubscriptionStatus(SubscriptionStatus.TRIALING);
         t.setSubscriptionEndsAt(Instant.now().plus(14, ChronoUnit.DAYS));

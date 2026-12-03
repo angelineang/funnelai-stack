@@ -44,20 +44,24 @@ public class PortalAuthService {
         this.appProperties = appProperties;
     }
 
-    /** Creates or updates a sign-in. Owner access is granted when the user has no role yet. */
+    /**
+     * Creates or updates a sign-in. Owner access is granted when the user has no role yet.
+     * A password already stored is left as it is.
+     */
     @Transactional
     public void ensureAccount(Tenant tenant, String login, String displayName, String password) {
         if (tenant == null || login == null || login.trim().isEmpty()) {
             return;
         }
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
-        if (user == null) {
+        boolean created = user == null;
+        if (created) {
             user = new PortalUser();
             user.setEmail(login.trim());
+            user.setPasswordHash(encoder.encode(password));
         }
         user.setTenant(tenant);
         user.setDisplayName(displayName);
-        user.setPasswordHash(encoder.encode(password));
         portalUserRepository.save(user);
         portalAccessService.ensure(tenant);
     }
@@ -86,6 +90,16 @@ public class PortalAuthService {
         }
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
         portalAccessService.grantAdmin(user);
+    }
+
+    /** Sets one company role. Does not change the stored password. */
+    @Transactional
+    public void assignRole(String login, String roleCode) {
+        if (login == null || roleCode == null) {
+            return;
+        }
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
+        portalAccessService.assignSingleRole(user, roleCode);
     }
 
     @Transactional
@@ -125,6 +139,7 @@ public class PortalAuthService {
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         out.put("tier", tenant.getKnowledgePlan());
+        out.put("colony", tenant.getColony());
         out.put("tokenLabel", tokenLabel(tenant));
         return out;
     }
@@ -145,6 +160,7 @@ public class PortalAuthService {
         out.put("email", user.getEmail());
         out.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
         out.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
+        out.put("colony", user.getTenant() == null ? "sprout" : user.getTenant().getColony());
         out.put("tokenLabel", tokenLabel(user.getTenant()));
         return out;
     }
@@ -181,8 +197,11 @@ public class PortalAuthService {
             throw new PortalForbiddenException("Sign in again.");
         }
         PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
-        if (user == null || !portalAccessService.isAdmin(user)) {
-            throw new PortalForbiddenException("Only an admin can open user configuration.");
+        if (user == null || !portalAccessService.canManageUsers(user)) {
+            if (user != null && PortalAccessService.staffCannotManageUsers(portalAccessService.roleCodes(user))) {
+                throw new PortalForbiddenException("Staff cannot create or delete users.");
+            }
+            throw new PortalForbiddenException("Only an owner or admin can manage users.");
         }
         return user;
     }

@@ -110,7 +110,7 @@ public class DemoDataLoader implements CommandLineRunner {
         ensurePeople();
     }
 
-    /** Nuvo Clinic sign-in, and the AntCore admin sign-ins. */
+    /** Nuvo and AntCore sign-ins. Stored passwords are left as they are. */
     private void ensurePeople() {
         Tenant nuvo = tenantRepository.findByCode("demo-clinic").orElse(null);
         if (nuvo != null) {
@@ -119,10 +119,13 @@ public class DemoDataLoader implements CommandLineRunner {
                 tenantRepository.save(nuvo);
             }
             nuvo.setKnowledgePlan("VIP");
+            nuvo.setColony("sprout");
             tenantRepository.save(nuvo);
             portalAuthService.ensureNuvoLogo(nuvo);
             portalAuthService.renameLogin("rannielim", "rainelim");
             portalAuthService.ensureAccount(nuvo, "rainelim", "Raine Lim", "password@123");
+            portalAuthService.assignRole("rainelim", "owner");
+            portalAuthService.assignRole(PortalAuthService.SAMPLE_EMAIL, "owner");
         }
         Tenant antcore = tenantRepository.findByCode("antcore").orElse(null);
         if (antcore == null) {
@@ -135,11 +138,13 @@ public class DemoDataLoader implements CommandLineRunner {
                     "You are the AntCore AI platform assistant. Be short and clear."
             );
         }
+        antcore.setColony("grove");
+        tenantRepository.save(antcore);
         portalAuthService.ensureAntcoreLogo(antcore);
         portalAuthService.ensureAccount(antcore, "darryllim", "Darryl Lim", "password@123");
         portalAuthService.ensureAccount(antcore, "angelineang", "Angeline Ang", "password@123");
-        portalAuthService.ensureAdmin("darryllim");
-        portalAuthService.ensureAdmin("angelineang");
+        portalAuthService.assignRole("darryllim", "owner");
+        portalAuthService.assignRole("angelineang", "admin");
     }
 
     /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */

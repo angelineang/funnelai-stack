@@ -76,6 +76,10 @@ public class Tenant {
     @Column(name = "knowledge_plan", length = 16)
     private String knowledgePlan;
 
+    /** Colony size: sprout, grove, or canopy. */
+    @Column(name = "colony", length = 16)
+    private String colony;
+
     @Column(name = "billing_email", length = 255)
     private String billingEmail;
 
@@ -205,6 +209,21 @@ public class Tenant {
         return knowledgePlan.trim().toUpperCase();
     }
     public void setKnowledgePlan(String knowledgePlan) { this.knowledgePlan = knowledgePlan; }
+
+    /** sprout, grove, or canopy. A blank or unknown value is sprout. */
+    public static String colonyOrDefault(String value) {
+        if (value == null) {
+            return "sprout";
+        }
+        String code = value.trim().toLowerCase();
+        if ("sprout".equals(code) || "grove".equals(code) || "canopy".equals(code)) {
+            return code;
+        }
+        return "sprout";
+    }
+
+    public String getColony() { return colonyOrDefault(colony); }
+    public void setColony(String colony) { this.colony = colonyOrDefault(colony); }
     public SubscriptionPlan getSubscriptionPlan() { return subscriptionPlan; }
     public void setSubscriptionPlan(SubscriptionPlan subscriptionPlan) { this.subscriptionPlan = subscriptionPlan; }
     public SubscriptionStatus getSubscriptionStatus() { return subscriptionStatus; }

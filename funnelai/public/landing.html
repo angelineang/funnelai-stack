@@ -564,6 +564,12 @@ function portalNext(){
   return raw;
 }
 const PAGE_IDS=['dashboard','engine','funnel','social','child','crm','intake','knowledge','promoSchedule','market','analytics','billing','users'];
+function colonyFromSession(value, company){
+  const raw=String(value||'').trim().toLowerCase();
+  if(raw==='sprout'||raw==='grove'||raw==='canopy')return raw;
+  if(String(company||'').trim().toLowerCase()==='antcore')return 'grove';
+  return 'sprout';
+}
 function storeSession(session){
   const nextPages=Array.isArray(session.pages)?PAGE_IDS.filter(id=>session.pages.indexOf(id)>=0):PAGE_IDS.slice();
   sessionStorage.setItem('company', session.company);
@@ -574,6 +580,7 @@ function storeSession(session){
   sessionStorage.setItem('tokenLabel', session.tokenLabel||'platform_tokens');
   sessionStorage.setItem('pages', JSON.stringify(nextPages));
   sessionStorage.setItem('idleMinutes', String(Number(session.idleMinutes)>=0?session.idleMinutes:10));
+  sessionStorage.setItem('colony', colonyFromSession(session.colony, session.company));
   sessionStorage.setItem('tier', session.tier||'REGULAR');
   sessionStorage.removeItem('idleNotice');
 }

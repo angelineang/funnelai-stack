@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { groupKnowledge, previewKnowledge, type KnowledgeRecord } from "./groupKnowledge";
 
 const hoverEmerald = "transition-colors enabled:hover:bg-emerald-300";
 const hoverTeal = "transition-colors enabled:hover:bg-teal-500";
@@ -185,6 +186,10 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeStored: "Stored knowledge",
     knowledgeEmpty: "No knowledge is stored yet.",
     knowledgeRemove: "Remove",
+    knowledgeParts: "{n} parts",
+    knowledgeShow: "Show all",
+    knowledgeHide: "Show less",
+    knowledgeSelectAll: "Select all",
     knowledgeCount: "{n} of {max} included",
     knowledgeCountPaid: "{n} stored · VIP",
     knowledgeSubscribe: "Subscribe knowledge base",
@@ -313,12 +318,36 @@ const copy: Record<Lang, Record<string, string>> = {
     usersLocked: "Owner and admin keep every page.",
     usersEmpty: "Nothing here yet.",
     signedIn: "Signed in",
+    usersColony: "Colony",
+    colonySprout: "Sprout",
+    colonySproutFor: "For solo founders and single outlets",
+    colonySprout1: "1 AI chatbot",
+    colonySprout2: "2 connected channels",
+    colonySprout3: "Monthly content calendar",
+    colonySprout4: "Lead inbox and basic CRM",
+    colonyGrove: "Grove",
+    colonyGroveFor: "For growing brands with a small team",
+    colonyGroveTag: "Most chosen",
+    colonyGrove1: "3 AI chatbots with distinct personalities",
+    colonyGrove2: "All supported channels",
+    colonyGrove3: "Funnel builder and follow-up automation",
+    colonyGrove4: "Weekly performance reports",
+    colonyCanopy: "Canopy",
+    colonyCanopyFor: "For agencies and multi-outlet groups",
+    colonyCanopy1: "Unlimited chatbots and workspaces",
+    colonyCanopy2: "Voice bot and human expert marketplace",
+    colonyCanopy3: "White-label client reporting",
+    colonyCanopy4: "Priority onboarding",
     soon: "Soon",
     usersFilter: "Filter",
     usersEdit: "Edit",
     usersDelete: "Delete",
     usersCancel: "Cancel",
-    usersActions: "Actions"
+    usersActions: "Actions",
+    roleOwner: "Owner",
+    roleStaff: "Staff",
+    roleAdmin: "Admin",
+    usersKeepOwner: "A company must keep at least one owner."
   },
   ms: {
     login: "Log masuk",
@@ -466,6 +495,10 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeStored: "Pengetahuan disimpan",
     knowledgeEmpty: "Tiada pengetahuan disimpan lagi.",
     knowledgeRemove: "Buang",
+    knowledgeParts: "{n} bahagian",
+    knowledgeShow: "Tunjuk semua",
+    knowledgeHide: "Tunjuk kurang",
+    knowledgeSelectAll: "Pilih semua",
     knowledgeCount: "{n} daripada {max} disertakan",
     knowledgeCountPaid: "{n} disimpan · VIP",
     knowledgeSubscribe: "Langgan pangkalan pengetahuan",
@@ -594,12 +627,36 @@ const copy: Record<Lang, Record<string, string>> = {
     usersLocked: "Pemilik dan admin kekal dengan setiap halaman.",
     usersEmpty: "Tiada apa-apa lagi.",
     signedIn: "Sudah log masuk",
+    usersColony: "Koloni",
+    colonySprout: "Sprout",
+    colonySproutFor: "Untuk pengasas solo dan satu cawangan",
+    colonySprout1: "1 chatbot AI",
+    colonySprout2: "2 saluran yang disambung",
+    colonySprout3: "Kalendar kandungan bulanan",
+    colonySprout4: "Peti masuk petunjuk dan CRM asas",
+    colonyGrove: "Grove",
+    colonyGroveFor: "Untuk jenama yang berkembang dengan pasukan kecil",
+    colonyGroveTag: "Paling dipilih",
+    colonyGrove1: "3 chatbot AI dengan personaliti berbeza",
+    colonyGrove2: "Semua saluran yang disokong",
+    colonyGrove3: "Pembina corong dan automasi susulan",
+    colonyGrove4: "Laporan prestasi mingguan",
+    colonyCanopy: "Canopy",
+    colonyCanopyFor: "Untuk agensi dan kumpulan berbilang cawangan",
+    colonyCanopy1: "Chatbot dan ruang kerja tanpa had",
+    colonyCanopy2: "Bot suara dan pasar pakar manusia",
+    colonyCanopy3: "Laporan pelanggan white-label",
+    colonyCanopy4: "Onboarding keutamaan",
     soon: "Soon",
     usersFilter: "Tapis",
     usersEdit: "Sunting",
     usersDelete: "Padam",
     usersCancel: "Batal",
-    usersActions: "Tindakan"
+    usersActions: "Tindakan",
+    roleOwner: "Pemilik",
+    roleStaff: "Kakitangan",
+    roleAdmin: "Admin",
+    usersKeepOwner: "Syarikat mesti menyimpan sekurang-kurangnya seorang pemilik."
   },
   zh: {
     login: "登录",
@@ -760,6 +817,10 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeStored: "已存储的知识",
     knowledgeEmpty: "尚未存储知识。",
     knowledgeRemove: "移除",
+    knowledgeParts: "{n} 部分",
+    knowledgeShow: "显示全部",
+    knowledgeHide: "收起",
+    knowledgeSelectAll: "全选",
     knowledgeCount: "已包含 {n} / {max}",
     knowledgeCountPaid: "已存储 {n} 条 · VIP",
     knowledgeSubscribe: "订阅知识库",
@@ -888,12 +949,36 @@ const copy: Record<Lang, Record<string, string>> = {
     usersLocked: "拥有者和管理员保留全部页面。",
     usersEmpty: "这里还没有内容。",
     signedIn: "已登录",
+    usersColony: "群落",
+    colonySprout: "Sprout",
+    colonySproutFor: "适合独立创始人和单店",
+    colonySprout1: "1 个 AI 聊天机器人",
+    colonySprout2: "2 个已连接渠道",
+    colonySprout3: "每月内容日历",
+    colonySprout4: "线索收件箱和基础 CRM",
+    colonyGrove: "Grove",
+    colonyGroveFor: "适合成长中的小团队品牌",
+    colonyGroveTag: "最多人选择",
+    colonyGrove1: "3 个个性不同的 AI 聊天机器人",
+    colonyGrove2: "所有支持的渠道",
+    colonyGrove3: "漏斗搭建和跟进自动化",
+    colonyGrove4: "每周表现报告",
+    colonyCanopy: "Canopy",
+    colonyCanopyFor: "适合代理商和多门店集团",
+    colonyCanopy1: "不限聊天机器人和工作区",
+    colonyCanopy2: "语音机器人和人类专家市场",
+    colonyCanopy3: "白标客户报告",
+    colonyCanopy4: "优先上手引导",
     soon: "Soon",
     usersFilter: "筛选",
     usersEdit: "编辑",
     usersDelete: "删除",
     usersCancel: "取消",
-    usersActions: "操作"
+    usersActions: "操作",
+    roleOwner: "拥有者",
+    roleStaff: "员工",
+    roleAdmin: "管理员",
+    usersKeepOwner: "公司必须保留至少一位拥有者。"
   }
 };
 
@@ -1037,6 +1122,33 @@ function tierRank(code: string) {
   if (code === "VIP") return 2;
   if (code === "PREMIUM") return 1;
   return 0;
+}
+
+type Colony = "sprout" | "grove" | "canopy";
+
+function colonyCode(value: unknown, companyCode?: string | null): Colony {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (raw === "sprout" || raw === "grove" || raw === "canopy") return raw;
+  if ((companyCode || "").trim().toLowerCase() === "antcore") return "grove";
+  return "sprout";
+}
+
+function colonyTitleKey(code: Colony) {
+  if (code === "grove") return "colonyGrove";
+  if (code === "canopy") return "colonyCanopy";
+  return "colonySprout";
+}
+
+function colonyPlan(t: Record<string, string>, value: string) {
+  const code = colonyCode(value);
+  const key = colonyTitleKey(code);
+  return {
+    code,
+    title: t[key],
+    audience: t[key + "For"],
+    tag: code === "grove" ? t.colonyGroveTag : "",
+    points: [1, 2, 3, 4].map((n) => t[key + n])
+  };
 }
 
 async function api(path: string, options?: RequestInit) {
@@ -1191,51 +1303,11 @@ export default function App() {
   const [email, setEmail] = useState(sessionStorage.getItem("email") || "");
   const [tokenLabel, setTokenLabel] = useState(sessionStorage.getItem("tokenLabel") || "platform_tokens");
   const [pages, setPages] = useState<Page[]>(storedPages);
-  const [tier, setTier] = useState(sessionStorage.getItem("tier") || "REGULAR");
-  const [tierOpen, setTierOpen] = useState(false);
-  const [tierMember, setTierMember] = useState("");
-  const [shownTier, setShownTier] = useState("REGULAR");
-  const [tierOwn, setTierOwn] = useState(false);
-  const [tierPayError, setTierPayError] = useState("");
-  const tierAction = useActionLock();
+  const [colony, setColony] = useState(() => colonyCode(sessionStorage.getItem("colony"), sessionStorage.getItem("company")));
+  const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
-
-  function tierName(code: string) {
-    if (code === "VIP") return t.knowledgeVip;
-    if (code === "PREMIUM") return t.knowledgePremium;
-    return t.knowledgeRegular;
-  }
-
-  function openTier(member: string, code: string, own: boolean) {
-    setTierMember(member || "");
-    setShownTier(code === "VIP" || code === "PREMIUM" ? code : "REGULAR");
-    setTierOwn(own);
-    setTierPayError("");
-    setTierOpen(true);
-  }
-
-  async function upgradeTier(plan: string) {
-    if (!tierAction.start(plan)) return;
-    setTierPayError("");
-    try {
-      const data = await api("/api/knowledge/" + company + "/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan })
-      });
-      if (data.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
-        return;
-      }
-      setTierPayError("Card payment is not ready.");
-    } catch (err) {
-      setTierPayError(err instanceof Error ? err.message : String(err));
-    } finally {
-      tierAction.finish();
-    }
-  }
 
   function choosePage(id: Page) {
     setPage(id);
@@ -1257,9 +1329,10 @@ export default function App() {
     sessionStorage.removeItem("tokenLabel");
     sessionStorage.removeItem("pages");
     sessionStorage.removeItem("tier");
+    sessionStorage.removeItem("colony");
     setCompany("");
-    setTier("REGULAR");
-    setTierOpen(false);
+    setColony("sprout");
+    setColonyOpen("");
     setCompanyName("");
     setLogo("");
     setEmail("");
@@ -1269,19 +1342,20 @@ export default function App() {
 
   const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
   const mark = logo || "";
+  const bottomLogo = company.trim().toLowerCase() === "antcore" ? "" : mark;
 
   useEffect(() => {
     applyCompanyTab(company ? (companyName || company) : "", mark);
   }, [company, companyName, mark]);
 
   useEffect(() => {
-    if (!tierOpen) return;
+    if (!colonyOpen) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !tierAction.held()) setTierOpen(false);
+      if (event.key === "Escape") setColonyOpen("");
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [tierOpen]);
+  }, [colonyOpen]);
 
   useEffect(() => {
     if (!company) return;
@@ -1289,26 +1363,13 @@ export default function App() {
     if (!sessionId) return;
     let stopped = false;
     api("/api/billing/confirm?session_id=" + encodeURIComponent(sessionId))
-      .then((body) => {
+      .then(() => {
         if (stopped) return;
-        if (body && (body.plan === "PREMIUM" || body.plan === "VIP")) {
-          sessionStorage.setItem("tier", body.plan);
-          setTier(body.plan);
-        }
         window.history.replaceState({}, "", window.location.pathname);
       })
       .catch(() => { /* a failed return leaves the address so it can be tried again */ });
     return () => { stopped = true; };
   }, [company]);
-
-  useEffect(() => {
-    function onTier(event: Event) {
-      const next = (event as CustomEvent).detail;
-      if (typeof next === "string" && next) setTier(next);
-    }
-    window.addEventListener("funnelai-tier", onTier);
-    return () => window.removeEventListener("funnelai-tier", onTier);
-  }, []);
 
   useEffect(() => {
     if (!company) return;
@@ -1390,10 +1451,9 @@ export default function App() {
             sessionStorage.setItem("pages", JSON.stringify(nextPages));
             setPages(nextPages.length > 0 ? nextPages : nav.map((item) => item.id));
           }
-          if (body.tier) {
-            sessionStorage.setItem("tier", body.tier);
-            setTier(body.tier);
-          }
+          const nextColony = colonyCode(body.colony, typeof body.company === "string" ? body.company : company);
+          sessionStorage.setItem("colony", nextColony);
+          setColony(nextColony);
           if (typeof body.email === "string" && body.email) {
             sessionStorage.setItem("email", body.email);
             setEmail(body.email);
@@ -1426,7 +1486,7 @@ export default function App() {
           setPages(nextPages);
           setEmail(sessionStorage.getItem("email") || "");
           setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
-          setTier(sessionStorage.getItem("tier") || "REGULAR");
+          setColony(colonyCode(sessionStorage.getItem("colony"), code));
         }}
       />
     );
@@ -1492,19 +1552,16 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 shrink-0 border-t border-slate-800 pt-3">
-              {mark ? <img src={mark} alt="Company logo" className="mb-2 max-h-14 max-w-full object-contain object-left" /> : null}
-              <button
-                type="button"
-                className={"mb-3 w-full rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-left text-sm font-medium text-teal-100 " + hoverTealSoft}
-                onClick={() => openTier(companyName || company, tier, true)}
-              >
-                {tierName(tier)}
-              </button>
+              {bottomLogo ? <img src={bottomLogo} alt="Company logo" className="mb-2 max-h-14 max-w-full object-contain object-left" /> : null}
               <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
               <div className="mt-1 break-all text-xs text-slate-100">{email || "—"}</div>
-              <div className="mt-2 inline-flex max-w-full truncate rounded-full bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-teal-50">
-                {company} · {tokenLabel}
-              </div>
+              <button
+                type="button"
+                className={"mt-2 inline-flex max-w-full truncate rounded-full bg-teal-700 px-2.5 py-1 text-left text-[11px] font-medium text-teal-50 " + hoverTealChip}
+                onClick={() => setColonyOpen(colony)}
+              >
+                {colony} · {tokenLabel}
+              </button>
               <button type="button" className="mt-3 block rounded px-1.5 py-0.5 text-left text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100" onClick={leave}>
                 {t.logout}
               </button>
@@ -1543,13 +1600,13 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
-              {mark ? <img src={mark} alt="Company logo" className="mb-1 h-8 w-8 object-contain" /> : null}
+              {bottomLogo ? <img src={bottomLogo} alt="Company logo" className="mb-1 h-8 w-8 object-contain" /> : null}
               <button
                 type="button"
                 className="mb-1 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60"
-                onClick={() => openTier(companyName || company, tier, true)}
+                onClick={() => setColonyOpen(colony)}
               >
-                {tierName(tier)}
+                {colony}
               </button>
               <button type="button" className="w-10 break-words rounded text-center text-[10px] leading-tight text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" aria-label={t.logout} title={t.logout} onClick={leave}>
                 {t.logout}
@@ -1579,44 +1636,22 @@ export default function App() {
             {page === "market" && <Marketplace company={company} t={t} />}
             {page === "analytics" && <Analytics company={company} t={t} />}
             {page === "billing" && <Billing company={company} t={t} />}
-            {page === "users" && <UserConfig t={t} company={company} onTier={openTier} />}
+            {page === "users" && <UserConfig t={t} onColony={(code) => setColonyOpen(colonyCode(code))} />}
           </>
         )}
       </main>
-      {tierOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>
+      {colonyOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setColonyOpen("")}>
           <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg">{t.tierTitle}</h2>
-              <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => { if (!tierAction.held()) setTierOpen(false); }}>×</button>
+              <h2 className="text-lg">{colonyPlan(t, colonyOpen).title}</h2>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => setColonyOpen("")}>×</button>
             </div>
-            <p className="mt-3 text-sm text-slate-300">{t.tierMember}: {tierMember}</p>
-            <p className="mt-1 text-sm text-teal-200">{t.tierType}: {tierName(shownTier)}</p>
-            <p className="mt-3 text-sm text-slate-400">{t.tierBenefits}</p>
-            <p className="mt-1 text-sm text-slate-400">{t.tierMonthly}</p>
-            {tierPayError && <p className="mt-2 text-sm text-red-300">{tierPayError}</p>}
-            {tierAction.busy !== "" && <BusyLine label={t.actionUpgrading} />}
-            <div className="mt-4 grid gap-2">
-              {[
-                { id: "REGULAR", title: t.knowledgeRegular, detail: t.tierRegularBenefit },
-                { id: "PREMIUM", title: t.knowledgePremium, detail: t.tierPremiumBenefit },
-                { id: "VIP", title: t.knowledgeVip, detail: t.tierVipBenefit }
-              ].map((plan) => (
-                <div key={plan.id} className={`rounded-xl border px-3 py-3 ${shownTier === plan.id ? "border-teal-400 bg-teal-950" : "border-slate-800 bg-slate-900"}`}>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="font-medium">{plan.title}{shownTier === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
-                    {tierOwn && tierRank(plan.id) > tierRank(tier) && (
-                      <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={tierAction.busy !== ""} onClick={() => upgradeTier(plan.id)}>
-                        {tierAction.busy === plan.id && <BusySpinner />}
-                        {tierAction.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
-                        {tierAction.busy === plan.id && <SavingDots />}
-                      </button>
-                    )}
-                  </div>
-                  <div className="text-sm text-slate-400">{plan.detail}</div>
-                </div>
-              ))}
-            </div>
+            <p className="mt-3 text-sm text-slate-300">{colonyPlan(t, colonyOpen).audience}</p>
+            {colonyPlan(t, colonyOpen).tag ? <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-teal-200">{colonyPlan(t, colonyOpen).tag}</p> : null}
+            <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-slate-300">
+              {colonyPlan(t, colonyOpen).points.map((point) => <li key={point}>{point}</li>)}
+            </ul>
           </div>
         </div>
       )}
@@ -1719,7 +1754,7 @@ function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (c
       sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
       sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
-      sessionStorage.setItem("tier", session.tier || "REGULAR");
+      sessionStorage.setItem("colony", colonyCode(session.colony, session.company));
       sessionStorage.removeItem("idleNotice");
       if (remember) localStorage.setItem("antcoreEmail", email.trim());
       else localStorage.removeItem("antcoreEmail");
@@ -1809,7 +1844,37 @@ function SortHead({ label, column, table }: { label: string; column: string; tab
   );
 }
 
-function UserConfig({ t, company, onTier }: { t: Record<string, string>; company: string; onTier: (member: string, code: string, own: boolean) => void }) {
+const ACCOUNT_ROLES = ["owner", "staff", "admin"];
+
+function accountRoleLabel(code: string, t: Record<string, string>) {
+  if (code === "owner") return t.roleOwner || "Owner";
+  if (code === "staff") return t.roleStaff || "Staff";
+  if (code === "admin") return t.roleAdmin || "Admin";
+  return code;
+}
+
+function accountRoleOptionLabel(row: { code: string; name?: string }, t: Record<string, string>) {
+  if (ACCOUNT_ROLES.indexOf(row.code) >= 0) return accountRoleLabel(row.code, t);
+  return row.name || row.code;
+}
+
+function accountRoles(rows: any[], companyCode: string, current?: string) {
+  return rows
+    .filter((row) => row.company === companyCode && (ACCOUNT_ROLES.indexOf(row.code) >= 0 || (!!current && row.code === current)))
+    .slice()
+    .sort((a, b) => {
+      const ai = ACCOUNT_ROLES.indexOf(a.code);
+      const bi = ACCOUNT_ROLES.indexOf(b.code);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
+}
+
+function shownRoles(row: any, t: Record<string, string>) {
+  const codes = Array.isArray(row.roles) && row.roles.length ? row.roles : (row.role ? [row.role] : []);
+  return codes.map((code: string) => accountRoleLabel(code, t)).join(", ");
+}
+
+function UserConfig({ t, onColony }: { t: Record<string, string>; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -1829,7 +1894,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
   const [permSnap, setPermSnap] = useState("");
   const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string } | null>(null);
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
-  const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string } | null>(null);
+  const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
   const companyTable = useDirectoryTable();
   const roleTable = useDirectoryTable();
   const permTable = useDirectoryTable();
@@ -1849,14 +1914,21 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
     setData(await api("/api/admin/directory"));
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
+  useEffect(() => {
+    const list = data?.companies || [];
+    if (list.length === 1) {
+      setUserCompany((current) => current || list[0].code);
+    }
+  }, [data]);
 
   const companies = data?.companies || [];
   const roles = data?.roles || [];
   const permissions = data?.permissions || [];
   const users = data?.users || [];
   const role = roles.find((row: any) => row.id === selectedRole);
-  const companyRoles = roles.filter((row: any) => row.company === userCompany);
-  const editRoles = roles.filter((row: any) => editUser && row.company === editUser.company);
+  const companyRoles = accountRoles(roles, userCompany);
+  const editRoles = accountRoles(roles, editUser ? editUser.company : "", editUser ? editUser.role : "")
+    .filter((row: any) => !editUser || !editUser.lastOwner || row.code === "owner");
 
   async function save(key: string, path: string, method: string, body: unknown, clear: () => void) {
     if (!action.start(key)) return;
@@ -1893,10 +1965,10 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
     setPermSnap(permKey(nextChecks));
   }
 
-  const companyRows = sortFilter(companies, companyTable, (row) => [row.name, row.code, row.tier].join(" "), (row, key) => String(row[key] || ""));
+  const companyRows = sortFilter(companies, companyTable, (row) => [row.name, row.code, colonyCode(row.colony, row.code)].join(" "), (row, key) => key === "colony" ? colonyCode(row.colony, row.code) : String(row[key] || ""));
   const roleRows = sortFilter(roles, roleTable, (row) => [row.companyName, row.name, row.code].join(" "), (row, key) => String(row[key] || ""));
   const permRows = sortFilter(roles, permTable, (row) => [row.companyName, row.name, (row.permissions || []).join(" ")].join(" "), (row, key) => key === "permissions" ? (row.permissions || []).join(", ") : String(row[key] || ""));
-  const userRows = sortFilter(users, userTable, (row) => [row.name, row.login, row.companyName, (row.roles || []).join(" ")].join(" "), (row, key) => key === "roles" ? (row.roles || []).join(", ") : String(row[key] || ""));
+  const userRows = sortFilter(users, userTable, (row) => [row.name, row.login, row.companyName, shownRoles(row, t)].join(" "), (row, key) => key === "roles" ? shownRoles(row, t) : String(row[key] || ""));
 
   const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
 
@@ -1931,7 +2003,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
                 <tr>
                   <SortHead label={t.usersName} column="name" table={companyTable} />
                   <SortHead label={t.usersCode} column="code" table={companyTable} />
-                  <SortHead label="Tier" column="tier" table={companyTable} />
+                  <SortHead label={t.usersColony} column="colony" table={companyTable} />
                   <th className="px-2 py-2 text-left text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
               </thead>
@@ -1941,8 +2013,8 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
                     <td className="px-2 py-2">{row.name}</td>
                     <td className="px-2 py-2">{row.code}</td>
                     <td className="px-2 py-2">
-                      <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onTier(row.name || row.code, row.tier || "REGULAR", row.code === company)}>
-                        {row.tier === "VIP" ? t.knowledgeVip : row.tier === "PREMIUM" ? t.knowledgePremium : t.knowledgeRegular}
+                      <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={() => onColony(colonyCode(row.colony, row.code))}>
+                        {colonyPlan(t, colonyCode(row.colony, row.code)).title}
                       </button>
                     </td>
                     <td className="px-2 py-2">
@@ -2006,7 +2078,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
                     <td className="px-2 py-2">{row.code}</td>
                     <td className="px-2 py-2">
                       <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
-                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || action.busy !== ""} onClick={() => remove("role-delete", "/api/admin/roles/" + row.id)}>{t.usersDelete}</button>
+                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !!row.builtin || action.busy !== ""} onClick={() => remove("role-delete", "/api/admin/roles/" + row.id)}>{t.usersDelete}</button>
                     </td>
                   </tr>
                 ))}
@@ -2101,7 +2173,7 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
             </select>
             <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
               <option value="">{t.usersRole}</option>
-              {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
+              {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
             </select>
             <button className={"inline-flex w-fit items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userDirty || action.busy !== ""}>
               {action.busy === "user" && <BusySpinner onDark />}
@@ -2128,10 +2200,10 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
                     <td className="px-2 py-2">{row.name}</td>
                     <td className="px-2 py-2">{row.login}</td>
                     <td className="px-2 py-2">{row.companyName}</td>
-                    <td className="px-2 py-2">{(row.roles || []).join(", ")}</td>
+                    <td className="px-2 py-2">{shownRoles(row, t)}</td>
                     <td className="px-2 py-2">
-                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: (row.roles || [])[0] || "", baseRole: (row.roles || [])[0] || "" })}>{t.usersEdit}</button>
-                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login))}>{t.usersDelete}</button>
+                      <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner })}>{t.usersEdit}</button>
+                      <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={!!row.lastOwner || action.busy !== ""} onClick={() => { if (row.lastOwner) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
                     </td>
                   </tr>
                 ))}
@@ -2144,14 +2216,15 @@ function UserConfig({ t, company, onTier }: { t: Record<string, string>; company
               <div className="text-sm text-slate-400 sm:col-span-2">{editUser.login}</div>
               <input className="rounded bg-slate-900 p-2" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
               <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
-              <select className="rounded bg-slate-900 p-2" value={editUser.company} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
+              <select className="rounded bg-slate-900 p-2 disabled:opacity-70" value={editUser.company} disabled={editUser.lastOwner} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
                 <option value="">{t.usersCompany}</option>
                 {companies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
               </select>
               <select className="rounded bg-slate-900 p-2" value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}>
                 <option value="">{t.usersRole}</option>
-                {editRoles.map((row: any) => <option key={row.id} value={row.code}>{row.name}</option>)}
+                {editRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
               </select>
+              {editUser.lastOwner && <p className="text-sm text-slate-400 sm:col-span-2">{t.usersKeepOwner}</p>}
               <div className="flex gap-2">
                 <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userEditDirty || action.busy !== ""}>
                   {action.busy === "user-edit" && <BusySpinner onDark />}
@@ -4619,7 +4692,7 @@ function SavingDots() {
 }
 
 function Knowledge({ company, t }: { company: string; t: Record<string, string> }) {
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<KnowledgeRecord[]>([]);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [textSnap, setTextSnap] = useState("\n");
@@ -4629,16 +4702,25 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
   const [quota, setQuota] = useState<{ used: number; included: number | null; paid: boolean; plan: string; unlimited: boolean } | null>(null);
   const [plansOpen, setPlansOpen] = useState(false);
   const [saving, setSaving] = useState<"" | "text" | "file">("");
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const knowledgeLock = useRef("");
   const upgrade = useActionLock();
   const textNow = title + "\n" + content;
   const textDirty = (title.trim() !== "" || content.trim() !== "") && textNow !== textSnap;
+  const deleting = deletingIds.length > 0;
+  const selectionDeleting = deleting && selected.length > 0 && deletingIds.length === selected.length && deletingIds.every((id) => selected.includes(id));
+  const locked = saving !== "" || deleting || upgrade.busy !== "";
+  const allSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
 
   async function load() {
     const data = await api("/api/knowledge/" + company);
     const chunks = data.chunks || [];
-    setRows(chunks);
+    const next = groupKnowledge(chunks);
+    setRows(next);
+    setSelected((prev) => prev.filter((id) => next.some((row) => row.id === id)));
+    setOpenIds((prev) => prev.filter((id) => next.some((row) => row.id === id)));
     setQuota({
       used: typeof data.used === "number" ? data.used : chunks.length,
       included: typeof data.included === "number" ? data.included : data.unlimited === true ? null : 10,
@@ -4650,6 +4732,8 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
 
   useEffect(() => {
     setQuota(null);
+    setSelected([]);
+    setOpenIds([]);
     load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [company]);
 
@@ -4700,20 +4784,45 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
     }
   }
 
-  async function remove(id: number) {
-    if (knowledgeLock.current || upgrade.held()) return;
+  function toggleSelected(id: string) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : prev.concat(id)));
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? [] : rows.map((row) => row.id));
+  }
+
+  function toggleOpen(id: string) {
+    setOpenIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : prev.concat(id)));
+  }
+
+  async function removeRows(targets: KnowledgeRecord[]) {
+    if (!targets.length || knowledgeLock.current || upgrade.held()) return;
     knowledgeLock.current = "delete";
     setError("");
     setNote("");
-    setDeletingId(id);
+    const rowIds = targets.map((row) => row.id);
+    setDeletingIds(rowIds);
+    const tokens: string[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      const row = targets[i];
+      if (row.documentKey) tokens.push(row.documentKey);
+      else for (let n = 0; n < row.chunkIds.length; n++) tokens.push(String(row.chunkIds[n]));
+    }
     try {
-      await api("/api/knowledge/" + company + "/" + id, { method: "DELETE" });
+      await api("/api/knowledge/" + company + "/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: tokens })
+      });
+      setSelected((prev) => prev.filter((id) => rowIds.indexOf(id) < 0));
+      setOpenIds((prev) => prev.filter((id) => rowIds.indexOf(id) < 0));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       knowledgeLock.current = "";
-      setDeletingId(null);
+      setDeletingIds([]);
     }
   }
 
@@ -4779,7 +4888,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
                     <div className="flex items-center justify-between gap-3">
                       <div className="font-medium">{plan.title}{current === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
                       {higher && (
-                        <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={upgrade.busy !== "" || saving !== "" || deletingId !== null} onClick={() => subscribe(plan.id)}>
+                        <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={locked} onClick={() => subscribe(plan.id)}>
                           {upgrade.busy === plan.id && <BusySpinner />}
                           {upgrade.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
                           {upgrade.busy === plan.id && <SavingDots />}
@@ -4810,7 +4919,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!textDirty || saving !== "" || deletingId !== null || upgrade.busy !== ""} onClick={saveText}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!textDirty || locked} onClick={saveText}>
           {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
           {saving === "text" && <SavingDots />}
@@ -4825,7 +4934,7 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
         />
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={saving !== "" || deletingId !== null || upgrade.busy !== "" || !file} onClick={upload}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={locked || !file} onClick={upload}>
           {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
           {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
           {saving === "file" && <SavingDots />}
@@ -4833,14 +4942,29 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
       </div>
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
+          {rows.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-400">
+                <input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked} onChange={toggleAll} />
+                {t.knowledgeSelectAll}
+              </label>
+              <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => removeRows(rows.filter((row) => selected.includes(row.id)))}>
+                {selectionDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                {selectionDeleting ? t.knowledgeDeleting : t.deleteSelected}
+                {selectionDeleting && <SavingDots />}
+              </button>
+            </div>
+          )}
+        </div>
         {saving !== "" && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
             <span>{t.knowledgeSaving}<SavingDots /></span>
           </div>
         )}
-        {deletingId !== null && (
+        {deleting && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
             <span>{t.knowledgeDeleting}<SavingDots /></span>
@@ -4848,20 +4972,36 @@ function Knowledge({ company, t }: { company: string; t: Record<string, string> 
         )}
         <ul className="mt-3 space-y-2 text-sm">
           {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
-          {rows.map((row, index) => (
-            <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-medium"><span className="mr-2 text-slate-500">{index + 1}.</span>{row.title}</div>
-                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={deletingId !== null || saving !== "" || upgrade.busy !== ""} onClick={() => remove(row.id)}>
-                  {deletingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
-                  {deletingId === row.id ? t.knowledgeDeleting : t.knowledgeRemove}
-                  {deletingId === row.id && <SavingDots />}
+          {rows.map((row, index) => {
+            const rowDeleting = deletingIds.includes(row.id);
+            const shown = previewKnowledge(row.content);
+            const open = openIds.includes(row.id);
+            const body = open || !shown.truncated ? row.content : shown.text;
+            return (
+              <li key={row.id} className="flex items-start gap-2 rounded bg-slate-900 px-3 py-2">
+                <input className="mt-1" type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} />
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">
+                    <span className="mr-2 text-slate-500">{index + 1}.</span>
+                    {row.title}
+                    {row.parts > 1 && <span className="ml-2 text-xs font-normal text-slate-500">{t.knowledgeParts.replace("{n}", String(row.parts))}</span>}
+                  </div>
+                  {row.source && row.source !== row.title && row.source !== "manual" && <div className="mt-1 text-xs text-slate-500">{row.source}</div>}
+                  {body && <p className={"mt-2 whitespace-pre-wrap break-words text-sm text-slate-300 " + (open ? "max-h-96 overflow-y-auto" : "")}>{body}</p>}
+                  {shown.truncated && (
+                    <button type="button" className="mt-1 text-xs text-teal-300" aria-expanded={open} onClick={() => toggleOpen(row.id)}>
+                      {open ? t.knowledgeHide : t.knowledgeShow}
+                    </button>
+                  )}
+                </div>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => removeRows([row])}>
+                  {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                  {rowDeleting ? t.knowledgeDeleting : t.knowledgeRemove}
+                  {rowDeleting && <SavingDots />}
                 </button>
-              </div>
-              {row.source && <div className="mt-1 text-xs text-slate-500">{row.source}</div>}
-              {row.snippet && <p className="mt-1 text-xs text-slate-400">{row.snippet}</p>}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>

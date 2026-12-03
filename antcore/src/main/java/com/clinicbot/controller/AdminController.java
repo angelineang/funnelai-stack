@@ -31,23 +31,23 @@ public class AdminController {
 
     @GetMapping("/directory")
     public Map<String, Object> directory(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.directory();
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.directory(actor);
     }
 
     @PostMapping("/companies")
     public Map<String, Object> createCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @RequestBody Map<String, String> body) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.createCompany(body.get("code"), body.get("name"));
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.createCompany(body.get("code"), body.get("name"), actor);
     }
 
     @PutMapping("/companies/{code}")
     public Map<String, Object> updateCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @PathVariable String code,
                                              @RequestBody Map<String, String> body) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.updateCompany(code, body.get("name"));
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.updateCompany(code, body.get("name"), actor);
     }
 
     @DeleteMapping("/companies/{code}")
@@ -60,56 +60,58 @@ public class AdminController {
     @PostMapping("/roles")
     public Map<String, Object> createRole(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @RequestBody Map<String, String> body) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.createRole(body.get("company"), body.get("code"), body.get("name"));
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.createRole(body.get("company"), body.get("code"), body.get("name"), actor);
     }
 
     @PutMapping("/roles/{roleId}")
     public Map<String, Object> updateRole(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @PathVariable Long roleId,
                                           @RequestBody Map<String, String> body) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.updateRole(roleId, body.get("name"));
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.updateRole(roleId, body.get("name"), actor);
     }
 
     @DeleteMapping("/roles/{roleId}")
     public Map<String, Object> deleteRole(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @PathVariable Long roleId) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.deleteRole(roleId);
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.deleteRole(roleId, actor);
     }
 
     @PutMapping("/roles/{roleId}/permissions")
     public Map<String, Object> savePermissions(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                @PathVariable Long roleId,
                                                @RequestBody Map<String, Object> body) {
-        portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.savePermissions(roleId, stringList(body.get("permissions")));
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.savePermissions(roleId, stringList(body.get("permissions")), actor);
     }
 
     @PostMapping("/users")
     public Map<String, Object> createUser(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @RequestBody Map<String, String> body) {
-        portalAuthService.requireAdmin(authorization);
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.createUser(
                 body.get("login"),
                 body.get("name"),
                 body.get("password"),
                 body.get("company"),
-                body.get("role")
+                body.get("role"),
+                actor
         );
     }
 
     @PutMapping("/users")
     public Map<String, Object> updateUser(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @RequestBody Map<String, String> body) {
-        portalAuthService.requireAdmin(authorization);
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.updateUser(
                 body.get("login"),
                 body.get("name"),
                 body.get("password"),
                 body.get("company"),
-                body.get("role")
+                body.get("role"),
+                actor
         );
     }
 

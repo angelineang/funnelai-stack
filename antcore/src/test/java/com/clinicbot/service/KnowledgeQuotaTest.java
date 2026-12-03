@@ -6,10 +6,12 @@ import com.clinicbot.domain.SubscriptionStatus;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -42,7 +45,7 @@ class KnowledgeQuotaTest {
         assertEquals(KnowledgeQuota.UPGRADE_MESSAGE, denied.getMessage());
         assertEquals(KnowledgeQuota.INCLUDED, chunks.count(7L));
         verify(chunks.rag, times(KnowledgeQuota.INCLUDED))
-                .ingest(any(Tenant.class), anyString(), anyString(), anyString());
+                .ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString());
 
         chunks.counts.put(7L, Integer.valueOf(KnowledgeQuota.INCLUDED - 1));
         assertEquals(1, chunks.service.ingestText(tenant, "After delete", "A deleted row frees one slot.", "manual"));
@@ -64,7 +67,7 @@ class KnowledgeQuotaTest {
         assertThrows(KnowledgeQuotaException.class, () ->
                 chunks.service.ingestText(tenant, "Price list", text.toString(), "prices.txt"));
         assertEquals(18, chunks.count(4L));
-        verify(chunks.rag, never()).ingest(any(Tenant.class), anyString(), anyString(), anyString());
+        verify(chunks.rag, never()).ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -119,6 +122,37 @@ class KnowledgeQuotaTest {
     }
 
     @Test
+    void eachSaveSharesOneDocumentKeyAndReadableTitle() {
+        Chunks chunks = new Chunks();
+        Tenant tenant = tenant(3L, SubscriptionPlan.TRIAL, SubscriptionStatus.TRIALING, true);
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < KnowledgeIngestService.PART_CHARS * 2 + 30; i++) {
+            text.append('c');
+        }
+
+        assertEquals(3, chunks.service.ingestText(tenant, "Price list", text.toString(), "prices.txt"));
+        assertEquals(1, chunks.service.ingestText(tenant, "Price list", "A second save stays its own record.", "prices.txt"));
+
+        ArgumentCaptor<String> titles = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> docTitles = ArgumentCaptor.forClass(String.class);
+        verify(chunks.rag, times(4)).ingest(
+                any(Tenant.class), titles.capture(), anyString(), eq("prices.txt"), keys.capture(), docTitles.capture());
+
+        assertEquals("Price list (1)", titles.getAllValues().get(0));
+        assertEquals("Price list (2)", titles.getAllValues().get(1));
+        assertEquals("Price list (3)", titles.getAllValues().get(2));
+        assertEquals("Price list", titles.getAllValues().get(3));
+        assertEquals(2, new HashSet<String>(keys.getAllValues()).size());
+        assertFalse(keys.getAllValues().get(0).equals(keys.getAllValues().get(3)));
+        assertEquals(keys.getAllValues().get(0), keys.getAllValues().get(1));
+        assertEquals(keys.getAllValues().get(0), keys.getAllValues().get(2));
+        for (String docTitle : docTitles.getAllValues()) {
+            assertEquals("Price list", docTitle);
+        }
+    }
+
+    @Test
     void quotaFailureReturnsPaymentRequiredMessage() {
         ApiExceptionHandler handler = new ApiExceptionHandler();
         ResponseEntity<Map<String, Object>> response = handler.quota(
@@ -153,7 +187,7 @@ class KnowledgeQuotaTest {
                 Integer stored = counts.get(saved.getId());
                 counts.put(saved.getId(), Integer.valueOf(stored == null ? 1 : stored.intValue() + 1));
                 return null;
-            }).when(rag).ingest(any(Tenant.class), anyString(), anyString(), anyString());
+            }).when(rag).ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString());
             service = new KnowledgeIngestService(
                     rag,
                     repo,

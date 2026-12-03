@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Stores admin text in the company knowledge base. Long text is split so search can use each part.
@@ -45,9 +46,10 @@ public class KnowledgeIngestService {
         }
         long stored = knowledgeChunkRepository.countByTenantId(tenant.getId());
         KnowledgeQuota.requireRoom(stored, parts.size(), KnowledgeQuota.limit(tenant.getKnowledgePlan()));
+        String documentKey = UUID.randomUUID().toString();
         for (int i = 0; i < parts.size(); i++) {
             String partTitle = parts.size() == 1 ? cleanTitle : cleanTitle + " (" + (i + 1) + ")";
-            ragService.ingest(tenant, partTitle, parts.get(i), cleanSource);
+            ragService.ingest(tenant, partTitle, parts.get(i), cleanSource, documentKey, cleanTitle);
         }
         return parts.size();
     }

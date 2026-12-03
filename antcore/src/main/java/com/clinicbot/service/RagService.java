@@ -117,12 +117,30 @@ public class RagService {
 
     @Transactional
     public void ingest(Tenant tenant, String title, String content, String source) {
+        ingest(tenant, title, content, source, null, null);
+    }
+
+    /**
+     * Stores one chunk. {@code documentKey} and {@code documentTitle} are shared by every
+     * chunk of one save. Retrieval still searches chunks and is unchanged.
+     */
+    @Transactional
+    public void ingest(Tenant tenant, String title, String content, String source,
+                       String documentKey, String documentTitle) {
         float[] vector = openAiClientService.embed(title + "\n" + content);
         KnowledgeChunk chunk = new KnowledgeChunk();
         chunk.setTenantId(tenant.getId());
         chunk.setTitle(title);
         chunk.setContent(content);
         chunk.setSource(source);
+        if (documentKey != null && !documentKey.trim().isEmpty()) {
+            String key = documentKey.trim();
+            chunk.setDocumentKey(key.length() > 64 ? key.substring(0, 64) : key);
+        }
+        if (documentTitle != null && !documentTitle.trim().isEmpty()) {
+            String named = documentTitle.trim();
+            chunk.setDocumentTitle(named.length() > 255 ? named.substring(0, 255) : named);
+        }
         chunk.setEmbeddingJson(VectorUtils.toJson(vector));
         KnowledgeChunk saved = knowledgeChunkRepository.saveAndFlush(chunk);
         pgVectorSql.writeChunkEmbedding(saved.getId(), vector);

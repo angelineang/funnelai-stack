@@ -22,9 +22,11 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api")
@@ -219,9 +221,13 @@ public class ConversationController {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("id", c.getId());
             row.put("title", c.getTitle());
+            row.put("documentKey", c.getDocumentKey());
+            row.put("documentTitle", c.getDocumentTitle());
             row.put("source", c.getSource());
             String text = c.getContent() == null ? "" : c.getContent().trim();
+            row.put("content", text);
             row.put("snippet", text.length() > 180 ? text.substring(0, 180) : text);
+            row.put("createdAt", c.getCreatedAt() == null ? null : c.getCreatedAt().toString());
             rows.add(row);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -251,14 +257,25 @@ public class ConversationController {
                                                @PathVariable String tenantCode,
                                                @PathVariable Long id) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        KnowledgeChunk chunk = knowledgeChunkRepository.findByIdAndTenantId(id, tenant.getId())
+        knowledgeChunkRepository.findByIdAndTenantId(id, tenant.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Knowledge chunk not found"));
-        knowledgeChunkRepository.delete(chunk);
-        int cleared = qaCacheEntryRepository.deleteByTenant(tenant.getId());
-        Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("status", "deleted");
-        out.put("cacheCleared", cleared);
-        return out;
+        List<Object> ids = new ArrayList<Object>();
+        ids.add(id);
+        return finishKnowledgeDelete(tenant, ids);
+    }
+
+    /** Deletes every chunk of each selected document, not only the first part. */
+    @Transactional
+    @PostMapping("/knowledge/{tenantCode}/delete")
+    public Map<String, Object> deleteKnowledgeSelection(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @PathVariable String tenantCode,
+                                                        @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Object raw = body == null ? null : body.get("ids");
+        if (!(raw instanceof List)) {
+            throw new IllegalArgumentException("Choose knowledge to delete.");
+        }
+        return finishKnowledgeDelete(tenant, (List<?>) raw);
     }
 
     @Transactional
@@ -269,6 +286,76 @@ public class ConversationController {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("cacheCleared", qaCacheEntryRepository.deleteByTenant(tenant.getId()));
         return out;
+    }
+
+    private Map<String, Object> finishKnowledgeDelete(Tenant tenant, List<?> ids) {
+        int removed = deleteKnowledgeIds(tenant.getId(), ids);
+        if (removed == 0) {
+            throw new IllegalArgumentException("Knowledge chunk not found");
+        }
+        int cleared = qaCacheEntryRepository.deleteByTenant(tenant.getId());
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("status", "deleted");
+        out.put("removed", Integer.valueOf(removed));
+        out.put("cacheCleared", cleared);
+        return out;
+    }
+
+    private int deleteKnowledgeIds(Long tenantId, List<?> ids) {
+        Set<String> seenKeys = new HashSet<String>();
+        Set<Long> seenChunks = new HashSet<Long>();
+        int removed = 0;
+        if (ids == null) {
+            return 0;
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            String token = knowledgeToken(ids.get(i));
+            if (token.isEmpty()) {
+                continue;
+            }
+            if (token.matches("[0-9]+")) {
+                Long chunkId = Long.valueOf(token);
+                if (!seenChunks.add(chunkId)) {
+                    continue;
+                }
+                KnowledgeChunk chunk = knowledgeChunkRepository.findByIdAndTenantId(chunkId, tenantId).orElse(null);
+                if (chunk == null) {
+                    continue;
+                }
+                String key = chunk.getDocumentKey() == null ? "" : chunk.getDocumentKey().trim();
+                if (!key.isEmpty()) {
+                    if (!seenKeys.add(key)) {
+                        continue;
+                    }
+                    removed += deleteDocument(tenantId, key);
+                } else {
+                    knowledgeChunkRepository.delete(chunk);
+                    removed++;
+                }
+            } else if (seenKeys.add(token)) {
+                removed += deleteDocument(tenantId, token);
+            }
+        }
+        return removed;
+    }
+
+    private int deleteDocument(Long tenantId, String documentKey) {
+        List<KnowledgeChunk> all = knowledgeChunkRepository.findByTenantIdAndDocumentKey(tenantId, documentKey);
+        if (all.isEmpty()) {
+            return 0;
+        }
+        knowledgeChunkRepository.deleteAll(all);
+        return all.size();
+    }
+
+    private static String knowledgeToken(Object item) {
+        if (item == null) {
+            return "";
+        }
+        if (item instanceof Number) {
+            return Long.toString(((Number) item).longValue());
+        }
+        return String.valueOf(item).trim();
     }
 
     private static LocalDate date(String s) {

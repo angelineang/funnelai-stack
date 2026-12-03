@@ -12,7 +12,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "knowledge_chunk", indexes = {
-        @Index(name = "idx_kb_tenant", columnList = "tenant_id")
+        @Index(name = "idx_kb_tenant", columnList = "tenant_id"),
+        @Index(name = "idx_kb_document", columnList = "tenant_id,document_key")
 })
 public class KnowledgeChunk {
 
@@ -37,6 +38,14 @@ public class KnowledgeChunk {
     @Column(length = 255)
     private String source;
 
+    /** Shared by every chunk written from one save or one uploaded file. */
+    @Column(name = "document_key", length = 64)
+    private String documentKey;
+
+    /** Title typed by the user, or the file name. Chunk {@link #title} may still carry a part suffix. */
+    @Column(name = "document_title", length = 255)
+    private String documentTitle;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -52,6 +61,10 @@ public class KnowledgeChunk {
     public void setEmbeddingJson(String embeddingJson) { this.embeddingJson = embeddingJson; }
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }
+    public String getDocumentKey() { return documentKey; }
+    public void setDocumentKey(String documentKey) { this.documentKey = documentKey; }
+    public String getDocumentTitle() { return documentTitle; }
+    public void setDocumentTitle(String documentTitle) { this.documentTitle = documentTitle; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }
