@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatKnowledgeDate, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
@@ -11,12 +11,19 @@ function tierRank(code: string) {
   return 0;
 }
 
-function knowledgeDetails(row: KnowledgeRecord) {
-  if (!isKnowledgeFile(row)) return "";
+function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
+  const chunks = (row.parts === 1 ? labels.knowledgeChunk : labels.knowledgeChunks).replace("{n}", String(row.parts));
+  const addedDate = formatKnowledgeDate(row.createdAt);
+  const added = addedDate ? labels.knowledgeAdded.replace("{date}", addedDate) : "";
+  if (!isKnowledgeFile(row)) return added ? chunks + " · " + added : chunks;
+  const bits: string[] = [];
   const name = row.fileName || row.source;
+  if (name) bits.push(name);
   const size = formatKnowledgeSize(row.fileSize);
-  if (name && size) return name + " · " + size;
-  return name || size;
+  if (size) bits.push(size);
+  bits.push(chunks);
+  if (added) bits.push(added);
+  return bits.join(" · ");
 }
 
 export function Knowledge({ company, t }: { company: string; t: Record<string, string> }) {
@@ -31,7 +38,6 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [plansOpen, setPlansOpen] = useState(false);
   const [saving, setSaving] = useState<"" | "text" | "file">("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [dateOrder, setDateOrder] = useState<"asc" | "desc">("desc");
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const knowledgeLock = useRef("");
   const listToken = useRef(0);
@@ -42,9 +48,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const deleting = deletingIds.length > 0;
   const selectionDeleting = deleting && selected.length > 0 && deletingIds.length === selected.length && deletingIds.every((id) => selected.includes(id));
   const locked = saving !== "" || deleting || upgrade.busy !== "";
-  const visible = sortKnowledgeByDate(rows, dateOrder);
-  const allSelected = visible.length > 0 && visible.every((row) => selected.includes(row.id));
-  const someSelected = visible.some((row) => selected.includes(row.id));
+  const allSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
 
   async function load() {
     const token = listToken.current;
@@ -67,7 +71,6 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   useEffect(() => {
     setQuota(null);
     setSelected([]);
-    setDateOrder("desc");
     listToken.current += 1;
     load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [company]);
@@ -149,16 +152,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   }
 
   function toggleAll() {
-    if (allSelected) {
-      const ids = visible.map((row) => row.id);
-      setSelected((prev) => prev.filter((id) => ids.indexOf(id) < 0));
-      return;
-    }
-    setSelected(visible.map((row) => row.id));
-  }
-
-  function toggleDateOrder() {
-    setDateOrder((dir) => (dir === "asc" ? "desc" : "asc"));
+    setSelected(allSelected ? [] : rows.map((row) => row.id));
   }
 
   async function removeRows(targets: KnowledgeRecord[]) {
@@ -310,11 +304,17 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
           {rows.length > 0 && (
-            <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => removeRows(visible.filter((row) => selected.includes(row.id)))}>
-              {selectionDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
-              {selectionDeleting ? t.knowledgeDeleting : t.deleteSelected}
-              {selectionDeleting && <SavingDots />}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-400">
+                <input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked} onChange={toggleAll} />
+                {t.knowledgeSelectAll}
+              </label>
+              <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => removeRows(rows.filter((row) => selected.includes(row.id)))}>
+                {selectionDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                {selectionDeleting ? t.knowledgeDeleting : t.deleteSelected}
+                {selectionDeleting && <SavingDots />}
+              </button>
+            </div>
           )}
         </div>
         {saving !== "" && (
@@ -329,93 +329,45 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
             <span>{t.knowledgeDeleting}<SavingDots /></span>
           </div>
         )}
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[56rem] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-800 text-xs uppercase tracking-wide text-slate-400">
-                <th className="w-10 px-2 py-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    aria-label={t.knowledgeSelectAll}
-                    disabled={locked || visible.length === 0}
-                    ref={(node) => { if (node) node.indeterminate = !allSelected && someSelected; }}
-                    onChange={toggleAll}
-                  />
-                </th>
-                <th className="px-2 py-2 font-medium">{t.knowledgeColType || "Type"}</th>
-                <th className="px-2 py-2 font-medium">{t.knowledgeTitle}</th>
-                <th className="px-2 py-2 font-medium">{t.knowledgeColStatus || "Status"}</th>
-                <th className="px-2 py-2 font-medium">{t.knowledgeColDetails || "Details"}</th>
-                <th className="px-2 py-2 font-medium">{t.knowledgeColChunks || "Chunks"}</th>
-                <th className="px-2 py-2 font-medium" aria-sort={dateOrder === "asc" ? "ascending" : "descending"}>
-                  <button
-                    type="button"
-                    className="text-left text-xs uppercase tracking-wide text-teal-200"
-                    aria-label={(t.knowledgeColDate || "Date added") + ", " + (dateOrder === "asc" ? (t.knowledgeOldest || "Oldest first") : (t.knowledgeNewest || "Newest first"))}
-                    onClick={toggleDateOrder}
-                  >
-                    {t.knowledgeColDate || "Date added"}
-                    <span aria-hidden="true">{dateOrder === "asc" ? " ↑" : " ↓"}</span>
-                  </button>
-                  <div className="mt-1 text-[10px] font-normal normal-case tracking-normal text-teal-200">
-                    {dateOrder === "asc" ? (t.knowledgeOldest || "Oldest first") : (t.knowledgeNewest || "Newest first")}
-                  </div>
-                </th>
-                <th className="px-2 py-2 font-medium">{t.knowledgeDelete}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 && (
-                <tr>
-                  <td className="px-2 py-3 text-slate-500" colSpan={8}>{t.knowledgeEmpty}</td>
-                </tr>
-              )}
-              {visible.map((row) => {
-                const rowDeleting = deletingIds.includes(row.id);
-                const file = isKnowledgeFile(row);
-                return (
-                  <tr key={row.id} className="border-t border-slate-800 align-top">
-                    <td className="px-2 py-2">
-                      <input type="checkbox" checked={selected.includes(row.id)} aria-label={row.title} disabled={locked} onChange={() => toggleSelected(row.id)} />
-                    </td>
-                    <td className="px-2 py-2">
-                      <span className="rounded-full border border-slate-500 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200">
-                        {file ? t.knowledgeBadgeFile : t.knowledgeBadgeText}
-                      </span>
-                    </td>
-                    <td className="px-2 py-2 font-medium text-slate-100">{row.title}</td>
-                    <td className="px-2 py-2">
+        <ul className="mt-3 space-y-2 text-sm">
+          {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
+          {rows.map((row) => {
+            const rowDeleting = deletingIds.includes(row.id);
+            const file = isKnowledgeFile(row);
+            return (
+              <li key={row.id} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2">
+                <input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} />
+                <div className="flex min-w-0 flex-1 items-start gap-2">
+                  <span className="mt-0.5 shrink-0 rounded-full border border-slate-500 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200">
+                    {file ? t.knowledgeBadgeFile : t.knowledgeBadgeText}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="break-words font-medium text-slate-100">{row.title}</span>
                       {row.status === "EXTRACTING" && (
-                        <span className="rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
+                        <span className="shrink-0 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
                           {t.knowledgeExtracting}
                         </span>
                       )}
                       {row.status === "FAILED" && (
-                        <div>
-                          <span className="rounded-full border border-red-400/80 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-red-300">
-                            {t.knowledgeFailed}
-                          </span>
-                          {row.error && <p className="mt-1 max-w-xs whitespace-pre-wrap break-words text-xs font-normal normal-case tracking-normal text-red-300">{row.error}</p>}
-                        </div>
+                        <span className="shrink-0 rounded-full border border-red-400/80 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-red-300">
+                          {t.knowledgeFailed}
+                        </span>
                       )}
-                    </td>
-                    <td className="px-2 py-2 break-all text-xs text-slate-300">{knowledgeDetails(row)}</td>
-                    <td className="px-2 py-2 tabular-nums text-slate-200">{row.parts}</td>
-                    <td className="px-2 py-2 whitespace-nowrap text-slate-300">{formatKnowledgeDate(row.createdAt)}</td>
-                    <td className="px-2 py-2">
-                      <button type="button" className={"inline-flex items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => removeRows([row])}>
-                        {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
-                        {rowDeleting ? t.knowledgeDeleting : t.knowledgeDelete}
-                        {rowDeleting && <SavingDots />}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                    <p className="mt-0.5 break-all text-xs text-slate-400">{knowledgeMeta(row, t)}</p>
+                    {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
+                  </div>
+                </div>
+                <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => removeRows([row])}>
+                  {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                  {rowDeleting ? t.knowledgeDeleting : t.knowledgeDelete}
+                  {rowDeleting && <SavingDots />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </section>
   );
