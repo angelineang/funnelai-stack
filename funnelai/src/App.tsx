@@ -35,7 +35,7 @@ const copy: Record<Lang, Record<string, string>> = {
     child: "AI Chatbot & Voice",
     crm: "CRM & Integrations",
     intake: "WhatsApp questions",
-    knowledge: "Knowledge",
+    knowledge: "Train the bot",
     market: "Human Marketplace",
     analytics: "Analytics & Reports",
     billing: "Settings & Billing",
