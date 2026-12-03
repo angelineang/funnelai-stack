@@ -18,7 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URLEncoder;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,13 +29,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Each company signs in to its own Facebook, TikTok, or Xiaohongshu account.
- * The platform app id lives in the server env. The business token stays on that company.
+ * Each company signs in to its own business account.
+ * App ids live in the server env. The business token stays on that company.
  */
 @Service
 public class ChannelConnectService {
 
     private static final long STATE_MS = 10L * 60L * 1000L;
+    private static final String YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
+    private static final String BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage";
 
     private final ChannelProperties properties;
     private final CompanyChannelRepository channels;
@@ -59,21 +64,31 @@ public class ChannelConnectService {
         String kind = normalize(platform);
         requireApp(kind);
         String state = UUID.randomUUID().toString().replace("-", "");
-        pending.put(state, new Pending(tenant.getCode(), kind, System.currentTimeMillis()));
+        String verifier = "x".equals(kind) ? codeVerifier() : "";
+        pending.put(state, new Pending(tenant.getCode(), kind, System.currentTimeMillis(), verifier));
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("url", authorizeUrl(kind, state));
+        out.put("url", authorizeUrl(kind, state, verifier));
         return out;
     }
 
     /** Browser redirect from the business login. Returns the portal URL to open next. */
     @Transactional
     public String finish(String platform, String code, String state) {
-        String kind = normalize(platform);
+        String kind;
+        try {
+            kind = normalize(platform);
+        } catch (RuntimeException ex) {
+            return portalRedirect("unknown", "failed");
+        }
         Pending row = pending.remove(state == null ? "" : state);
         if (row == null || !kind.equals(row.platform) || System.currentTimeMillis() - row.created > STATE_MS) {
             return portalRedirect(kind, "failed");
         }
-        if (code == null || code.trim().isEmpty()) {
+        String granted = code == null ? "" : code.trim();
+        if (granted.endsWith("#_")) {
+            granted = granted.substring(0, granted.length() - 2);
+        }
+        if (granted.isEmpty()) {
             return portalRedirect(kind, "failed");
         }
         Tenant tenant = tenants.findByCode(row.tenantCode).orElse(null);
@@ -84,13 +99,73 @@ public class ChannelConnectService {
             CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), kind).orElse(new CompanyChannel());
             saved.setTenantId(tenant.getId());
             saved.setPlatform(kind);
-            fillAccount(saved, code.trim());
+            fillAccount(saved, granted, row.verifier);
+            if (blank(saved.getAccessToken()) || blank(saved.getAccountName())) {
+                return portalRedirect(kind, "failed");
+            }
             pull(saved);
             channels.save(saved);
             return portalRedirect(kind, "connected");
         } catch (RuntimeException ex) {
             return portalRedirect(kind, "failed");
         }
+    }
+
+    /**
+     * Stores this company's WhatsApp phone number ID.
+     * Another company's row is left as it is.
+     */
+    @Transactional
+    public Map<String, Object> connectWhatsapp(Tenant tenant, String phoneNumberId) {
+        String id = phoneNumberId == null ? "" : phoneNumberId.trim();
+        if (!id.matches("[0-9]{8,32}")) {
+            throw new IllegalArgumentException("Enter the WhatsApp phone number ID from Meta.");
+        }
+        Tenant other = tenants.findByMetaPhoneNumberId(id).orElse(null);
+        if (other != null && other.getId() != null && tenant.getId() != null && !other.getId().equals(tenant.getId())) {
+            throw new IllegalArgumentException("That phone number ID belongs to another company.");
+        }
+        tenant.setMetaPhoneNumberId(id);
+        tenants.save(tenant);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("platform", "whatsapp");
+        out.put("connected", Boolean.TRUE);
+        out.put("accountName", id);
+        return out;
+    }
+
+    /** Checks the bot with Telegram getMe, then stores it on this company only. */
+    @Transactional
+    public Map<String, Object> connectTelegram(Tenant tenant, String botToken) {
+        String token = botToken == null ? "" : botToken.trim();
+        if (!token.matches("[0-9]{5,20}:[A-Za-z0-9_-]{30,}")) {
+            throw new IllegalArgumentException("Enter the Telegram bot token from BotFather.");
+        }
+        JsonNode me;
+        try {
+            me = get("https://api.telegram.org/bot" + token + "/getMe");
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("Telegram did not accept that bot token.");
+        }
+        if (!me.path("ok").asBoolean(false)) {
+            throw new IllegalArgumentException("Telegram did not accept that bot token.");
+        }
+        JsonNode result = me.path("result");
+        String id = text(result, "id");
+        String username = text(result, "username");
+        String name = text(result, "first_name");
+        if (id.isEmpty() || (username.isEmpty() && name.isEmpty())) {
+            throw new IllegalArgumentException("Telegram did not return a bot account.");
+        }
+        CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), "telegram").orElse(new CompanyChannel());
+        saved.setTenantId(tenant.getId());
+        saved.setPlatform("telegram");
+        saved.setAccessToken(token);
+        saved.setAccountId(id);
+        saved.setAccountName(username.isEmpty() ? name : "@" + username);
+        saved.setSyncedAt(Instant.now());
+        channels.save(saved);
+        return savedView(saved);
     }
 
     @Transactional
@@ -109,16 +184,25 @@ public class ChannelConnectService {
         return rows;
     }
 
-    private void fillAccount(CompanyChannel row, String code) {
-        if ("facebook".equals(row.getPlatform())) {
-            String token = facebookToken(code);
+    private void fillAccount(CompanyChannel row, String code, String verifier) {
+        String platform = row.getPlatform();
+        if ("facebook".equals(platform)) {
+            String token = facebookToken(code, platform);
             JsonNode account = facebookAccount(token);
             row.setAccessToken(token);
             row.setAccountId(text(account, "id"));
             row.setAccountName(text(account, "name"));
             return;
         }
-        if ("tiktok".equals(row.getPlatform())) {
+        if ("facebook-groups".equals(platform)) {
+            fillFacebookGroups(row, code);
+            return;
+        }
+        if ("instagram".equals(platform)) {
+            fillInstagram(row, code);
+            return;
+        }
+        if ("tiktok".equals(platform)) {
             JsonNode token = tiktokToken(code);
             row.setAccessToken(text(token, "access_token"));
             JsonNode ids = token.path("advertiser_ids");
@@ -127,16 +211,241 @@ public class ChannelConnectService {
             row.setAccountName(advertiser.isEmpty() ? "TikTok Ads" : "TikTok " + advertiser);
             return;
         }
-        JsonNode token = xhsToken(code);
-        row.setAccessToken(text(token, "access_token"));
-        row.setAccountId(text(token, "advertiser_id"));
-        String name = text(token, "advertiser_name");
-        row.setAccountName(name.isEmpty() ? "Xiaohongshu" : name);
+        if ("xhs".equals(platform)) {
+            JsonNode token = xhsToken(code);
+            row.setAccessToken(text(token, "access_token"));
+            row.setAccountId(text(token, "advertiser_id"));
+            String name = text(token, "advertiser_name");
+            row.setAccountName(name.isEmpty() ? "Xiaohongshu" : name);
+            return;
+        }
+        if ("linkedin".equals(platform)) {
+            fillLinkedIn(row, code);
+            return;
+        }
+        if ("x".equals(platform)) {
+            fillX(row, code, verifier);
+            return;
+        }
+        if ("youtube-shorts".equals(platform)) {
+            fillYouTube(row, code);
+            return;
+        }
+        if ("google-business".equals(platform)) {
+            fillGoogleBusiness(row, code);
+            return;
+        }
+        throw new IllegalArgumentException("Unknown channel.");
     }
 
-    private String facebookToken(String code) {
+    private void fillFacebookGroups(CompanyChannel row, String code) {
+        String token = facebookToken(code, "facebook-groups");
+        JsonNode group = first(get("https://graph.facebook.com/v21.0/me/groups?fields=id,name&access_token=" + enc(token)));
+        if (group != null && !text(group, "id").isEmpty()) {
+            row.setAccessToken(token);
+            row.setAccountId(text(group, "id"));
+            String name = text(group, "name");
+            row.setAccountName(name.isEmpty() ? "Facebook Group" : name);
+            return;
+        }
+        JsonNode me = get("https://graph.facebook.com/v21.0/me?fields=id,name&access_token=" + enc(token));
+        String id = text(me, "id");
+        String name = text(me, "name");
+        if (id.isEmpty() || name.isEmpty()) {
+            throw new IllegalStateException("Facebook Groups did not return an account.");
+        }
+        row.setAccessToken(token);
+        row.setAccountId(id);
+        row.setAccountName(name);
+    }
+
+    private void fillInstagram(CompanyChannel row, String code) {
+        Map<String, String> body = new LinkedHashMap<String, String>();
+        body.put("client_id", properties.getFacebookAppId());
+        body.put("client_secret", properties.getFacebookAppSecret());
+        body.put("grant_type", "authorization_code");
+        body.put("redirect_uri", redirect("instagram"));
+        body.put("code", code);
+        JsonNode token = postForm("https://api.instagram.com/oauth/access_token", body, null);
+        String access = tokenField(token, "access_token");
+        if (access.isEmpty()) {
+            throw new IllegalStateException("Instagram did not return a token.");
+        }
+        String longer = instagramLongLived(access);
+        if (!longer.isEmpty()) {
+            access = longer;
+        }
+        String userId = tokenField(token, "user_id");
+        JsonNode profile = instagramProfile(access);
+        String id = text(profile, "user_id");
+        if (id.isEmpty()) {
+            id = text(profile, "id");
+        }
+        if (id.isEmpty()) {
+            id = userId;
+        }
+        String name = text(profile, "username");
+        if (name.isEmpty()) {
+            name = text(profile, "name");
+        }
+        if (id.isEmpty() || name.isEmpty()) {
+            throw new IllegalStateException("Instagram did not return an account.");
+        }
+        row.setAccessToken(access);
+        row.setAccountId(id);
+        row.setAccountName(name);
+    }
+
+    private String instagramLongLived(String shortToken) {
+        try {
+            String url = "https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret="
+                    + enc(properties.getFacebookAppSecret()) + "&access_token=" + enc(shortToken);
+            return text(get(url), "access_token");
+        } catch (RuntimeException ex) {
+            return "";
+        }
+    }
+
+    private JsonNode instagramProfile(String token) {
+        try {
+            return get("https://graph.instagram.com/v21.0/me?fields=user_id,username,name&access_token=" + enc(token));
+        } catch (RuntimeException ex) {
+            return objectMapper.createObjectNode();
+        }
+    }
+
+    private void fillLinkedIn(CompanyChannel row, String code) {
+        Map<String, String> body = new LinkedHashMap<String, String>();
+        body.put("grant_type", "authorization_code");
+        body.put("code", code);
+        body.put("redirect_uri", redirect("linkedin"));
+        body.put("client_id", properties.getLinkedinClientId());
+        body.put("client_secret", properties.getLinkedinClientSecret());
+        JsonNode token = postForm("https://www.linkedin.com/oauth/v2/accessToken", body, null);
+        String access = text(token, "access_token");
+        if (access.isEmpty()) {
+            throw new IllegalStateException("LinkedIn did not return a token.");
+        }
+        JsonNode profile = getBearer("https://api.linkedin.com/v2/userinfo", access);
+        String id = text(profile, "sub");
+        String name = linkedinOrgName(access);
+        if (name.isEmpty()) {
+            name = text(profile, "name");
+        }
+        if (id.isEmpty() || name.isEmpty()) {
+            throw new IllegalStateException("LinkedIn did not return an account.");
+        }
+        row.setAccessToken(access);
+        row.setAccountId(id);
+        row.setAccountName(name);
+    }
+
+    private String linkedinOrgName(String token) {
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", "Bearer " + token);
+            headers.set("X-Restli-Protocol-Version", "2.0.0");
+            headers.set("LinkedIn-Version", "202405");
+            ResponseEntity<String> response = http.exchange(
+                    "https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR",
+                    HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+            JsonNode elements = read(response.getBody()).path("elements");
+            if (!elements.isArray() || elements.size() == 0) {
+                return "";
+            }
+            JsonNode org = elements.get(0);
+            String named = text(org.path("organizationalTarget~"), "localizedName");
+            if (!named.isEmpty()) {
+                return named;
+            }
+            return text(org, "organizationalTargetName");
+        } catch (RuntimeException ex) {
+            return "";
+        }
+    }
+
+    private void fillX(CompanyChannel row, String code, String verifier) {
+        if (blank(verifier)) {
+            throw new IllegalStateException("X login expired. Try Connect again.");
+        }
+        Map<String, String> body = new LinkedHashMap<String, String>();
+        body.put("grant_type", "authorization_code");
+        body.put("code", code);
+        body.put("redirect_uri", redirect("x"));
+        body.put("code_verifier", verifier);
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Authorization", "Basic " + basic(properties.getXClientId(), properties.getXClientSecret()));
+        JsonNode token = postForm("https://api.x.com/2/oauth2/token", body, headers);
+        String access = text(token, "access_token");
+        if (access.isEmpty()) {
+            throw new IllegalStateException("X did not return a token.");
+        }
+        JsonNode user = getBearer("https://api.x.com/2/users/me?user.fields=name,username", access).path("data");
+        String id = text(user, "id");
+        String username = text(user, "username");
+        String name = text(user, "name");
+        if (id.isEmpty() || (username.isEmpty() && name.isEmpty())) {
+            throw new IllegalStateException("X did not return an account.");
+        }
+        row.setAccessToken(access);
+        row.setAccountId(id);
+        row.setAccountName(username.isEmpty() ? name : "@" + username);
+    }
+
+    private void fillYouTube(CompanyChannel row, String code) {
+        String access = googleToken(code, "youtube-shorts");
+        JsonNode items = getBearer("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", access).path("items");
+        if (!items.isArray() || items.size() == 0) {
+            throw new IllegalStateException("YouTube did not return a channel.");
+        }
+        JsonNode channel = items.get(0);
+        String id = text(channel, "id");
+        String name = text(channel.path("snippet"), "title");
+        if (id.isEmpty() || name.isEmpty()) {
+            throw new IllegalStateException("YouTube did not return a channel.");
+        }
+        row.setAccessToken(access);
+        row.setAccountId(id);
+        row.setAccountName(name);
+    }
+
+    private void fillGoogleBusiness(CompanyChannel row, String code) {
+        String access = googleToken(code, "google-business");
+        JsonNode accounts = getBearer("https://mybusinessaccountmanagement.googleapis.com/v1/accounts", access).path("accounts");
+        if (!accounts.isArray() || accounts.size() == 0) {
+            throw new IllegalStateException("Google Business did not return an account.");
+        }
+        JsonNode account = accounts.get(0);
+        String id = text(account, "name");
+        String name = text(account, "accountName");
+        if (name.isEmpty()) {
+            name = id;
+        }
+        if (id.isEmpty() || name.isEmpty()) {
+            throw new IllegalStateException("Google Business did not return an account.");
+        }
+        row.setAccessToken(access);
+        row.setAccountId(id);
+        row.setAccountName(name);
+    }
+
+    private String googleToken(String code, String platform) {
+        Map<String, String> body = new LinkedHashMap<String, String>();
+        body.put("code", code);
+        body.put("client_id", properties.getGoogleClientId());
+        body.put("client_secret", properties.getGoogleClientSecret());
+        body.put("redirect_uri", redirect(platform));
+        body.put("grant_type", "authorization_code");
+        String access = text(postForm("https://oauth2.googleapis.com/token", body, null), "access_token");
+        if (access.isEmpty()) {
+            throw new IllegalStateException("Google did not return a token.");
+        }
+        return access;
+    }
+
+    private String facebookToken(String code, String platform) {
         String url = "https://graph.facebook.com/v21.0/oauth/access_token?client_id=" + enc(properties.getFacebookAppId())
-                + "&redirect_uri=" + enc(redirect("facebook"))
+                + "&redirect_uri=" + enc(redirect(platform))
                 + "&client_secret=" + enc(properties.getFacebookAppSecret())
                 + "&code=" + enc(code);
         String token = text(get(url), "access_token");
@@ -257,33 +566,106 @@ public class ChannelConnectService {
         row.setSpendAmount(Double.valueOf(metrics.path("spend").asDouble(0)));
     }
 
-    private String authorizeUrl(String platform, String state) {
+    private String authorizeUrl(String platform, String state, String verifier) {
         if ("facebook".equals(platform)) {
-            return "https://www.facebook.com/v21.0/dialog/oauth?client_id=" + enc(properties.getFacebookAppId())
+            return facebookDialog(platform, state, "ads_read,business_management,pages_show_list,pages_read_engagement");
+        }
+        if ("facebook-groups".equals(platform)) {
+            return facebookDialog(platform, state, "groups_access_member_info");
+        }
+        if ("instagram".equals(platform)) {
+            return "https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1&client_id="
+                    + enc(properties.getFacebookAppId())
                     + "&redirect_uri=" + enc(redirect(platform))
-                    + "&state=" + enc(state)
-                    + "&scope=" + enc("ads_read,business_management,pages_show_list,pages_read_engagement");
+                    + "&response_type=code&state=" + enc(state)
+                    + "&scope=" + enc("instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_content_publish");
         }
         if ("tiktok".equals(platform)) {
             return "https://business-api.tiktok.com/portal/auth?app_id=" + enc(properties.getTiktokAppId())
                     + "&redirect_uri=" + enc(redirect(platform))
                     + "&state=" + enc(state);
         }
-        return "https://ad.xiaohongshu.com/aurora/openApiAuth?appId=" + enc(properties.getXhsAppId())
-                + "&redirectUri=" + enc(redirect(platform))
+        if ("xhs".equals(platform)) {
+            return "https://ad.xiaohongshu.com/aurora/openApiAuth?appId=" + enc(properties.getXhsAppId())
+                    + "&redirectUri=" + enc(redirect(platform))
+                    + "&state=" + enc(state)
+                    + "&scope=" + enc("[\"report_service\"]");
+        }
+        if ("linkedin".equals(platform)) {
+            return "https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id="
+                    + enc(properties.getLinkedinClientId())
+                    + "&redirect_uri=" + enc(redirect(platform))
+                    + "&state=" + enc(state)
+                    + "&scope=" + enc("openid profile w_organization_social");
+        }
+        if ("x".equals(platform)) {
+            return "https://x.com/i/oauth2/authorize?response_type=code&client_id=" + enc(properties.getXClientId())
+                    + "&redirect_uri=" + enc(redirect(platform))
+                    + "&scope=" + enc("tweet.read users.read offline.access")
+                    + "&state=" + enc(state)
+                    + "&code_challenge=" + enc(codeChallenge(verifier))
+                    + "&code_challenge_method=S256";
+        }
+        if ("youtube-shorts".equals(platform)) {
+            return googleDialog(platform, state, YOUTUBE_SCOPE);
+        }
+        if ("google-business".equals(platform)) {
+            return googleDialog(platform, state, BUSINESS_SCOPE);
+        }
+        throw new IllegalArgumentException("Unknown channel.");
+    }
+
+    private String facebookDialog(String platform, String state, String scope) {
+        return "https://www.facebook.com/v21.0/dialog/oauth?client_id=" + enc(properties.getFacebookAppId())
+                + "&redirect_uri=" + enc(redirect(platform))
                 + "&state=" + enc(state)
-                + "&scope=" + enc("[\"report_service\"]");
+                + "&scope=" + enc(scope);
+    }
+
+    private String googleDialog(String platform, String state, String scope) {
+        return "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + enc(properties.getGoogleClientId())
+                + "&redirect_uri=" + enc(redirect(platform))
+                + "&response_type=code&access_type=offline&prompt=select_account&state=" + enc(state)
+                + "&scope=" + enc(scope);
     }
 
     private void requireApp(String platform) {
-        if ("facebook".equals(platform) && blank(properties.getFacebookAppId())) {
-            throw new IllegalArgumentException("Facebook login needs META_APP_ID on the server.");
+        if ("facebook".equals(platform) || "instagram".equals(platform) || "facebook-groups".equals(platform)) {
+            String label = "facebook".equals(platform) ? "Facebook" : "instagram".equals(platform) ? "Instagram" : "Facebook Groups";
+            requirePair(label, properties.getFacebookAppId(), properties.getFacebookAppSecret(), "META_APP_ID", "META_APP_SECRET");
+            return;
         }
-        if ("tiktok".equals(platform) && blank(properties.getTiktokAppId())) {
-            throw new IllegalArgumentException("TikTok login needs TIKTOK_APP_ID on the server.");
+        if ("tiktok".equals(platform)) {
+            requirePair("TikTok", properties.getTiktokAppId(), properties.getTiktokAppSecret(), "TIKTOK_APP_ID", "TIKTOK_APP_SECRET");
+            return;
         }
-        if ("xhs".equals(platform) && blank(properties.getXhsAppId())) {
-            throw new IllegalArgumentException("Xiaohongshu login needs XHS_APP_ID on the server.");
+        if ("xhs".equals(platform)) {
+            requirePair("Xiaohongshu", properties.getXhsAppId(), properties.getXhsAppSecret(), "XHS_APP_ID", "XHS_APP_SECRET");
+            return;
+        }
+        if ("linkedin".equals(platform)) {
+            requirePair("LinkedIn", properties.getLinkedinClientId(), properties.getLinkedinClientSecret(), "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET");
+            return;
+        }
+        if ("x".equals(platform)) {
+            requirePair("X", properties.getXClientId(), properties.getXClientSecret(), "X_CLIENT_ID", "X_CLIENT_SECRET");
+            return;
+        }
+        if ("youtube-shorts".equals(platform)) {
+            requirePair("YouTube Shorts", properties.getGoogleClientId(), properties.getGoogleClientSecret(), "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET");
+            return;
+        }
+        if ("google-business".equals(platform)) {
+            requirePair("Google Business", properties.getGoogleClientId(), properties.getGoogleClientSecret(), "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET");
+        }
+    }
+
+    private static void requirePair(String label, String id, String secret, String idVar, String secretVar) {
+        if (blank(id)) {
+            throw new IllegalArgumentException(label + " login needs " + idVar + " on the server.");
+        }
+        if (blank(secret)) {
+            throw new IllegalArgumentException(label + " login needs " + secretVar + " on the server.");
         }
     }
 
@@ -303,14 +685,43 @@ public class ChannelConnectService {
         return base;
     }
 
+    private Map<String, Object> savedView(CompanyChannel row) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("platform", row.getPlatform());
+        out.put("connected", Boolean.TRUE);
+        out.put("accountName", row.getAccountName());
+        return out;
+    }
+
     private JsonNode get(String url) {
         return read(http.getForObject(url, String.class));
+    }
+
+    private JsonNode getBearer(String url, String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Authorization", "Bearer " + token);
+        ResponseEntity<String> response = http.exchange(url, HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+        return read(response.getBody());
     }
 
     private JsonNode postJson(String url, Map<String, String> body) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         ResponseEntity<String> response = http.postForEntity(url, new HttpEntity<Map<String, String>>(body, headers), String.class);
+        return read(response.getBody());
+    }
+
+    private JsonNode postForm(String url, Map<String, String> body, HttpHeaders extra) {
+        HttpHeaders headers = extra == null ? new HttpHeaders() : extra;
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        StringBuilder encoded = new StringBuilder();
+        for (Map.Entry<String, String> entry : body.entrySet()) {
+            if (encoded.length() > 0) {
+                encoded.append('&');
+            }
+            encoded.append(enc(entry.getKey())).append('=').append(enc(entry.getValue()));
+        }
+        ResponseEntity<String> response = http.postForEntity(url, new HttpEntity<String>(encoded.toString(), headers), String.class);
         return read(response.getBody());
     }
 
@@ -337,16 +748,39 @@ public class ChannelConnectService {
         return node.path(field).asText("");
     }
 
+    private static String tokenField(JsonNode root, String field) {
+        String direct = text(root, field);
+        if (!direct.isEmpty()) {
+            return direct;
+        }
+        JsonNode data = root == null ? null : root.path("data");
+        if (data != null && data.isArray() && data.size() > 0) {
+            return text(data.get(0), field);
+        }
+        if (data != null && data.isObject()) {
+            return text(data, field);
+        }
+        return "";
+    }
+
     static String normalize(String platform) {
         String value = platform == null ? "" : platform.trim().toLowerCase();
-        if ("facebook".equals(value) || "tiktok".equals(value) || "xhs".equals(value)) {
+        if ("whatsapp".equals(value)) {
+            throw new IllegalArgumentException("WhatsApp connects with this company's phone number ID.");
+        }
+        if ("telegram".equals(value)) {
+            throw new IllegalArgumentException("Telegram connects with this company's bot token.");
+        }
+        if ("facebook".equals(value) || "instagram".equals(value) || "facebook-groups".equals(value)
+                || "tiktok".equals(value) || "xhs".equals(value) || "linkedin".equals(value)
+                || "x".equals(value) || "youtube-shorts".equals(value) || "google-business".equals(value)) {
             return value;
         }
-        throw new IllegalArgumentException("Choose Facebook, TikTok, or Xiaohongshu.");
+        throw new IllegalArgumentException("Unknown channel.");
     }
 
     private static boolean blank(String value) {
-        return value == null || value.trim().isEmpty() || "changeme".equals(value.trim());
+        return value == null || value.trim().isEmpty() || "changeme".equalsIgnoreCase(value.trim());
     }
 
     private static String enc(String value) {
@@ -357,15 +791,41 @@ public class ChannelConnectService {
         }
     }
 
+    private static String basic(String id, String secret) {
+        try {
+            String raw = (id == null ? "" : id) + ":" + (secret == null ? "" : secret);
+            return Base64.getEncoder().encodeToString(raw.getBytes("UTF-8"));
+        } catch (java.io.UnsupportedEncodingException ex) {
+            return "";
+        }
+    }
+
+    private static String codeVerifier() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String codeChallenge(String verifier) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes("US-ASCII"));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Cannot start X login.");
+        }
+    }
+
     private static final class Pending {
         private final String tenantCode;
         private final String platform;
         private final long created;
+        private final String verifier;
 
-        private Pending(String tenantCode, String platform, long created) {
+        private Pending(String tenantCode, String platform, long created, String verifier) {
             this.tenantCode = tenantCode;
             this.platform = platform;
             this.created = created;
+            this.verifier = verifier;
         }
     }
 }

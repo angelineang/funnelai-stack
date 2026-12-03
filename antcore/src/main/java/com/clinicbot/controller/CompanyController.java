@@ -1,13 +1,14 @@
 package com.clinicbot.controller;
 
-import com.clinicbot.config.MetaProperties;
 import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialPostRepository;
@@ -37,8 +38,8 @@ public class CompanyController {
     private final FunnelTrackingService funnelTrackingService;
     private final ConversationService conversationService;
     private final SocialPostRepository socialPostRepository;
-    private final MetaProperties metaProperties;
     private final FunnelEventRepository funnelEventRepository;
+    private final CompanyChannelRepository companyChannelRepository;
 
     public CompanyController(PortalAuthService portalAuthService,
                              TenantService tenantService,
@@ -47,8 +48,8 @@ public class CompanyController {
                              FunnelTrackingService funnelTrackingService,
                              ConversationService conversationService,
                              SocialPostRepository socialPostRepository,
-                             MetaProperties metaProperties,
-                             FunnelEventRepository funnelEventRepository) {
+                             FunnelEventRepository funnelEventRepository,
+                             CompanyChannelRepository companyChannelRepository) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
@@ -56,8 +57,8 @@ public class CompanyController {
         this.funnelTrackingService = funnelTrackingService;
         this.conversationService = conversationService;
         this.socialPostRepository = socialPostRepository;
-        this.metaProperties = metaProperties;
         this.funnelEventRepository = funnelEventRepository;
+        this.companyChannelRepository = companyChannelRepository;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -200,39 +201,51 @@ public class CompanyController {
                 posts.put((SocialPlatform) row[0], Long.valueOf(((Number) row[1]).longValue()));
             }
         }
-        boolean whatsapp = accountValue(metaProperties.getWhatsapp().getAccessToken())
-                && (accountValue(tenant.getMetaPhoneNumberId())
-                || accountValue(metaProperties.getWhatsapp().getPhoneNumberId()));
-        boolean facebook = accountValue(metaProperties.getGraph().getPageAccessToken())
-                && accountValue(metaProperties.getGraph().getPageId());
-        boolean instagram = accountValue(metaProperties.getGraph().getPageAccessToken())
-                && accountValue(metaProperties.getGraph().getInstagramBusinessId());
+        List<CompanyChannel> linked = companyChannelRepository.findByTenantId(tenant.getId());
+        boolean whatsapp = accountValue(tenant.getMetaPhoneNumberId());
+        String whatsappName = whatsapp ? tenant.getMetaPhoneNumberId().trim() : "";
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        rows.add(platform("whatsapp", "messages", whatsappMessages, whatsapp));
-        rows.add(platform("facebook", "posts", posts.get(SocialPlatform.FACEBOOK), facebook));
-        rows.add(platform("instagram", "posts", posts.get(SocialPlatform.INSTAGRAM), instagram));
-        rows.add(platform("tiktok", "posts", posts.get(SocialPlatform.TIKTOK), false));
-        rows.add(platform("xhs", "posts", posts.get(SocialPlatform.XHS), false));
-        rows.add(platform("telegram", "posts", posts.get(SocialPlatform.TELEGRAM), false));
-        rows.add(platform("facebook-groups", "posts", null, false));
-        rows.add(platform("linkedin", "posts", posts.get(SocialPlatform.LINKEDIN), false));
-        rows.add(platform("x", "posts", null, false));
-        rows.add(platform("youtube-shorts", "posts", posts.get(SocialPlatform.YOUTUBE_SHORTS), false));
-        rows.add(platform("google-business", "posts", posts.get(SocialPlatform.GOOGLE_BUSINESS), false));
+        rows.add(platform("whatsapp", "messages", whatsappMessages, whatsapp, true, whatsappName));
+        rows.add(channelRow("facebook", "posts", posts.get(SocialPlatform.FACEBOOK), linked));
+        rows.add(channelRow("instagram", "posts", posts.get(SocialPlatform.INSTAGRAM), linked));
+        rows.add(channelRow("tiktok", "posts", posts.get(SocialPlatform.TIKTOK), linked));
+        rows.add(channelRow("xhs", "posts", posts.get(SocialPlatform.XHS), linked));
+        rows.add(channelRow("telegram", "posts", posts.get(SocialPlatform.TELEGRAM), linked));
+        rows.add(channelRow("facebook-groups", "posts", null, linked));
+        rows.add(channelRow("linkedin", "posts", posts.get(SocialPlatform.LINKEDIN), linked));
+        rows.add(channelRow("x", "posts", null, linked));
+        rows.add(channelRow("youtube-shorts", "posts", posts.get(SocialPlatform.YOUTUBE_SHORTS), linked));
+        rows.add(channelRow("google-business", "posts", posts.get(SocialPlatform.GOOGLE_BUSINESS), linked));
         Long statusPosts = posts.get(SocialPlatform.WHATSAPP_STATUS);
         if (statusPosts != null && statusPosts.longValue() > 0L) {
-            rows.add(platform("whatsapp-status", "posts", statusPosts, false));
+            rows.add(platform("whatsapp-status", "posts", statusPosts, false, false, ""));
         }
         return rows;
     }
 
-    private static Map<String, Object> platform(String id, String metric, Long stored, boolean connected) {
+    private static Map<String, Object> channelRow(String id, String metric, Long stored, List<CompanyChannel> linked) {
+        String name = accountName(linked, id);
+        return platform(id, metric, stored, name.length() > 0, true, name);
+    }
+
+    private static String accountName(List<CompanyChannel> linked, String platform) {
+        for (CompanyChannel row : linked) {
+            if (platform.equals(row.getPlatform()) && accountValue(row.getAccountName())) {
+                return row.getAccountName().trim();
+            }
+        }
+        return "";
+    }
+
+    private static Map<String, Object> platform(String id, String metric, Long stored, boolean connected, boolean connectable, String accountName) {
         long value = stored == null ? 0L : stored.longValue();
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", id);
         row.put("metric", metric);
         row.put("value", Long.valueOf(value));
         row.put("connected", Boolean.valueOf(connected));
+        row.put("connectable", Boolean.valueOf(connectable));
+        row.put("accountName", accountName == null ? "" : accountName);
         return row;
     }
 

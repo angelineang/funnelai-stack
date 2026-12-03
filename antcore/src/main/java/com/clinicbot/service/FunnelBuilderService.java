@@ -137,7 +137,7 @@ public class FunnelBuilderService {
         out.put("stages", stages);
         out.put("knowledge", knowledge);
         out.put("strategies", readStrategies(tenant));
-        out.put("channels", channels(linked));
+        out.put("channels", channels(linked, tenant));
         out.put("channelSource", sources.toString());
         return out;
     }
@@ -210,17 +210,19 @@ public class FunnelBuilderService {
         return objectMapper.createArrayNode();
     }
 
-    private static List<Map<String, Object>> channels(List<CompanyChannel> linked) {
+    private static List<Map<String, Object>> channels(List<CompanyChannel> linked, Tenant tenant) {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        rows.add(channel("whatsapp", true, "", false));
+        String phone = tenant.getMetaPhoneNumberId() == null ? "" : tenant.getMetaPhoneNumberId().trim();
+        boolean whatsapp = phone.length() > 0 && !"changeme".equalsIgnoreCase(phone);
+        rows.add(channel("whatsapp", whatsapp, whatsapp ? phone : "", false));
         rows.add(channel("facebook", connected(linked, "facebook"), accountName(linked, "facebook"), true));
-        rows.add(channel("instagram", false, "", false));
+        rows.add(channel("instagram", connected(linked, "instagram"), accountName(linked, "instagram"), true));
         rows.add(channel("tiktok", connected(linked, "tiktok"), accountName(linked, "tiktok"), true));
         rows.add(channel("xhs", connected(linked, "xhs"), accountName(linked, "xhs"), true));
-        rows.add(channel("telegram", false, "", false));
-        rows.add(channel("linkedin", false, "", false));
-        rows.add(channel("youtube", false, "", false));
-        rows.add(channel("google-business", false, "", false));
+        rows.add(channel("telegram", connected(linked, "telegram"), accountName(linked, "telegram"), false));
+        rows.add(channel("linkedin", connected(linked, "linkedin"), accountName(linked, "linkedin"), true));
+        rows.add(channel("youtube", connected(linked, "youtube-shorts"), accountName(linked, "youtube-shorts"), false));
+        rows.add(channel("google-business", connected(linked, "google-business"), accountName(linked, "google-business"), true));
         return rows;
     }
 

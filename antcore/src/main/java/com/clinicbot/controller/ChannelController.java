@@ -28,8 +28,36 @@ public class ChannelController {
                                                      @PathVariable String tenantCode,
                                                      @PathVariable String platform) {
         try {
-            Tenant tenant = portalAuthService.requireModelKeyEditor(authorization, tenantCode);
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
             return ResponseEntity.ok(channelConnectService.start(tenant, platform));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/{tenantCode}/whatsapp")
+    public ResponseEntity<Map<String, Object>> whatsapp(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @PathVariable String tenantCode,
+                                                        @RequestBody(required = false) Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            return ResponseEntity.ok(channelConnectService.connectWhatsapp(tenant, text(body, "phoneNumberId")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/{tenantCode}/telegram")
+    public ResponseEntity<Map<String, Object>> telegram(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @PathVariable String tenantCode,
+                                                        @RequestBody(required = false) Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            String token = text(body, "token");
+            if (token.isEmpty()) {
+                token = text(body, "botToken");
+            }
+            return ResponseEntity.ok(channelConnectService.connectTelegram(tenant, token));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }
@@ -44,6 +72,13 @@ public class ChannelController {
         String granted = code == null || code.trim().isEmpty() ? authCode : code;
         String next = channelConnectService.finish(platform, granted, state);
         response.sendRedirect(next);
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) {
+            return "";
+        }
+        return String.valueOf(body.get(key)).trim();
     }
 
     private static Map<String, Object> error(String message) {

@@ -14,6 +14,12 @@ public class ChannelProperties {
     private String tiktokAppSecret = "";
     private String xhsAppId = "";
     private String xhsAppSecret = "";
+    private String linkedinClientId = "";
+    private String linkedinClientSecret = "";
+    private String xClientId = "";
+    private String xClientSecret = "";
+    private String googleClientId = "";
+    private String googleClientSecret = "";
 
     public String getPublicBaseUrl() { return publicBaseUrl; }
     public void setPublicBaseUrl(String publicBaseUrl) { this.publicBaseUrl = publicBaseUrl; }
@@ -29,4 +35,16 @@ public class ChannelProperties {
     public void setXhsAppId(String xhsAppId) { this.xhsAppId = xhsAppId; }
     public String getXhsAppSecret() { return xhsAppSecret; }
     public void setXhsAppSecret(String xhsAppSecret) { this.xhsAppSecret = xhsAppSecret; }
+    public String getLinkedinClientId() { return linkedinClientId; }
+    public void setLinkedinClientId(String linkedinClientId) { this.linkedinClientId = linkedinClientId; }
+    public String getLinkedinClientSecret() { return linkedinClientSecret; }
+    public void setLinkedinClientSecret(String linkedinClientSecret) { this.linkedinClientSecret = linkedinClientSecret; }
+    public String getXClientId() { return xClientId; }
+    public void setXClientId(String xClientId) { this.xClientId = xClientId; }
+    public String getXClientSecret() { return xClientSecret; }
+    public void setXClientSecret(String xClientSecret) { this.xClientSecret = xClientSecret; }
+    public String getGoogleClientId() { return googleClientId; }
+    public void setGoogleClientId(String googleClientId) { this.googleClientId = googleClientId; }
+    public String getGoogleClientSecret() { return googleClientSecret; }
+    public void setGoogleClientSecret(String googleClientSecret) { this.googleClientSecret = googleClientSecret; }
 }

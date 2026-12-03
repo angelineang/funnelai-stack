@@ -1,0 +1,158 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.ChannelProperties;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.CompanyChannelRepository;
+import com.clinicbot.repository.TenantRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class ChannelConnectTest {
+
+    @Test
+    void missingAppNamesTheEnvVar() {
+        ChannelConnectService service = service(new ChannelProperties());
+        Tenant tenant = tenant(1L, "acme");
+        assertTrue(message(service, tenant, "instagram").contains("META_APP_ID"));
+        assertTrue(message(service, tenant, "facebook-groups").contains("META_APP_ID"));
+        assertTrue(message(service, tenant, "linkedin").contains("LINKEDIN_CLIENT_ID"));
+        assertTrue(message(service, tenant, "x").contains("X_CLIENT_ID"));
+        assertTrue(message(service, tenant, "youtube-shorts").contains("GOOGLE_CLIENT_ID"));
+        assertTrue(message(service, tenant, "google-business").contains("GOOGLE_CLIENT_ID"));
+        assertTrue(message(service, tenant, "tiktok").contains("TIKTOK_APP_ID"));
+        assertTrue(message(service, tenant, "xhs").contains("XHS_APP_ID"));
+    }
+
+    @Test
+    void missingSecretNamesTheEnvVar() {
+        ChannelProperties properties = new ChannelProperties();
+        properties.setFacebookAppId("meta-app");
+        properties.setLinkedinClientId("li-id");
+        properties.setXClientId("x-id");
+        properties.setGoogleClientId("g-id");
+        ChannelConnectService service = service(properties);
+        Tenant tenant = tenant(1L, "acme");
+        assertTrue(message(service, tenant, "instagram").contains("META_APP_SECRET"));
+        assertTrue(message(service, tenant, "linkedin").contains("LINKEDIN_CLIENT_SECRET"));
+        assertTrue(message(service, tenant, "x").contains("X_CLIENT_SECRET"));
+        assertTrue(message(service, tenant, "youtube-shorts").contains("GOOGLE_CLIENT_SECRET"));
+    }
+
+    @Test
+    void eachPlatformUsesItsOwnLoginUrl() {
+        ChannelProperties properties = configured();
+        ChannelConnectService service = service(properties);
+        Tenant tenant = tenant(1L, "acme");
+
+        String instagram = url(service, tenant, "instagram");
+        assertTrue(instagram.startsWith("https://www.instagram.com/oauth/authorize?"));
+        assertTrue(instagram.contains("instagram_business_basic"));
+        assertTrue(instagram.contains("callback%2Finstagram") || instagram.contains("callback/instagram"));
+        assertFalse(instagram.contains("meta-secret"));
+
+        String groups = url(service, tenant, "facebook-groups");
+        assertTrue(groups.startsWith("https://www.facebook.com/v21.0/dialog/oauth?"));
+        assertTrue(groups.contains("groups_access_member_info"));
+        assertTrue(groups.contains("callback%2Ffacebook-groups") || groups.contains("callback/facebook-groups"));
+
+        String linkedin = url(service, tenant, "linkedin");
+        assertTrue(linkedin.startsWith("https://www.linkedin.com/oauth/v2/authorization?"));
+        assertTrue(linkedin.contains("w_organization_social"));
+        assertFalse(linkedin.contains("li-secret"));
+
+        String x = url(service, tenant, "x");
+        assertTrue(x.startsWith("https://x.com/i/oauth2/authorize?"));
+        assertTrue(x.contains("code_challenge="));
+        assertTrue(x.contains("code_challenge_method=S256"));
+        assertFalse(x.contains("x-secret"));
+
+        String shorts = url(service, tenant, "youtube-shorts");
+        assertTrue(shorts.startsWith("https://accounts.google.com/o/oauth2/v2/auth?"));
+        assertTrue(shorts.contains("youtube.upload"));
+        assertTrue(shorts.contains("callback%2Fyoutube-shorts") || shorts.contains("callback/youtube-shorts"));
+        assertFalse(shorts.contains("g-secret"));
+
+        String business = url(service, tenant, "google-business");
+        assertTrue(business.contains("business.manage"));
+        assertTrue(business.contains("callback%2Fgoogle-business") || business.contains("callback/google-business"));
+        assertFalse(shorts.equals(business));
+    }
+
+    @Test
+    void whatsappSavesOnlyTheSignedInCompany() {
+        TenantRepository tenants = mock(TenantRepository.class);
+        ChannelConnectService service = new ChannelConnectService(new ChannelProperties(), mock(CompanyChannelRepository.class), tenants, new ObjectMapper());
+        Tenant mine = tenant(1L, "acme");
+        Tenant other = tenant(2L, "other");
+        other.setMetaPhoneNumberId("99999999");
+        when(tenants.findByMetaPhoneNumberId("12345678")).thenReturn(Optional.of(other));
+
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class, () -> service.connectWhatsapp(mine, "12345678"));
+        assertTrue(rejected.getMessage().contains("another company"));
+        assertEquals("99999999", other.getMetaPhoneNumberId());
+        assertEquals(null, mine.getMetaPhoneNumberId());
+        verify(tenants, never()).save(any(Tenant.class));
+
+        when(tenants.findByMetaPhoneNumberId("12345678")).thenReturn(Optional.empty());
+        when(tenants.save(any(Tenant.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> saved = service.connectWhatsapp(mine, " 12345678 ");
+        assertEquals("12345678", mine.getMetaPhoneNumberId());
+        assertEquals("99999999", other.getMetaPhoneNumberId());
+        assertEquals(Boolean.TRUE, saved.get("connected"));
+        assertEquals("12345678", saved.get("accountName"));
+        verify(tenants).save(mine);
+    }
+
+    @Test
+    void telegramRejectsATokenBeforeCallingTelegram() {
+        ChannelConnectService service = service(new ChannelProperties());
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.connectTelegram(tenant(1L, "acme"), "not-a-token"));
+        assertTrue(ex.getMessage().contains("bot token"));
+    }
+
+    private static String message(ChannelConnectService service, Tenant tenant, String platform) {
+        return assertThrows(IllegalArgumentException.class, () -> service.start(tenant, platform)).getMessage();
+    }
+
+    private static String url(ChannelConnectService service, Tenant tenant, String platform) {
+        return String.valueOf(service.start(tenant, platform).get("url"));
+    }
+
+    private static ChannelConnectService service(ChannelProperties properties) {
+        return new ChannelConnectService(properties, mock(CompanyChannelRepository.class), mock(TenantRepository.class), new ObjectMapper());
+    }
+
+    private static ChannelProperties configured() {
+        ChannelProperties properties = new ChannelProperties();
+        properties.setPublicBaseUrl("https://antcore.ai");
+        properties.setFacebookAppId("meta-app");
+        properties.setFacebookAppSecret("meta-secret");
+        properties.setLinkedinClientId("li-id");
+        properties.setLinkedinClientSecret("li-secret");
+        properties.setXClientId("x-id");
+        properties.setXClientSecret("x-secret");
+        properties.setGoogleClientId("g-id");
+        properties.setGoogleClientSecret("g-secret");
+        return properties;
+    }
+
+    private static Tenant tenant(Long id, String code) {
+        Tenant tenant = new Tenant();
+        tenant.setId(id);
+        tenant.setCode(code);
+        return tenant;
+    }
+}

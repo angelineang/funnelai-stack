@@ -382,6 +382,20 @@ public class PortalAuthService {
         throw new PortalForbiddenException("Only an owner or admin can manage model keys.");
     }
 
+    /** Owner or admin of this company may connect its business accounts. Staff may not. */
+    @Transactional
+    public Tenant requireChannelEditor(String authorization, String tenantCode) {
+        Tenant tenant = requireTenant(authorization, tenantCode);
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user != null && portalAccessService.canManageUsers(user)) {
+            return tenant;
+        }
+        if (user != null && PortalAccessService.staffCannotManageUsers(portalAccessService.roleCodes(user))) {
+            throw new PortalForbiddenException("Staff cannot connect a business account.");
+        }
+        throw new PortalForbiddenException("Only an owner or admin can connect a business account.");
+    }
+
     /** Clears the sign-in. A missing token is already signed out. */
     @Transactional
     public void logout(String authorization) {

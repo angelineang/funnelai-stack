@@ -23,6 +23,17 @@ const funnelChannelPills = [
   { id: "telegram", label: "Telegram" }
 ];
 
+function canConnectAccounts() {
+  try {
+    const raw = sessionStorage.getItem("roles");
+    const roles = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(roles)) return false;
+    return roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0 || roles.indexOf("superuser") >= 0;
+  } catch {
+    return false;
+  }
+}
+
 function metricText(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -43,6 +54,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   if (error && !data) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
 
+  const allowConnect = canConnectAccounts();
   const selected = (data.stages || []).find((row: any) => row.id === stage) || data.stages?.[0];
   const staff = (data.strategies || []).filter((row: any) => row.stage === stage && row.template === data.template);
   const metrics = [
@@ -166,7 +178,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
               {funnelChannelPills.map((pill) => {
                 const row = (data.channels || []).find((item: any) => item.id === pill.id);
                 const live = row?.active === true;
-                const connectable = row?.connectable === true;
+                const connectable = row?.connectable === true && allowConnect;
                 const label = live && row?.accountName ? pill.label + " · " + row.accountName : pill.label;
                 if (connectable) {
                   return (
@@ -186,7 +198,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                     key={pill.id}
                     className={`rounded-full border px-3 py-1 text-xs ${live ? "border-sky-500/50 bg-sky-500/10 text-sky-200" : "border-slate-800 bg-[#101828] text-slate-500"}`}
                   >
-                    {pill.label}
+                    {label}
                   </span>
                 );
               })}

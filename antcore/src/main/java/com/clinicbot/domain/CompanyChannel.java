@@ -5,7 +5,7 @@ import org.hibernate.annotations.Type;
 import javax.persistence.*;
 import java.time.Instant;
 
-/** One company's own Facebook, TikTok, or Xiaohongshu login. The token never leaves the server. */
+/** One company's own business login. The token never leaves the server. */
 @Entity
 @Table(name = "company_channel", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "platform"}))
 public class CompanyChannel {

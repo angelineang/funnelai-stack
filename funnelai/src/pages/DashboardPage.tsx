@@ -75,6 +75,17 @@ function conversationBubbles(row: any) {
   return bubbles;
 }
 
+function canConnectAccounts() {
+  try {
+    const raw = sessionStorage.getItem("roles");
+    const roles = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(roles)) return false;
+    return roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0 || roles.indexOf("superuser") >= 0;
+  } catch {
+    return false;
+  }
+}
+
 function CapturedFacts({ session, t }: { session: any; t: Record<string, string> }) {
   const facts = [
     [t.bookingName, session.facts.name],
@@ -114,6 +125,10 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const [sessionKey, setSessionKey] = useState("");
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback">("");
+  const [channelBusy, setChannelBusy] = useState("");
+  const [channelError, setChannelError] = useState("");
+  const [connectForm, setConnectForm] = useState("");
+  const [connectValue, setConnectValue] = useState("");
   const [threadError, setThreadError] = useState("");
   const companyRef = useRef(company);
   companyRef.current = company;
@@ -123,7 +138,25 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     setReplyText("");
     setThreadError("");
     setThreadBusy("");
+    setConnectForm("");
+    setConnectValue("");
+    setChannelError("");
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+  }, [company]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("result");
+    const channel = params.get("channel");
+    if (!channel && !result) return;
+    if (result && result !== "connected") {
+      const name = platformLabel[channel || ""] || "This channel";
+      setChannelError(name + " did not connect. Try again.");
+    }
+    params.delete("channel");
+    params.delete("result");
+    const rest = params.toString();
+    window.history.replaceState({}, "", window.location.pathname + (rest ? "?" + rest : ""));
   }, [company]);
 
   useEffect(() => {
@@ -235,7 +268,63 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       : threadBusy === "handback"
         ? t.conversationHandBack
         : "";
+  async function connectPlatform(platform: string) {
+    if (channelBusy) return;
+    setChannelError("");
+    if (platform === "whatsapp" || platform === "telegram") {
+      setConnectValue("");
+      setConnectForm(platform);
+      return;
+    }
+    setChannelBusy(platform);
+    try {
+      const started = await api("/api/channels/" + company + "/" + platform + "/start");
+      if (started.url) {
+        window.location.href = started.url;
+        return;
+      }
+      setChannelError("Cannot open the business login.");
+    } catch (err) {
+      setChannelError(err instanceof Error ? err.message : "Cannot connect this channel");
+    } finally {
+      setChannelBusy("");
+    }
+  }
+
+  async function submitChannelForm(event: FormEvent) {
+    event.preventDefault();
+    if (!connectForm || channelBusy) return;
+    const value = connectValue.trim();
+    if (!value) return;
+    const platform = connectForm;
+    const forCompany = company;
+    setChannelBusy(platform);
+    setChannelError("");
+    try {
+      const path = platform === "whatsapp"
+        ? "/api/channels/" + forCompany + "/whatsapp"
+        : "/api/channels/" + forCompany + "/telegram";
+      const body = platform === "whatsapp" ? { phoneNumberId: value } : { token: value };
+      await api(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const next = await api("/api/dashboard/" + forCompany);
+      if (companyRef.current !== forCompany) return;
+      setData(next);
+      setConnectForm("");
+      setConnectValue("");
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setChannelError(err instanceof Error ? err.message : "Cannot connect this channel");
+    } finally {
+      if (companyRef.current === forCompany) setChannelBusy("");
+    }
+  }
+
   const platforms = data.platforms || [];
+  const allowConnect = canConnectAccounts();
   const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
   const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
   const person = openRow != null ? people[openRow] : null;
@@ -370,16 +459,78 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
         </div>
       )}
       <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
+      {channelError && connectForm === "" && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (
           <li key={row.id} className="min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3">
             <div className="text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
             <div className="text-lg">{row.value}</div>
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
-            {!row.connected && <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>}
+            {row.connected ? (
+              <p className="mt-1 text-xs text-teal-200">{row.accountName || t.connected || "Connected"}</p>
+            ) : (
+              <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>
+            )}
+            {row.connectable && !row.connected && allowConnect && (
+              <button
+                type="button"
+                className={"mt-2 rounded bg-teal-700 px-2 py-1 text-xs text-white disabled:opacity-60 " + hoverSlate}
+                disabled={channelBusy !== ""}
+                onClick={() => connectPlatform(row.id)}
+              >
+                {channelBusy === row.id ? t.actionWorking : t.connect}
+              </button>
+            )}
           </li>
         ))}
       </ul>
+      {connectForm !== "" && (
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => { if (channelBusy === "") setConnectForm(""); }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label={platformLabel[connectForm] || connectForm}
+            className="mt-16 w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={submitChannelForm}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-lg text-slate-100">{platformLabel[connectForm] || connectForm}</h3>
+              <button
+                type="button"
+                className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate}
+                aria-label="Close"
+                onClick={() => { if (channelBusy === "") setConnectForm(""); }}
+              >
+                ×
+              </button>
+            </div>
+            <label className="mt-4 block text-xs text-slate-400" htmlFor="channel-account">
+              {connectForm === "whatsapp" ? "Phone number ID" : "Bot token"}
+            </label>
+            <input
+              id="channel-account"
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+              type={connectForm === "telegram" ? "password" : "text"}
+              autoComplete="off"
+              value={connectValue}
+              disabled={channelBusy !== ""}
+              onChange={(event) => setConnectValue(event.target.value)}
+            />
+            {channelError && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
+            <button
+              type="submit"
+              className={"mt-3 rounded bg-teal-700 px-3 py-1.5 text-sm text-white disabled:opacity-60 " + hoverSlate}
+              disabled={channelBusy !== "" || connectValue.trim() === ""}
+            >
+              {channelBusy !== "" ? t.actionWorking : t.save}
+            </button>
+          </form>
+        </div>
+      )}
       <h2 className="mt-6 text-lg">{t.activity}</h2>
       {sessions.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.noConversations}</p>}
       {sessions.length > 0 && selected && (
