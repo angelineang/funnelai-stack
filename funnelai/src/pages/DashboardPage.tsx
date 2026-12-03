@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { SavingDots } from "../components/Busy";
 import { api } from "../lib/api";
-import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
+import { hoverActive, hoverEmerald, hoverSlate, hoverTealChip } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 
 function shown(value: unknown) {
@@ -130,6 +130,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
   const [threadError, setThreadError] = useState("");
+  const [panel, setPanel] = useState<"overview" | "conversation">("overview");
   const companyRef = useRef(company);
   companyRef.current = company;
 
@@ -332,9 +333,17 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const conversion = !Number.isFinite(leads) || leads <= 0
     ? 0
     : (Number.isFinite(Number(data.conversionPercent)) ? String(data.conversionPercent) + "%" : 0);
+  const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+  const tabs = dashboardTabLabels(t);
   return (
     <section>
       <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
+      <div className="mt-4 flex flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
+        <button type="button" role="tab" aria-selected={panel === "overview"} className={tabClass(panel === "overview")} onClick={() => setPanel("overview")}>{tabs.overview}</button>
+        <button type="button" role="tab" aria-selected={panel === "conversation"} className={tabClass(panel === "conversation")} onClick={() => setPanel("conversation")}>{tabs.conversation}</button>
+      </div>
+      {panel === "overview" && (
+      <div role="tabpanel">
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label={t.totalLeads} value={data.leadCount} />
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} />
@@ -531,6 +540,10 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
           </form>
         </div>
       )}
+      </div>
+      )}
+      {panel === "conversation" && (
+      <div role="tabpanel">
       <h2 className="mt-6 text-lg">{t.activity}</h2>
       {sessions.length === 0 && <p className="mt-2 text-sm text-slate-500">{t.noConversations}</p>}
       {sessions.length > 0 && selected && (
@@ -627,8 +640,16 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
           </div>
         </div>
       )}
+      </div>
+      )}
     </section>
   );
+}
+
+function dashboardTabLabels(t: Record<string, string>) {
+  if (t.dashboard === "仪表板") return { overview: "概览", conversation: "对话" };
+  if (t.dashboard === "Papan pemuka") return { overview: "Gambaran", conversation: "Perbualan" };
+  return { overview: "Overview", conversation: "Conversation" };
 }
 
 function funnelCopyKey(step: string) {
