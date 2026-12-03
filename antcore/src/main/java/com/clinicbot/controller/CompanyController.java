@@ -13,6 +13,7 @@ import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.FunnelTrackingService;
+import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.TenantService;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,6 +30,7 @@ import java.util.Map;
 @RequestMapping("/api")
 public class CompanyController {
 
+    private final PortalAuthService portalAuthService;
     private final TenantService tenantService;
     private final LeadRepository leadRepository;
     private final ChatLogRepository chatLogRepository;
@@ -38,7 +40,8 @@ public class CompanyController {
     private final MetaProperties metaProperties;
     private final FunnelEventRepository funnelEventRepository;
 
-    public CompanyController(TenantService tenantService,
+    public CompanyController(PortalAuthService portalAuthService,
+                             TenantService tenantService,
                              LeadRepository leadRepository,
                              ChatLogRepository chatLogRepository,
                              FunnelTrackingService funnelTrackingService,
@@ -46,6 +49,7 @@ public class CompanyController {
                              SocialPostRepository socialPostRepository,
                              MetaProperties metaProperties,
                              FunnelEventRepository funnelEventRepository) {
+        this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
         this.chatLogRepository = chatLogRepository;
@@ -57,8 +61,9 @@ public class CompanyController {
     }
 
     @GetMapping("/leads/{tenantCode}")
-    public Map<String, Object> leads(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> leads(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             Map<String, Object> row = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
@@ -74,8 +79,9 @@ public class CompanyController {
     }
 
     @GetMapping("/dashboard/{tenantCode}")
-    public Map<String, Object> dashboard(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> dashboard(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         List<ChatLog> chats = chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
         ZoneId zone = ZoneId.systemDefault();
@@ -106,9 +112,9 @@ public class CompanyController {
     }
 
     @GetMapping("/analytics/{tenantCode}")
-    public Map<String, Object> analytics(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
-        Map<String, Object> out = dashboard(tenantCode);
+    public Map<String, Object> analytics(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode) {
+        Map<String, Object> out = dashboard(authorization, tenantCode);
         out.put("impressions", 0);
         out.put("clicks", 0);
         out.put("note", "Ad impressions and clicks stay 0 until an ad account is connected.");
@@ -116,13 +122,15 @@ public class CompanyController {
     }
 
     @GetMapping("/child/{tenantCode}")
-    public Map<String, Object> child(@PathVariable String tenantCode) {
-        return childView(tenantService.requireByCode(tenantCode));
+    public Map<String, Object> child(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable String tenantCode) {
+        return childView(portalAuthService.requireTenant(authorization, tenantCode));
     }
 
     @PostMapping("/child/{tenantCode}")
-    public Map<String, Object> saveChild(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> saveChild(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         if (body.get("persona") != null) {
             tenant.setPersonaPrompt(body.get("persona"));
         }

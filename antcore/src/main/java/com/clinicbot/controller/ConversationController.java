@@ -3,11 +3,13 @@ package com.clinicbot.controller;
 import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.KnowledgeChunk;
+import com.clinicbot.domain.KnowledgeDocument;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
+import com.clinicbot.repository.KnowledgeDocumentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
@@ -15,7 +17,6 @@ import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.KnowledgeQuota;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
-import com.clinicbot.service.TenantService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,31 +33,31 @@ import java.util.Set;
 @RequestMapping("/api")
 public class ConversationController {
 
-    private final TenantService tenantService;
     private final ConversationService conversationService;
     private final LeadRepository leadRepository;
     private final BookingRequestRepository bookingRequestRepository;
     private final PromotionRepository promotionRepository;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final KnowledgeDocumentRepository knowledgeDocumentRepository;
     private final QaCacheEntryRepository qaCacheEntryRepository;
     private final SubscriptionBillingService subscriptionBillingService;
     private final PortalAuthService portalAuthService;
 
-    public ConversationController(TenantService tenantService,
-                                  ConversationService conversationService,
+    public ConversationController(ConversationService conversationService,
                                   LeadRepository leadRepository,
                                   BookingRequestRepository bookingRequestRepository,
                                   PromotionRepository promotionRepository,
                                   KnowledgeChunkRepository knowledgeChunkRepository,
+                                  KnowledgeDocumentRepository knowledgeDocumentRepository,
                                   QaCacheEntryRepository qaCacheEntryRepository,
                                   SubscriptionBillingService subscriptionBillingService,
                                   PortalAuthService portalAuthService) {
-        this.tenantService = tenantService;
         this.conversationService = conversationService;
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.knowledgeDocumentRepository = knowledgeDocumentRepository;
         this.qaCacheEntryRepository = qaCacheEntryRepository;
         this.subscriptionBillingService = subscriptionBillingService;
         this.portalAuthService = portalAuthService;
@@ -64,17 +65,19 @@ public class ConversationController {
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
     @PostMapping("/leads/{tenantCode}/{waUser}/handover")
-    public Map<String, Object> handover(@PathVariable String tenantCode, @PathVariable String waUser,
+    public Map<String, Object> handover(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode, @PathVariable String waUser,
                                         @RequestBody Map<String, Object> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         boolean active = Boolean.parseBoolean(String.valueOf(body.get("active")));
         return LeadViews.lead(conversationService.setHandover(tenant, waUser, active));
     }
 
     @GetMapping("/inbox/{tenantCode}")
-    public Map<String, Object> inbox(@PathVariable String tenantCode,
+    public Map<String, Object> inbox(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable String tenantCode,
                                      @RequestParam String waUser) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
         for (ChatLog log : conversationService.inbox(tenant, waUser)) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
@@ -101,8 +104,9 @@ public class ConversationController {
 
     /** Staff reply on the same clinic Meta WhatsApp number (coexistence). Body: waUser, text. */
     @PostMapping("/inbox/{tenantCode}/reply")
-    public Map<String, Object> staffReply(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> staffReply(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String waUser = body.get("waUser");
         String text = body.get("text");
         if (waUser == null || waUser.trim().isEmpty()) {
@@ -116,8 +120,9 @@ public class ConversationController {
 
     /** Resume the bot for this customer on the same clinic number. Body: waUser. */
     @PostMapping("/inbox/{tenantCode}/handover/clear")
-    public Map<String, Object> clearHandover(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> clearHandover(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String waUser = body.get("waUser");
         if (waUser == null || waUser.trim().isEmpty()) {
             throw new IllegalArgumentException("waUser is required");
@@ -126,8 +131,9 @@ public class ConversationController {
     }
 
     @GetMapping("/bookings/{tenantCode}")
-    public Map<String, Object> bookings(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> bookings(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Lead> leadsByWa = new HashMap<String, Lead>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             if (lead.getWaUser() != null && !leadsByWa.containsKey(lead.getWaUser())) {
@@ -144,8 +150,9 @@ public class ConversationController {
     }
 
     @GetMapping("/promotions/{tenantCode}")
-    public Map<String, Object> promotions(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> promotions(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         LocalDate today = LocalDate.now();
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (Promotion p : promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
@@ -161,8 +168,9 @@ public class ConversationController {
 
     /** Body: title, details, startsOn (yyyy-mm-dd, optional), endsOn (yyyy-mm-dd, optional). */
     @PostMapping("/promotions/{tenantCode}")
-    public Map<String, Object> addPromotion(@PathVariable String tenantCode, @RequestBody Map<String, String> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> addPromotion(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                            @PathVariable String tenantCode, @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String title = body.get("title");
         if (title == null || title.trim().isEmpty()) {
             throw new IllegalArgumentException("Promotion title is required");
@@ -181,9 +189,10 @@ public class ConversationController {
 
     /** Body: {"active": false} deactivates a verified promo. */
     @PatchMapping("/promotions/{tenantCode}/{id}")
-    public Map<String, Object> patchPromotion(@PathVariable String tenantCode, @PathVariable Long id,
+    public Map<String, Object> patchPromotion(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                              @PathVariable String tenantCode, @PathVariable Long id,
                                               @RequestBody Map<String, Object> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Promotion p = promotionRepository.findByIdAndTenantId(id, tenant.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Promotion not found"));
         if (body.containsKey("active")) {
@@ -202,8 +211,9 @@ public class ConversationController {
     }
 
     @DeleteMapping("/promotions/{tenantCode}/{id}")
-    public Map<String, Object> deletePromotion(@PathVariable String tenantCode, @PathVariable Long id) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> deletePromotion(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode, @PathVariable Long id) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Promotion p = promotionRepository.findByIdAndTenantId(id, tenant.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Promotion not found"));
         promotionRepository.delete(p);

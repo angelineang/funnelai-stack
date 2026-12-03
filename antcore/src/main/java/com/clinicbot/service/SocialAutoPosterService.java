@@ -103,9 +103,15 @@ public class SocialAutoPosterService {
     }
 
     @Transactional
-    public SocialPost publishNow(Long postId) {
+    public SocialPost publishNow(Tenant tenant, Long postId) {
+        if (tenant == null || tenant.getId() == null) {
+            throw new PortalForbiddenException("Sign in again to open this company.");
+        }
         SocialPost post = socialPostRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found"));
+        if (post.getTenantId() == null || !tenant.getId().equals(post.getTenantId())) {
+            throw new PortalForbiddenException("This belongs to another company.");
+        }
         return publishOne(post);
     }
 

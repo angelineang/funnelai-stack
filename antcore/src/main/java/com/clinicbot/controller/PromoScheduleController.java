@@ -5,15 +5,16 @@ import com.clinicbot.domain.PromoScheduleMode;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.PromoPushPlanner;
 import com.clinicbot.service.PromoScheduleService;
-import com.clinicbot.service.TenantService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -27,21 +28,22 @@ import java.util.Map;
 @RequestMapping("/api")
 public class PromoScheduleController {
 
-    private final TenantService tenantService;
+    private final PortalAuthService portalAuthService;
     private final PromoScheduleService promoScheduleService;
     private final PromotionRepository promotionRepository;
 
-    public PromoScheduleController(TenantService tenantService,
+    public PromoScheduleController(PortalAuthService portalAuthService,
                                    PromoScheduleService promoScheduleService,
                                    PromotionRepository promotionRepository) {
-        this.tenantService = tenantService;
+        this.portalAuthService = portalAuthService;
         this.promoScheduleService = promoScheduleService;
         this.promotionRepository = promotionRepository;
     }
 
     @GetMapping("/promo-schedules/{tenantCode}")
-    public Map<String, Object> list(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> list(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<Long, String> titles = titles(tenant.getId());
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         List<PromoSchedule> schedules = promoScheduleService.list(tenant);
@@ -55,8 +57,9 @@ public class PromoScheduleController {
 
     /** Body: promotionId, mode (monthly | every-n-days | once | interest), dayOfMonth, intervalDays, runOn, enabled. */
     @PostMapping("/promo-schedules/{tenantCode}")
-    public Map<String, Object> create(@PathVariable String tenantCode, @RequestBody Map<String, Object> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> create(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @PathVariable String tenantCode, @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         PromoSchedule saved = promoScheduleService.create(
                 tenant,
                 longValue(body.get("promotionId")),
@@ -69,9 +72,10 @@ public class PromoScheduleController {
     }
 
     @PatchMapping("/promo-schedules/{tenantCode}/{id}")
-    public Map<String, Object> update(@PathVariable String tenantCode, @PathVariable Long id,
+    public Map<String, Object> update(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @PathVariable String tenantCode, @PathVariable Long id,
                                       @RequestBody Map<String, Object> body) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Long promotionId = body.containsKey("promotionId") ? longValue(body.get("promotionId")) : null;
         PromoScheduleMode mode = body.containsKey("mode") ? PromoPushPlanner.parseMode(text(body.get("mode"))) : null;
         Integer day = body.containsKey("dayOfMonth") ? intValue(body.get("dayOfMonth")) : null;
@@ -83,8 +87,9 @@ public class PromoScheduleController {
     }
 
     @DeleteMapping("/promo-schedules/{tenantCode}/{id}")
-    public Map<String, Object> delete(@PathVariable String tenantCode, @PathVariable Long id) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> delete(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @PathVariable String tenantCode, @PathVariable Long id) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         promoScheduleService.delete(tenant, id);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("status", "deleted");

@@ -500,29 +500,34 @@ public class PortalAuthService {
         }
     }
 
-    /** The company attached to this sign-in. */
+    /**
+     * The company on this sign-in.
+     * Staff, admin, and owner of that company share it.
+     */
     @Transactional
     public Tenant requireSession(String authorization) {
         if (!keepAlive(authorization)) {
-            throw new PortalForbiddenException("Sign in again to open this company's knowledge.");
+            throw new PortalForbiddenException("Sign in again to open this company.");
         }
         PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
         Tenant tenant = user == null ? null : user.getTenant();
         if (tenant == null || !tenant.isActive()) {
-            throw new PortalForbiddenException("Sign in again to open this company's knowledge.");
+            throw new PortalForbiddenException("Sign in again to open this company.");
         }
         return tenant;
     }
 
     /**
-     * Knowledge reads and writes must belong to the company that signed in.
+     * Workspace reads and writes belong to the company that signed in.
      * A different company code in the request is rejected.
+     * User config is separate and may still manage other companies.
      */
     @Transactional
     public Tenant requireTenant(String authorization, String tenantCode) {
         Tenant tenant = requireSession(authorization);
-        if (tenantCode == null || !tenant.getCode().equals(tenantCode.trim())) {
-            throw new PortalForbiddenException("This knowledge belongs to another company.");
+        String requested = tenantCode == null ? "" : tenantCode.trim();
+        if (tenant.getCode() == null || requested.isEmpty() || !tenant.getCode().equals(requested)) {
+            throw new PortalForbiddenException("This belongs to another company.");
         }
         return tenant;
     }

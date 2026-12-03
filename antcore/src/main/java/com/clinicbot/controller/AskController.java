@@ -1,11 +1,12 @@
 package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.domain.KnowledgeDocument;
 import com.clinicbot.service.DocumentTextExtractor;
 import com.clinicbot.service.KnowledgeIngestService;
+import com.clinicbot.service.KnowledgeUploadService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
-import com.clinicbot.service.TenantService;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,20 +18,17 @@ import java.util.Map;
 @RequestMapping("/api")
 public class AskController {
 
-    private final TenantService tenantService;
     private final RagService ragService;
     private final WhatsAppInboundService whatsAppInboundService;
     private final KnowledgeIngestService knowledgeIngestService;
     private final DocumentTextExtractor documentTextExtractor;
     private final PortalAuthService portalAuthService;
 
-    public AskController(TenantService tenantService,
-                         RagService ragService,
+    public AskController(RagService ragService,
                          WhatsAppInboundService whatsAppInboundService,
                          KnowledgeIngestService knowledgeIngestService,
                          DocumentTextExtractor documentTextExtractor,
                          PortalAuthService portalAuthService) {
-        this.tenantService = tenantService;
         this.ragService = ragService;
         this.whatsAppInboundService = whatsAppInboundService;
         this.knowledgeIngestService = knowledgeIngestService;
@@ -39,14 +37,15 @@ public class AskController {
     }
 
     @PostMapping("/ask")
-    public Map<String, Object> ask(@RequestBody Map<String, String> body) {
-        String tenantCode = body.get("tenantCode");
+    public Map<String, Object> ask(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                   @RequestBody Map<String, String> body) {
+        String tenantCode = body == null ? null : body.get("tenantCode");
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String question = body.get("question");
         String waUser = body.get("waUser");
         if (waUser == null) {
             waUser = "demo-user";
         }
-        Tenant tenant = tenantService.requireByCode(tenantCode);
         RagService.AskResult result = ragService.ask(tenant, waUser, question);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("answer", result.getAnswer());
@@ -92,19 +91,30 @@ public class AskController {
     public Map<String, Object> ingestFile(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @RequestParam String tenantCode,
                                           @RequestParam(required = false) String title,
-                                          @RequestParam("file") MultipartFile file) throws java.io.IOException {
+                                          @RequestParam("file") MultipartFile file) {
         String filename = file.getOriginalFilename() == null ? "upload.txt" : file.getOriginalFilename();
         if (file.getSize() > 15L * 1024L * 1024L) {
             throw new IllegalArgumentException("That file is larger than 15 MB.");
         }
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        String content = documentTextExtractor.extract(filename, file.getBytes());
         String usedTitle = title == null || title.trim().isEmpty() ? filename : title;
-        int chunks = knowledgeIngestService.ingestText(tenant, usedTitle, content, filename);
-        Map<String, Object> out = new HashMap<String, Object>();
-        out.put("status", "ok");
-        out.put("title", usedTitle);
-        out.put("chunks", chunks);
-        return out;
+        KnowledgeDocument pending = knowledgeUploadService.begin(tenant, usedTitle, filename, file.getSize());
+        try {
+            byte[] bytes = file.getBytes();
+            knowledgeUploadService.rememberSize(pending, bytes == null ? 0 : bytes.length);
+            String content = documentTextExtractor.extract(filename, bytes);
+            int chunks = knowledgeUploadService.complete(tenant, pending, usedTitle, content, filename);
+            Map<String, Object> out = new HashMap<String, Object>();
+            out.put("status", "ok");
+            out.put("title", usedTitle);
+            out.put("chunks", chunks);
+            return out;
+        } catch (RuntimeException ex) {
+            knowledgeUploadService.fail(pending, ex.getMessage());
+            throw ex;
+        } catch (Exception ex) {
+            knowledgeUploadService.fail(pending, ex.getMessage());
+            throw new IllegalArgumentException(KnowledgeUploadService.failureMessage(ex.getMessage()));
+        }
     }
 }

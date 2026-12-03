@@ -1,6 +1,6 @@
 package com.clinicbot.controller;
 
-import com.clinicbot.service.TenantService;
+import com.clinicbot.service.PortalAuthService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -10,15 +10,16 @@ import java.util.Map;
 @RequestMapping("/api/voice")
 public class VoiceController {
 
-    private final TenantService tenantService;
+    private final PortalAuthService portalAuthService;
 
-    public VoiceController(TenantService tenantService) {
-        this.tenantService = tenantService;
+    public VoiceController(PortalAuthService portalAuthService) {
+        this.portalAuthService = portalAuthService;
     }
 
     @PostMapping("/{tenantCode}/call")
-    public Map<String, Object> call(@PathVariable String tenantCode) {
-        tenantService.requireByCode(tenantCode);
+    public Map<String, Object> call(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String tenantCode) {
+        portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("sent", Boolean.FALSE);
         out.put("voiceKeyStored", Boolean.FALSE);

@@ -2,8 +2,8 @@ package com.clinicbot.controller;
 
 import com.clinicbot.domain.SubscriptionPlan;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
-import com.clinicbot.service.TenantService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -20,17 +20,18 @@ public class BillingController {
     private static final Logger log = LoggerFactory.getLogger(BillingController.class);
 
     private final SubscriptionBillingService subscriptionBillingService;
-    private final TenantService tenantService;
+    private final PortalAuthService portalAuthService;
 
     public BillingController(SubscriptionBillingService subscriptionBillingService,
-                             TenantService tenantService) {
+                             PortalAuthService portalAuthService) {
         this.subscriptionBillingService = subscriptionBillingService;
-        this.tenantService = tenantService;
+        this.portalAuthService = portalAuthService;
     }
 
     @GetMapping("/{tenantCode}")
-    public Map<String, Object> status(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> status(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         return subscriptionBillingService.status(tenant);
     }
 
@@ -44,15 +45,16 @@ public class BillingController {
     }
 
     @PostMapping("/checkout")
-    public ResponseEntity<Map<String, Object>> checkout(@RequestBody Map<String, String> body) {
+    public ResponseEntity<Map<String, Object>> checkout(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                        @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
         try {
-            String tenantCode = body.get("tenantCode");
             String planName = body.get("plan");
             if (planName == null || planName.trim().length() == 0) {
                 planName = "STARTER";
             }
             SubscriptionPlan plan = SubscriptionPlan.valueOf(planName.trim());
-            return ResponseEntity.ok(subscriptionBillingService.createCheckout(tenantCode, plan));
+            return ResponseEntity.ok(subscriptionBillingService.createCheckout(tenant.getCode(), plan));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Invalid checkout" : ex.getMessage());
         } catch (RuntimeException ex) {

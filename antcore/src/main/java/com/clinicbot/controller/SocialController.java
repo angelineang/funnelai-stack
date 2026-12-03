@@ -3,10 +3,10 @@ package com.clinicbot.controller;
 import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.SocialAutoPosterService;
 import com.clinicbot.service.SubscriptionBillingService;
-import com.clinicbot.service.TenantService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,25 +19,26 @@ import java.util.Map;
 @RequestMapping("/api/social")
 public class SocialController {
 
-    private final TenantService tenantService;
+    private final PortalAuthService portalAuthService;
     private final SocialAutoPosterService socialAutoPosterService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
 
-    public SocialController(TenantService tenantService,
+    public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService) {
-        this.tenantService = tenantService;
+        this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
     }
 
     @PostMapping("/schedule")
-    public ResponseEntity<?> schedule(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> schedule(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @RequestBody Map<String, String> body) {
         try {
-            Tenant tenant = tenantService.requireByCode(body.get("tenantCode"));
+            Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
             if (!subscriptionBillingService.canUseBot(tenant)) {
                 throw new IllegalStateException("Subscription is not active");
             }
@@ -70,13 +71,16 @@ public class SocialController {
     }
 
     @PostMapping("/{postId}/publish")
-    public SocialPost publish(@PathVariable Long postId) {
-        return socialAutoPosterService.publishNow(postId);
+    public SocialPost publish(@RequestHeader(value = "Authorization", required = false) String authorization,
+                              @PathVariable Long postId) {
+        Tenant tenant = portalAuthService.requireSession(authorization);
+        return socialAutoPosterService.publishNow(tenant, postId);
     }
 
     @PostMapping("/reply")
-    public Map<String, Object> reply(@RequestBody Map<String, String> body) {
-        Tenant tenant = tenantService.requireByCode(body.get("tenantCode"));
+    public Map<String, Object> reply(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
         RagService.AskResult result = ragService.ask(tenant, "social-reply", body.get("text"));
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("answer", result.getAnswer());
@@ -86,8 +90,9 @@ public class SocialController {
     }
 
     @GetMapping("/{tenantCode}")
-    public Map<String, Object> list(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> list(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         return socialAutoPosterService.listForTenant(tenant.getId());
     }
 }

@@ -2,7 +2,7 @@ package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.MarketplaceService;
-import com.clinicbot.service.TenantService;
+import com.clinicbot.service.PortalAuthService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,24 +13,26 @@ import java.util.Map;
 @RequestMapping("/api/marketplace")
 public class MarketplaceController {
 
-    private final TenantService tenantService;
+    private final PortalAuthService portalAuthService;
     private final MarketplaceService marketplaceService;
 
-    public MarketplaceController(TenantService tenantService, MarketplaceService marketplaceService) {
-        this.tenantService = tenantService;
+    public MarketplaceController(PortalAuthService portalAuthService, MarketplaceService marketplaceService) {
+        this.portalAuthService = portalAuthService;
         this.marketplaceService = marketplaceService;
     }
 
     @GetMapping("/{tenantCode}")
-    public Map<String, Object> list(@PathVariable String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+    public Map<String, Object> list(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         return marketplaceService.view(tenant);
     }
 
     @PostMapping("/hire")
-    public ResponseEntity<?> hire(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> hire(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                  @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
         try {
-            Tenant tenant = tenantService.requireByCode(body.get("tenantCode"));
             return ResponseEntity.ok(marketplaceService.hire(tenant, body.get("listingCode")));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
