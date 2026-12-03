@@ -163,6 +163,8 @@ public class PortalAuthService {
         out.put("company", tenant.getCode());
         out.put("name", tenant.getName());
         out.put("email", user.getEmail());
+        out.put("username", user.getUsername() == null ? "" : user.getUsername());
+        out.put("displayName", user.getDisplayName() == null ? "" : user.getDisplayName());
         out.put("token", user.getSessionToken());
         out.put("logo", sidebarLogo(tenant));
         out.put("roles", portalAccessService.roleCodes(user));
@@ -267,7 +269,11 @@ public class PortalAuthService {
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("email", user.getEmail());
+        out.put("username", user.getUsername() == null ? "" : user.getUsername());
+        out.put("displayName", user.getDisplayName() == null ? "" : user.getDisplayName());
+        out.put("roles", portalAccessService.roleCodes(user));
         out.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
+        out.put("companyName", user.getTenant() == null || user.getTenant().getName() == null ? "" : user.getTenant().getName());
         out.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
         out.put("colony", user.getTenant() == null ? "sprout" : user.getTenant().getColony());
         out.put("tokenLabel", tokenLabel(user.getTenant()));

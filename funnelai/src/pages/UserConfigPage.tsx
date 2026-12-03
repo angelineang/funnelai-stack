@@ -1,10 +1,9 @@
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
-import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "../lib/logo";
 
 function permKey(codes: string[]) {
   return codes.map((code) => String(code)).sort().join("\n");
@@ -120,71 +119,7 @@ function lineClass(on: boolean) {
   return "border-t border-slate-800 cursor-pointer " + (on ? "" : "bg-slate-950/70 text-slate-500");
 }
 
-function canManageCompanySettings() {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem("pages") || "[]");
-    return Array.isArray(parsed) && parsed.indexOf("users") >= 0;
-  } catch {
-    return false;
-  }
-}
-
-function CompanyLogoBox({ code, src, onSaved }: { code: string; src: string; onSaved: (url: string) => void }) {
-  const [error, setError] = useState("");
-  const [preview, setPreview] = useState("");
-  const [broken, setBroken] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const shown = preview || src;
-  useEffect(() => {
-    setPreview("");
-    setError("");
-    setBroken(false);
-  }, [code]);
-  useEffect(() => { setBroken(false); }, [shown]);
-
-  async function onFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
-    if (input.current) input.current.value = "";
-    const problem = logoProblem(file);
-    if (problem || !file) {
-      setError(problem);
-      return;
-    }
-    setError("");
-    setBusy(true);
-    try {
-      const url = await uploadCompanyLogo(file, code);
-      setPreview(url);
-      onSaved(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Logo must be 3MB or smaller.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="max-w-md rounded-xl border border-dashed border-teal-700/60 bg-slate-900/50 px-3 py-3">
-      <label className="mb-2 block text-sm text-slate-200" htmlFor={"company-logo-" + code}>Company logo</label>
-      <input
-        ref={input}
-        id={"company-logo-" + code}
-        className="block w-full text-sm text-slate-200 file:mr-3 file:rounded-full file:border-0 file:bg-teal-700 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white"
-        type="file"
-        accept={LOGO_ACCEPT}
-        aria-describedby={"company-logo-hint-" + code}
-        disabled={busy}
-        onChange={onFile}
-      />
-      <p id={"company-logo-hint-" + code} className="mt-2 text-xs text-slate-400">PNG, JPG, WEBP, or GIF. 3MB or smaller.</p>
-      {shown && !broken ? <img src={shown} alt="Company logo" className="mt-2 h-12 max-w-full object-contain object-left" onError={() => setBroken(true)} /> : null}
-      {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
-    </div>
-  );
-}
-
-export function UserConfig({ t, company, logo, onLogo, onColony }: { t: Record<string, string>; company: string; logo: string; onLogo: (code: string, next: string) => void; onColony: (code: string) => void }) {
+export function UserConfig({ t, onAccount, onColony }: { t: Record<string, string>; onAccount: () => void; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -207,7 +142,7 @@ export function UserConfig({ t, company, logo, onLogo, onColony }: { t: Record<s
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
   const [picked, setPicked] = useState<Record<string, string[]>>({ company: [], role: [], permission: [], user: [] });
-  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string; logo: string } | null>(null);
+  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string } | null>(null);
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
   const companyTable = useDirectoryTable();
@@ -430,19 +365,6 @@ export function UserConfig({ t, company, logo, onLogo, onColony }: { t: Record<s
     );
   }
 
-  function rememberLogo(code: string, url: string) {
-    const stored = url.split("?")[0];
-    setEditCompany((cur) => cur && cur.code === code ? { ...cur, logo: url } : cur);
-    setData((cur: any) => {
-      if (!cur || !Array.isArray(cur.companies)) return cur;
-      return {
-        ...cur,
-        companies: cur.companies.map((row: any) => row.code === code ? { ...row, logo: stored } : row)
-      };
-    });
-    onLogo(code, url);
-  }
-
   function deleteJobs(rows: any[], pathOf: (row: any) => string) {
     return rows.map((row) => () => api(pathOf(row), { method: "DELETE" }));
   }
@@ -461,6 +383,9 @@ export function UserConfig({ t, company, logo, onLogo, onColony }: { t: Record<s
 
       {tab === "company" && (
         <div>
+          <p className="mb-3 text-sm">
+            <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
+          </p>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             {!companyOpen && (
               <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setCompanyOpen(true)}>{t.usersNew || "+ New"}</button>
@@ -513,7 +438,7 @@ export function UserConfig({ t, company, logo, onLogo, onColony }: { t: Record<s
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activeButton(on, false, () => flip("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: !on }, false))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "", logo: row.logo || "" })}>{t.usersEdit}</button>
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
                       </td>
                     </tr>
@@ -535,13 +460,6 @@ export function UserConfig({ t, company, logo, onLogo, onColony }: { t: Record<s
                 </button>
                 <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
               </form>
-              {canManageCompanySettings() && (
-                <CompanyLogoBox
-                  code={editCompany.code}
-                  src={(editCompany.code.trim().toLowerCase() === company.trim().toLowerCase() && logo) ? logo : editCompany.logo}
-                  onSaved={(url) => rememberLogo(editCompany.code, url)}
-                />
-              )}
             </div>
           )}
           {action.busy === "company-edit" && <BusyLine label={t.knowledgeSaving} />}

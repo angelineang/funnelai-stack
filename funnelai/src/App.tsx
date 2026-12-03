@@ -1,6 +1,5 @@
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./lib/api";
-import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "./lib/logo";
 import { colonyCode, colonyPlan } from "./lib/colony";
 import { hoverActive, hoverSlate, hoverTealChip } from "./lib/hover";
 import { nav } from "./lib/nav";
@@ -19,6 +18,7 @@ import { Marketplace } from "./pages/MarketplacePage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { Social } from "./pages/SocialPage";
 import { UserConfig } from "./pages/UserConfigPage";
+import { UserDetails } from "./pages/UserDetailsPage";
 
 const copy: Record<Lang, Record<string, string>> = {
   en: {
@@ -180,6 +180,21 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeStored: "Stored knowledge",
     knowledgeEmpty: "No knowledge is stored yet.",
     knowledgeRemove: "Remove",
+    knowledgeDelete: "Delete",
+    knowledgeBadgeText: "TEXT",
+    knowledgeBadgeFile: "FILE",
+    knowledgeExtracting: "EXTRACTING",
+    knowledgeFailed: "FAILED",
+    knowledgeChunk: "{n} chunk",
+    knowledgeChunks: "{n} chunks",
+    knowledgeAdded: "added {date}",
+    knowledgeColType: "Type",
+    knowledgeColStatus: "Status",
+    knowledgeColDetails: "Details",
+    knowledgeColChunks: "Chunks",
+    knowledgeColDate: "Date added",
+    knowledgeNewest: "Newest first",
+    knowledgeOldest: "Oldest first",
     knowledgeParts: "{n} parts",
     knowledgeShow: "Show all",
     knowledgeHide: "Show less",
@@ -312,6 +327,14 @@ const copy: Record<Lang, Record<string, string>> = {
     usersLocked: "Owner and admin keep every page.",
     usersEmpty: "Nothing here yet.",
     signedIn: "Signed in",
+    accountTitle: "User details",
+    accountName: "Name",
+    accountEmail: "Email",
+    accountUsername: "Username",
+    accountCompany: "Company",
+    accountRole: "Role",
+    editPhoto: "Edit photo",
+    editPhotoHint: "PNG, JPG, WEBP, or GIF. 3MB or smaller.",
     usersColony: "Colony",
     colonySprout: "Sprout",
     colonySproutFor: "For solo founders and single outlets",
@@ -494,6 +517,21 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeStored: "Pengetahuan disimpan",
     knowledgeEmpty: "Tiada pengetahuan disimpan lagi.",
     knowledgeRemove: "Buang",
+    knowledgeDelete: "Padam",
+    knowledgeBadgeText: "TEXT",
+    knowledgeBadgeFile: "FILE",
+    knowledgeExtracting: "EXTRACTING",
+    knowledgeFailed: "FAILED",
+    knowledgeChunk: "{n} bahagian",
+    knowledgeChunks: "{n} bahagian",
+    knowledgeAdded: "ditambah {date}",
+    knowledgeColType: "Jenis",
+    knowledgeColStatus: "Status",
+    knowledgeColDetails: "Butiran",
+    knowledgeColChunks: "Cebisan",
+    knowledgeColDate: "Tarikh ditambah",
+    knowledgeNewest: "Terbaru dahulu",
+    knowledgeOldest: "Terlama dahulu",
     knowledgeParts: "{n} bahagian",
     knowledgeShow: "Tunjuk semua",
     knowledgeHide: "Tunjuk kurang",
@@ -626,6 +664,14 @@ const copy: Record<Lang, Record<string, string>> = {
     usersLocked: "Pemilik dan admin kekal dengan setiap halaman.",
     usersEmpty: "Tiada apa-apa lagi.",
     signedIn: "Sudah log masuk",
+    accountTitle: "Butiran pengguna",
+    accountName: "Nama",
+    accountEmail: "E-mel",
+    accountUsername: "Nama pengguna",
+    accountCompany: "Syarikat",
+    accountRole: "Peranan",
+    editPhoto: "Sunting foto",
+    editPhotoHint: "PNG, JPG, WEBP, atau GIF. 3MB atau lebih kecil.",
     usersColony: "Koloni",
     colonySprout: "Sprout",
     colonySproutFor: "Untuk pengasas solo dan satu cawangan",
@@ -821,6 +867,21 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledgeStored: "已存储的知识",
     knowledgeEmpty: "尚未存储知识。",
     knowledgeRemove: "移除",
+    knowledgeDelete: "删除",
+    knowledgeBadgeText: "TEXT",
+    knowledgeBadgeFile: "FILE",
+    knowledgeExtracting: "EXTRACTING",
+    knowledgeFailed: "FAILED",
+    knowledgeChunk: "{n} 条",
+    knowledgeChunks: "{n} 条",
+    knowledgeAdded: "添加于 {date}",
+    knowledgeColType: "类型",
+    knowledgeColStatus: "状态",
+    knowledgeColDetails: "详情",
+    knowledgeColChunks: "分块",
+    knowledgeColDate: "添加日期",
+    knowledgeNewest: "最新在前",
+    knowledgeOldest: "最早在前",
     knowledgeParts: "{n} 部分",
     knowledgeShow: "显示全部",
     knowledgeHide: "收起",
@@ -953,6 +1014,14 @@ const copy: Record<Lang, Record<string, string>> = {
     usersLocked: "拥有者和管理员保留全部页面。",
     usersEmpty: "这里还没有内容。",
     signedIn: "已登录",
+    accountTitle: "用户详情",
+    accountName: "姓名",
+    accountEmail: "邮箱",
+    accountUsername: "用户名",
+    accountCompany: "公司",
+    accountRole: "角色",
+    editPhoto: "编辑照片",
+    editPhotoHint: "PNG、JPG、WEBP 或 GIF。不超过 3MB。",
     usersColony: "群落",
     colonySprout: "Sprout",
     colonySproutFor: "适合独立创始人和单店",
@@ -1142,24 +1211,67 @@ function applyCompanyTab(name: string, mark: string) {
   document.title = name ? name : "FunnelAI";
 }
 
-function SidebarLogo({ open, src, canSet, onPick }: { open: boolean; src: string; canSet: boolean; onPick: () => void }) {
-  const img = src ? (
-    <img src={src} alt="" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />
-  ) : (
-    <span className={(open ? "block h-12 w-full" : "block h-8 w-8") + " rounded border border-dashed border-slate-600" + (canSet ? " group-hover:border-teal-500" : "")} />
-  );
+function CompanyMark({ open, src, label, onOpen }: { open: boolean; src: string; label: string; onOpen: () => void }) {
+  if (!src) return null;
   return (
-    <button
-      type="button"
-      className={(open ? "group mb-2 block w-full text-left" : "group mb-1") + (canSet ? " cursor-pointer" : " cursor-default") + " rounded"}
-      aria-label={canSet ? "Change logo" : "Company logo"}
-      title={canSet ? "Change logo" : undefined}
-      onClick={onPick}
-    >
-      {img}
-      {canSet && open ? <span className="mt-1 hidden text-[10px] leading-tight text-slate-400 group-hover:block">Change logo</span> : null}
+    <button type="button" className={open ? "mb-3 block w-full text-left" : "mb-2"} aria-label={label} onClick={onOpen}>
+      <img src={src} alt="" className={open ? "max-h-14 max-w-full object-contain object-left" : "h-8 w-8 object-contain"} />
     </button>
   );
+}
+
+function SignedInBox({
+  t,
+  email,
+  colony,
+  tokenLabel,
+  onColony,
+  onLeave
+}: {
+  t: Record<string, string>;
+  email: string;
+  colony: string;
+  tokenLabel: string;
+  onColony: () => void;
+  onLeave: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-[#0c1220] p-3">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
+      <div className="mt-1 break-all text-xs leading-snug text-slate-100">{email || "—"}</div>
+      <button
+        type="button"
+        className={"mt-2 inline-flex max-w-full truncate rounded-full bg-teal-600 px-2.5 py-0.5 text-left text-[11px] font-medium text-white " + hoverTealChip}
+        onClick={onColony}
+      >
+        {colony} · {tokenLabel}
+      </button>
+      <button
+        type="button"
+        className="mt-3 w-full rounded-lg border border-slate-800 bg-[#070b14] px-3 py-2 text-center text-sm text-slate-100 transition-colors hover:bg-slate-900"
+        onClick={onLeave}
+      >
+        {t.logout}
+      </button>
+    </div>
+  );
+}
+
+function storedRoles(): string[] {
+  try {
+    const raw = sessionStorage.getItem("roles");
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(parsed)) return parsed.filter((item) => typeof item === "string");
+  } catch {
+    /* a bad saved list leaves the role blank */
+  }
+  return [];
+}
+
+function canChangePhoto(roles: string[], pages: Page[]) {
+  if (roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0) return true;
+  if (roles.indexOf("staff") >= 0) return false;
+  return pages.indexOf("users") >= 0;
 }
 
 function storedPages(): Page[] {
@@ -1182,18 +1294,26 @@ export default function App() {
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
   const [logoCustom, setLogoCustom] = useState(() => sessionStorage.getItem("logoCustom") === "1");
   const [email, setEmail] = useState(sessionStorage.getItem("email") || "");
+  const [displayName, setDisplayName] = useState(sessionStorage.getItem("displayName") || "");
+  const [username, setUsername] = useState(sessionStorage.getItem("username") || "");
+  const [roles, setRoles] = useState<string[]>(storedRoles);
   const [tokenLabel, setTokenLabel] = useState(sessionStorage.getItem("tokenLabel") || "platform_tokens");
   const [pages, setPages] = useState<Page[]>(storedPages);
   const [colony, setColony] = useState(() => colonyCode(sessionStorage.getItem("colony"), sessionStorage.getItem("company")));
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
+  const [accountOpen, setAccountOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
-  const [logoError, setLogoError] = useState("");
-  const logoFile = useRef<HTMLInputElement>(null);
   const t = copy[lang];
 
   function choosePage(id: Page) {
+    setAccountOpen(false);
     setPage(id);
+    if (window.innerWidth < 768) setNavOpen(false);
+  }
+
+  function openAccount() {
+    setAccountOpen(true);
     if (window.innerWidth < 768) setNavOpen(false);
   }
 
@@ -1210,6 +1330,9 @@ export default function App() {
     sessionStorage.removeItem("logo");
     sessionStorage.removeItem("logoCustom");
     sessionStorage.removeItem("email");
+    sessionStorage.removeItem("displayName");
+    sessionStorage.removeItem("username");
+    sessionStorage.removeItem("roles");
     sessionStorage.removeItem("tokenLabel");
     sessionStorage.removeItem("pages");
     sessionStorage.removeItem("tier");
@@ -1217,11 +1340,14 @@ export default function App() {
     setCompany("");
     setColony("sprout");
     setColonyOpen("");
+    setAccountOpen(false);
     setCompanyName("");
     setLogo("");
     setLogoCustom(false);
-    setLogoError("");
     setEmail("");
+    setDisplayName("");
+    setUsername("");
+    setRoles([]);
     setTokenLabel("platform_tokens");
     setPages(nav.map((item) => item.id));
   }
@@ -1230,7 +1356,6 @@ export default function App() {
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   const bottomLogo = antcoreHome && !logoCustom ? "" : mark;
-  const canSetLogo = !!company && pages.indexOf("users") >= 0;
 
   function showLogo(code: string, next: string) {
     if (code.trim().toLowerCase() !== company.trim().toLowerCase()) return;
@@ -1238,34 +1363,6 @@ export default function App() {
     sessionStorage.setItem("logoCustom", "1");
     setLogo(next);
     setLogoCustom(true);
-    setLogoError("");
-  }
-
-  function pickLogo() {
-    if (!canSetLogo) {
-      setLogoError("Only an owner or admin can change the logo.");
-      return;
-    }
-    setLogoError("");
-    if (logoFile.current) logoFile.current.click();
-  }
-
-  async function onSidebarLogo(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
-    event.target.value = "";
-    if (!canSetLogo) return;
-    const problem = logoProblem(file);
-    if (problem || !file) {
-      setLogoError(problem);
-      return;
-    }
-    setLogoError("");
-    try {
-      const next = await uploadCompanyLogo(file, company);
-      showLogo(company, next);
-    } catch (err) {
-      setLogoError(err instanceof Error ? err.message : "Logo must be 3MB or smaller.");
-    }
   }
 
   useEffect(() => {
@@ -1386,6 +1483,23 @@ export default function App() {
             sessionStorage.setItem("tokenLabel", body.tokenLabel);
             setTokenLabel(body.tokenLabel);
           }
+          if (typeof body.displayName === "string") {
+            sessionStorage.setItem("displayName", body.displayName);
+            setDisplayName(body.displayName);
+          }
+          if (typeof body.username === "string") {
+            sessionStorage.setItem("username", body.username);
+            setUsername(body.username);
+          }
+          if (Array.isArray(body.roles)) {
+            const nextRoles = body.roles.filter((item: unknown) => typeof item === "string");
+            sessionStorage.setItem("roles", JSON.stringify(nextRoles));
+            setRoles(nextRoles);
+          }
+          if (typeof body.companyName === "string" && body.companyName) {
+            sessionStorage.setItem("companyName", body.companyName);
+            setCompanyName(body.companyName);
+          }
         })
         .catch(() => { /* keep the stored limit */ });
     }
@@ -1410,6 +1524,9 @@ export default function App() {
           setLogoCustom(sessionStorage.getItem("logoCustom") === "1");
           setPages(nextPages);
           setEmail(sessionStorage.getItem("email") || "");
+          setDisplayName(sessionStorage.getItem("displayName") || "");
+          setUsername(sessionStorage.getItem("username") || "");
+          setRoles(storedRoles());
           setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
           setColony(colonyCode(sessionStorage.getItem("colony"), code));
         }}
@@ -1445,11 +1562,12 @@ export default function App() {
             : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start border-r border-slate-800 bg-slate-950 py-3"
         }
       >
-        <input ref={logoFile} className="hidden" type="file" tabIndex={-1} accept={LOGO_ACCEPT} onChange={onSidebarLogo} />
         {navOpen ? (
           <>
             <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
-              <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="h-8 max-w-[9.5rem] object-contain object-left" />
+              <button type="button" className="rounded" onClick={openAccount}>
+                <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="h-8 max-w-[9.5rem] object-contain object-left" />
+              </button>
               <button
                 type="button"
                 className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate}
@@ -1477,26 +1595,23 @@ export default function App() {
                 <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setLang("zh")}>ZH</button>
               </div>
             </div>
-            <div className="mt-3 shrink-0 border-t border-slate-800 pt-3">
-              <SidebarLogo open src={bottomLogo} canSet={canSetLogo} onPick={pickLogo} />
-              {logoError ? <p className="mb-2 text-[10px] leading-tight text-red-300" role="alert">{logoError}</p> : null}
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{t.signedIn}</div>
-              <div className="mt-1 break-all text-xs text-slate-100">{email || "—"}</div>
-              <button
-                type="button"
-                className={"mt-2 inline-flex max-w-full truncate rounded-full bg-teal-700 px-2.5 py-1 text-left text-[11px] font-medium text-teal-50 " + hoverTealChip}
-                onClick={() => setColonyOpen(colony)}
-              >
-                {colony} · {tokenLabel}
-              </button>
-              <button type="button" className="mt-3 block rounded px-1.5 py-0.5 text-left text-xs text-slate-300 transition-colors hover:bg-slate-800 hover:text-slate-100" onClick={leave}>
-                {t.logout}
-              </button>
+            <div className="mt-3 shrink-0">
+              <CompanyMark open src={bottomLogo} label={t.accountTitle || "User details"} onOpen={openAccount} />
+              <SignedInBox
+                t={t}
+                email={email}
+                colony={colony}
+                tokenLabel={tokenLabel}
+                onColony={() => setColonyOpen(colony)}
+                onLeave={leave}
+              />
             </div>
           </>
         ) : (
           <>
-            <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mb-2 h-6 w-10 object-contain object-left" />
+            <button type="button" className="mb-2 rounded" onClick={openAccount}>
+              <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="h-6 w-10 object-contain object-left" />
+            </button>
             <button
               type="button"
               className={"mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100 " + hoverSlate}
@@ -1527,8 +1642,7 @@ export default function App() {
               </div>
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
-              <SidebarLogo open={false} src={bottomLogo} canSet={canSetLogo} onPick={pickLogo} />
-              {logoError ? <p className="mb-1 w-10 text-center text-[10px] leading-tight text-red-300" role="alert">{logoError}</p> : null}
+              <CompanyMark open={false} src={bottomLogo} label={t.accountTitle || "User details"} onOpen={openAccount} />
               <button
                 type="button"
                 className="mb-1 w-10 break-words rounded px-0.5 text-center text-[10px] font-medium leading-tight text-teal-200 transition-colors hover:bg-teal-900/60"
@@ -1544,7 +1658,20 @@ export default function App() {
         )}
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-6">
-        {currentNav && currentNav.soon ? (
+        {accountOpen ? (
+          <UserDetails
+            t={t}
+            displayName={displayName}
+            email={email}
+            username={username}
+            company={company}
+            companyName={companyName}
+            roles={roles}
+            logo={bottomLogo}
+            canEdit={canChangePhoto(roles, pages)}
+            onLogo={showLogo}
+          />
+        ) : currentNav && currentNav.soon ? (
           <section className="mx-auto max-w-lg py-16 text-center">
             <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto h-8" />
             <h1 className="mt-6 text-2xl font-semibold">{t[currentNav.key]}</h1>
@@ -1564,7 +1691,7 @@ export default function App() {
             {page === "market" && <Marketplace company={company} t={t} />}
             {page === "analytics" && <Analytics company={company} t={t} />}
             {page === "billing" && <Billing company={company} t={t} />}
-            {page === "users" && <UserConfig t={t} company={company} logo={logo} onLogo={showLogo} onColony={(code) => setColonyOpen(colonyCode(code))} />}
+            {page === "users" && <UserConfig t={t} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
           </>
         )}
       </main>

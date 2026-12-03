@@ -41,6 +41,9 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       if (String(session.company || "").trim().toLowerCase() === "antcore" && nextLogo) sessionStorage.setItem("logoCustom", "1");
       else sessionStorage.removeItem("logoCustom");
       sessionStorage.setItem("email", session.email || login.trim());
+      sessionStorage.setItem("displayName", typeof session.displayName === "string" ? session.displayName : "");
+      sessionStorage.setItem("username", typeof session.username === "string" ? session.username : "");
+      sessionStorage.setItem("roles", JSON.stringify(Array.isArray(session.roles) ? session.roles : []));
       sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
       sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
