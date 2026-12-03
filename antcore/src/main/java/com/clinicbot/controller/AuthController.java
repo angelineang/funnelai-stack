@@ -33,11 +33,11 @@ public class AuthController {
         String email = body.get("email");
         String password = body.get("password");
         if (email == null || password == null || email.trim().isEmpty() || password.isEmpty()) {
-            return ResponseEntity.badRequest().body(error("Email and password are required."));
+            return ResponseEntity.badRequest().body(error("Email or username and password are required."));
         }
         Map<String, Object> session = portalAuthService.login(email.trim(), password);
         if (session == null) {
-            return ResponseEntity.status(401).body(error("Email or password is wrong."));
+            return ResponseEntity.status(401).body(error("Email, username, or password is wrong."));
         }
         return ResponseEntity.ok(session);
     }

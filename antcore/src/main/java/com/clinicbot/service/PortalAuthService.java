@@ -54,15 +54,20 @@ public class PortalAuthService {
         if (tenant == null || login == null || login.trim().isEmpty()) {
             return;
         }
-        PortalUser user = portalUserRepository.findByEmailIgnoreCase(login.trim()).orElse(null);
+        String key = login.trim();
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(key).orElse(null);
+        if (user == null) {
+            user = portalUserRepository.findByUsernameIgnoreCase(key).orElse(null);
+        }
         boolean created = user == null;
         if (created) {
             user = new PortalUser();
-            user.setEmail(login.trim());
+            user.setEmail(key);
             user.setPasswordHash(encoder.encode(password));
         }
         user.setTenant(tenant);
         user.setDisplayName(displayName);
+        rememberUsername(user, key);
         portalUserRepository.save(user);
         portalAccessService.ensure(tenant);
     }
@@ -73,14 +78,32 @@ public class PortalAuthService {
         if (from == null || to == null || to.trim().isEmpty()) {
             return;
         }
-        if (portalUserRepository.findByEmailIgnoreCase(to.trim()).isPresent()) {
-            return;
+        String next = to.trim();
+        String previous = from.trim();
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(previous).orElse(null);
+        if (user == null) {
+            user = portalUserRepository.findByUsernameIgnoreCase(previous).orElse(null);
         }
-        PortalUser user = portalUserRepository.findByEmailIgnoreCase(from.trim()).orElse(null);
         if (user == null) {
             return;
         }
-        user.setEmail(to.trim());
+        PortalUser takenEmail = portalUserRepository.findByEmailIgnoreCase(next).orElse(null);
+        if (takenEmail != null && !sameUser(takenEmail, user)) {
+            return;
+        }
+        PortalUser takenName = portalUserRepository.findByUsernameIgnoreCase(next).orElse(null);
+        if (takenName != null && !sameUser(takenName, user)) {
+            return;
+        }
+        boolean nameWasLogin = user.getUsername() != null && user.getUsername().equalsIgnoreCase(previous);
+        user.setEmail(next);
+        if (nameWasLogin || user.getUsername() == null || user.getUsername().trim().isEmpty()) {
+            if (next.indexOf('@') < 0) {
+                user.setUsername(next);
+            } else if (nameWasLogin) {
+                user.setUsername(null);
+            }
+        }
         portalUserRepository.save(user);
     }
 
@@ -116,9 +139,15 @@ public class PortalAuthService {
         portalUserRepository.save(user);
     }
 
+    /**
+     * Signs in with the typed email or username.
+     * An exact username match wins when that text is also some account's email.
+     * Matching is case-insensitive and is never a partial string.
+     * A stored password is not rewritten.
+     */
     @Transactional
     public Map<String, Object> login(String email, String password) {
-        PortalUser user = portalUserRepository.findByEmailIgnoreCase(email).orElse(null);
+        PortalUser user = matchLogin(email);
         if (user == null || !encoder.matches(password, user.getPasswordHash())) {
             return null;
         }
@@ -143,6 +172,85 @@ public class PortalAuthService {
         out.put("colony", tenant.getColony());
         out.put("tokenLabel", tokenLabel(tenant));
         return out;
+    }
+
+    /**
+     * Exact username first, then exact email.
+     * The repository compares the whole value, so a prefix or substring does not match.
+     */
+    PortalUser matchLogin(String typed) {
+        String key = typed == null ? "" : typed.trim();
+        if (key.isEmpty()) {
+            return null;
+        }
+        PortalUser byUsername = portalUserRepository.findByUsernameIgnoreCase(key).orElse(null);
+        if (!exactText(byUsername == null ? null : byUsername.getUsername(), key)) {
+            byUsername = null;
+        }
+        PortalUser byEmail = portalUserRepository.findByEmailIgnoreCase(key).orElse(null);
+        if (!exactText(byEmail == null ? null : byEmail.getEmail(), key)) {
+            byEmail = null;
+        }
+        return preferLogin(byUsername, byEmail);
+    }
+
+    /** Username wins when the same text is both a username and an email. */
+    public static PortalUser preferLogin(PortalUser byUsername, PortalUser byEmail) {
+        if (byUsername != null) {
+            return byUsername;
+        }
+        return byEmail;
+    }
+
+    /** Whole value only. "darryl" does not match "darryllim". Case does not matter. */
+    public static boolean exactText(String stored, String typed) {
+        if (stored == null || typed == null) {
+            return false;
+        }
+        return stored.equalsIgnoreCase(typed);
+    }
+
+    /** Copies a username-shaped login onto the username column. Passwords stay as they are. */
+    @Transactional
+    public void backfillUsernames() {
+        for (PortalUser user : portalUserRepository.findAll()) {
+            String email = user.getEmail();
+            rememberUsername(user, email == null ? "" : email);
+        }
+    }
+
+    /** A login with no @ is the username. An email login stays on the email column. */
+    private void rememberUsername(PortalUser user, String key) {
+        if (user == null || key == null) {
+            return;
+        }
+        String name = key.trim();
+        if (name.isEmpty() || name.indexOf('@') >= 0) {
+            return;
+        }
+        String current = user.getUsername();
+        if (current != null && current.trim().equalsIgnoreCase(name)) {
+            return;
+        }
+        if (current != null && !current.trim().isEmpty()) {
+            return;
+        }
+        PortalUser taken = portalUserRepository.findByUsernameIgnoreCase(name).orElse(null);
+        if (taken != null && !sameUser(taken, user)) {
+            return;
+        }
+        user.setUsername(name);
+        portalUserRepository.save(user);
+    }
+
+    private static boolean sameUser(PortalUser left, PortalUser right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        if (left == right) {
+            return true;
+        }
+        return left.getId() != null && left.getId().equals(right.getId());
     }
 
     /** Current sign-in, including the pages this user may open. */

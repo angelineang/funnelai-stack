@@ -145,6 +145,7 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.ensureAccount(antcore, "angelineang", "Angeline Ang", "password@123");
         portalAuthService.assignRole("darryllim", "owner");
         portalAuthService.assignRole("angelineang", "admin");
+        portalAuthService.backfillUsernames();
     }
 
     /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */

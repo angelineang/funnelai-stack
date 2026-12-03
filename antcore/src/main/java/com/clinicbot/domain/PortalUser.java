@@ -18,6 +18,10 @@ public class PortalUser {
     @Column(nullable = false, unique = true, length = 255)
     private String email;
 
+    /** Sign-in name. Empty when this account signs in with an email only. */
+    @Column(name = "username", unique = true, length = 255)
+    private String username;
+
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
@@ -45,6 +49,8 @@ public class PortalUser {
     public void setTenant(Tenant tenant) { this.tenant = tenant; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+    public String getUsername() { return username; }
+    public void setUsername(String username) { this.username = username; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getDisplayName() { return displayName; }

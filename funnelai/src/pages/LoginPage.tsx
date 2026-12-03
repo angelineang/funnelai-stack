@@ -7,7 +7,7 @@ import { nav } from "../lib/nav";
 import type { Lang, Page } from "../lib/types";
 
 export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; onIn: (code: string, name: string, logo: string, pages: Page[]) => void; lang: Lang; setLang: (l: Lang) => void }) {
-  const [email, setEmail] = useState(() => localStorage.getItem("antcoreEmail") || "");
+  const [login, setLogin] = useState(() => localStorage.getItem("antcoreEmail") || "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(() => !!localStorage.getItem("antcoreEmail"));
   const [error, setError] = useState("");
@@ -17,7 +17,7 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
   void lang;
   void setLang;
 
-  const loginReady = email.trim() !== "" && password.trim() !== "";
+  const loginReady = login.trim() !== "" && password.trim() !== "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -28,7 +28,7 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       const session = await api("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email: login, password })
       });
       const nextLogo = session.logo || "";
       const nextPages = Array.isArray(session.pages)
@@ -40,13 +40,13 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       sessionStorage.setItem("logo", nextLogo);
       if (String(session.company || "").trim().toLowerCase() === "antcore" && nextLogo) sessionStorage.setItem("logoCustom", "1");
       else sessionStorage.removeItem("logoCustom");
-      sessionStorage.setItem("email", session.email || email.trim());
+      sessionStorage.setItem("email", session.email || login.trim());
       sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
       sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
       sessionStorage.setItem("colony", colonyCode(session.colony, session.company));
       sessionStorage.removeItem("idleNotice");
-      if (remember) localStorage.setItem("antcoreEmail", email.trim());
+      if (remember) localStorage.setItem("antcoreEmail", login.trim());
       else localStorage.removeItem("antcoreEmail");
       onIn(session.company, session.name || "", nextLogo, nextPages);
     } catch (err) {
@@ -63,8 +63,8 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
         <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">Welcome back</h1>
         <p className="mb-6 mt-2 text-center text-sm text-[#a9b0bf]">Sign in to your Antcore workspace</p>
         {idle && <p className="mb-3 text-center text-sm text-amber-200">{t.idleSignedOut}</p>}
-        <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="signin-email">Email</label>
-        <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="signin-email">Email or username</label>
+        <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="text" autoComplete="username" placeholder="you@company.com or username" value={login} onChange={(e) => setLogin(e.target.value)} />
         <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="signin-password">Password</label>
         <input id="signin-password" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
         <div className="mt-3 flex items-center justify-between text-sm text-[#a9b0bf]">
