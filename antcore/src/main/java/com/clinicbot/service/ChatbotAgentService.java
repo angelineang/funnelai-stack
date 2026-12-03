@@ -80,9 +80,9 @@ public class ChatbotAgentService {
         String industry = clip(text(body, "industry"), 128);
         String provider = clip(text(body, "llmProvider"), 64);
         if (provider.isEmpty()) {
-            provider = "openai";
+            provider = "azure-openai";
         }
-        if (!CompanyModelKeyService.isProvider(provider)) {
+        if (!"azure-openai".equals(provider) && !CompanyModelKeyService.isProvider(provider)) {
             throw new IllegalArgumentException("Choose a language model.");
         }
         String greeting = clip(text(body, "greeting"), 1000);
