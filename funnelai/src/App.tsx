@@ -58,6 +58,7 @@ const copy: Record<Lang, Record<string, string>> = {
     checkout: "Start checkout",
     logout: "Sign out",
     account: "Account",
+    close: "Close",
     collapse: "Collapse sidebar",
     expand: "Expand sidebar",
     when: "Scheduled time",
@@ -505,6 +506,7 @@ const copy: Record<Lang, Record<string, string>> = {
     checkout: "Mula pembayaran",
     logout: "Keluar",
     account: "Akaun",
+    close: "Tutup",
     collapse: "Tutup bar sisi",
     expand: "Buka bar sisi",
     when: "Masa jadual",
@@ -939,6 +941,7 @@ const copy: Record<Lang, Record<string, string>> = {
     checkout: "开始结账",
     logout: "离开",
     account: "账户",
+    close: "关闭",
     collapse: "收起侧边栏",
     expand: "展开侧边栏",
     when: "排期时间",
@@ -1784,6 +1787,15 @@ export default function App() {
   }, [colonyOpen]);
 
   useEffect(() => {
+    if (!accountOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setAccountOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [accountOpen]);
+
+  useEffect(() => {
     if (!company) return;
     const sessionId = new URLSearchParams(window.location.search).get("session_id");
     if (!sessionId) return;
@@ -2076,51 +2088,77 @@ export default function App() {
         )}
       </aside>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
-        {accountOpen ? (
-          <UserDetails
-            t={t}
-            displayName={displayName}
-            email={email}
-            username={username}
+        {page === "dashboard" && <Dashboard company={company} t={t} />}
+        {page === "engine" && <EngineHub company={company} t={t} />}
+        {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
+        {page === "social" && <Social company={company} t={t} lang={lang} />}
+        {page === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
+        {page === "crm" && <Crm company={company} t={t} />}
+        {page === "intake" && <Intake company={company} t={t} />}
+        {page === "knowledge" && <Knowledge company={company} t={t} />}
+        {page === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
+        {page === "market" && <Marketplace company={company} t={t} />}
+        {page === "analytics" && <Analytics company={company} t={t} />}
+        {page === "billing" && (
+          <Billing
             company={company}
-            companyName={companyName}
-            roles={roles}
-            logo={bottomLogo}
-            canEdit={canChangePhoto(roles)}
-            industry={industry}
-            lang={lang}
-            onLogo={showLogo}
+            colony={colony}
+            tokenLabel={tokenLabel}
+            t={t}
+            onColony={(code) => {
+              const next = colonyCode(code, company);
+              sessionStorage.setItem("colony", next);
+              setColony(next);
+            }}
           />
-        ) : (
-          <>
-            {page === "dashboard" && <Dashboard company={company} t={t} />}
-            {page === "engine" && <EngineHub company={company} t={t} />}
-            {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
-            {page === "social" && <Social company={company} t={t} lang={lang} />}
-            {page === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
-            {page === "crm" && <Crm company={company} t={t} />}
-            {page === "intake" && <Intake company={company} t={t} />}
-            {page === "knowledge" && <Knowledge company={company} t={t} />}
-            {page === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
-            {page === "market" && <Marketplace company={company} t={t} />}
-            {page === "analytics" && <Analytics company={company} t={t} />}
-            {page === "billing" && (
-              <Billing
-                company={company}
-                colony={colony}
-                tokenLabel={tokenLabel}
-                t={t}
-                onColony={(code) => {
-                  const next = colonyCode(code, company);
-                  sessionStorage.setItem("colony", next);
-                  setColony(next);
-                }}
-              />
-            )}
-            {page === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
-          </>
         )}
+        {page === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
       </main>
+      {accountOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          onClick={() => setAccountOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-details-title"
+            className="relative mt-6 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={"absolute right-4 top-4 rounded bg-slate-800 px-2 py-1 text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 " + hoverSlate}
+              aria-label={t.close}
+              autoFocus
+              onClick={() => setAccountOpen(false)}
+            >
+              ×
+            </button>
+            <UserDetails
+              t={t}
+              displayName={displayName}
+              email={email}
+              username={username}
+              company={company}
+              companyName={companyName}
+              roles={roles}
+              logo={bottomLogo}
+              canEdit={canChangePhoto(roles)}
+              industry={industry}
+              lang={lang}
+              onLogo={showLogo}
+            />
+            <button
+              type="button"
+              className={"mt-6 rounded-full border border-slate-600 px-4 py-2 text-sm text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 " + hoverSlate}
+              onClick={() => setAccountOpen(false)}
+            >
+              {t.usersCancel}
+            </button>
+          </div>
+        </div>
+      )}
       {colonyOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setColonyOpen("")}>
           <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>

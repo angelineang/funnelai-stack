@@ -79,9 +79,9 @@ export function UserDetails({
 
   return (
     <section className="mx-auto max-w-lg">
-      <h1 className="text-2xl font-semibold">{t.accountTitle || "User details"}</h1>
+      <h1 id="account-details-title" className="pr-10 text-2xl font-medium text-white">{t.accountTitle || "User details"}</h1>
       <dl className="mt-6 space-y-4 text-sm">
-        {displayName.trim() ? <Field label={t.accountName || "Name"} value={displayName.trim()} /> : null}
+        <Field label={t.accountName || "Name"} value={displayName.trim()} />
         <Field label={t.accountEmail || "Email"} value={email} />
         <Field label={t.accountUsername || "Username"} value={username} />
         <Field label={t.accountCompany || "Company"} value={companyLabel} />
