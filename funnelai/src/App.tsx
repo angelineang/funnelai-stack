@@ -57,8 +57,8 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "Upload a .txt knowledge file",
     checkout: "Start checkout",
     logout: "Sign out",
-    collapse: "Collapse",
-    expand: "Menu",
+    collapse: "Collapse sidebar",
+    expand: "Expand sidebar",
     when: "Scheduled time",
     media: "Media URL",
     igMedia: "Instagram requires a media URL.",
@@ -411,8 +411,8 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "Muat naik fail pengetahuan .txt",
     checkout: "Mula pembayaran",
     logout: "Keluar",
-    collapse: "Tutup",
-    expand: "Menu",
+    collapse: "Tutup bar sisi",
+    expand: "Buka bar sisi",
     when: "Masa jadual",
     media: "URL media",
     igMedia: "Instagram memerlukan URL media.",
@@ -752,8 +752,8 @@ const copy: Record<Lang, Record<string, string>> = {
     upload: "上传 .txt 知识文件",
     checkout: "开始结账",
     logout: "离开",
-    collapse: "收起",
-    expand: "菜单",
+    collapse: "收起侧边栏",
+    expand: "展开侧边栏",
     when: "排期时间",
     media: "媒体链接",
     igMedia: "Instagram 需要媒体链接。",
@@ -1182,13 +1182,17 @@ function NavGlyph({ id }: { id: Page }) {
   }
 }
 
-function MenuGlyph() {
+function SidebarToggleIcon({ direction }: { direction: "expand" | "collapse" }) {
   return (
-    <span className="flex flex-col gap-1" aria-hidden="true">
-      <span className="block h-0.5 w-4 bg-current" />
-      <span className="block h-0.5 w-4 bg-current" />
-      <span className="block h-0.5 w-4 bg-current" />
-    </span>
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="4" width="17" height="16" rx="2" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M9 4.8v14.4" stroke="currentColor" strokeWidth="1.6" />
+      {direction === "expand" ? (
+        <path d="M12.2 9.2v5.6l4.2-2.8-4.2-2.8z" fill="currentColor" />
+      ) : (
+        <path d="M6.8 12 4.6 10.6v2.8L6.8 12z" fill="currentColor" />
+      )}
+    </svg>
   );
 }
 
@@ -1613,18 +1617,19 @@ export default function App() {
       >
         {navOpen ? (
           <>
-            <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
+            <div className="mb-3 shrink-0">
               <button type="button" className="rounded" onClick={openAccount}>
                 <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="h-8 max-w-[9.5rem] object-contain object-left" />
               </button>
               <button
                 type="button"
-                className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate}
+                className={"mt-3 flex w-full items-center gap-2 rounded-lg border border-slate-700 bg-[#121826] px-3 py-2 text-sm text-slate-200 " + hoverSlate}
                 aria-expanded={true}
                 aria-label={t.collapse}
                 onClick={() => setNavOpen(false)}
               >
-                {t.collapse}
+                <SidebarToggleIcon direction="collapse" />
+                <span>{t.collapse}</span>
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1659,12 +1664,13 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={"mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-100 " + hoverSlate}
+              className={"mb-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-[#121826] text-slate-200 " + hoverSlate}
               aria-expanded={false}
               aria-label={t.expand}
+              title={t.expand}
               onClick={() => setNavOpen(true)}
             >
-              <MenuGlyph />
+              <SidebarToggleIcon direction="expand" />
             </button>
             <div className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto">
               {visibleNav.map((item) => (
