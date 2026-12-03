@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isSiteSuperuser } from "./lib/access";
 import { api } from "./lib/api";
 import { colonyCode, colonyFromCheckout, colonyPlan } from "./lib/colony";
 import { hoverActive, hoverSlate, hoverTealChip } from "./lib/hover";
@@ -1723,11 +1724,17 @@ export default function App() {
     if (window.innerWidth < 768) setNavOpen(false);
   }
 
+  const siteSuperuser = isSiteSuperuser(roles, email, username);
+
   useEffect(() => {
+    if (siteSuperuser) {
+      if (page !== "users") setPage("users");
+      return;
+    }
     if (pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
-  }, [pages, page]);
+  }, [pages, page, siteSuperuser]);
 
   function leave() {
     sessionStorage.removeItem("company");
@@ -1757,9 +1764,13 @@ export default function App() {
     setRoles([]);
     setTokenLabel("platform_tokens");
     setPages(nav.map((item) => item.id));
+    if (siteSuperuser) setPage("dashboard");
   }
 
-  const visibleNav = nav.filter((item) => pages.indexOf(item.id) >= 0);
+  const visibleNav = siteSuperuser
+    ? nav.filter((item) => item.id === "users")
+    : nav.filter((item) => pages.indexOf(item.id) >= 0);
+  const screen: Page = siteSuperuser ? "users" : page;
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   const bottomLogo = antcoreHome && !logoCustom ? "" : mark;
@@ -1963,7 +1974,7 @@ export default function App() {
 
   const itemClass = (id: Page, collapsed: boolean) =>
     `mb-1 rounded text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
-      page === id
+      screen === id
         ? `bg-teal-900 text-white ${hoverActive}`
         : `text-slate-300 ${hoverSlate}`
     }`;
@@ -2088,18 +2099,18 @@ export default function App() {
         )}
       </aside>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
-        {page === "dashboard" && <Dashboard company={company} t={t} />}
-        {page === "engine" && <EngineHub company={company} t={t} />}
-        {page === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
-        {page === "social" && <Social company={company} t={t} lang={lang} />}
-        {page === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
-        {page === "crm" && <Crm company={company} t={t} />}
-        {page === "intake" && <Intake company={company} t={t} />}
-        {page === "knowledge" && <Knowledge company={company} t={t} />}
-        {page === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
-        {page === "market" && <Marketplace company={company} t={t} />}
-        {page === "analytics" && <Analytics company={company} t={t} />}
-        {page === "billing" && (
+        {screen === "dashboard" && <Dashboard company={company} t={t} />}
+        {screen === "engine" && <EngineHub company={company} t={t} />}
+        {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
+        {screen === "social" && <Social company={company} t={t} lang={lang} />}
+        {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
+        {screen === "crm" && <Crm company={company} t={t} />}
+        {screen === "intake" && <Intake company={company} t={t} />}
+        {screen === "knowledge" && <Knowledge company={company} t={t} />}
+        {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
+        {screen === "market" && <Marketplace company={company} t={t} />}
+        {screen === "analytics" && <Analytics company={company} t={t} />}
+        {screen === "billing" && (
           <Billing
             company={company}
             colony={colony}
@@ -2112,7 +2123,7 @@ export default function App() {
             }}
           />
         )}
-        {page === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
+        {screen === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
       </main>
       {accountOpen && (
         <div

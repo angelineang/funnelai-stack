@@ -87,12 +87,16 @@ public class PortalAccessService {
         }
     }
 
+    /**
+     * Company workspace pages for this person.
+     * A website superuser only receives User configuration. Every other page belongs to one company.
+     */
     @Transactional(readOnly = true)
     public List<String> pagesFor(PortalUser user) {
         if (isSuperuser(user)) {
-            List<String> all = new ArrayList<String>(PAGES);
-            all.add("users");
-            return all;
+            List<String> only = new ArrayList<String>();
+            only.add("users");
+            return only;
         }
         Set<String> pages = new LinkedHashSet<String>();
         List<PortalUserRole> roles = userRoleRepository.findByUserId(user.getId());

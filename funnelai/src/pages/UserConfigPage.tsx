@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
+import { sessionSuperuser } from "../lib/access";
 import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
@@ -136,6 +137,14 @@ function lineClass(on: boolean) {
   return "border-t border-slate-800 cursor-pointer " + (on ? "" : "bg-slate-950/70 text-slate-500");
 }
 
+function signedInCompany() {
+  try {
+    return (sessionStorage.getItem("company") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string, string>; lang: Lang; onAccount: () => void; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
@@ -168,16 +177,26 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const permTable = useDirectoryTable();
   const userTable = useDirectoryTable();
   const action = useActionLock();
+  const superuser = data ? data.superuser === true : sessionSuperuser();
+  const companies = data?.companies || [];
+  const roles = data?.roles || [];
+  const permissions = data?.permissions || [];
+  const users = data?.users || [];
+  const liveCompanies = companies.filter((row: any) => isOn(row));
+  const ownCompany = signedInCompany() || (liveCompanies.length === 1 ? String(liveCompanies[0].code || "").trim() : "");
+  const createCompanyCode = superuser ? userCompany.trim() : ownCompany;
+  const createRoleCompany = superuser ? roleCompany.trim() : ownCompany;
+  const editCompanyCode = editUser ? (superuser ? editUser.company : (ownCompany || editUser.company)) : "";
   const companyDirty = companyCode.trim() !== "" && companyName.trim() !== "" && companyIndustry !== "";
-  const roleDirty = roleCompany.trim() !== "" && roleCode.trim() !== "" && roleName.trim() !== "";
-  const userDirty = login.trim() !== "" && person.trim() !== "" && password.trim() !== "" && userCompany.trim() !== "" && userRole.trim() !== "";
+  const roleDirty = createRoleCompany !== "" && roleCode.trim() !== "" && roleName.trim() !== "";
+  const userDirty = login.trim() !== "" && person.trim() !== "" && password.trim() !== "" && createCompanyCode !== "" && userRole.trim() !== "";
   const permDirty = permKey(checks) !== permSnap;
   const companyEditDirty = !!editCompany && editCompany.name.trim() !== "" && editCompany.industry !== "" && (
     editCompany.name.trim() !== editCompany.base || editCompany.industry !== editCompany.baseIndustry
   );
   const roleEditDirty = !!editRole && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
-  const userEditDirty = !!editUser && editUser.name.trim() !== "" && editUser.company.trim() !== "" && editUser.role.trim() !== "" && (
-    editUser.name.trim() !== editUser.baseName || editUser.password !== "" || editUser.company !== editUser.baseCompany || editUser.role !== editUser.baseRole
+  const userEditDirty = !!editUser && editUser.name.trim() !== "" && editCompanyCode.trim() !== "" && editUser.role.trim() !== "" && (
+    editUser.name.trim() !== editUser.baseName || editUser.password !== "" || (superuser && editUser.company !== editUser.baseCompany) || editUser.role !== editUser.baseRole
   );
 
   async function load() {
@@ -185,20 +204,25 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
   useEffect(() => {
-    const list = (data?.companies || []).filter((row: any) => isOn(row));
+    if (!data) return;
+    if (data.superuser !== true) {
+      setTab((current) => current === "company" ? "user" : current);
+      const code = signedInCompany() || ((data.companies || []).filter((row: any) => isOn(row))[0]?.code || "");
+      if (code) {
+        setUserCompany(code);
+        setRoleCompany((current) => current || code);
+      }
+      return;
+    }
+    const list = (data.companies || []).filter((row: any) => isOn(row));
     if (list.length === 1) {
       setUserCompany((current) => current || list[0].code);
     }
   }, [data]);
 
-  const companies = data?.companies || [];
-  const roles = data?.roles || [];
-  const permissions = data?.permissions || [];
-  const users = data?.users || [];
-  const liveCompanies = companies.filter((row: any) => isOn(row));
   const role = roles.find((row: any) => row.id === selectedRole);
-  const companyRoles = accountRoles(roles, userCompany);
-  const editRoles = accountRoles(roles, editUser ? editUser.company : "", editUser ? editUser.role : "")
+  const companyRoles = accountRoles(roles, createCompanyCode);
+  const editRoles = accountRoles(roles, editCompanyCode, editUser ? editUser.role : "")
     .filter((row: any) => !editUser || !editUser.lastOwner || row.code === "owner");
   const permChoices = roles.filter((row: any) => !row.locked);
 
@@ -395,14 +419,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
         <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
-        <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>
+        {superuser && <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>}
         <button type="button" className={tabClass("role")} onClick={() => setTab("role")}>{t.usersRole}</button>
         <button type="button" className={tabClass("permission")} onClick={() => setTab("permission")}>{t.usersPermission}</button>
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
 
-      {tab === "company" && (
+      {superuser && tab === "company" && (
         <div>
           <p className="mb-3 text-sm">
             <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
@@ -508,11 +532,11 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           </div>
           {roleOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setRoleOpen(false)}>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
-              <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: createRoleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
+              {superuser && <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
                 <option value="">{t.usersCompany}</option>
                 {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-              </select>
+              </select>}
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
               <div className="flex gap-2">
@@ -532,7 +556,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <thead>
                 <tr>
                   {pickHead("role", rolePick)}
-                  <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />
+                  {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersName} column="name" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={roleTable} placeholder={t.usersFilter} />
@@ -546,7 +570,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   return (
                     <tr key={row.id} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("role-active", "/api/admin/roles/" + row.id + "/active", { active: !on }, false)}>
                       {pickBox("role", String(row.id), locked)}
-                      <td className="px-2 py-2">{row.companyName}</td>
+                      {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
                       {statusCell(row)}
@@ -558,7 +582,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     </tr>
                   );
                 })}
-                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
+                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 6 : 5}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -602,7 +626,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 if (next) openPerm(next, "create");
               }}>
                 <option value="">{t.usersRole}</option>
-                {permChoices.map((row: any) => <option key={row.id} value={row.id}>{row.companyName} — {row.name}</option>)}
+                {permChoices.map((row: any) => <option key={row.id} value={row.id}>{superuser ? row.companyName + " — " + row.name : row.name}</option>)}
               </select>
               {role && (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -635,7 +659,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <thead>
                 <tr>
                   {pickHead("permission", permPick)}
-                  <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />
+                  {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersRole} column="name" table={permTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersPermission} column="permissions" table={permTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={permTable} placeholder={t.usersFilter} />
@@ -649,7 +673,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   return (
                     <tr key={row.id} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: !on }, false)}>
                       {pickBox("permission", String(row.id), locked)}
-                      <td className="px-2 py-2">{row.companyName}</td>
+                      {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2 text-slate-300">{(row.permissions || []).join(", ") || "—"}</td>
                       {statusCell(row, "permissionsActive")}
@@ -661,7 +685,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     </tr>
                   );
                 })}
-                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
+                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 6 : 5}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -709,14 +733,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           </div>
           {userOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); setUserOpen(false); }); }}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
-              <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
+              {superuser && <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
                 <option value="">{t.usersCompany}</option>
                 {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-              </select>
+              </select>}
               <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
                 <option value="">{t.usersRole}</option>
                 {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
@@ -740,7 +764,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   {pickHead("user", userPick)}
                   <ColumnHead label={t.usersName} column="name" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
-                  <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />
+                  {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersRole} column="roles" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={userTable} placeholder={t.usersFilter} />
                   <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
@@ -755,7 +779,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       {pickBox("user", String(row.login), !!row.lastOwner)}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.login}</td>
-                      <td className="px-2 py-2">{row.companyName}</td>
+                      {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{shownRoles(row, t)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
@@ -766,20 +790,20 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     </tr>
                   );
                 })}
-                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={7}>{t.usersEmpty}</td></tr>}
+                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 7 : 6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
           {editUser && (
             <FloatPanel title={t.usersEdit} onClose={() => setEditUser(null)}>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userEditDirty) return; save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editUser.company, role: editUser.role }, () => setEditUser(null)); }}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userEditDirty) return; save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editCompanyCode, role: editUser.role }, () => setEditUser(null)); }}>
               <div className="text-sm text-slate-400 sm:col-span-2">{editUser.login}</div>
               <input className="rounded bg-slate-900 p-2" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
               <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
-              <select className="rounded bg-slate-900 p-2 disabled:opacity-70" value={editUser.company} disabled={editUser.lastOwner} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
+              {superuser && <select className="rounded bg-slate-900 p-2 disabled:opacity-70" value={editUser.company} disabled={editUser.lastOwner} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
                 <option value="">{t.usersCompany}</option>
                 {companyChoices(editUser.company).map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-              </select>
+              </select>}
               <select className="rounded bg-slate-900 p-2" value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}>
                 <option value="">{t.usersRole}</option>
                 {editRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}

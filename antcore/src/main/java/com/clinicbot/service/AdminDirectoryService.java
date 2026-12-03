@@ -130,6 +130,7 @@ public class AdminDirectoryService {
         out.put("permissions", permissions);
         out.put("roles", roles);
         out.put("users", users);
+        out.put("superuser", Boolean.valueOf(allCompanies));
         return out;
     }
 
@@ -171,8 +172,8 @@ public class AdminDirectoryService {
 
     @Transactional
     public Map<String, Object> updateCompany(String code, String name, String industry, PortalUser actor) {
+        requirePlatform(actor);
         Tenant tenant = companyAny(code);
-        requireCompany(actor, tenant);
         String title = name == null ? "" : name.trim();
         if (title.isEmpty()) {
             throw new IllegalArgumentException("Company name is required.");
