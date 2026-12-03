@@ -36,7 +36,13 @@ public class DeepSeekClientService {
     }
 
     public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt) {
-        if (!hasText(properties.getApiKey())) {
+        return chat(systemPrompt, userPrompt, null);
+    }
+
+    /** companyKey replaces the platform key for this call. A blank value keeps the platform key. */
+    public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt, String companyKey) {
+        String key = hasText(companyKey) ? companyKey.trim() : trimKey(properties.getApiKey());
+        if (!hasText(key)) {
             return failed("DeepSeek chat failed: DEEPSEEK_API_KEY is missing.");
         }
         String model = properties.getModel() == null ? "" : properties.getModel().trim();
@@ -60,7 +66,7 @@ public class DeepSeekClientService {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(properties.getApiKey().trim());
+            headers.setBearerAuth(key);
 
             ResponseEntity<String> response = restTemplate.exchange(
                     CHAT_URL, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
@@ -82,6 +88,10 @@ public class DeepSeekClientService {
 
     private static OpenAiClientService.LlmResult failed(String message) {
         return new OpenAiClientService.LlmResult(message, 0, true);
+    }
+
+    private static String trimKey(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private static boolean hasText(String value) {

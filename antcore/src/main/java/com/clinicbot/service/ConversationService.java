@@ -89,7 +89,7 @@ public class ConversationService {
     /** Merge profile fields, CRM tags, and lead type. Does not set handover (inbound does). */
     @Transactional
     public Lead enrichLead(Tenant tenant, Lead lead, String text, String emotion) {
-        Map<String, String> extracted = customerProfileExtractor.extract(text);
+        Map<String, String> extracted = customerProfileExtractor.extract(tenant, text);
         mergeProfile(lead, extracted);
         intakeSettings.applyExtracted(lead, extracted);
         Set<String> tags = crmTagger.tags(text, crmTagger.resolve(tenant.getCrmTagList()));

@@ -33,11 +33,13 @@ spring:
 # --- Cheap AI path: OpenAI API directly (gpt-4o-mini) ---
 # Azure OpenAI optional later when you scale
 openai:
+  api-key: ${OPENAI_API_KEY:}
   base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
   chat-model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
   embed-model: ${OPENAI_EMBED_MODEL:text-embedding-3-small}
 
-# Chat only. Embeddings stay on OpenAI. Keys come from the environment, never from this file.
+# Chat only. Embeddings stay on the platform OpenAI key. A company may save its own chat key.
+# Keys come from the environment, never from this file.
 anthropic:
   api-key: ${ANTHROPIC_API_KEY:}
   model: ${ANTHROPIC_MODEL:claude-3-5-haiku-20241022}

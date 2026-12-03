@@ -1,7 +1,9 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.Tenant;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -39,25 +41,49 @@ public class CustomerProfileExtractor {
     private static final Pattern PHONE = Pattern.compile("(\\+?6?0\\d[\\d\\- ]{7,12}\\d)");
 
     private final OpenAiClientService openAiClientService;
+    private final CompanyModelKeyService companyModelKeyService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public CustomerProfileExtractor(OpenAiClientService openAiClientService) {
+        this(openAiClientService, null);
+    }
+
+    @Autowired
+    public CustomerProfileExtractor(OpenAiClientService openAiClientService,
+                                    CompanyModelKeyService companyModelKeyService) {
         this.openAiClientService = openAiClientService;
+        this.companyModelKeyService = companyModelKeyService;
     }
 
     public Map<String, String> extract(String text) {
+        return extract(null, text);
+    }
+
+    /** A saved company OpenAI key is used for this chat. Embeddings are not called here. */
+    public Map<String, String> extract(Tenant tenant, String text) {
         Map<String, String> out = new LinkedHashMap<String, String>();
         if (text == null || text.trim().length() < 3) {
             return out;
         }
-        if (!"MOCK".equals(openAiClientService.provider())) {
-            OpenAiClientService.LlmResult llm = openAiClientService.chat(
-                    SYSTEM + " Today is " + LocalDate.now() + ".", text);
+        String companyKey = companyOpenAiKey(tenant);
+        if (openAiClientService != null && (companyKey.length() > 0 || !"MOCK".equals(openAiClientService.provider()))) {
+            String prompt = SYSTEM + " Today is " + LocalDate.now() + ".";
+            OpenAiClientService.LlmResult llm = companyKey.isEmpty()
+                    ? openAiClientService.chat(prompt, text)
+                    : openAiClientService.chat(prompt, text, companyKey);
             if (parseInto(llm.getContent(), out)) {
                 return out;
             }
         }
         return fallback(text);
+    }
+
+    private String companyOpenAiKey(Tenant tenant) {
+        if (companyModelKeyService == null || tenant == null || tenant.getId() == null) {
+            return "";
+        }
+        String secret = companyModelKeyService.secret(tenant.getId(), "openai");
+        return secret == null ? "" : secret.trim();
     }
 
     boolean parseInto(String content, Map<String, String> out) {

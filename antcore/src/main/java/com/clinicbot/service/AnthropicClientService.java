@@ -35,7 +35,13 @@ public class AnthropicClientService {
     }
 
     public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt) {
-        if (!hasText(properties.getApiKey())) {
+        return chat(systemPrompt, userPrompt, null);
+    }
+
+    /** companyKey replaces the platform key for this call. A blank value keeps the platform key. */
+    public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt, String companyKey) {
+        String key = hasText(companyKey) ? companyKey.trim() : trimKey(properties.getApiKey());
+        if (!hasText(key)) {
             return failed("Claude chat failed: ANTHROPIC_API_KEY is missing.");
         }
         String model = properties.getModel() == null ? "" : properties.getModel().trim();
@@ -57,7 +63,7 @@ public class AnthropicClientService {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("x-api-key", properties.getApiKey().trim());
+            headers.set("x-api-key", key);
             headers.set("anthropic-version", "2023-06-01");
 
             ResponseEntity<String> response = restTemplate.exchange(
@@ -96,6 +102,10 @@ public class AnthropicClientService {
 
     private static OpenAiClientService.LlmResult failed(String message) {
         return new OpenAiClientService.LlmResult(message, 0, true);
+    }
+
+    private static String trimKey(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private static boolean hasText(String value) {

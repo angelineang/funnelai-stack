@@ -12,6 +12,7 @@ import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,6 +44,7 @@ public class EngineStackService {
     private final DeepSeekProperties deepSeekProperties;
     private final LlamaProperties llamaProperties;
     private final QwenProperties qwenProperties;
+    private final CompanyModelKeyService companyModelKeyService;
 
     public EngineStackService(TenantRepository tenantRepository,
                               TenantService tenantService,
@@ -55,6 +57,23 @@ public class EngineStackService {
                               DeepSeekProperties deepSeekProperties,
                               LlamaProperties llamaProperties,
                               QwenProperties qwenProperties) {
+        this(tenantRepository, tenantService, openAiClientService, openAiProperties, objectMapper, appProperties,
+                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null);
+    }
+
+    @Autowired
+    public EngineStackService(TenantRepository tenantRepository,
+                              TenantService tenantService,
+                              OpenAiClientService openAiClientService,
+                              OpenAiProperties openAiProperties,
+                              ObjectMapper objectMapper,
+                              AppProperties appProperties,
+                              AnthropicProperties anthropicProperties,
+                              GeminiProperties geminiProperties,
+                              DeepSeekProperties deepSeekProperties,
+                              LlamaProperties llamaProperties,
+                              QwenProperties qwenProperties,
+                              CompanyModelKeyService companyModelKeyService) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.openAiClientService = openAiClientService;
@@ -66,6 +85,7 @@ public class EngineStackService {
         this.deepSeekProperties = deepSeekProperties;
         this.llamaProperties = llamaProperties;
         this.qwenProperties = qwenProperties;
+        this.companyModelKeyService = companyModelKeyService;
     }
 
     /**
@@ -90,10 +110,19 @@ public class EngineStackService {
 
     @Transactional
     public Map<String, Object> stack(String tenantCode) {
+        return stack(tenantCode, false);
+    }
+
+    /** includeCompanyKeys adds a masked company key for owners and admins. The full key is never included. */
+    @Transactional
+    public Map<String, Object> stack(String tenantCode, boolean includeCompanyKeys) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         ObjectNode saved = readStack(tenant);
         boolean platformOn = openAiLive();
-        List<Map<String, Object>> engines = catalog(platformOn);
+        List<Map<String, Object>> engines = catalog(tenant, platformOn);
+        if (includeCompanyKeys) {
+            attachMasks(tenant, engines);
+        }
         Map<String, Map<String, Object>> byId = index(engines);
         if (saved.size() == 0) {
             saved = defaultStack(platformOn);
@@ -124,13 +153,18 @@ public class EngineStackService {
 
     @Transactional
     public Map<String, Object> assign(String tenantCode, String roleId, String engineId) {
+        return assign(tenantCode, roleId, engineId, false);
+    }
+
+    @Transactional
+    public Map<String, Object> assign(String tenantCode, String roleId, String engineId, boolean includeCompanyKeys) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         String[] role = role(roleId);
         if (role == null) {
             throw new IllegalArgumentException("Unknown stack role.");
         }
         boolean platformOn = openAiLive();
-        Map<String, Object> engine = index(catalog(platformOn)).get(engineId);
+        Map<String, Object> engine = index(catalog(tenant, platformOn)).get(engineId);
         if (engine == null || !role[1].equals(engine.get("group"))) {
             throw new IllegalArgumentException("That engine does not fit this layer.");
         }
@@ -147,34 +181,69 @@ public class EngineStackService {
             tenant.setLlmModel(storedModel(engineId));
         }
         tenantRepository.save(tenant);
-        return stack(tenantCode);
+        return stack(tenantCode, includeCompanyKeys);
     }
 
-    private List<Map<String, Object>> catalog(boolean platformOn) {
+    /** Saves one company key and returns the stack with a mask. The full key is not in the map. */
+    @Transactional
+    public Map<String, Object> saveCompanyKey(String tenantCode, String provider, String apiKey) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        if (companyModelKeyService == null || tenant.getId() == null) {
+            throw new IllegalArgumentException("Choose a company.");
+        }
+        companyModelKeyService.save(tenant.getId(), provider, apiKey);
+        return stack(tenantCode, true);
+    }
+
+    /** Removes one company key so chat for that provider uses the platform key again. */
+    @Transactional
+    public Map<String, Object> clearCompanyKey(String tenantCode, String provider) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        if (companyModelKeyService == null || tenant.getId() == null) {
+            throw new IllegalArgumentException("Choose a company.");
+        }
+        companyModelKeyService.clear(tenant.getId(), provider);
+        return stack(tenantCode, true);
+    }
+
+    private List<Map<String, Object>> catalog(Tenant tenant, boolean platformOn) {
         String model = openAiProperties.getChatModel();
         boolean mockOn = appProperties.getMockAi().isEnabled();
-        boolean claudeOn = !mockOn && hasText(anthropicProperties.getApiKey());
-        boolean geminiOn = !mockOn && hasText(geminiProperties.getApiKey());
-        boolean deepseekOn = !mockOn && hasText(deepSeekProperties.getApiKey());
-        boolean llamaOn = !mockOn && hasText(llamaProperties.getApiKey());
-        boolean qwenOn = !mockOn && hasText(qwenProperties.getApiKey());
+        boolean openAiPlatform = openAiPlatformKey(platformOn);
+        boolean openAiCompany = companyHas(tenant, "openai");
+        boolean openAiOn = openAiPlatform || openAiCompany;
+        boolean claudePlatform = !mockOn && hasText(anthropicProperties.getApiKey());
+        boolean claudeCompany = companyHas(tenant, "claude");
+        boolean claudeOn = claudePlatform || claudeCompany;
+        boolean geminiPlatform = !mockOn && hasText(geminiProperties.getApiKey());
+        boolean geminiCompany = companyHas(tenant, "gemini");
+        boolean geminiOn = geminiPlatform || geminiCompany;
+        boolean deepseekPlatform = !mockOn && hasText(deepSeekProperties.getApiKey());
+        boolean deepseekCompany = companyHas(tenant, "deepseek");
+        boolean deepseekOn = deepseekPlatform || deepseekCompany;
+        boolean llamaPlatform = !mockOn && hasText(llamaProperties.getApiKey());
+        boolean llamaCompany = companyHas(tenant, "llama");
+        boolean llamaOn = llamaPlatform || llamaCompany;
+        boolean qwenPlatform = !mockOn && hasText(qwenProperties.getApiKey());
+        boolean qwenCompany = companyHas(tenant, "qwen");
+        boolean qwenOn = qwenPlatform || qwenCompany;
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
-        engines.add(engine("openai", "ChatGPT / GPT-4o", "OpenAI", "llm", platformOn,
-                platformOn ? "Live model " + model : "Key is not stored yet."));
+        engines.add(engine("openai", "ChatGPT / GPT-4o", "OpenAI", "llm", openAiOn,
+                openAiOn ? liveNote(openAiPlatform, openAiCompany, model) : "Key is not stored yet."));
         engines.add(engine("claude", "Claude", "Anthropic", "llm", claudeOn, claudeOn
-                ? "Live model " + anthropicProperties.getModel()
+                ? liveNote(claudePlatform, claudeCompany, anthropicProperties.getModel())
                 : disconnectNote(mockOn)));
         engines.add(engine("gemini", "Gemini", "Google", "llm", geminiOn, geminiOn
-                ? "Live model " + geminiProperties.getModel()
+                ? liveNote(geminiPlatform, geminiCompany, geminiProperties.getModel())
                 : disconnectNote(mockOn)));
         engines.add(engine("deepseek", "DeepSeek", "DeepSeek", "llm", deepseekOn, deepseekOn
-                ? "Live model " + deepSeekProperties.getModel()
+                ? liveNote(deepseekPlatform, deepseekCompany, deepSeekProperties.getModel())
                 : disconnectNote(mockOn)));
         engines.add(engine("qwen", "Qwen", "Alibaba", "llm", qwenOn, qwenOn
-                ? "Live model " + qwenProperties.getModel()
+                ? liveNote(qwenPlatform, qwenCompany, qwenProperties.getModel())
                 : disconnectNote(mockOn)));
         engines.add(engine("llama", "Llama", "Meta", "llm", llamaOn, llamaOn
-                ? "Live model " + llamaProperties.getModel()
+                ? liveNote(llamaPlatform, llamaCompany, llamaProperties.getModel())
                 : disconnectNote(mockOn)));
         engines.add(engine("gemini-omni-1.2-flash", "Gemini Omni 1.2 Flash", "Google", "video", false, "Key is not stored yet."));
         engines.add(engine("runway", "Runway", "Runway", "video", false, "Key is not stored yet."));
@@ -189,6 +258,46 @@ public class EngineStackService {
     private boolean openAiLive() {
         String provider = openAiClientService.provider();
         return "OPENAI".equals(provider) || "AZURE".equals(provider);
+    }
+
+    /** Platform OpenAI is connected only when its own environment key, or Azure, is set. */
+    private boolean openAiPlatformKey(boolean platformOn) {
+        if (!platformOn || openAiProperties == null) {
+            return false;
+        }
+        if (hasText(openAiProperties.getApiKey())) {
+            return true;
+        }
+        return openAiClientService != null && "AZURE".equals(openAiClientService.provider());
+    }
+
+    private boolean companyHas(Tenant tenant, String provider) {
+        if (companyModelKeyService == null || tenant == null || tenant.getId() == null) {
+            return false;
+        }
+        return companyModelKeyService.has(tenant.getId(), provider);
+    }
+
+    private void attachMasks(Tenant tenant, List<Map<String, Object>> engines) {
+        for (Map<String, Object> engine : engines) {
+            String id = String.valueOf(engine.get("id"));
+            if (!CompanyModelKeyService.isProvider(id)) {
+                continue;
+            }
+            String mask = "";
+            if (tenant != null && tenant.getId() != null && companyModelKeyService != null) {
+                mask = companyModelKeyService.masked(tenant.getId(), id);
+            }
+            engine.put("companyKey", mask == null ? "" : mask);
+        }
+    }
+
+    private static String liveNote(boolean platform, boolean company, String model) {
+        String shown = model == null ? "" : model.trim();
+        if (company) {
+            return "Using this company's key. Live model " + shown;
+        }
+        return "Live model " + shown;
     }
 
     private String storedModel(String engineId) {
