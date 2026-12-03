@@ -7,6 +7,20 @@ import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
 import { industries, industryLabel } from "../lib/industries";
 import type { Lang } from "../lib/types";
 
+function FloatPanel({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={onClose}>
+      <div className="mt-12 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-lg">{title}</h2>
+          <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function permKey(codes: string[]) {
   return codes.map((code) => String(code)).sort().join("\n");
 }
@@ -126,7 +140,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">("company");
+  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">("user");
   const [companyOpen, setCompanyOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
@@ -380,10 +394,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     <section className="space-y-6">
       <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+        <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
         <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>
         <button type="button" className={tabClass("role")} onClick={() => setTab("role")}>{t.usersRole}</button>
         <button type="button" className={tabClass("permission")} onClick={() => setTab("permission")}>{t.usersPermission}</button>
-        <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
@@ -394,16 +408,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
           </p>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {!companyOpen && (
-              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setCompanyOpen(true)}>{t.usersNew || "+ New"}</button>
-            )}
+            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setCompanyOpen(true)}>{t.usersNew || "+ New"}</button>
             <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("company").length || action.busy !== ""} onClick={() => {
               const rows = chosen("company", companies, (row) => String(row.code));
               removeMany("company-delete", "company", deleteJobs(rows, (row) => "/api/admin/companies/" + encodeURIComponent(row.code)));
             }}>{t.usersDeleteSelected || "Delete selected"}</button>
           </div>
           {companyOpen && (
-            <form className="mb-4 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
+            <FloatPanel title={t.usersNew || "+ New"} onClose={() => setCompanyOpen(false)}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
               <select className="rounded bg-slate-900 p-2" value={companyIndustry} onChange={(e) => setCompanyIndustry(e.target.value)}>
@@ -419,6 +432,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setCompanyOpen(false)}>{t.usersCancel}</button>
               </div>
             </form>
+            </FloatPanel>
           )}
           {action.busy === "company" && <BusyLine label={t.knowledgeSaving} />}
           <div className="overflow-x-auto">
@@ -462,7 +476,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </table>
           </div>
           {editCompany && (
-            <div className="mt-3 space-y-3">
+            <FloatPanel title={t.usersEdit} onClose={() => setEditCompany(null)}>
               <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!companyEditDirty) return; save("company-edit", "/api/admin/companies/" + encodeURIComponent(editCompany.code), "PUT", { name: editCompany.name, industry: editCompany.industry }, () => setEditCompany(null)); }}>
                 <span className="text-sm text-slate-400">{editCompany.code}</span>
                 <input className="rounded bg-slate-900 p-2" value={editCompany.name} onChange={(e) => setEditCompany({ ...editCompany, name: e.target.value })} />
@@ -477,7 +491,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 </button>
                 <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
               </form>
-            </div>
+            </FloatPanel>
           )}
           {action.busy === "company-edit" && <BusyLine label={t.knowledgeSaving} />}
         </div>
@@ -486,16 +500,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       {tab === "role" && (
         <div>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {!roleOpen && (
-              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setRoleOpen(true)}>{t.usersNew || "+ New"}</button>
-            )}
+            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setRoleOpen(true)}>{t.usersNew || "+ New"}</button>
             <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("role").length || action.busy !== ""} onClick={() => {
               const rows = chosen("role", roles, (row) => String(row.id)).filter((row) => !row.locked && !row.builtin);
               removeMany("role-delete", "role", deleteJobs(rows, (row) => "/api/admin/roles/" + row.id));
             }}>{t.usersDeleteSelected || "Delete selected"}</button>
           </div>
           {roleOpen && (
-            <form className="mb-4 grid gap-2 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
+            <FloatPanel title={t.usersNew || "+ New"} onClose={() => setRoleOpen(false)}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: roleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
               <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
                 <option value="">{t.usersCompany}</option>
                 {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
@@ -511,6 +524,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setRoleOpen(false)}>{t.usersCancel}</button>
               </div>
             </form>
+            </FloatPanel>
           )}
           {action.busy === "role" && <BusyLine label={t.knowledgeSaving} />}
           <div className="overflow-x-auto">
@@ -549,7 +563,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </table>
           </div>
           {editRole && (
-            <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!roleEditDirty) return; save("role-edit", "/api/admin/roles/" + editRole.id, "PUT", { name: editRole.name }, () => setEditRole(null)); }}>
+            <FloatPanel title={t.usersEdit} onClose={() => setEditRole(null)}>
+            <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!roleEditDirty) return; save("role-edit", "/api/admin/roles/" + editRole.id, "PUT", { name: editRole.name }, () => setEditRole(null)); }}>
               <input className="rounded bg-slate-900 p-2" value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
               <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleEditDirty || action.busy !== ""}>
                 {action.busy === "role-edit" && <BusySpinner onDark />}
@@ -558,6 +573,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               </button>
               <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditRole(null)}>{t.usersCancel}</button>
             </form>
+            </FloatPanel>
           )}
           {action.busy === "role-edit" && <BusyLine label={t.knowledgeSaving} />}
         </div>
@@ -566,16 +582,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       {tab === "permission" && (
         <div>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {permMode !== "create" && (
-              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => { setPermMode("create"); setSelectedRole(""); setChecks([]); setPermSnap(""); }}>{t.usersNew || "+ New"}</button>
-            )}
+            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => { setPermMode("create"); setSelectedRole(""); setChecks([]); setPermSnap(""); }}>{t.usersNew || "+ New"}</button>
             <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("permission").length || action.busy !== ""} onClick={() => {
               const rows = chosen("permission", roles, (row) => String(row.id)).filter((row) => !row.locked && (row.permissions || []).length);
               removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: [] }) })));
             }}>{t.usersDeleteSelected || "Delete selected"}</button>
           </div>
           {permMode === "create" && (
-            <div className="mb-4 space-y-2">
+            <FloatPanel title={t.usersNew || "+ New"} onClose={closePerm}>
+            <div className="space-y-2">
               <select className="rounded bg-slate-900 p-2" value={selectedRole === "" ? "" : String(selectedRole)} onChange={(e) => {
                 if (e.target.value === "") {
                   setSelectedRole("");
@@ -613,6 +628,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               </div>
               {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
             </div>
+            </FloatPanel>
           )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -650,7 +666,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </table>
           </div>
           {permMode === "edit" && role && (
-            <div className="mt-4 space-y-2">
+            <FloatPanel title={t.usersEdit} onClose={closePerm}>
+            <div className="space-y-2">
               {role.locked && <p className="text-sm text-slate-400">{t.usersLocked}</p>}
               <div className="grid gap-2 sm:grid-cols-2">
                 {permissions.map((item: any) => (
@@ -676,6 +693,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 </>
               )}
             </div>
+            </FloatPanel>
           )}
         </div>
       )}
@@ -683,16 +701,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       {tab === "user" && (
         <div>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            {!userOpen && (
-              <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setUserOpen(true)}>{t.usersNew || "+ New"}</button>
-            )}
+            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setUserOpen(true)}>{t.usersNew || "+ New"}</button>
             <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("user").length || action.busy !== ""} onClick={() => {
               const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !row.lastOwner).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
               removeMany("user-delete", "user", deleteJobs(rows, (row) => "/api/admin/users?login=" + encodeURIComponent(row.login)));
             }}>{t.usersDeleteSelected || "Delete selected"}</button>
           </div>
           {userOpen && (
-            <form className="mb-4 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); setUserOpen(false); }); }}>
+            <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: userCompany, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(""); setUserRole(""); setUserOpen(false); }); }}>
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
               <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -713,6 +730,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setUserOpen(false)}>{t.usersCancel}</button>
               </div>
             </form>
+            </FloatPanel>
           )}
           {action.busy === "user" && <BusyLine label={t.knowledgeSaving} />}
           <div className="overflow-x-auto">
@@ -753,7 +771,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </table>
           </div>
           {editUser && (
-            <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userEditDirty) return; save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editUser.company, role: editUser.role }, () => setEditUser(null)); }}>
+            <FloatPanel title={t.usersEdit} onClose={() => setEditUser(null)}>
+            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userEditDirty) return; save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editUser.company, role: editUser.role }, () => setEditUser(null)); }}>
               <div className="text-sm text-slate-400 sm:col-span-2">{editUser.login}</div>
               <input className="rounded bg-slate-900 p-2" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
               <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
@@ -775,6 +794,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditUser(null)}>{t.usersCancel}</button>
               </div>
             </form>
+            </FloatPanel>
           )}
           {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
         </div>

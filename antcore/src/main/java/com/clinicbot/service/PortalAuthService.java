@@ -195,6 +195,7 @@ public class PortalAuthService {
         out.put("idleMinutes", Integer.valueOf(idleMinutes()));
         out.put("tier", tenant.getKnowledgePlan());
         out.put("colony", tenant.getColony());
+        out.put("industry", tenant.getIndustryTemplate() == null ? "" : tenant.getIndustryTemplate());
         out.put("tokenLabel", tokenLabel(tenant));
         return out;
     }
@@ -299,6 +300,7 @@ public class PortalAuthService {
         out.put("companyName", user.getTenant() == null || user.getTenant().getName() == null ? "" : user.getTenant().getName());
         out.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
         out.put("colony", user.getTenant() == null ? "sprout" : user.getTenant().getColony());
+        out.put("industry", user.getTenant() == null || user.getTenant().getIndustryTemplate() == null ? "" : user.getTenant().getIndustryTemplate());
         out.put("tokenLabel", tokenLabel(user.getTenant()));
         return out;
     }
@@ -327,6 +329,18 @@ public class PortalAuthService {
     public int idleMinutes() {
         int minutes = appProperties.getSession().getIdleMinutes();
         return minutes < 0 ? 0 : minutes;
+    }
+
+    @Transactional
+    public PortalUser requireOwner(String authorization) {
+        if (!keepAlive(authorization)) {
+            throw new PortalForbiddenException("Sign in again.");
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null || !portalAccessService.roleCodes(user).contains("owner")) {
+            throw new PortalForbiddenException("Only the company owner can change the photo.");
+        }
+        return user;
     }
 
     @Transactional
@@ -481,27 +495,17 @@ public class PortalAuthService {
 
     /**
      * Stores a logo for the signed-in company.
-     * A website superuser may pass another company while editing it.
-     * Anyone else asking for another company is rejected.
+     * Only that company's owner may change it.
      */
     @Transactional
     public String saveLogo(String authorization, byte[] bytes, String companyCode) {
-        PortalUser user = requireAdmin(authorization);
+        PortalUser user = requireOwner(authorization);
         Tenant own = user.getTenant();
-        Tenant tenant = own;
         String requested = companyCode == null ? "" : companyCode.trim();
-        if (!requested.isEmpty() && (own == null || !requested.equals(own.getCode()))) {
-            if (!portalAccessService.isSuperuser(user)) {
-                throw new PortalForbiddenException("You can only manage users of your own company.");
-            }
-            tenant = tenantRepository.findByCode(requested).orElse(null);
-            if (tenant == null || tenant.isRemoved()) {
-                throw new IllegalArgumentException("Choose a company.");
-            }
+        if (own == null || (!requested.isEmpty() && !requested.equals(own.getCode()))) {
+            throw new PortalForbiddenException("Only the company owner can change the photo.");
         }
-        if (tenant == null) {
-            throw new PortalForbiddenException("Sign in again.");
-        }
+        Tenant tenant = own;
         checkLogo(bytes);
         tenant.setLogoMime(imageMime(bytes));
         tenant.setLogoBase64(Base64.getEncoder().encodeToString(bytes));

@@ -318,7 +318,7 @@ const copy: Record<Lang, Record<string, string>> = {
     usersCompany: "Company",
     usersRole: "Role",
     usersPermission: "Permission",
-    usersCreate: "Create user",
+    usersCreate: "Users",
     usersCode: "Code",
     usersName: "Name",
     usersLogin: "Login",
@@ -659,7 +659,7 @@ const copy: Record<Lang, Record<string, string>> = {
     usersCompany: "Syarikat",
     usersRole: "Peranan",
     usersPermission: "Kebenaran",
-    usersCreate: "Cipta pengguna",
+    usersCreate: "Pengguna",
     usersCode: "Kod",
     usersName: "Nama",
     usersLogin: "Log masuk",
@@ -1013,7 +1013,7 @@ const copy: Record<Lang, Record<string, string>> = {
     usersCompany: "公司",
     usersRole: "角色",
     usersPermission: "权限",
-    usersCreate: "创建用户",
+    usersCreate: "用户",
     usersCode: "代码",
     usersName: "姓名",
     usersLogin: "登录名",
@@ -1284,10 +1284,8 @@ function storedRoles(): string[] {
   return [];
 }
 
-function canChangePhoto(roles: string[], pages: Page[]) {
-  if (roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0) return true;
-  if (roles.indexOf("staff") >= 0) return false;
-  return pages.indexOf("users") >= 0;
+function canChangePhoto(roles: string[]) {
+  return roles.indexOf("owner") >= 0;
 }
 
 function langButtonClass(code: Lang, current: Lang) {
@@ -1348,6 +1346,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
+  const [industry, setIndustry] = useState(sessionStorage.getItem("industry") || "");
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
   const [logoCustom, setLogoCustom] = useState(() => sessionStorage.getItem("logoCustom") === "1");
   const [email, setEmail] = useState(sessionStorage.getItem("email") || "");
@@ -1383,6 +1382,7 @@ export default function App() {
   function leave() {
     sessionStorage.removeItem("company");
     sessionStorage.removeItem("companyName");
+    sessionStorage.removeItem("industry");
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("logo");
     sessionStorage.removeItem("logoCustom");
@@ -1557,6 +1557,10 @@ export default function App() {
             sessionStorage.setItem("companyName", body.companyName);
             setCompanyName(body.companyName);
           }
+          if (typeof body.industry === "string") {
+            sessionStorage.setItem("industry", body.industry);
+            setIndustry(body.industry);
+          }
         })
         .catch(() => { /* keep the stored limit */ });
     }
@@ -1586,6 +1590,7 @@ export default function App() {
           setRoles(storedRoles());
           setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
           setColony(colonyCode(sessionStorage.getItem("colony"), code));
+          setIndustry(sessionStorage.getItem("industry") || "");
         }}
       />
     );
@@ -1599,7 +1604,7 @@ export default function App() {
     }`;
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex h-screen overflow-hidden">
       {navOpen && (
         <button
           type="button"
@@ -1611,8 +1616,8 @@ export default function App() {
       <aside
         className={
           navOpen
-            ? "fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-950 p-4 md:static md:z-auto"
-            : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start border-r border-slate-800 bg-slate-950 py-3"
+            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-slate-800 bg-slate-950 p-4 md:static md:z-auto"
+            : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-slate-800 bg-slate-950 py-3"
         }
       >
         {navOpen ? (
@@ -1704,7 +1709,7 @@ export default function App() {
           </>
         )}
       </aside>
-      <main className="min-w-0 flex-1 p-4 md:p-6">
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
         {accountOpen ? (
           <UserDetails
             t={t}
@@ -1715,7 +1720,9 @@ export default function App() {
             companyName={companyName}
             roles={roles}
             logo={bottomLogo}
-            canEdit={canChangePhoto(roles, pages)}
+            canEdit={canChangePhoto(roles)}
+            industry={industry}
+            lang={lang}
             onLogo={showLogo}
           />
         ) : (

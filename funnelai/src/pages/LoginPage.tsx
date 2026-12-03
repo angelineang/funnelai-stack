@@ -48,6 +48,7 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
       sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
       sessionStorage.setItem("colony", colonyCode(session.colony, session.company));
+      sessionStorage.setItem("industry", typeof session.industry === "string" ? session.industry : "");
       sessionStorage.removeItem("idleNotice");
       if (remember) localStorage.setItem("antcoreEmail", login.trim());
       else localStorage.removeItem("antcoreEmail");

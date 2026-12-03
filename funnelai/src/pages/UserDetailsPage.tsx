@@ -1,5 +1,7 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { industryLabel } from "../lib/industries";
 import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "../lib/logo";
+import type { Lang } from "../lib/types";
 
 function roleLabel(roles: string[], t: Record<string, string>) {
   if (roles.indexOf("superuser") >= 0) return t.roleSuperuser || "Superuser";
@@ -28,6 +30,8 @@ export function UserDetails({
   roles,
   logo,
   canEdit,
+  industry,
+  lang,
   onLogo
 }: {
   t: Record<string, string>;
@@ -39,6 +43,8 @@ export function UserDetails({
   roles: string[];
   logo: string;
   canEdit: boolean;
+  industry: string;
+  lang: Lang;
   onLogo: (code: string, next: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -79,6 +85,7 @@ export function UserDetails({
         <Field label={t.accountEmail || "Email"} value={email} />
         <Field label={t.accountUsername || "Username"} value={username} />
         <Field label={t.accountCompany || "Company"} value={companyLabel} />
+        <Field label={t.usersIndustry || "Industry"} value={industryLabel(industry, lang) || industry || "—"} />
         <Field label={t.accountRole || "Role"} value={roleLabel(roles, t)} />
       </dl>
       <div className="mt-8">

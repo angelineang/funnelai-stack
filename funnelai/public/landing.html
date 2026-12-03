@@ -568,6 +568,10 @@ function storeSession(session){
   sessionStorage.setItem('pages', JSON.stringify(nextPages));
   sessionStorage.setItem('idleMinutes', String(Number(session.idleMinutes)>=0?session.idleMinutes:10));
   sessionStorage.setItem('colony', colonyFromSession(session.colony, session.company));
+  sessionStorage.setItem('industry', session.industry||'');
+  sessionStorage.setItem('roles', JSON.stringify(Array.isArray(session.roles)?session.roles:[]));
+  sessionStorage.setItem('displayName', typeof session.displayName==='string'?session.displayName:'');
+  sessionStorage.setItem('username', typeof session.username==='string'?session.username:'');
   sessionStorage.setItem('tier', session.tier||'REGULAR');
   sessionStorage.removeItem('idleNotice');
 }
