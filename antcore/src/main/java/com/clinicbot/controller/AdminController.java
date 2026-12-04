@@ -2,6 +2,7 @@ package com.clinicbot.controller;
 
 import com.clinicbot.service.AdminDirectoryService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.util.TimeoutPolicy;
 import com.clinicbot.domain.PortalUser;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,6 +57,21 @@ public class AdminController {
                                                 @RequestBody Map<String, Object> body) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.setCompanyActive(code, flag(body.get("active")), actor);
+    }
+
+    @PutMapping("/companies/{code}/chat-timeout")
+    public Map<String, Object> chatTimeout(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                           @PathVariable String code,
+                                           @RequestBody Map<String, Object> body) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.updateChatTimeout(code, TimeoutPolicy.wholeNumber(body.get("minutes")), actor);
+    }
+
+    @PutMapping("/session/idle")
+    public Map<String, Object> idle(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @RequestBody Map<String, Object> body) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.updateIdleMinutes(TimeoutPolicy.wholeNumber(body.get("minutes")), actor);
     }
 
     @DeleteMapping("/companies/{code}")

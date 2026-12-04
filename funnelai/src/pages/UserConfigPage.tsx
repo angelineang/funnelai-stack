@@ -211,6 +211,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string; industry: string; baseIndustry: string } | null>(null);
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
+  const [chatMinutes, setChatMinutes] = useState("");
+  const [idleDraft, setIdleDraft] = useState("");
   const companyTable = useDirectoryTable();
   const roleTable = useDirectoryTable();
   const permTable = useDirectoryTable();
@@ -238,6 +240,12 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const userEditDirty = !!editUser && editUser.name.trim() !== "" && editCompanyCode.trim() !== "" && editUser.role.trim() !== "" && (
     editUser.name.trim() !== editUser.baseName || editUser.password !== "" || (superuser && editUser.company !== editUser.baseCompany) || editUser.role !== editUser.baseRole
   );
+  const chatValue = Number(chatMinutes);
+  const idleValue = Number(idleDraft);
+  const chatDirty = typeof data?.chatSessionMinutes === "number"
+    && Number.isInteger(chatValue) && chatValue >= 1 && chatValue !== data.chatSessionMinutes;
+  const idleDirty = typeof data?.idleMinutes === "number"
+    && Number.isInteger(idleValue) && idleValue >= 5 && idleValue !== data.idleMinutes;
 
   async function load() {
     setData(await api("/api/admin/directory"));
@@ -258,6 +266,11 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     if (list.length === 1) {
       setUserCompany((current) => current || list[0].code);
     }
+  }, [data]);
+  useEffect(() => {
+    if (!data) return;
+    if (typeof data.chatSessionMinutes === "number") setChatMinutes(String(data.chatSessionMinutes));
+    if (typeof data.idleMinutes === "number") setIdleDraft(String(data.idleMinutes));
   }, [data]);
 
   const role = roles.find((row: any) => row.id === selectedRole);
@@ -598,6 +611,51 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
+
+      {(typeof data?.chatSessionMinutes === "number" || typeof data?.idleMinutes === "number") && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {typeof data?.chatSessionMinutes === "number" && (
+            <form className="rounded-xl border border-slate-800 p-4" onSubmit={(event) => {
+              event.preventDefault();
+              if (!chatDirty) return;
+              const companyCode = String(data.chatSessionCompany || "");
+              save("chat-timeout", "/api/admin/companies/" + encodeURIComponent(companyCode) + "/chat-timeout", "PUT", { minutes: chatValue }, () => undefined);
+            }}>
+              <label className={fieldLabel}>
+                {t.chatTimeout || "Chat timeout (minutes)"}
+                {data.chatSessionCompany ? <span className="ml-2 text-slate-500">{data.chatSessionCompany}</span> : null}
+                <input className={fieldInput} type="number" min={1} max={10080} step={1} value={chatMinutes} onChange={(e) => setChatMinutes(e.target.value)} />
+              </label>
+              <p className="mt-2 text-sm text-slate-400">{t.chatTimeoutHint || "How long a customer stays with the same agent. The default is 5 minutes."}</p>
+              <button className={"mt-3 inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!chatDirty || action.busy !== ""}>
+                {action.busy === "chat-timeout" && <BusySpinner onDark />}
+                {action.busy === "chat-timeout" ? t.knowledgeSaving : t.usersSave}
+                {action.busy === "chat-timeout" && <SavingDots />}
+              </button>
+            </form>
+          )}
+          {typeof data?.idleMinutes === "number" && (
+            <form className="rounded-xl border border-slate-800 p-4" onSubmit={(event) => {
+              event.preventDefault();
+              if (!idleDirty) return;
+              save("login-kickout", "/api/admin/session/idle", "PUT", { minutes: idleValue }, () => {
+                sessionStorage.setItem("idleMinutes", String(idleValue));
+              });
+            }}>
+              <label className={fieldLabel}>
+                {t.loginKickout || "Login kick-out (minutes)"}
+                <input className={fieldInput} type="number" min={5} max={10080} step={1} value={idleDraft} onChange={(e) => setIdleDraft(e.target.value)} />
+              </label>
+              <p className="mt-2 text-sm text-slate-400">{t.loginKickoutHint || "How long someone can stay idle before they are signed out. The default is 10 minutes. The shortest time is 5 minutes."}</p>
+              <button className={"mt-3 inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!idleDirty || action.busy !== ""}>
+                {action.busy === "login-kickout" && <BusySpinner onDark />}
+                {action.busy === "login-kickout" ? t.knowledgeSaving : t.usersSave}
+                {action.busy === "login-kickout" && <SavingDots />}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
 
       {superuser && tab === "company" && (
         <div>

@@ -12,7 +12,9 @@ import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.ChatbotAgentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.util.Keywords;
+import com.clinicbot.util.TimeoutPolicy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +54,7 @@ public class ConversationService {
     private final IntakeSettingsService intakeSettings;
     private final ChatbotAgentRepository chatbotAgentRepository;
     private final RagService ragService;
+    private final TenantRepository tenantRepository;
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -66,7 +69,8 @@ public class ConversationService {
                                CrmTagger crmTagger,
                                IntakeSettingsService intakeSettings,
                                ChatbotAgentRepository chatbotAgentRepository,
-                               RagService ragService) {
+                               RagService ragService,
+                               TenantRepository tenantRepository) {
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
@@ -81,6 +85,7 @@ public class ConversationService {
         this.intakeSettings = intakeSettings;
         this.chatbotAgentRepository = chatbotAgentRepository;
         this.ragService = ragService;
+        this.tenantRepository = tenantRepository;
     }
 
     /**
@@ -104,8 +109,6 @@ public class ConversationService {
         }
         return null;
     }
-
-    static final int AGENT_SESSION_MINUTES = 5;
 
     /** First line of a new session, then the answer. Blank when the agent has no stored name. */
     public static String withAgentIntroduction(String agentName, String answer) {
@@ -137,8 +140,19 @@ public class ConversationService {
         }
     }
 
-    static Instant sessionDeadline(Instant now) {
-        return now.plus(AGENT_SESSION_MINUTES, ChronoUnit.MINUTES);
+    static Instant sessionDeadline(Instant now, int minutes) {
+        return now.plus(TimeoutPolicy.chatMinutes(Integer.valueOf(minutes)), ChronoUnit.MINUTES);
+    }
+
+    private int chatMinutes(Tenant tenant) {
+        return tenant == null ? TimeoutPolicy.DEFAULT_CHAT_MINUTES : tenant.getChatSessionMinutes();
+    }
+
+    private int chatMinutes(Long tenantId) {
+        if (tenantId == null) {
+            return TimeoutPolicy.DEFAULT_CHAT_MINUTES;
+        }
+        return chatMinutes(tenantRepository.findById(tenantId).orElse(null));
     }
 
     /** Open only before the stored deadline, on the server clock. */
@@ -167,24 +181,24 @@ public class ConversationService {
      * A conversation that has never had a session still uses the company's single agent.
      */
     static AgentSession onCustomerMessage(Long savedAgentId, Instant until, Instant previousCustomerAt,
-                                          List<ChatbotAgent> companyAgents, Instant now) {
+                                          List<ChatbotAgent> companyAgents, Instant now, int sessionMinutes) {
         Instant effectiveUntil = until;
         if (savedAgentId != null && effectiveUntil == null && previousCustomerAt != null) {
-            effectiveUntil = sessionDeadline(previousCustomerAt);
+            effectiveUntil = sessionDeadline(previousCustomerAt, sessionMinutes);
         }
         if (sessionOpen(savedAgentId, effectiveUntil, now) || (savedAgentId != null && effectiveUntil == null)) {
             ChatbotAgent agent = findAgent(savedAgentId, companyAgents);
             if (agent == null) {
                 return new AgentSession(null, effectiveUntil == null ? now : effectiveUntil, true);
             }
-            return new AgentSession(agent.getId(), sessionDeadline(now), true);
+            return new AgentSession(agent.getId(), sessionDeadline(now, sessionMinutes), true);
         }
         if (savedAgentId != null || choiceRequired(savedAgentId, effectiveUntil, now)) {
             Instant closedAt = effectiveUntil == null ? now : effectiveUntil;
             return new AgentSession(null, closedAt, savedAgentId != null || until == null);
         }
         if (companyAgents != null && companyAgents.size() == 1 && companyAgents.get(0) != null) {
-            return new AgentSession(companyAgents.get(0).getId(), sessionDeadline(now), true);
+            return new AgentSession(companyAgents.get(0).getId(), sessionDeadline(now, sessionMinutes), true);
         }
         return new AgentSession(null, null, false);
     }
@@ -198,12 +212,13 @@ public class ConversationService {
             return null;
         }
         Instant now = Instant.now();
+        int sessionMinutes = chatMinutes(tenant);
         boolean continuing = sessionOpen(lead.getChatbotAgentId(), lead.getChatbotAgentUntil(), now)
                 || (lead.getChatbotAgentId() != null && lead.getChatbotAgentUntil() == null);
         List<ChatbotAgent> agents = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
         Instant previous = lead.getChatbotAgentUntil() == null && lead.getChatbotAgentId() != null
                 ? lastCustomerMessageAt(tenant.getId(), lead.getWaUser()) : null;
-        AgentSession next = onCustomerMessage(lead.getChatbotAgentId(), lead.getChatbotAgentUntil(), previous, agents, now);
+        AgentSession next = onCustomerMessage(lead.getChatbotAgentId(), lead.getChatbotAgentUntil(), previous, agents, now, sessionMinutes);
         if (next.agentId != null && !continuing) {
             lead.setChatbotAgentIntroduced(Boolean.FALSE);
         }
@@ -215,12 +230,13 @@ public class ConversationService {
         return next.agentId == null ? null : findAgent(next.agentId, agents);
     }
 
-    /** Clears agents whose 5-minute deadline has passed. Fills a missing deadline from the last customer message. */
+    /** Clears agents whose company chat deadline has passed. Fills a missing deadline from the last customer message. */
     @Transactional
     public void expireAgentSessions(Long tenantId, List<Lead> leads, Instant now) {
         if (tenantId == null || leads == null || now == null) {
             return;
         }
+        int sessionMinutes = chatMinutes(tenantId);
         for (int i = 0; i < leads.size(); i++) {
             Lead lead = leads.get(i);
             if (lead == null || lead.getTenantId() == null || !tenantId.equals(lead.getTenantId())) {
@@ -229,7 +245,7 @@ public class ConversationService {
             boolean changed = false;
             if (lead.getChatbotAgentId() != null && lead.getChatbotAgentUntil() == null) {
                 Instant previous = lastCustomerMessageAt(tenantId, lead.getWaUser());
-                lead.setChatbotAgentUntil(previous == null ? sessionDeadline(now) : sessionDeadline(previous));
+                lead.setChatbotAgentUntil(previous == null ? sessionDeadline(now, sessionMinutes) : sessionDeadline(previous, sessionMinutes));
                 changed = true;
             }
             if (choiceRequired(lead.getChatbotAgentId(), lead.getChatbotAgentUntil(), now)
@@ -253,7 +269,7 @@ public class ConversationService {
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
                 .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
         lead.setChatbotAgentId(agent.getId());
-        lead.setChatbotAgentUntil(sessionDeadline(Instant.now()));
+        lead.setChatbotAgentUntil(sessionDeadline(Instant.now(), chatMinutes(tenant)));
         lead.setChatbotAgentIntroduced(Boolean.FALSE);
         return leadRepository.save(lead);
     }

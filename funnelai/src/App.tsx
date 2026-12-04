@@ -325,6 +325,10 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsSeoOff: "Google Search Console is not connected.",
     analyticsSeoKeywords: "Keywords tracked",
     usersTitle: "User configuration",
+    chatTimeout: "Chat timeout (minutes)",
+    chatTimeoutHint: "How long a customer stays with the same agent. The default is 5 minutes.",
+    loginKickout: "Login kick-out (minutes)",
+    loginKickoutHint: "How long someone can stay idle before they are signed out. The default is 10 minutes. The shortest time is 5 minutes.",
     usersCompany: "Company",
     usersRole: "Role",
     usersPermission: "Permission",
@@ -773,6 +777,10 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsSeoOff: "Google Search Console tidak disambung.",
     analyticsSeoKeywords: "Kata kunci dijejak",
     usersTitle: "Konfigurasi pengguna",
+    chatTimeout: "Tamat masa sembang (minit)",
+    chatTimeoutHint: "Berapa lama pelanggan kekal dengan ejen yang sama. Lalai ialah 5 minit.",
+    loginKickout: "Tendang keluar log masuk (minit)",
+    loginKickoutHint: "Berapa lama seseorang boleh diam sebelum log keluar. Lalai ialah 10 minit. Masa paling singkat ialah 5 minit.",
     usersCompany: "Syarikat",
     usersRole: "Peranan",
     usersPermission: "Kebenaran",
@@ -1234,6 +1242,10 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsSeoOff: "尚未连接 Google Search Console。",
     analyticsSeoKeywords: "已跟踪的关键词",
     usersTitle: "用户配置",
+    chatTimeout: "聊天超时（分钟）",
+    chatTimeoutHint: "客户与同一客服保持会话的时长。默认 5 分钟。",
+    loginKickout: "登录踢出（分钟）",
+    loginKickoutHint: "已登录用户空闲多久后会被登出。默认 10 分钟。最短 5 分钟。",
     usersCompany: "公司",
     usersRole: "角色",
     usersPermission: "权限",
@@ -1847,10 +1859,14 @@ export default function App() {
 
   useEffect(() => {
     if (!company) return;
-    let minutes = Number(sessionStorage.getItem("idleMinutes"));
-    if (!Number.isFinite(minutes) || minutes < 0) minutes = 10;
     let lastTouch = 0;
     let stopped = false;
+    function currentIdle() {
+      const raw = sessionStorage.getItem("idleMinutes");
+      const next = Number(raw);
+      if (raw == null || raw === "" || !Number.isFinite(next)) return 10;
+      return next < 5 ? 5 : next;
+    }
     function mark() {
       sessionStorage.setItem("lastActivity", String(Date.now()));
     }
@@ -1869,9 +1885,9 @@ export default function App() {
       leave();
     }
     function check() {
-      if (stopped || minutes <= 0) return;
+      if (stopped) return;
       const last = Number(sessionStorage.getItem("lastActivity") || Date.now());
-      if (Date.now() - last >= minutes * 60 * 1000) kick();
+      if (Date.now() - last >= currentIdle() * 60 * 1000) kick();
     }
     async function bump() {
       if (stopped) return;
@@ -1890,8 +1906,7 @@ export default function App() {
         if (!res.ok) return;
         const body = await res.json();
         const next = Number(body.idleMinutes);
-        if (Number.isFinite(next) && next >= 0) {
-          minutes = next;
+        if (Number.isFinite(next) && next >= 5) {
           sessionStorage.setItem("idleMinutes", String(next));
         }
       } catch {
@@ -1916,8 +1931,7 @@ export default function App() {
           if (!res.ok) return;
           const body = await res.json();
           const next = Number(body.idleMinutes);
-          if (Number.isFinite(next) && next >= 0) {
-            minutes = next;
+          if (Number.isFinite(next) && next >= 5) {
             sessionStorage.setItem("idleMinutes", String(next));
           }
           if (Array.isArray(body.pages)) {

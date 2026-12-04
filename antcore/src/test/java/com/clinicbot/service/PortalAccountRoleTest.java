@@ -94,6 +94,18 @@ class PortalAccountRoleTest {
     }
 
     @Test
+    void chatTimeoutIsEditedByThatCompanysOwnerOrAdmin() {
+        assertTrue(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("owner")));
+        assertTrue(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("admin")));
+        assertTrue(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("superuser", "owner")));
+        assertFalse(PortalAccessService.canEditCompanyChatTimeout(false, Arrays.asList("owner")));
+        assertFalse(PortalAccessService.canEditCompanyChatTimeout(false, Arrays.asList("admin")));
+        assertFalse(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("superuser")));
+        assertFalse(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("staff")));
+        assertFalse(PortalAccessService.canEditCompanyChatTimeout(false, Arrays.asList("superuser")));
+    }
+
+    @Test
     void onlyASuperuserMayOpenAnotherCompany() {
         assertTrue(PortalAccessService.canReachCompany(true, false));
         assertTrue(PortalAccessService.canReachCompany(true, true));

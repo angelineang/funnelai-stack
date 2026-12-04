@@ -1,6 +1,5 @@
 package com.clinicbot.service;
 
-import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.PortalUser;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.PortalUserRepository;
@@ -32,17 +31,17 @@ public class PortalAuthService {
     private final PortalUserRepository portalUserRepository;
     private final TenantRepository tenantRepository;
     private final PortalAccessService portalAccessService;
-    private final AppProperties appProperties;
+    private final PlatformSettingService platformSettingService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public PortalAuthService(PortalUserRepository portalUserRepository,
                              TenantRepository tenantRepository,
                              PortalAccessService portalAccessService,
-                             AppProperties appProperties) {
+                             PlatformSettingService platformSettingService) {
         this.portalUserRepository = portalUserRepository;
         this.tenantRepository = tenantRepository;
         this.portalAccessService = portalAccessService;
-        this.appProperties = appProperties;
+        this.platformSettingService = platformSettingService;
     }
 
     /**
@@ -325,10 +324,9 @@ public class PortalAuthService {
         portalUserRepository.save(user);
     }
 
-    /** Minutes with no portal use before the sign-in is cleared. 0 means the limit is off. */
+    /** Minutes with no portal use before the sign-in is cleared. Stored once for the whole platform. */
     public int idleMinutes() {
-        int minutes = appProperties.getSession().getIdleMinutes();
-        return minutes < 0 ? 0 : minutes;
+        return platformSettingService.idleMinutes();
     }
 
     @Transactional

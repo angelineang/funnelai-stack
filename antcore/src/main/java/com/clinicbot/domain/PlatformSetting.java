@@ -1,0 +1,56 @@
+package com.clinicbot.domain;
+
+import org.springframework.data.domain.Persistable;
+
+import javax.persistence.Column;
+import javax.persistence.Entity;
+import javax.persistence.Id;
+import javax.persistence.PostLoad;
+import javax.persistence.PostPersist;
+import javax.persistence.Table;
+import javax.persistence.Transient;
+
+/** One row for the whole platform. Login kick-out lives here, not in application config. */
+@Entity
+@Table(name = "platform_setting")
+public class PlatformSetting implements Persistable<Long> {
+
+    public static final long ROW_ID = 1L;
+
+    @Id
+    private Long id = Long.valueOf(ROW_ID);
+
+    @Column(name = "idle_minutes", nullable = false)
+    private int idleMinutes = 10;
+
+    @Transient
+    private boolean isNew = true;
+
+    @Override
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    private void saved() {
+        this.isNew = false;
+    }
+
+    public int getIdleMinutes() {
+        return idleMinutes;
+    }
+
+    public void setIdleMinutes(int idleMinutes) {
+        this.idleMinutes = idleMinutes;
+    }
+}

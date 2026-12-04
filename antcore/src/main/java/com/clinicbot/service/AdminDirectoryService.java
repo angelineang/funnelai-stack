@@ -12,6 +12,7 @@ import com.clinicbot.repository.PortalRoleRepository;
 import com.clinicbot.repository.PortalUserRepository;
 import com.clinicbot.repository.PortalUserRoleRepository;
 import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.util.TimeoutPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +35,7 @@ public class AdminDirectoryService {
     private final PortalRolePermissionRepository rolePermissionRepository;
     private final PortalUserRepository portalUserRepository;
     private final PortalUserRoleRepository userRoleRepository;
+    private final PlatformSettingService platformSettingService;
 
     public AdminDirectoryService(TenantRepository tenantRepository,
                                  TenantService tenantService,
@@ -43,7 +45,8 @@ public class AdminDirectoryService {
                                  PortalPermissionRepository permissionRepository,
                                  PortalRolePermissionRepository rolePermissionRepository,
                                  PortalUserRepository portalUserRepository,
-                                 PortalUserRoleRepository userRoleRepository) {
+                                 PortalUserRoleRepository userRoleRepository,
+                                 PlatformSettingService platformSettingService) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.portalAuthService = portalAuthService;
@@ -53,6 +56,7 @@ public class AdminDirectoryService {
         this.rolePermissionRepository = rolePermissionRepository;
         this.portalUserRepository = portalUserRepository;
         this.userRoleRepository = userRoleRepository;
+        this.platformSettingService = platformSettingService;
     }
 
     @Transactional
@@ -132,6 +136,44 @@ public class AdminDirectoryService {
         out.put("roles", roles);
         out.put("users", users);
         out.put("superuser", Boolean.valueOf(allCompanies));
+        if (allCompanies) {
+            out.put("idleMinutes", Integer.valueOf(platformSettingService.idleMinutes()));
+        }
+        if (actor.getTenant() != null
+                && PortalAccessService.canEditCompanyChatTimeout(true, portalAccessService.roleCodes(actor))) {
+            Tenant own = tenantRepository.findById(actor.getTenant().getId()).orElse(actor.getTenant());
+            out.put("chatSessionMinutes", Integer.valueOf(own.getChatSessionMinutes()));
+            out.put("chatSessionCompany", own.getCode() == null ? "" : own.getCode());
+        }
+        return out;
+    }
+
+    /** Owner or admin of this company sets how long a customer stays with the same agent. */
+    @Transactional
+    public Map<String, Object> updateChatTimeout(String code, int minutes, PortalUser actor) {
+        requireManager(actor);
+        Tenant tenant = company(code);
+        if (!PortalAccessService.canEditCompanyChatTimeout(sameCompany(actor, tenant), portalAccessService.roleCodes(actor))) {
+            throw new PortalForbiddenException("Only that company's owner or admin can change the chat timeout.");
+        }
+        tenant.setChatSessionMinutes(TimeoutPolicy.requireChatMinutes(minutes));
+        Tenant saved = tenantService.save(tenant);
+        Map<String, Object> out = companyRow(saved);
+        out.put("chatSessionMinutes", Integer.valueOf(saved.getChatSessionMinutes()));
+        out.put("chatSessionCompany", saved.getCode() == null ? "" : saved.getCode());
+        return out;
+    }
+
+    /** One login kick-out for every company. Only a superuser can change it. */
+    @Transactional
+    public Map<String, Object> updateIdleMinutes(int minutes, PortalUser actor) {
+        requireManager(actor);
+        if (!platform(actor)) {
+            throw new PortalForbiddenException("Only a superuser can change the login kick-out.");
+        }
+        int saved = platformSettingService.saveIdleMinutes(minutes);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("idleMinutes", Integer.valueOf(saved));
         return out;
     }
 
@@ -480,6 +522,7 @@ public class AdminDirectoryService {
         row.put("industryName", IndustryCatalog.name(tenant.getIndustryTemplate()));
         row.put("active", Boolean.valueOf(tenant.isActive()));
         row.put("logo", PortalAuthService.logoPath(tenant));
+        row.put("chatSessionMinutes", Integer.valueOf(tenant.getChatSessionMinutes()));
         return row;
     }
 

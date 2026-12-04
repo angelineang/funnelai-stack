@@ -10,7 +10,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
-/** Rejects a portal token that has had no use for the configured idle limit. */
+/** Rejects a portal token that has had no use for the stored login kick-out. */
 @Component
 public class IdleSessionFilter extends OncePerRequestFilter {
 

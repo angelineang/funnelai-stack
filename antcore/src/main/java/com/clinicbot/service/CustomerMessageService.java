@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * One customer message on WhatsApp or Facebook Messenger.
- * Personality, language, model, knowledge, cache, handover, and the 5-minute agent session are shared.
+ * Personality, language, model, knowledge, cache, handover, and the company's chat timeout are shared.
  */
 @Service
 public class CustomerMessageService {

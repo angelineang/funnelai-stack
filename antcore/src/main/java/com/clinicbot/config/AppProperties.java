@@ -12,7 +12,6 @@ public class AppProperties {
     private final MockMeta mockMeta = new MockMeta();
     private final MockPayment mockPayment = new MockPayment();
     private final MockSocial mockSocial = new MockSocial();
-    private final Session session = new Session();
     private String publicBaseUrl = "http://localhost:8080";
     private String defaultLocale = "en";
     private String supportedLocales = "en,ms,zh";
@@ -22,7 +21,6 @@ public class AppProperties {
     public MockMeta getMockMeta() { return mockMeta; }
     public MockPayment getMockPayment() { return mockPayment; }
     public MockSocial getMockSocial() { return mockSocial; }
-    public Session getSession() { return session; }
     public String getPublicBaseUrl() { return publicBaseUrl; }
     public void setPublicBaseUrl(String publicBaseUrl) { this.publicBaseUrl = publicBaseUrl; }
     public String getDefaultLocale() { return defaultLocale; }
@@ -58,13 +56,6 @@ public class AppProperties {
         private boolean enabled = true;
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
-    }
-
-    /** Portal sign-in ends after this many minutes with no use. 0 disables the limit. */
-    public static class Session {
-        private int idleMinutes = 10;
-        public int getIdleMinutes() { return idleMinutes; }
-        public void setIdleMinutes(int idleMinutes) { this.idleMinutes = idleMinutes; }
     }
 
     public static class MockSocial {

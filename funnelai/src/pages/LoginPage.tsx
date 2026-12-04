@@ -46,7 +46,7 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       sessionStorage.setItem("roles", JSON.stringify(Array.isArray(session.roles) ? session.roles : []));
       sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
       sessionStorage.setItem("pages", JSON.stringify(nextPages));
-      sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 0 ? session.idleMinutes : 10));
+      sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 5 ? session.idleMinutes : 10));
       sessionStorage.setItem("colony", colonyCode(session.colony, session.company));
       sessionStorage.setItem("industry", typeof session.industry === "string" ? session.industry : "");
       sessionStorage.removeItem("idleNotice");

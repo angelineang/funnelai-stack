@@ -1,5 +1,6 @@
 package com.clinicbot.domain;
 
+import com.clinicbot.util.TimeoutPolicy;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -155,6 +156,13 @@ public class Tenant {
     @Column(name = "crm_tag_list", columnDefinition = "text")
     private String crmTagList;
 
+    /**
+     * Minutes a customer stays with the same agent.
+     * Null on rows created before this column means 5 minutes.
+     */
+    @Column(name = "chat_session_minutes")
+    private Integer chatSessionMinutes;
+
     /** Sidebar mark for this company. Empty until they upload a PNG, JPG, WEBP, or GIF. */
     @Column(name = "logo_mime", length = 64)
     private String logoMime;
@@ -276,6 +284,10 @@ public class Tenant {
     public void setSkillFaq(boolean skillFaq) { this.skillFaq = Boolean.valueOf(skillFaq); }
     public boolean isSkillPayment() { return skillPayment == null || skillPayment.booleanValue(); }
     public void setSkillPayment(boolean skillPayment) { this.skillPayment = Boolean.valueOf(skillPayment); }
+    public int getChatSessionMinutes() { return TimeoutPolicy.chatMinutes(chatSessionMinutes); }
+    public void setChatSessionMinutes(int chatSessionMinutes) {
+        this.chatSessionMinutes = Integer.valueOf(TimeoutPolicy.requireChatMinutes(chatSessionMinutes));
+    }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 

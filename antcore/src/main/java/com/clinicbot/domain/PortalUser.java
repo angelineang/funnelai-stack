@@ -36,7 +36,7 @@ public class PortalUser {
     @Column(name = "session_token", unique = true, length = 64)
     private String sessionToken;
 
-    /** Last portal use. An idle sign-in is cleared when this is older than the configured limit. */
+    /** Last portal use. An idle sign-in is cleared when this is older than the stored login kick-out. */
     @Column(name = "session_seen_at")
     private Instant sessionSeenAt;
 

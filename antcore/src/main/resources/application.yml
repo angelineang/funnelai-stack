@@ -145,9 +145,6 @@ app:
   mock-social:
     enabled: ${APP_MOCK_SOCIAL:true}
   public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
-  session:
-    # Minutes with no use before the portal signs the user out. 0 disables it.
-    idle-minutes: ${APP_IDLE_MINUTES:10}
   default-locale: en
   supported-locales: en,ms,zh
 
