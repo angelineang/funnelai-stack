@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
+import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverEmerald, hoverSlate } from "../lib/hover";
@@ -366,11 +367,13 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                 <input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked} onChange={toggleAll} />
                 {t.knowledgeSelectAll}
               </label>
-              <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => requestRemove(rows.filter((row) => selected.includes(row.id)))}>
-                {selectionDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
-                {selectionDeleting ? t.knowledgeDeleting : t.deleteSelected}
-                {selectionDeleting && <SavingDots />}
-              </button>
+              <DisabledHint hint={selected.length === 0 ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => requestRemove(rows.filter((row) => selected.includes(row.id)))}>
+                  {selectionDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                  {selectionDeleting ? t.knowledgeDeleting : t.deleteSelected}
+                  {selectionDeleting && <SavingDots />}
+                </button>
+              </DisabledHint>
             </div>
           )}
         </div>

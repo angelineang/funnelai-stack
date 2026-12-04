@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
+import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
@@ -25,6 +26,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const action = useActionLock();
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const tagDirty = tagKey(tagRows) !== tagSnap;
+  const tagSelectedCount = tagRows.filter((row) => row.selected).length;
   const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn]) !== fieldKey(["", "", "", ""]);
   const replyDirty = reply.trim() !== "";
 
@@ -272,15 +274,16 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           <h2 className="text-sm text-slate-300">{t.crmTagsTitle}</h2>
           <div className="flex gap-2">
             <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.concat([{ id: "", label: "", phrases: "", explicitOnly: false, selected: false }]))}>{t.addRow}</button>
-            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => {
-              const count = tagRows.filter((row) => row.selected).length;
-              if (!count) return;
-              const next = tagRows.filter((row) => !row.selected);
-              confirmGate.ask({
-                ...confirmCopy(t, "delete", count),
-                run: () => setTagRows(next)
-              });
-            }}>{t.deleteSelected}</button>
+            <DisabledHint hint={tagSelectedCount === 0 ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={tagSelectedCount === 0} onClick={() => {
+                if (!tagSelectedCount) return;
+                const next = tagRows.filter((row) => !row.selected);
+                confirmGate.ask({
+                  ...confirmCopy(t, "delete", tagSelectedCount),
+                  run: () => setTagRows(next)
+                });
+              }}>{t.deleteSelected}</button>
+            </DisabledHint>
           </div>
         </div>
         <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>

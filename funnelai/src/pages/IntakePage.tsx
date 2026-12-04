@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
+import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
@@ -385,13 +386,15 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
         <h1 className="text-2xl font-semibold">{t.intake}</h1>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={!ready || action.busy !== ""} onClick={openNew}>{t.usersNew || "+ New"}</button>
-          <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={() => {
-            if (!pickedCount || action.held()) return;
-            confirmGate.ask({
-              ...confirmCopy(t, "delete", pickedCount),
-              run: () => removeSelected()
-            });
-          }}>{t.deleteSelected}</button>
+          <DisabledHint hint={!anyPicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
+            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={() => {
+              if (!pickedCount || action.held()) return;
+              confirmGate.ask({
+                ...confirmCopy(t, "delete", pickedCount),
+                run: () => removeSelected()
+              });
+            }}>{t.deleteSelected}</button>
+          </DisabledHint>
         </div>
       </div>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.intakeIntro}</p>

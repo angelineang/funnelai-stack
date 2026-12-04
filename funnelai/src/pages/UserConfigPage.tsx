@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
+import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { sessionSuperuser } from "../lib/access";
 import { api } from "../lib/api";
@@ -542,6 +543,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : "user";
+  const nonePicked = pickedIds(currentPickName).length === 0;
   function permissionLabel(code: string) {
     return t[code] || code;
   }
@@ -561,8 +563,12 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
-          <button type="button" className={newClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
-          <button type="button" className={newClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
+          <DisabledHint hint={nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
+            <button type="button" className={newClass} disabled={nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
+          </DisabledHint>
+          <DisabledHint hint={nonePicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
+            <button type="button" className={newClass} disabled={nonePicked || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
+          </DisabledHint>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
