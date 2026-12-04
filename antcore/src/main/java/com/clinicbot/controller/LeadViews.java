@@ -129,8 +129,10 @@ final class LeadViews {
         row.put("referralSource", lead == null ? null : emptyToNull(lead.getReferralSource()));
         row.put("visitType", lead == null ? null : emptyToNull(lead.getVisitType()));
         row.put("previousTreatments", lead == null ? null : emptyToNull(lead.getPreviousTreatments()));
-        row.put("time", chat.getCreatedAt() == null ? null : chat.getCreatedAt().toString());
-        row.put("at", chat.getCreatedAt());
+        String createdAt = chat.getCreatedAt() == null ? null : chat.getCreatedAt().toString();
+        row.put("createdAt", createdAt);
+        row.put("time", createdAt);
+        row.put("at", createdAt);
         row.put("who", name);
         row.put("text", chat.getAnswer());
         return row;

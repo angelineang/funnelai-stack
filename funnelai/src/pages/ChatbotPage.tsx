@@ -115,27 +115,86 @@ function sessionChoiceRequired(session: any, serverNow: unknown, receivedAt: num
   return delay != null && delay <= 0;
 }
 
-function bubbleClock(value: unknown) {
-  if (value == null || String(value).trim() === "") return "";
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const today = date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-  if (today) return time;
-  const datePart = date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return datePart + ", " + time;
+function storedInstant(value: unknown): Date | null {
+  if (value == null || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const ms = value > 0 && value < 1e12 ? value * 1000 : value;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (Array.isArray(value) && typeof value[0] === "number") {
+    const nanos = typeof value[1] === "number" ? value[1] : 0;
+    const date = new Date(value[0] * 1000 + Math.floor(nanos / 1e6));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (typeof value === "object") {
+    const record = value as { epochSecond?: unknown; seconds?: unknown; nano?: unknown };
+    const seconds = typeof record.epochSecond === "number" ? record.epochSecond : record.seconds;
+    if (typeof seconds === "number") {
+      const nanos = typeof record.nano === "number" ? record.nano : 0;
+      const date = new Date(seconds * 1000 + Math.floor(nanos / 1e6));
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+  }
+  const text = String(value).trim();
+  if (text === "" || text === "[object Object]") return null;
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function conversationBubbles(row: any) {
-  const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number; time: string }[] = [];
-  const stored = row && row.time != null && String(row.time).trim() !== "" ? row.time : row && row.at;
-  const time = bubbleClock(stored);
+function messageInstant(row: any): Date | null {
+  if (!row) return null;
+  const created = storedInstant(row.createdAt);
+  if (created) return created;
+  const time = storedInstant(row.time);
+  if (time) return time;
+  return storedInstant(row.at);
+}
+
+function shortClock(date: Date) {
+  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function hoverStamp(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return String(date.getFullYear())
+    + pad(date.getMonth() + 1)
+    + pad(date.getDate())
+    + " "
+    + pad(date.getHours())
+    + ":"
+    + pad(date.getMinutes());
+}
+
+function dayKey(date: Date) {
+  return date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate();
+}
+
+function dayLabel(date: Date) {
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+type ThreadBubble = {
+  side: string;
+  text: string;
+  cacheHit: boolean;
+  tokens: number;
+  time: string;
+  hover: string;
+  day: string;
+  dayLabel: string;
+};
+
+function conversationBubbles(row: any): ThreadBubble[] {
+  const bubbles: ThreadBubble[] = [];
+  const instant = messageInstant(row);
+  const time = instant ? shortClock(instant) : "";
+  const hover = instant ? hoverStamp(instant) : "";
+  const day = instant ? dayKey(instant) : "";
+  const label = instant ? dayLabel(instant) : "";
   const question = shown(row.question);
   if (question && question !== "[staff]") {
-    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0, time });
+    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0, time, hover, day, dayLabel: label });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
   if (answer) {
@@ -144,10 +203,28 @@ function conversationBubbles(row: any) {
       text: answer,
       cacheHit: row.cacheHit === true,
       tokens: Number(row.tokens) || 0,
-      time
+      time,
+      hover,
+      day,
+      dayLabel: label
     });
   }
   return bubbles;
+}
+
+function threadPieces(messages: any[]) {
+  const pieces: Array<{ kind: "date"; key: string; label: string } | { kind: "bubble"; key: string; bubble: ThreadBubble }> = [];
+  let lastDay = "";
+  messages.forEach((row, index) => {
+    conversationBubbles(row).forEach((bubble, bubbleIndex) => {
+      if (bubble.day && bubble.day !== lastDay) {
+        pieces.push({ kind: "date", key: "day-" + index + "-" + bubbleIndex, label: bubble.dayLabel });
+      }
+      if (bubble.day) lastDay = bubble.day;
+      pieces.push({ kind: "bubble", key: index + "-" + bubbleIndex, bubble });
+    });
+  });
+  return pieces;
 }
 
 function conversationTabLabel(t: Record<string, string>) {
@@ -681,16 +758,25 @@ export function Child({
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               <CapturedFacts session={selected} t={t} />
               <div className="mt-4 space-y-3">
-                {selected.messages.flatMap((row: any, index: number) => conversationBubbles(row).map((bubble, bubbleIndex) => (
-                  <div key={index + "-" + bubbleIndex} className={bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
-                    <div className={bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}>
-                      {bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
-                      <div className="whitespace-pre-wrap">{bubble.text}</div>
-                      {bubble.side !== "user" && bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{bubble.tokens} tok</div>}
-                      {bubble.time !== "" && <div className={"mt-1 text-right text-[10px] " + (bubble.side === "user" ? "text-white/70" : "text-slate-500")}>{bubble.time}</div>}
+                {threadPieces(selected.messages).map((piece) => piece.kind === "date" ? (
+                  <div key={piece.key} className="flex justify-center py-1">
+                    <span className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-slate-200">{piece.label}</span>
+                  </div>
+                ) : (
+                  <div key={piece.key} className={piece.bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
+                    <div
+                      className={piece.bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}
+                      title={piece.bubble.hover || undefined}
+                    >
+                      {piece.bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
+                      <div className="whitespace-pre-wrap">{piece.bubble.text}</div>
+                      {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
+                      {piece.bubble.time !== "" && (
+                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
+                      )}
                     </div>
                   </div>
-                )))}
+                ))}
               </div>
             </div>
             <div className="shrink-0 border-t border-slate-800 p-3">

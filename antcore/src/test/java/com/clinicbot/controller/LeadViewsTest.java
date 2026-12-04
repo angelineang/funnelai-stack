@@ -86,6 +86,8 @@ class LeadViewsTest {
         assertEquals("What is your name?", named.get("answer"));
         assertEquals("Can I book Saturday?", named.get("question"));
         assertEquals("2026-12-02T01:00:00Z", named.get("time"));
+        assertEquals("2026-12-02T01:00:00Z", named.get("createdAt"));
+        assertEquals("2026-12-02T01:00:00Z", named.get("at"));
 
         Map<String, Object> unnamed = LeadViews.chatActivity(chat, null);
         assertEquals("601234", unnamed.get("name"));

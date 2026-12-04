@@ -89,7 +89,7 @@ public class ConversationController {
                     || "[staff]".equals(log.getQuestion())
                     || "staff".equals(log.getEmotion());
             row.put("staff", staff);
-            row.put("createdAt", log.getCreatedAt());
+            row.put("createdAt", log.getCreatedAt() == null ? null : log.getCreatedAt().toString());
             messages.add(row);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
