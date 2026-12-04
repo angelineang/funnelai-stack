@@ -46,6 +46,16 @@ function textOf(value: string | null | undefined) {
   return (value || "").trim();
 }
 
+/** A stored title can already be percent-encoded. Show the characters, and leave the string when it is not valid encoding. */
+function decodeDisplay(value: string) {
+  if (value.indexOf("%") < 0) return value;
+  try {
+    return decodeURIComponent(value).trim();
+  } catch {
+    return value;
+  }
+}
+
 function statusOf(value: string | null | undefined): KnowledgeStatus {
   const status = textOf(value).toUpperCase();
   if (status === "EXTRACTING" || status === "FAILED") return status;
@@ -130,6 +140,14 @@ function savedPieces(chunks: KnowledgeChunkInput[]): KnowledgePiece[] {
   return pieces;
 }
 
+function displayPieces(pieces: KnowledgePiece[]) {
+  const shown: KnowledgePiece[] = [];
+  for (let i = 0; i < pieces.length; i++) {
+    shown.push({ title: decodeDisplay(pieces[i].title), content: pieces[i].content });
+  }
+  return shown;
+}
+
 function readableTitle(chunks: KnowledgeChunkInput[]) {
   for (let i = 0; i < chunks.length; i++) {
     const titled = textOf(chunks[i].documentTitle);
@@ -157,14 +175,14 @@ function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): Knowledge
   return {
     id: key || (chunkIds.length ? "chunks-" + chunkIds.join("-") : "knowledge"),
     documentKey: key,
-    title: readableTitle(ordered),
-    source: textOf(ordered[0].source),
+    title: decodeDisplay(readableTitle(ordered)),
+    source: decodeDisplay(textOf(ordered[0].source)),
     content: ordered.map(chunkText).filter((text) => text.length > 0).join("\n"),
     parts: pendingOnly ? 0 : ordered.length,
     chunkIds,
-    pieces: savedPieces(ordered),
+    pieces: displayPieces(savedPieces(ordered)),
     createdAt: earliestAt(ordered),
-    fileName: fileNameOf(ordered),
+    fileName: decodeDisplay(fileNameOf(ordered)),
     fileSize: fileSizeOf(ordered),
     status: state.status,
     error: state.error
@@ -224,14 +242,14 @@ function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
   return {
     id: key || String(row.id || (chunkIds.length ? "chunks-" + chunkIds.join("-") : "knowledge")),
     documentKey: key,
-    title: textOf(row.documentTitle) || textOf(row.title) || "Knowledge",
-    source: textOf(row.source),
+    title: decodeDisplay(textOf(row.documentTitle) || textOf(row.title) || "Knowledge"),
+    source: decodeDisplay(textOf(row.source)),
     content: chunkText(row),
     parts,
     chunkIds,
-    pieces: savedPieces([row]),
+    pieces: displayPieces(savedPieces([row])),
     createdAt: earliestAt([row]),
-    fileName: fileNameOf([row]),
+    fileName: decodeDisplay(fileNameOf([row])),
     fileSize: fileSizeOf([row]),
     status: state.status,
     error: state.error

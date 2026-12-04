@@ -129,6 +129,22 @@ const trained = new Date(2026, 11, 4, 15, 32, 0);
 assert(formatKnowledgeDate(trained.toISOString()) === "4 Dec 2026, 3:32 PM", "stored clock is shown beside the date");
 assert(formatKnowledgeHover(trained.toISOString()) === "Friday, December 4, 2026 at 3:32 PM", "hover uses the full date and time");
 
+const encoded = groupKnowledge([
+  { id: 2, title: "Facial%20price%20list.pdf (2)", documentKey: "enc", documentTitle: "Facial%20price%20list.pdf", source: "Facial%20price%20list.pdf", fileName: "Facial%20price%20list.pdf", content: "B", createdAt: "2026-02-01T00:00:02Z" },
+  { id: 1, title: "Facial%20price%20list.pdf (1)", documentKey: "enc", documentTitle: "Facial%20price%20list.pdf", source: "Facial%20price%20list.pdf", fileName: "Facial%20price%20list.pdf", content: "A", createdAt: "2026-02-01T00:00:01Z" }
+]);
+assert(encoded.length === 1 && encoded[0].documentKey === "enc" && encoded[0].parts === 2 && encoded[0].chunkIds.join(",") === "1,2", "decoding a title does not change grouping");
+assert(encoded[0].title === "Facial price list.pdf", "percent-encoded spaces in a title show as spaces");
+assert(encoded[0].fileName === "Facial price list.pdf" && encoded[0].source === "Facial price list.pdf", "percent-encoded file name shows as spaces");
+assert(encoded[0].pieces.map((piece) => piece.title).join("|") === "Facial price list.pdf (1)|Facial price list.pdf (2)", "chunk titles decode spaces and keep the part mark");
+assert(encoded[0].content === "A\nB", "decoding a title leaves the stored text alone");
+
+const literalPercent = groupKnowledge([{ id: 1, title: "50% off", documentKey: "pct", documentTitle: "50% off", source: "manual", content: "Sale" }]);
+assert(literalPercent.length === 1 && literalPercent[0].title === "50% off", "a title that is not URL-encoded keeps its percent sign");
+
+const otherEncoded = groupKnowledge([{ id: 1, title: "caf%C3%A9%20menu.pdf", documentKey: "cafe", documentTitle: "caf%C3%A9%20menu.pdf", source: "manual", content: "Coffee" }]);
+assert(otherEncoded[0].title === "café menu.pdf", "other percent-encoded characters decode with the spaces");
+
 const newest = sortKnowledgeByDate(combined, "desc");
 assert(newest[0].id === "k2" && newest[1].id === "k1", "newest first puts the later save above the earlier one");
 const oldest = sortKnowledgeByDate(newest, "asc");
