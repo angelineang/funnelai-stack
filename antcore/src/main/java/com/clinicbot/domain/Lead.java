@@ -97,9 +97,13 @@ public class Lead {
     @Column(name = "custom_answers", columnDefinition = "text")
     private String customAnswers;
 
-    /** Field key of the intake question the bot just asked on WhatsApp. */
+    /** Field key of the intake question the bot just asked. */
     @Column(name = "intake_pending", length = 64)
     private String intakePending;
+
+    /** whatsapp or facebook. Empty means WhatsApp. */
+    @Column(length = 16)
+    private String channel;
 
     @Column(name = "handover_at")
     private Instant handoverAt;
@@ -177,6 +181,8 @@ public class Lead {
     public void setCustomAnswers(String customAnswers) { this.customAnswers = customAnswers; }
     public String getIntakePending() { return intakePending; }
     public void setIntakePending(String intakePending) { this.intakePending = intakePending; }
+    public String getChannel() { return channel; }
+    public void setChannel(String channel) { this.channel = channel; }
     public Instant getHandoverAt() { return handoverAt; }
     public void setHandoverAt(Instant handoverAt) { this.handoverAt = handoverAt; }
     public Long getChatbotAgentId() { return chatbotAgentId; }

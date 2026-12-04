@@ -93,5 +93,20 @@ class LeadViewsTest {
         assertEquals("601234", unnamed.get("name"));
         assertEquals("601234", unnamed.get("contact"));
         assertEquals("What is your name?", unnamed.get("answer"));
+        assertEquals("whatsapp", unnamed.get("channel"));
+    }
+
+    @Test
+    void activityLabelsAFacebookThread() {
+        ChatLog chat = new ChatLog();
+        chat.setWaUser("1234567890");
+        chat.setQuestion("Hello");
+        chat.setAnswer("Hi");
+        Lead lead = new Lead();
+        lead.setChannel("facebook");
+        lead.setName("Aina");
+        Map<String, Object> row = LeadViews.chatActivity(chat, lead);
+        assertEquals("facebook", row.get("channel"));
+        assertEquals("Aina", row.get("name"));
     }
 }

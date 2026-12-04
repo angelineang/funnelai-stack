@@ -192,6 +192,7 @@ public class ChannelConnectService {
             row.setAccessToken(token);
             row.setAccountId(text(account, "id"));
             row.setAccountName(text(account, "name"));
+            attachFacebookPage(row, token);
             return;
         }
         if ("facebook-groups".equals(platform)) {
@@ -455,6 +456,40 @@ public class ChannelConnectService {
         return token;
     }
 
+    /** Stores the page id and page access token used to send Messenger replies. */
+    private void attachFacebookPage(CompanyChannel row, String userToken) {
+        JsonNode page;
+        try {
+            page = first(get("https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&access_token=" + enc(userToken)));
+        } catch (RuntimeException ex) {
+            return;
+        }
+        if (page == null) {
+            return;
+        }
+        String id = text(page, "id");
+        String pageToken = text(page, "access_token");
+        if (!id.isEmpty()) {
+            row.setPageId(id);
+        }
+        if (!pageToken.isEmpty()) {
+            row.setPageAccessToken(pageToken);
+        }
+        if (!id.isEmpty() && !pageToken.isEmpty()) {
+            subscribeMessenger(id, pageToken);
+        }
+    }
+
+    private void subscribeMessenger(String pageId, String pageToken) {
+        try {
+            String url = "https://graph.facebook.com/v21.0/" + enc(pageId)
+                    + "/subscribed_apps?subscribed_fields=messages&access_token=" + enc(pageToken);
+            http.postForObject(url, null, String.class);
+        } catch (RuntimeException ex) {
+            // The company stays connected. Messenger delivery starts once the page subscription succeeds.
+        }
+    }
+
     private JsonNode facebookAccount(String token) {
         JsonNode ads = first(get("https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,account_id&access_token=" + enc(token)));
         if (ads != null) {
@@ -568,7 +603,8 @@ public class ChannelConnectService {
 
     private String authorizeUrl(String platform, String state, String verifier) {
         if ("facebook".equals(platform)) {
-            return facebookDialog(platform, state, "ads_read,business_management,pages_show_list,pages_read_engagement");
+            return facebookDialog(platform, state,
+                    "ads_read,business_management,pages_show_list,pages_read_engagement,pages_messaging,pages_manage_metadata");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "groups_access_member_info");

@@ -85,6 +85,12 @@ class ChannelConnectTest {
         assertTrue(shorts.contains("callback%2Fyoutube-shorts") || shorts.contains("callback/youtube-shorts"));
         assertFalse(shorts.contains("g-secret"));
 
+        String facebook = url(service, tenant, "facebook");
+        assertTrue(facebook.startsWith("https://www.facebook.com/v21.0/dialog/oauth?"));
+        assertTrue(facebook.contains("pages_messaging"));
+        assertTrue(facebook.contains("pages_manage_metadata"));
+        assertTrue(facebook.contains("callback%2Ffacebook") || facebook.contains("callback/facebook"));
+
         String business = url(service, tenant, "google-business");
         assertTrue(business.contains("business.manage"));
         assertTrue(business.contains("callback%2Fgoogle-business") || business.contains("callback/google-business"));

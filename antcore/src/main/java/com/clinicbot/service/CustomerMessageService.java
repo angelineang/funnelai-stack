@@ -1,0 +1,204 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatbotAgent;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.Promotion;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.RagService.AskResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+/**
+ * One customer message on WhatsApp or Facebook Messenger.
+ * Personality, language, model, knowledge, cache, handover, and the 5-minute agent session are shared.
+ */
+@Service
+public class CustomerMessageService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerMessageService.class);
+
+    public interface ReplySender {
+        void send(String text);
+    }
+
+    private final SubscriptionBillingService subscriptionBillingService;
+    private final LeadConversionService leadConversionService;
+    private final ConversationService conversationService;
+    private final RagService ragService;
+    private final LocaleService localeService;
+    private final IntakeSettingsService intakeSettings;
+
+    public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
+                                  LeadConversionService leadConversionService,
+                                  ConversationService conversationService,
+                                  RagService ragService,
+                                  LocaleService localeService,
+                                  IntakeSettingsService intakeSettings) {
+        this.subscriptionBillingService = subscriptionBillingService;
+        this.leadConversionService = leadConversionService;
+        this.conversationService = conversationService;
+        this.ragService = ragService;
+        this.localeService = localeService;
+        this.intakeSettings = intakeSettings;
+    }
+
+    /**
+     * Stores the inbound text on this company's conversation and does not send a reply.
+     * Used when Facebook delivered a message but this company has no page token.
+     */
+    public void storeWithoutReply(Tenant tenant, String userId, String text, String channel) {
+        Lead lead = leadConversionService.touchLead(tenant, userId, text);
+        markChannel(lead, userId, channel);
+        String emotion = ragService.emotionOf(tenant, text);
+        if (lead.getIntakePending() != null) {
+            lead = intakeSettings.storePendingAnswer(lead, text);
+            markChannel(lead, userId, channel);
+        }
+        conversationService.enrichLead(tenant, lead, text, emotion);
+        ragService.logOnly(tenant, userId, text, "", emotion);
+    }
+
+    public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel) {
+        String replyLocale = localeService.replyLocale(text, tenant.getLocale());
+
+        if (!subscriptionBillingService.canUseBot(tenant)) {
+            String msg = localeService.msg("billing.past_due", tenant.getLocale());
+            sender.send(msg);
+            throw new IllegalStateException("Subscription inactive for tenant " + tenant.getCode());
+        }
+
+        boolean alreadyHandover = leadConversionService.isHandover(tenant.getId(), userId);
+        Lead lead = leadConversionService.touchLead(tenant, userId, text);
+        markChannel(lead, userId, channel);
+        String emotion = ragService.emotionOf(tenant, text);
+        if (lead.getIntakePending() != null) {
+            lead = intakeSettings.storePendingAnswer(lead, text);
+            markChannel(lead, userId, channel);
+        }
+        lead = conversationService.enrichLead(tenant, lead, text, emotion);
+
+        if (alreadyHandover) {
+            ragService.logOnly(tenant, userId, text, "", emotion);
+            conversationService.notifyStaff(tenant,
+                    "New message while handover (" + safe(lead.getHandoverReason()) + ") from "
+                            + userId + ": " + trimAlert(text));
+            return AskResult.paused("", emotion, lead);
+        }
+
+        String handoverReason = intakeSettings.detect(tenant, text, emotion);
+        if (handoverReason != null) {
+            lead = conversationService.markHandover(tenant, lead, handoverReason);
+            String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason, replyLocale);
+            ragService.logOnly(tenant, userId, text, customerMsg, emotion);
+            try {
+                sender.send(customerMsg);
+            } catch (RuntimeException e) {
+                log.warn("Handover customer message failed for {}: {}", userId, e.getMessage());
+            }
+            conversationService.notifyStaff(tenant,
+                    "Handover (" + handoverReason + ") for " + userId + " on " + tenant.getCode()
+                            + ". Continue this chat from FunnelAI on " + handoverWhere(channel) + ". Message: "
+                            + trimAlert(text));
+            return AskResult.paused(customerMsg, emotion, lead);
+        }
+
+        if (intakeSettings.shouldCollect(tenant, lead, text, leadConversionService.qualifier())) {
+            IntakeSettingsService.Question next = intakeSettings.nextMissing(tenant, lead);
+            if (next != null) {
+                String question = intakeLine(tenant, next, replyLocale);
+                lead = intakeSettings.remember(lead, next.field);
+                ragService.logOnly(tenant, userId, text, question, emotion);
+                sender.send(question);
+                return AskResult.fromLead(question, emotion, false, 0, false, lead);
+            }
+        }
+
+        BookingRequest booking = conversationService.syncBooking(tenant, lead, text, null);
+        List<Promotion> activePromos = conversationService.activePromotions(tenant);
+        boolean asksPromo = conversationService.asksPromo(text);
+
+        ChatbotAgent agent = conversationService.agentForInbound(tenant, lead);
+        if (agent == null) {
+            ragService.logOnly(tenant, userId, text, "", emotion);
+            return AskResult.fromLead("", emotion, false, 0, false, lead);
+        }
+        String answerLocale = ChatbotAgentService.agentLocale(agent, replyLocale);
+
+        if (asksPromo && activePromos.isEmpty()) {
+            String line = conversationService.promoCheckLine(tenant, answerLocale);
+            ragService.logOnly(tenant, userId, text, line, emotion);
+            sender.send(line);
+            return AskResult.fromLead(line, emotion, false, 0, false, lead);
+        }
+
+        boolean bookingInPlay = booking != null
+                && (BookingRequest.COLLECTING.equals(booking.getStatus())
+                || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus()));
+        boolean allowCache = !conversationService.skipCache(asksPromo, bookingInPlay, lead);
+        String extra = conversationService.buildExtraInstructions(
+                tenant, lead, booking, activePromos, asksPromo, answerLocale);
+
+        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, agent);
+        String answer = result.getAnswer();
+        if (result.isLowConfidence()) {
+            answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
+        }
+        sender.send(answer);
+        return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),
+                result.getTokensUsed(), result.isLowConfidence(), lead);
+    }
+
+    private void markChannel(Lead lead, String userId, String channel) {
+        if (lead == null) {
+            return;
+        }
+        if ("facebook".equals(channel)) {
+            lead.setChannel("facebook");
+            if (userId != null && userId.equals(lead.getPhone())) {
+                lead.setPhone(null);
+            }
+            return;
+        }
+        if (lead.getChannel() == null || lead.getChannel().trim().isEmpty()) {
+            lead.setChannel("whatsapp");
+        }
+    }
+
+    private String intakeLine(Tenant tenant, IntakeSettingsService.Question question, String replyLocale) {
+        if (question == null || question.label == null) {
+            return "";
+        }
+        if (tenant.getIntakeQuestions() != null && !tenant.getIntakeQuestions().trim().isEmpty()) {
+            return question.label;
+        }
+        String key = "intake." + question.field;
+        String translated = localeService.msg(key, replyLocale);
+        if (translated == null || translated.equals(key)) {
+            return question.label;
+        }
+        return translated;
+    }
+
+    private static String handoverWhere(String channel) {
+        if ("facebook".equals(channel)) {
+            return "the clinic Facebook page";
+        }
+        return "the clinic WhatsApp number";
+    }
+
+    private static String trimAlert(String text) {
+        if (text == null) {
+            return "";
+        }
+        String t = text.trim();
+        return t.length() > 200 ? t.substring(0, 200) + "…" : t;
+    }
+
+    private static String safe(String s) {
+        return s == null || s.trim().isEmpty() ? "-" : s.trim();
+    }
+}

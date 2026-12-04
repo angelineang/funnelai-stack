@@ -135,7 +135,12 @@ final class LeadViews {
         row.put("at", createdAt);
         row.put("who", name);
         row.put("text", chat.getAnswer());
+        row.put("channel", facebook(lead) ? "facebook" : "whatsapp");
         return row;
+    }
+
+    private static boolean facebook(Lead lead) {
+        return lead != null && lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim());
     }
 
     private static String first(String... values) {

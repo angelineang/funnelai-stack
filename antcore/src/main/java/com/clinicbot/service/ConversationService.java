@@ -41,6 +41,7 @@ public class ConversationService {
     private final PromotionRepository promotionRepository;
     private final ChatLogRepository chatLogRepository;
     private final MetaWhatsAppService metaWhatsAppService;
+    private final FacebookMessengerService facebookMessengerService;
     private final LocaleService localeService;
     private final CustomerProfileExtractor customerProfileExtractor;
     private final LeadQualifier leadQualifier;
@@ -55,6 +56,7 @@ public class ConversationService {
                                PromotionRepository promotionRepository,
                                ChatLogRepository chatLogRepository,
                                MetaWhatsAppService metaWhatsAppService,
+                               FacebookMessengerService facebookMessengerService,
                                LocaleService localeService,
                                CustomerProfileExtractor customerProfileExtractor,
                                LeadQualifier leadQualifier,
@@ -68,6 +70,7 @@ public class ConversationService {
         this.promotionRepository = promotionRepository;
         this.chatLogRepository = chatLogRepository;
         this.metaWhatsAppService = metaWhatsAppService;
+        this.facebookMessengerService = facebookMessengerService;
         this.localeService = localeService;
         this.customerProfileExtractor = customerProfileExtractor;
         this.leadQualifier = leadQualifier;
@@ -414,7 +417,14 @@ public class ConversationService {
         }
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
                 .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
-        metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text.trim());
+        if (lead.getTenantId() == null || !lead.getTenantId().equals(tenant.getId())) {
+            throw new IllegalArgumentException("Lead not found");
+        }
+        if (lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim())) {
+            facebookMessengerService.sendToCompany(tenant, waUser, text.trim());
+        } else {
+            metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text.trim());
+        }
         ChatLog log = new ChatLog();
         log.setTenantId(tenant.getId());
         log.setWaUser(waUser);

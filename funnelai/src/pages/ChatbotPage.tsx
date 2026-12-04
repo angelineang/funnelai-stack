@@ -72,6 +72,11 @@ function sessionStatus(session: any, t: Record<string, string>) {
   return status;
 }
 
+function sessionChannel(session: any) {
+  const raw = session && session.facts ? session.facts.channel : "";
+  return String(raw || "").toLowerCase() === "facebook" ? "Facebook" : "WhatsApp";
+}
+
 function sessionWaUser(session: any) {
   const fromFacts = session && session.facts ? session.facts.waUser : "";
   return String(fromFacts || (session && session.key) || "").trim();
@@ -749,7 +754,7 @@ export function Child({
                   }}
                 >
                   <div className="font-medium text-slate-100">{shown(row.name)}</div>
-                  <div className="mt-1 text-xs text-slate-400">WhatsApp · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
+                  <div className="mt-1 text-xs text-slate-400">{sessionChannel(row)} · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
                 </button>
               ))}
             </div>

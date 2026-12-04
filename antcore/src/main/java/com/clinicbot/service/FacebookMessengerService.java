@@ -1,0 +1,161 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.MetaProperties;
+import com.clinicbot.domain.CompanyChannel;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.CompanyChannelRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.List;
+
+/**
+ * Messenger Send API for the page token saved when that company connected Facebook.
+ * A missing connection is not filled from META_PAGE_ACCESS_TOKEN.
+ */
+@Service
+public class FacebookMessengerService {
+
+    private static final Logger log = LoggerFactory.getLogger(FacebookMessengerService.class);
+
+    private final RestTemplate restTemplate;
+    private final MetaProperties metaProperties;
+    private final AppProperties appProperties;
+    private final CompanyChannelRepository channels;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public FacebookMessengerService(RestTemplate restTemplate,
+                                    MetaProperties metaProperties,
+                                    AppProperties appProperties,
+                                    CompanyChannelRepository channels) {
+        this.restTemplate = restTemplate;
+        this.metaProperties = metaProperties;
+        this.appProperties = appProperties;
+        this.channels = channels;
+    }
+
+    /**
+     * The one Facebook row for this page. Two companies with the same page id are not chosen between.
+     */
+    public CompanyChannel findConnectedPage(String pageId) {
+        String id = pageId == null ? "" : pageId.trim();
+        if (id.isEmpty()) {
+            return null;
+        }
+        List<CompanyChannel> byPage = channels.findByPlatformAndPageId("facebook", id);
+        if (byPage.size() > 1) {
+            return null;
+        }
+        if (byPage.size() == 1) {
+            return byPage.get(0);
+        }
+        List<CompanyChannel> byAccount = channels.findByPlatformAndAccountId("facebook", id);
+        if (byAccount.size() != 1) {
+            return null;
+        }
+        return byAccount.get(0);
+    }
+
+    public CompanyChannel channelFor(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            return null;
+        }
+        CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
+        if (row == null || row.getTenantId() == null || !tenant.getId().equals(row.getTenantId())) {
+            return null;
+        }
+        return row;
+    }
+
+    /** Page id saved for this company. An ad account id is not a Messenger page. */
+    public static String pageId(CompanyChannel row) {
+        if (row == null || !"facebook".equals(row.getPlatform())) {
+            return null;
+        }
+        String page = usable(row.getPageId());
+        if (page != null) {
+            return page;
+        }
+        String account = usable(row.getAccountId());
+        if (account != null && !account.startsWith("act_")) {
+            return account;
+        }
+        return null;
+    }
+
+    /**
+     * Page access token saved at connect. The user token is used only when that row's account is the page itself.
+     */
+    public static String sendToken(CompanyChannel row) {
+        if (row == null || !"facebook".equals(row.getPlatform())) {
+            return null;
+        }
+        String pageToken = usable(row.getPageAccessToken());
+        if (pageToken != null) {
+            return pageToken;
+        }
+        String page = pageId(row);
+        String account = usable(row.getAccountId());
+        if (page != null && page.equals(account)) {
+            return usable(row.getAccessToken());
+        }
+        return null;
+    }
+
+    public void sendToCompany(Tenant tenant, String psid, String text) {
+        CompanyChannel row = channelFor(tenant);
+        String token = sendToken(row);
+        String page = pageId(row);
+        if (token == null || page == null) {
+            throw new IllegalStateException("Facebook is not connected");
+        }
+        sendText(page, token, psid, text);
+    }
+
+    public void sendText(String pageId, String pageAccessToken, String psid, String text) {
+        if (pageAccessToken == null || pageAccessToken.trim().isEmpty() || "changeme".equalsIgnoreCase(pageAccessToken.trim())) {
+            throw new IllegalStateException("Facebook is not connected");
+        }
+        if (appProperties.getMockMeta().isEnabled()) {
+            log.info("[MOCK META] Messenger send to {} via page {}: {}", psid, pageId, text);
+            return;
+        }
+        try {
+            String url = metaProperties.getWhatsapp().getApiBase() + "/" + pageId + "/messages";
+            ObjectNode body = objectMapper.createObjectNode();
+            ObjectNode recipient = body.putObject("recipient");
+            recipient.put("id", psid);
+            body.put("messaging_type", "RESPONSE");
+            ObjectNode message = body.putObject("message");
+            message.put("text", text == null ? "" : text);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(pageAccessToken.trim());
+            restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+        } catch (RuntimeException e) {
+            log.error("Failed to send Messenger message", e);
+            throw new IllegalStateException("Messenger send failed", e);
+        }
+    }
+
+    private static String usable(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty() || "changeme".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        return trimmed;
+    }
+}

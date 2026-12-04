@@ -30,6 +30,15 @@ public class CompanyChannel {
     @Column(name = "access_token")
     private String accessToken;
 
+    /** Facebook Page id used for Messenger. Separate from an ad account id. */
+    @Column(name = "page_id", length = 128)
+    private String pageId;
+
+    /** Page access token returned when this company connected Facebook. */
+    @Type(type = "text")
+    @Column(name = "page_access_token")
+    private String pageAccessToken;
+
     @Column(name = "reach_count")
     private Long reachCount;
 
@@ -56,6 +65,10 @@ public class CompanyChannel {
     public void setAccountName(String accountName) { this.accountName = accountName; }
     public String getAccessToken() { return accessToken; }
     public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
+    public String getPageId() { return pageId; }
+    public void setPageId(String pageId) { this.pageId = pageId; }
+    public String getPageAccessToken() { return pageAccessToken; }
+    public void setPageAccessToken(String pageAccessToken) { this.pageAccessToken = pageAccessToken; }
     public Long getReachCount() { return reachCount; }
     public void setReachCount(Long reachCount) { this.reachCount = reachCount; }
     public Long getClickCount() { return clickCount; }

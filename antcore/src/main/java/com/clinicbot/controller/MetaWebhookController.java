@@ -1,5 +1,7 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.service.FacebookMessengerInboundService;
+import com.clinicbot.service.FacebookMessengerPayload;
 import com.clinicbot.service.MetaWhatsAppService;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.springframework.http.ResponseEntity;
@@ -11,14 +13,18 @@ public class MetaWebhookController {
 
     private final MetaWhatsAppService metaWhatsAppService;
     private final WhatsAppInboundService whatsAppInboundService;
+    private final FacebookMessengerInboundService facebookMessengerInboundService;
 
     public MetaWebhookController(MetaWhatsAppService metaWhatsAppService,
-                                 WhatsAppInboundService whatsAppInboundService) {
+                                 WhatsAppInboundService whatsAppInboundService,
+                                 FacebookMessengerInboundService facebookMessengerInboundService) {
         this.metaWhatsAppService = metaWhatsAppService;
         this.whatsAppInboundService = whatsAppInboundService;
+        this.facebookMessengerInboundService = facebookMessengerInboundService;
     }
 
-    @GetMapping("/whatsapp")
+    /** WhatsApp and Facebook Messenger share this callback. Verify token is META_VERIFY_TOKEN. */
+    @GetMapping({"/whatsapp", "/messenger"})
     public ResponseEntity<String> verify(@RequestParam(name = "hub.mode", required = false) String mode,
                                          @RequestParam(name = "hub.verify_token", required = false) String token,
                                          @RequestParam(name = "hub.challenge", required = false) String challenge) {
@@ -28,9 +34,13 @@ public class MetaWebhookController {
         return ResponseEntity.status(403).body("Verification failed");
     }
 
-    @PostMapping("/whatsapp")
+    @PostMapping({"/whatsapp", "/messenger"})
     public ResponseEntity<String> inbound(@RequestBody String payload) {
-        whatsAppInboundService.handleWebhookPayload(payload);
+        if (FacebookMessengerPayload.isMessenger(payload)) {
+            facebookMessengerInboundService.handleWebhookPayload(payload);
+        } else {
+            whatsAppInboundService.handleWebhookPayload(payload);
+        }
         return ResponseEntity.ok("EVENT_RECEIVED");
     }
 }

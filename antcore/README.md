@@ -78,7 +78,7 @@ curl -X POST http://localhost:8080/api/billing/checkout -H "Content-Type: applic
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET/POST | `/webhooks/meta/whatsapp` | Meta webhook verify + inbound |
+| GET/POST | `/webhooks/meta/whatsapp` | Meta webhook verify + inbound WhatsApp and Facebook Messenger. The same handlers are on `/webhooks/meta/messenger`. |
 | POST | `/api/demo/whatsapp` | Local WhatsApp simulation |
 | POST | `/api/ask` | RAG ask |
 | POST | `/api/ingest` | Add knowledge chunk |
@@ -107,7 +107,7 @@ Labels available in **English** and **Bahasa Malaysia** (`messages_en.properties
 
 ## Go live checklist (still cheap)
 
-1. Create Meta App → WhatsApp → set webhook to `https://YOUR_HOST/webhooks/meta/whatsapp`
+1. Create Meta App → WhatsApp and Messenger → set the callback to `https://YOUR_HOST/webhooks/meta/whatsapp` (verify token `META_VERIFY_TOKEN`). Messenger replies use the page token saved when that company connects Facebook.
 2. Set `APP_MOCK_META=false`, fill `META_*`
 3. Set `OPENAI_API_KEY`, `APP_MOCK_AI=false`
 4. Neon Postgres URL → `SPRING_PROFILES_ACTIVE=prod`
