@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { SavingDots } from "../components/Busy";
+import { CreateChatbotDialog } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { hoverActive, hoverEmerald, hoverSlate, hoverTealChip } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
@@ -66,6 +67,8 @@ const PERSONALITY_EMOJI: Record<string, string> = {
   chatty: "🌸",
   expert: "🔬"
 };
+
+const NEW_AGENT = "__new_agent__";
 
 function personalityEmoji(id: string) {
   return PERSONALITY_EMOJI[id] || "🤖";
@@ -183,6 +186,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const [panel, setPanel] = useState<"overview" | "conversation">("overview");
   const [agents, setAgents] = useState<any[] | null>(null);
   const [agentId, setAgentId] = useState("");
+  const [addingAgent, setAddingAgent] = useState(false);
   const autoAgentKey = useRef("");
   const expireKey = useRef("");
   const dataAt = useRef(Date.now());
@@ -204,6 +208,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     setChannelError("");
     setAgents(null);
     setAgentId("");
+    setAddingAgent(false);
     autoAgentKey.current = "";
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
@@ -833,8 +838,14 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                   id="conversation-agent"
                   className="min-w-[12rem] flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
                   value={agents != null && agents.length === 0 ? "" : shownAgentId}
-                  disabled={threadBusy !== "" || agents == null || agents.length === 0}
-                  onChange={(event) => { void chooseAgent(event.target.value); }}
+                  disabled={threadBusy !== "" || agents == null}
+                  onChange={(event) => {
+                    if (event.target.value === NEW_AGENT) {
+                      setAddingAgent(true);
+                      return;
+                    }
+                    void chooseAgent(event.target.value);
+                  }}
                 >
                   {agents == null && <option value="">…</option>}
                   {agents != null && agents.length === 0 && <option value="">{t.conversationNoAgent || "No agent"}</option>}
@@ -844,6 +855,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                       {personalityEmoji(String(agent.personality || "")) + " " + shown(agent.name)}
                     </option>
                   ))}
+                  {agents != null && <option value={NEW_AGENT}>Add new agent</option>}
                 </select>
               </div>
               {(selected.handover || needsAgent) ? (
@@ -908,6 +920,19 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       )}
       </div>
       )}
+      <CreateChatbotDialog
+        company={company}
+        t={t}
+        open={addingAgent}
+        onClose={() => setAddingAgent(false)}
+        onCreated={(saved) => {
+          const list = Array.isArray(saved.agents) ? saved.agents : [];
+          setAgents(list);
+          setAddingAgent(false);
+          const createdId = saved.agent && saved.agent.id != null ? String(saved.agent.id) : "";
+          if (createdId) void chooseAgent(createdId);
+        }}
+      />
     </section>
   );
 }
