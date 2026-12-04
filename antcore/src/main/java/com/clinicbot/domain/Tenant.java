@@ -163,6 +163,13 @@ public class Tenant {
     @Column(name = "chat_session_minutes")
     private Integer chatSessionMinutes;
 
+    /**
+     * Minutes with no portal use before this company's sign-in is cleared.
+     * Null on rows created before this column means 10 minutes.
+     */
+    @Column(name = "idle_minutes")
+    private Integer idleMinutes;
+
     /** Sidebar mark for this company. Empty until they upload a PNG, JPG, WEBP, or GIF. */
     @Column(name = "logo_mime", length = 64)
     private String logoMime;
@@ -287,6 +294,15 @@ public class Tenant {
     public int getChatSessionMinutes() { return TimeoutPolicy.chatMinutes(chatSessionMinutes); }
     public void setChatSessionMinutes(int chatSessionMinutes) {
         this.chatSessionMinutes = Integer.valueOf(TimeoutPolicy.requireChatMinutes(chatSessionMinutes));
+    }
+    public int getIdleMinutes() {
+        if (idleMinutes == null) {
+            return TimeoutPolicy.DEFAULT_IDLE_MINUTES;
+        }
+        return TimeoutPolicy.idleMinutes(idleMinutes.intValue());
+    }
+    public void setIdleMinutes(int idleMinutes) {
+        this.idleMinutes = Integer.valueOf(TimeoutPolicy.requireIdleMinutes(idleMinutes));
     }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

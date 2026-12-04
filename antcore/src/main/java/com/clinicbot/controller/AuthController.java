@@ -1,5 +1,6 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.PortalAuthService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -49,8 +50,10 @@ public class AuthController {
 
     @PostMapping("/touch")
     public Map<String, Object> touch(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        portalAuthService.requireSession(authorization);
-        return idleBody();
+        Tenant tenant = portalAuthService.requireSession(authorization);
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("idleMinutes", Integer.valueOf(tenant.getIdleMinutes()));
+        return out;
     }
 
     @PostMapping("/logo")
@@ -87,12 +90,6 @@ public class AuthController {
         portalAuthService.logout(authorization);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("ok", Boolean.TRUE);
-        return out;
-    }
-
-    private Map<String, Object> idleBody() {
-        Map<String, Object> out = new HashMap<String, Object>();
-        out.put("idleMinutes", Integer.valueOf(portalAuthService.idleMinutes()));
         return out;
     }
 

@@ -191,7 +191,7 @@ public class PortalAuthService {
         out.put("logo", sidebarLogo(tenant));
         out.put("roles", portalAccessService.roleCodes(user));
         out.put("pages", portalAccessService.pagesFor(user));
-        out.put("idleMinutes", Integer.valueOf(idleMinutes()));
+        out.put("idleMinutes", Integer.valueOf(idleMinutes(user)));
         out.put("tier", tenant.getKnowledgePlan());
         out.put("colony", tenant.getColony());
         out.put("industry", tenant.getIndustryTemplate() == null ? "" : tenant.getIndustryTemplate());
@@ -289,7 +289,7 @@ public class PortalAuthService {
             throw new PortalForbiddenException("Sign in again.");
         }
         Map<String, Object> out = new HashMap<String, Object>();
-        out.put("idleMinutes", Integer.valueOf(idleMinutes()));
+        out.put("idleMinutes", Integer.valueOf(idleMinutes(user)));
         out.put("pages", portalAccessService.pagesFor(user));
         out.put("email", user.getEmail());
         out.put("username", user.getUsername() == null ? "" : user.getUsername());
@@ -324,7 +324,19 @@ public class PortalAuthService {
         portalUserRepository.save(user);
     }
 
-    /** Minutes with no portal use before the sign-in is cleared. Stored once for the whole platform. */
+    /**
+     * Minutes with no portal use before this sign-in is cleared.
+     * Uses that user's company. A user with no company keeps the 10-minute fallback.
+     */
+    public int idleMinutes(PortalUser user) {
+        Tenant tenant = user == null ? null : user.getTenant();
+        if (tenant == null) {
+            return idleMinutes();
+        }
+        return tenant.getIdleMinutes();
+    }
+
+    /** Platform fallback when a sign-in has no company. Never shorter than 5 minutes. */
     public int idleMinutes() {
         return platformSettingService.idleMinutes();
     }
@@ -431,7 +443,7 @@ public class PortalAuthService {
         if (user == null || tenant == null || !tenant.isActive()) {
             return false;
         }
-        int limit = idleMinutes();
+        int limit = idleMinutes(user);
         Instant seen = user.getSessionSeenAt();
         Instant now = Instant.now();
         if (limit > 0 && seen != null && now.isAfter(seen.plus(limit, ChronoUnit.MINUTES))) {

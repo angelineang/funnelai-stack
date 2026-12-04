@@ -1,8 +1,9 @@
 package com.clinicbot.util;
 
 /**
- * Chat timeout is per company and defaults to 5 minutes.
- * Login kick-out is one platform value, defaults to 10 minutes, and cannot be shorter than 5.
+ * Both limits are stored on the company.
+ * Chat timeout defaults to 5 minutes. Login kick-out defaults to 10 minutes, at least 5, at most 7 days.
+ * A signed-in user with no company keeps the 10-minute kick-out.
  */
 public final class TimeoutPolicy {
 

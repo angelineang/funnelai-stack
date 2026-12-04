@@ -208,11 +208,9 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
   const [picked, setPicked] = useState<Record<string, string[]>>({ company: [], role: [], permission: [], user: [] });
-  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string; industry: string; baseIndustry: string } | null>(null);
+  const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string; industry: string; baseIndustry: string; chat: string; baseChat: string; idle: string; baseIdle: string } | null>(null);
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
-  const [chatMinutes, setChatMinutes] = useState("");
-  const [idleDraft, setIdleDraft] = useState("");
   const companyTable = useDirectoryTable();
   const roleTable = useDirectoryTable();
   const permTable = useDirectoryTable();
@@ -233,19 +231,21 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const roleDirty = createRoleCompany !== "" && roleCode.trim() !== "" && roleName.trim() !== "";
   const userDirty = login.trim() !== "" && person.trim() !== "" && password.trim() !== "" && createCompanyCode !== "" && userRole.trim() !== "";
   const permDirty = permKey(checks) !== permSnap;
-  const companyEditDirty = !!editCompany && editCompany.name.trim() !== "" && editCompany.industry !== "" && (
+  const companyChat = editCompany ? Number(editCompany.chat) : NaN;
+  const companyIdle = editCompany ? Number(editCompany.idle) : NaN;
+  const companyChatOk = Number.isInteger(companyChat) && companyChat >= 1 && companyChat <= 10080;
+  const companyIdleOk = Number.isInteger(companyIdle) && companyIdle >= 5 && companyIdle <= 10080;
+  const companyProfileDirty = !!editCompany && superuser && editCompany.name.trim() !== "" && editCompany.industry !== "" && (
     editCompany.name.trim() !== editCompany.base || editCompany.industry !== editCompany.baseIndustry
   );
+  const companyTimesDirty = !!editCompany && companyChatOk && companyIdleOk && (
+    editCompany.chat !== editCompany.baseChat || editCompany.idle !== editCompany.baseIdle
+  );
+  const companyEditDirty = !!editCompany && companyChatOk && companyIdleOk && (companyProfileDirty || companyTimesDirty);
   const roleEditDirty = !!editRole && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
   const userEditDirty = !!editUser && editUser.name.trim() !== "" && editCompanyCode.trim() !== "" && editUser.role.trim() !== "" && (
     editUser.name.trim() !== editUser.baseName || editUser.password !== "" || (superuser && editUser.company !== editUser.baseCompany) || editUser.role !== editUser.baseRole
   );
-  const chatValue = Number(chatMinutes);
-  const idleValue = Number(idleDraft);
-  const chatDirty = typeof data?.chatSessionMinutes === "number"
-    && Number.isInteger(chatValue) && chatValue >= 1 && chatValue !== data.chatSessionMinutes;
-  const idleDirty = typeof data?.idleMinutes === "number"
-    && Number.isInteger(idleValue) && idleValue >= 5 && idleValue !== data.idleMinutes;
 
   async function load() {
     setData(await api("/api/admin/directory"));
@@ -254,7 +254,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   useEffect(() => {
     if (!data) return;
     if (data.superuser !== true) {
-      setTab((current) => current === "company" ? "user" : current);
       const code = signedInCompany() || ((data.companies || []).filter((row: any) => isOn(row))[0]?.code || "");
       if (code) {
         setUserCompany(code);
@@ -267,11 +266,22 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       setUserCompany((current) => current || list[0].code);
     }
   }, [data]);
-  useEffect(() => {
-    if (!data) return;
-    if (typeof data.chatSessionMinutes === "number") setChatMinutes(String(data.chatSessionMinutes));
-    if (typeof data.idleMinutes === "number") setIdleDraft(String(data.idleMinutes));
-  }, [data]);
+
+  function openCompany(row: any) {
+    const chat = String(row.chatSessionMinutes == null ? 5 : row.chatSessionMinutes);
+    const idle = String(row.idleMinutes == null ? 10 : row.idleMinutes);
+    setEditCompany({
+      code: String(row.code || ""),
+      name: row.name || "",
+      base: row.name || "",
+      industry: String(row.industry || ""),
+      baseIndustry: String(row.industry || ""),
+      chat,
+      baseChat: chat,
+      idle,
+      baseIdle: idle
+    });
+  }
 
   const role = roles.find((row: any) => row.id === selectedRole);
   const companyRoles = accountRoles(roles, createCompanyCode);
@@ -499,8 +509,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
   function openCurrentNew() {
     if (action.busy !== "") return;
-    if (tab === "company") setCompanyOpen(true);
-    else if (tab === "role") setRoleOpen(true);
+    if (tab === "company") {
+      if (!superuser) return;
+      setCompanyOpen(true);
+    } else if (tab === "role") setRoleOpen(true);
     else if (tab === "permission") {
       setPermMode("create");
       setSelectedRole("");
@@ -514,6 +526,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
   function deleteCurrentSelected() {
     if (tab === "company") {
+      if (!superuser) return;
       const rows = chosen("company", companies, (row) => String(row.code));
       removeMany("company-delete", "company", deleteJobs(rows, (row) => "/api/admin/companies/" + encodeURIComponent(row.code)));
       return;
@@ -541,6 +554,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     let jobs: Array<() => Promise<unknown>> = [];
     let blocked = false;
     if (tab === "company") {
+      if (!superuser) return;
       const rows = chosen("company", companies, (row) => String(row.code));
       jobs = rows.map((row) => putOff("/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: false }));
     } else if (tab === "role") {
@@ -576,6 +590,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
   const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : "user";
   const nonePicked = pickedIds(currentPickName).length === 0;
+  const blockCompanyBulk = tab === "company" && !superuser;
   function permissionLabel(code: string) {
     return t[code] || code;
   }
@@ -594,75 +609,30 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           {data && <p className="mt-1 text-sm tabular-nums text-slate-300">{recordCountText(recordShown, recordTotal)}</p>}
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <button type="button" className={newClass} disabled={action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
-          <DisabledHint hint={nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
-            <button type="button" className={newClass} disabled={nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
+          <button type="button" className={newClass} disabled={blockCompanyBulk || action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
+          <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
+            <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
           </DisabledHint>
-          <DisabledHint hint={nonePicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
-            <button type="button" className={newClass} disabled={nonePicked || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
+          <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
+            <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
           </DisabledHint>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
         <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
-        {superuser && <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>}
+        <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>
         <button type="button" className={tabClass("role")} onClick={() => setTab("role")}>{t.usersRole}</button>
         <button type="button" className={tabClass("permission")} onClick={() => setTab("permission")}>{t.usersPermission}</button>
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
 
-      {(typeof data?.chatSessionMinutes === "number" || typeof data?.idleMinutes === "number") && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {typeof data?.chatSessionMinutes === "number" && (
-            <form className="rounded-xl border border-slate-800 p-4" onSubmit={(event) => {
-              event.preventDefault();
-              if (!chatDirty) return;
-              const companyCode = String(data.chatSessionCompany || "");
-              save("chat-timeout", "/api/admin/companies/" + encodeURIComponent(companyCode) + "/chat-timeout", "PUT", { minutes: chatValue }, () => undefined);
-            }}>
-              <label className={fieldLabel}>
-                {t.chatTimeout || "Chat timeout (minutes)"}
-                {data.chatSessionCompany ? <span className="ml-2 text-slate-500">{data.chatSessionCompany}</span> : null}
-                <input className={fieldInput} type="number" min={1} max={10080} step={1} value={chatMinutes} onChange={(e) => setChatMinutes(e.target.value)} />
-              </label>
-              <p className="mt-2 text-sm text-slate-400">{t.chatTimeoutHint || "How long a customer stays with the same agent. The default is 5 minutes."}</p>
-              <button className={"mt-3 inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!chatDirty || action.busy !== ""}>
-                {action.busy === "chat-timeout" && <BusySpinner onDark />}
-                {action.busy === "chat-timeout" ? t.knowledgeSaving : t.usersSave}
-                {action.busy === "chat-timeout" && <SavingDots />}
-              </button>
-            </form>
-          )}
-          {typeof data?.idleMinutes === "number" && (
-            <form className="rounded-xl border border-slate-800 p-4" onSubmit={(event) => {
-              event.preventDefault();
-              if (!idleDirty) return;
-              save("login-kickout", "/api/admin/session/idle", "PUT", { minutes: idleValue }, () => {
-                sessionStorage.setItem("idleMinutes", String(idleValue));
-              });
-            }}>
-              <label className={fieldLabel}>
-                {t.loginKickout || "Login kick-out (minutes)"}
-                <input className={fieldInput} type="number" min={5} max={10080} step={1} value={idleDraft} onChange={(e) => setIdleDraft(e.target.value)} />
-              </label>
-              <p className="mt-2 text-sm text-slate-400">{t.loginKickoutHint || "How long someone can stay idle before they are signed out. The default is 10 minutes. The shortest time is 5 minutes."}</p>
-              <button className={"mt-3 inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!idleDirty || action.busy !== ""}>
-                {action.busy === "login-kickout" && <BusySpinner onDark />}
-                {action.busy === "login-kickout" ? t.knowledgeSaving : t.usersSave}
-                {action.busy === "login-kickout" && <SavingDots />}
-              </button>
-            </form>
-          )}
-        </div>
-      )}
-
-      {superuser && tab === "company" && (
+      {tab === "company" && (
         <div>
-          <p className="mb-3 text-sm">
+          {superuser && <p className="mb-3 text-sm">
             <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
-          </p>
-          {companyOpen && (
+          </p>}
+          {superuser && companyOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setCompanyOpen(false)}>
             <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
               <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
@@ -700,8 +670,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 {companyRows.map((row: any) => {
                   const on = isOn(row);
                   return (
-                    <tr key={row.code} className={lineClass(on)}>
-                      {pickBox("company", String(row.code), false)}
+                    <tr key={row.code} className={lineClass(on) + " cursor-pointer"} onClick={() => openCompany(row)}>
+                      {pickBox("company", String(row.code), false, () => openCompany(row))}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
                       <td className="px-2 py-2">
@@ -712,9 +682,9 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <td className="px-2 py-2">{industryLabel(String(row.industry || ""), lang)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                        {activateControl(on, () => turnOn("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "", industry: String(row.industry || ""), baseIndustry: String(row.industry || "") })}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
+                        {superuser && activateControl(on, () => turnOn("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: true }))}
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openCompany(row)}>{t.usersEdit}</button>
+                        {superuser && <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>}
                       </td>
                     </tr>
                   );
@@ -724,20 +694,48 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </table>
           </div>
           {editCompany && (
-            <FloatPanel title={t.usersEdit} onClose={() => setEditCompany(null)}>
-              <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!companyEditDirty) return; save("company-edit", "/api/admin/companies/" + encodeURIComponent(editCompany.code), "PUT", { name: editCompany.name, industry: editCompany.industry }, () => setEditCompany(null)); }}>
-                <span className="text-sm text-slate-400">{editCompany.code}</span>
-                <input className="rounded bg-slate-900 p-2" value={editCompany.name} onChange={(e) => setEditCompany({ ...editCompany, name: e.target.value })} />
-                <select className="rounded bg-slate-900 p-2" value={editCompany.industry} onChange={(e) => setEditCompany({ ...editCompany, industry: e.target.value })}>
-                  <option value="">{t.usersIndustryChoose || "Choose industry"}</option>
-                  {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
-                </select>
-                <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyEditDirty || action.busy !== ""}>
-                  {action.busy === "company-edit" && <BusySpinner onDark />}
-                  {action.busy === "company-edit" ? t.knowledgeSaving : t.usersSave}
-                  {action.busy === "company-edit" && <SavingDots />}
-                </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
+            <FloatPanel title={editCompany.name || t.usersEdit} onClose={() => setEditCompany(null)}>
+              <form className="space-y-3" onSubmit={(event) => {
+                event.preventDefault();
+                if (!companyEditDirty) return;
+                save("company-edit", "/api/admin/companies/" + encodeURIComponent(editCompany.code), "PUT", {
+                  name: editCompany.name,
+                  industry: editCompany.industry,
+                  chatSessionMinutes: companyChat,
+                  idleMinutes: companyIdle
+                }, () => {
+                  if (editCompany.code === signedInCompany()) sessionStorage.setItem("idleMinutes", String(companyIdle));
+                  setEditCompany(null);
+                });
+              }}>
+                <p className="text-sm text-slate-400">{editCompany.code}</p>
+                <label className={fieldLabel}>
+                  {t.usersName}
+                  <input className={fieldInput} placeholder="e.g. Nuvo Clinic" value={editCompany.name} disabled={!superuser} onChange={(e) => setEditCompany({ ...editCompany, name: e.target.value })} />
+                </label>
+                <label className={fieldLabel}>
+                  {t.usersIndustry || "Industry"}
+                  <select className={fieldInput} value={editCompany.industry} disabled={!superuser} onChange={(e) => setEditCompany({ ...editCompany, industry: e.target.value })}>
+                    <option value="">{t.usersIndustryChoose || "Choose industry"}</option>
+                    {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
+                  </select>
+                </label>
+                <label className={fieldLabel}>
+                  {t.chatTimeout || "Chat timeout (minutes)"}
+                  <input className={fieldInput} type="number" min={1} max={10080} step={1} placeholder="e.g. 5" value={editCompany.chat} onChange={(e) => setEditCompany({ ...editCompany, chat: e.target.value })} />
+                </label>
+                <label className={fieldLabel}>
+                  {t.loginKickout || "Login kick-out (minutes)"}
+                  <input className={fieldInput} type="number" min={5} max={10080} step={1} placeholder="e.g. 10" value={editCompany.idle} onChange={(e) => setEditCompany({ ...editCompany, idle: e.target.value })} />
+                </label>
+                <div className="flex gap-2">
+                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyEditDirty || action.busy !== ""}>
+                    {action.busy === "company-edit" && <BusySpinner onDark />}
+                    {action.busy === "company-edit" ? t.knowledgeSaving : t.usersSave}
+                    {action.busy === "company-edit" && <SavingDots />}
+                  </button>
+                  <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
+                </div>
               </form>
             </FloatPanel>
           )}

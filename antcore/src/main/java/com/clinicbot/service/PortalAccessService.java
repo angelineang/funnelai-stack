@@ -290,10 +290,13 @@ public class PortalAccessService {
     }
 
     /**
-     * Chat timeout is edited by that company's owner or admin.
-     * A superuser role by itself does not edit another company's timeout.
+     * Chat timeout and login kick-out live on the company.
+     * A superuser edits any company. That company's owner or admin edits only their own. Staff cannot.
      */
-    static boolean canEditCompanyChatTimeout(boolean sameCompany, List<String> roleCodes) {
+    static boolean canEditCompanyTimeouts(boolean superuser, boolean sameCompany, List<String> roleCodes) {
+        if (superuser) {
+            return true;
+        }
         return sameCompany && roleCanManageUsers(roleCodes);
     }
 

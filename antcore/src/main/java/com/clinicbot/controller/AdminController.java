@@ -46,9 +46,15 @@ public class AdminController {
     @PutMapping("/companies/{code}")
     public Map<String, Object> updateCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @PathVariable String code,
-                                             @RequestBody Map<String, String> body) {
+                                             @RequestBody Map<String, Object> body) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.updateCompany(code, body.get("name"), body.get("industry"), actor);
+        return adminDirectoryService.updateCompany(
+                code,
+                text(body.get("name")),
+                text(body.get("industry")),
+                optionalMinutes(body, "chatSessionMinutes"),
+                optionalMinutes(body, "idleMinutes"),
+                actor);
     }
 
     @PutMapping("/companies/{code}/active")
@@ -57,21 +63,6 @@ public class AdminController {
                                                 @RequestBody Map<String, Object> body) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.setCompanyActive(code, flag(body.get("active")), actor);
-    }
-
-    @PutMapping("/companies/{code}/chat-timeout")
-    public Map<String, Object> chatTimeout(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                           @PathVariable String code,
-                                           @RequestBody Map<String, Object> body) {
-        PortalUser actor = portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.updateChatTimeout(code, TimeoutPolicy.wholeNumber(body.get("minutes")), actor);
-    }
-
-    @PutMapping("/session/idle")
-    public Map<String, Object> idle(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                    @RequestBody Map<String, Object> body) {
-        PortalUser actor = portalAuthService.requireAdmin(authorization);
-        return adminDirectoryService.updateIdleMinutes(TimeoutPolicy.wholeNumber(body.get("minutes")), actor);
     }
 
     @DeleteMapping("/companies/{code}")
@@ -178,6 +169,18 @@ public class AdminController {
 
     private static String text(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    /** Absent or blank leaves the stored minutes alone. */
+    private static Integer optionalMinutes(Map<String, Object> body, String key) {
+        if (body == null || !body.containsKey(key) || body.get(key) == null) {
+            return null;
+        }
+        String raw = String.valueOf(body.get(key)).trim();
+        if (raw.isEmpty()) {
+            return null;
+        }
+        return Integer.valueOf(TimeoutPolicy.wholeNumber(body.get(key)));
     }
 
     @SuppressWarnings("unchecked")

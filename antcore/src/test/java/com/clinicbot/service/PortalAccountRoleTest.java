@@ -94,15 +94,16 @@ class PortalAccountRoleTest {
     }
 
     @Test
-    void chatTimeoutIsEditedByThatCompanysOwnerOrAdmin() {
-        assertTrue(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("owner")));
-        assertTrue(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("admin")));
-        assertTrue(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("superuser", "owner")));
-        assertFalse(PortalAccessService.canEditCompanyChatTimeout(false, Arrays.asList("owner")));
-        assertFalse(PortalAccessService.canEditCompanyChatTimeout(false, Arrays.asList("admin")));
-        assertFalse(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("superuser")));
-        assertFalse(PortalAccessService.canEditCompanyChatTimeout(true, Arrays.asList("staff")));
-        assertFalse(PortalAccessService.canEditCompanyChatTimeout(false, Arrays.asList("superuser")));
+    void companyTimesAreEditedBySuperuserOrThatCompanysOwnerOrAdmin() {
+        assertTrue(PortalAccessService.canEditCompanyTimeouts(true, false, Arrays.asList("superuser")));
+        assertTrue(PortalAccessService.canEditCompanyTimeouts(true, true, Arrays.asList("owner", "superuser")));
+        assertTrue(PortalAccessService.canEditCompanyTimeouts(false, true, Arrays.asList("owner")));
+        assertTrue(PortalAccessService.canEditCompanyTimeouts(false, true, Arrays.asList("admin")));
+        assertFalse(PortalAccessService.canEditCompanyTimeouts(false, false, Arrays.asList("owner")));
+        assertFalse(PortalAccessService.canEditCompanyTimeouts(false, false, Arrays.asList("admin")));
+        assertFalse(PortalAccessService.canEditCompanyTimeouts(false, true, Arrays.asList("staff")));
+        assertFalse(PortalAccessService.canEditCompanyTimeouts(false, true, Arrays.asList("superuser")));
+        assertFalse(PortalAccessService.canEditCompanyTimeouts(false, false, Arrays.asList("superuser")));
     }
 
     @Test

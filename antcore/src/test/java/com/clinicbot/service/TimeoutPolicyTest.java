@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.Tenant;
 import com.clinicbot.util.TimeoutPolicy;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +24,19 @@ class TimeoutPolicyTest {
         assertThrows(IllegalArgumentException.class, () -> TimeoutPolicy.requireChatMinutes(10081));
         assertEquals(1, TimeoutPolicy.requireChatMinutes(1));
         assertEquals(10080, TimeoutPolicy.requireChatMinutes(10080));
+    }
+
+    @Test
+    void companyStoresChatTimeoutAndLoginKickout() {
+        Tenant tenant = new Tenant();
+        assertEquals(5, tenant.getChatSessionMinutes());
+        assertEquals(10, tenant.getIdleMinutes());
+        tenant.setChatSessionMinutes(12);
+        tenant.setIdleMinutes(15);
+        assertEquals(12, tenant.getChatSessionMinutes());
+        assertEquals(15, tenant.getIdleMinutes());
+        assertThrows(IllegalArgumentException.class, () -> tenant.setIdleMinutes(4));
+        assertThrows(IllegalArgumentException.class, () -> tenant.setIdleMinutes(10081));
     }
 
     @Test
