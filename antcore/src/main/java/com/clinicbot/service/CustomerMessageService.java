@@ -142,10 +142,14 @@ public class CustomerMessageService {
         String extra = conversationService.buildExtraInstructions(
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
 
-        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, agent);
+        boolean introduce = Boolean.FALSE.equals(lead.getChatbotAgentIntroduced());
+        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, agent, introduce);
         String answer = result.getAnswer();
         if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
+        }
+        if (introduce) {
+            conversationService.markAgentIntroduced(lead, agent);
         }
         sender.send(answer);
         return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),

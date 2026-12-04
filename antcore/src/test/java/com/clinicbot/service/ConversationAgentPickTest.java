@@ -115,6 +115,18 @@ class ConversationAgentPickTest {
     }
 
     @Test
+    void firstReplyNamesTheAgentOnce() {
+        assertEquals("I'm agent Nuvo Clinic.\nThe facial is available this week.",
+                ConversationService.withAgentIntroduction("Nuvo Clinic", "The facial is available this week."));
+        assertEquals("I'm agent Nuvo Clinic.",
+                ConversationService.withAgentIntroduction(" Nuvo Clinic ", ""));
+        assertEquals("The facial is available this week.",
+                ConversationService.withAgentIntroduction("  ", "The facial is available this week."));
+        assertEquals("I'm agent Nuvo Clinic.\nHello",
+                ConversationService.withAgentIntroduction("Nuvo Clinic", "I'm agent Nuvo Clinic.\nHello"));
+    }
+
+    @Test
     void firstSessionStillUsesTheOnlyAgent() {
         Instant now = Instant.parse("2026-12-04T03:00:00Z");
         ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");

@@ -84,7 +84,16 @@ public class RagService {
     @Transactional
     public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions,
                          boolean allowCache, ChatbotAgent agent) {
-        return complete(tenant, waUser, question, extraInstructions, allowCache, agent, true);
+        return ask(tenant, waUser, question, extraInstructions, allowCache, agent, false);
+    }
+
+    /**
+     * When {@code introduce} is true, the first line of a new session names the agent before the answer.
+     */
+    @Transactional
+    public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions,
+                         boolean allowCache, ChatbotAgent agent, boolean introduce) {
+        return complete(tenant, waUser, question, extraInstructions, allowCache, agent, true, introduce);
     }
 
     /** Suggested staff reply. Does not store a chat row and does not send a message. */
@@ -94,11 +103,11 @@ public class RagService {
                 || !agent.getTenantId().equals(tenant.getId())) {
             throw new IllegalArgumentException("No agent");
         }
-        return complete(tenant, null, question, extraInstructions, false, agent, false);
+        return complete(tenant, null, question, extraInstructions, false, agent, false, false);
     }
 
     private AskResult complete(Tenant tenant, String waUser, String question, String extraInstructions,
-                               boolean allowCache, ChatbotAgent agent, boolean persist) {
+                               boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce) {
         float[] vector = openAiClientService.embed(question);
         String emotion = emotionOf(tenant, question);
         boolean useCache = persist && allowCache && agent == null;
@@ -130,6 +139,10 @@ public class RagService {
             throw new IllegalStateException("No reply was generated.");
         }
 
+        String spoken = llm.getContent();
+        if (introduce && agent != null) {
+            spoken = ConversationService.withAgentIntroduction(agent.getName(), spoken);
+        }
         boolean lowConfidence = chunks.isEmpty() || llm.isError();
         if (persist) {
             if (chunks.isEmpty()) {
@@ -137,9 +150,9 @@ public class RagService {
             } else if (useCache && !llm.isError()) {
                 saveQaCache(tenant.getId(), question, llm.getContent(), vector);
             }
-            saveLog(tenant.getId(), waUser, question, llm.getContent(), emotion, false, llm.getTokens());
+            saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens(), agent);
         }
-        return new AskResult(llm.getContent(), emotion, false, llm.getTokens(), lowConfidence);
+        return new AskResult(spoken, emotion, false, llm.getTokens(), lowConfidence);
     }
 
     public String emotionOf(Tenant tenant, String question) {
@@ -403,6 +416,11 @@ public class RagService {
     }
 
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens) {
+        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, null);
+    }
+
+    private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
+                         ChatbotAgent agent) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenantId);
         log.setWaUser(waUser);
@@ -411,6 +429,12 @@ public class RagService {
         log.setEmotion(emotion);
         log.setCacheHit(cacheHit);
         log.setTokensUsed(tokens);
+        if (agent != null && agent.getId() != null) {
+            log.setChatbotAgentId(agent.getId());
+            if (agent.getName() != null && !agent.getName().trim().isEmpty()) {
+                log.setChatbotAgentName(agent.getName().trim());
+            }
+        }
         chatLogRepository.save(log);
     }
 

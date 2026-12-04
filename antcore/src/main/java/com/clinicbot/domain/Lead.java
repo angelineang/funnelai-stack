@@ -119,6 +119,13 @@ public class Lead {
     @Column(name = "chatbot_agent_until")
     private Instant chatbotAgentUntil;
 
+    /**
+     * False when this open session still owes the customer an introduction.
+     * Null on older sessions, which are not introduced mid-conversation.
+     */
+    @Column(name = "chatbot_agent_introduced")
+    private Boolean chatbotAgentIntroduced;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 
@@ -189,6 +196,8 @@ public class Lead {
     public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
     public Instant getChatbotAgentUntil() { return chatbotAgentUntil; }
     public void setChatbotAgentUntil(Instant chatbotAgentUntil) { this.chatbotAgentUntil = chatbotAgentUntil; }
+    public Boolean getChatbotAgentIntroduced() { return chatbotAgentIntroduced; }
+    public void setChatbotAgentIntroduced(Boolean chatbotAgentIntroduced) { this.chatbotAgentIntroduced = chatbotAgentIntroduced; }
     public Instant getLastMessageAt() { return lastMessageAt; }
     public void setLastMessageAt(Instant lastMessageAt) { this.lastMessageAt = lastMessageAt; }
     public Instant getCreatedAt() { return createdAt; }

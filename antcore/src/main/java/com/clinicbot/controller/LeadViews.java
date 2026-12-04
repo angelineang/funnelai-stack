@@ -137,6 +137,7 @@ final class LeadViews {
         row.put("who", name);
         row.put("text", chat.getAnswer());
         row.put("channel", facebook(lead) ? "facebook" : "whatsapp");
+        row.put("agentName", chat.getChatbotAgentName());
         return row;
     }
 

@@ -225,6 +225,7 @@ function dayLabel(date: Date) {
 type ThreadBubble = {
   side: string;
   text: string;
+  agentName: string;
   cacheHit: boolean;
   tokens: number;
   time: string;
@@ -242,13 +243,15 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const label = instant ? dayLabel(instant) : "";
   const question = shown(row.question);
   if (question && question !== "[staff]") {
-    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0, time, hover, day, dayLabel: label });
+    bubbles.push({ side: "user", text: question, agentName: "", cacheHit: false, tokens: 0, time, hover, day, dayLabel: label });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
   if (answer) {
+    const bot = row.staff !== true;
     bubbles.push({
-      side: row.staff ? "staff" : "bot",
+      side: bot ? "bot" : "staff",
       text: answer,
+      agentName: bot ? shown(row.agentName).trim() : "",
       cacheHit: row.cacheHit === true,
       tokens: Number(row.tokens) || 0,
       time,
@@ -946,6 +949,7 @@ export function Child({
                       title={piece.bubble.hover || undefined}
                     >
                       {piece.bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
+                      {piece.bubble.agentName !== "" && <div className="mb-1 text-[11px] text-slate-400">{piece.bubble.agentName}</div>}
                       <div className="whitespace-pre-wrap">{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
                       {piece.bubble.time !== "" && (

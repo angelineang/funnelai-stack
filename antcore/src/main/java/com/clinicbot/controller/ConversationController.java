@@ -486,6 +486,7 @@ public class ConversationController {
         row.put("createdAt", createdAt);
         row.put("time", createdAt);
         row.put("at", createdAt);
+        row.put("agentName", log.getChatbotAgentName());
         return row;
     }
 

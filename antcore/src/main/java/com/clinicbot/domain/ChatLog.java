@@ -39,6 +39,13 @@ public class ChatLog {
     @Column(length = 16)
     private String rating;
 
+    /** Agent that wrote this answer. Null for staff notes and replies with no agent. */
+    @Column(name = "chatbot_agent_id")
+    private Long chatbotAgentId;
+
+    @Column(name = "chatbot_agent_name", length = 128)
+    private String chatbotAgentName;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -60,6 +67,10 @@ public class ChatLog {
     public void setTokensUsed(int tokensUsed) { this.tokensUsed = tokensUsed; }
     public String getRating() { return rating; }
     public void setRating(String rating) { this.rating = rating; }
+    public Long getChatbotAgentId() { return chatbotAgentId; }
+    public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
+    public String getChatbotAgentName() { return chatbotAgentName; }
+    public void setChatbotAgentName(String chatbotAgentName) { this.chatbotAgentName = chatbotAgentName; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

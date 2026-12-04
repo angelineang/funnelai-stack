@@ -107,6 +107,36 @@ public class ConversationService {
 
     static final int AGENT_SESSION_MINUTES = 5;
 
+    /** First line of a new session, then the answer. Blank when the agent has no stored name. */
+    public static String withAgentIntroduction(String agentName, String answer) {
+        String body = answer == null ? "" : answer.trim();
+        if (agentName == null || agentName.trim().isEmpty()) {
+            return body;
+        }
+        String line = "I'm agent " + agentName.trim() + ".";
+        if (body.isEmpty()) {
+            return line;
+        }
+        if (body.startsWith(line)) {
+            return body;
+        }
+        return line + "\n" + body;
+    }
+
+    /** Records that this session has already introduced its agent. */
+    public void markAgentIntroduced(Lead lead, ChatbotAgent agent) {
+        if (lead == null || agent == null || agent.getName() == null || agent.getName().trim().isEmpty()) {
+            return;
+        }
+        if (Boolean.TRUE.equals(lead.getChatbotAgentIntroduced())) {
+            return;
+        }
+        lead.setChatbotAgentIntroduced(Boolean.TRUE);
+        if (lead.getId() != null) {
+            leadRepository.save(lead);
+        }
+    }
+
     static Instant sessionDeadline(Instant now) {
         return now.plus(AGENT_SESSION_MINUTES, ChronoUnit.MINUTES);
     }
@@ -168,10 +198,15 @@ public class ConversationService {
             return null;
         }
         Instant now = Instant.now();
+        boolean continuing = sessionOpen(lead.getChatbotAgentId(), lead.getChatbotAgentUntil(), now)
+                || (lead.getChatbotAgentId() != null && lead.getChatbotAgentUntil() == null);
         List<ChatbotAgent> agents = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
         Instant previous = lead.getChatbotAgentUntil() == null && lead.getChatbotAgentId() != null
                 ? lastCustomerMessageAt(tenant.getId(), lead.getWaUser()) : null;
         AgentSession next = onCustomerMessage(lead.getChatbotAgentId(), lead.getChatbotAgentUntil(), previous, agents, now);
+        if (next.agentId != null && !continuing) {
+            lead.setChatbotAgentIntroduced(Boolean.FALSE);
+        }
         if (next.changed && lead.getId() != null) {
             lead.setChatbotAgentId(next.agentId);
             lead.setChatbotAgentUntil(next.until);
@@ -219,6 +254,7 @@ public class ConversationService {
                 .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
         lead.setChatbotAgentId(agent.getId());
         lead.setChatbotAgentUntil(sessionDeadline(Instant.now()));
+        lead.setChatbotAgentIntroduced(Boolean.FALSE);
         return leadRepository.save(lead);
     }
 
@@ -255,8 +291,13 @@ public class ConversationService {
         boolean asksPromo = asksPromo(question);
         String extra = buildExtraInstructions(tenant, lead, booking, activePromos, asksPromo, replyLocale);
         RagService.AskResult result = ragService.draft(tenant, question, extra, agent);
+        String text = result.getAnswer() == null ? "" : result.getAnswer().trim();
+        if (Boolean.FALSE.equals(lead.getChatbotAgentIntroduced())) {
+            text = withAgentIntroduction(agent.getName(), text);
+            markAgentIntroduced(lead, agent);
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("text", result.getAnswer() == null ? "" : result.getAnswer().trim());
+        out.put("text", text);
         out.put("agentId", agent.getId());
         out.put("agentName", agent.getName());
         out.put("waUser", waUser);
