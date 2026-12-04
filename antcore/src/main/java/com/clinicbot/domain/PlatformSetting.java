@@ -53,4 +53,16 @@ public class PlatformSetting implements Persistable<Long> {
     public void setIdleMinutes(int idleMinutes) {
         this.idleMinutes = idleMinutes;
     }
+
+    /** JSON blob for routing rule preference overrides. Null means use code defaults. */
+    @Column(name = "routing_rule_prefs", columnDefinition = "TEXT")
+    private String routingRulePrefs;
+
+    public String getRoutingRulePrefs() {
+        return routingRulePrefs;
+    }
+
+    public void setRoutingRulePrefs(String routingRulePrefs) {
+        this.routingRulePrefs = routingRulePrefs;
+    }
 }

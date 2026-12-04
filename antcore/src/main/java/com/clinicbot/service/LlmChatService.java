@@ -24,6 +24,7 @@ public class LlmChatService {
     private final QwenClientService qwenClientService;
     private final GrokClientService grokClientService;
     private final CompanyModelKeyService companyModelKeyService;
+    private final RoutingRuleService routingRuleService;
 
     public LlmChatService(EngineStackService engineStackService,
                           OpenAiClientService openAiClientService,
@@ -33,7 +34,7 @@ public class LlmChatService {
                           LlamaClientService llamaClientService,
                           QwenClientService qwenClientService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null, null);
+                deepSeekClientService, llamaClientService, qwenClientService, null, null, null);
     }
 
     public LlmChatService(EngineStackService engineStackService,
@@ -45,7 +46,21 @@ public class LlmChatService {
                           QwenClientService qwenClientService,
                           CompanyModelKeyService companyModelKeyService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService);
+                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService, null);
+    }
+
+    public LlmChatService(EngineStackService engineStackService,
+                          OpenAiClientService openAiClientService,
+                          AnthropicClientService anthropicClientService,
+                          GeminiClientService geminiClientService,
+                          DeepSeekClientService deepSeekClientService,
+                          LlamaClientService llamaClientService,
+                          QwenClientService qwenClientService,
+                          GrokClientService grokClientService,
+                          CompanyModelKeyService companyModelKeyService) {
+        this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
+                deepSeekClientService, llamaClientService, qwenClientService, grokClientService,
+                companyModelKeyService, null);
     }
 
     @Autowired
@@ -57,7 +72,8 @@ public class LlmChatService {
                           LlamaClientService llamaClientService,
                           QwenClientService qwenClientService,
                           GrokClientService grokClientService,
-                          CompanyModelKeyService companyModelKeyService) {
+                          CompanyModelKeyService companyModelKeyService,
+                          RoutingRuleService routingRuleService) {
         this.engineStackService = engineStackService;
         this.openAiClientService = openAiClientService;
         this.anthropicClientService = anthropicClientService;
@@ -67,22 +83,30 @@ public class LlmChatService {
         this.qwenClientService = qwenClientService;
         this.grokClientService = grokClientService;
         this.companyModelKeyService = companyModelKeyService;
+        this.routingRuleService = routingRuleService;
     }
 
     /**
-     * No company keys means the customer is on our models, so the message is routed.
-     * Saved company keys limit the reply to those models.
+     * Routes one message through the model rule engine.
+     *
+     * No company keys → the company uses the platform models; the pinned agent
+     * provider is ignored and the rule engine chooses from gemini/openai/claude.
+     *
+     * Company has own keys → only those models are in the pool; the pinned agent
+     * provider is used if it is in the pool, otherwise the rule engine picks
+     * the best available model from the pool for this message type.
      */
     public OpenAiClientService.LlmResult chatRouted(Tenant tenant, String systemPrompt, String userPrompt, String pinned) {
         List<String> enabled = companyModelKeyService == null || tenant == null
                 ? java.util.Collections.<String>emptyList()
                 : companyModelKeyService.enabled(tenant.getId());
         String engine;
+        ModelRuleEngine ruleEngine = routingRuleService != null ? routingRuleService.engine() : ModelRuleEngine.DEFAULT;
         if (enabled.isEmpty()) {
-            engine = ModelRoute.choose(userPrompt, null);
+            engine = ruleEngine.decide(userPrompt, null);
         } else {
             String named = providerEngine(pinned);
-            engine = enabled.contains(named) ? named : ModelRoute.choose(userPrompt, enabled);
+            engine = enabled.contains(named) ? named : ruleEngine.decide(userPrompt, enabled);
         }
         return chat(tenant, systemPrompt, userPrompt, engine);
     }
