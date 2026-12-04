@@ -13,7 +13,8 @@ public final class IndustryCatalog {
             {"realestate", "Real Estate"},
             {"ecommerce", "E-commerce"},
             {"automotive", "Automotive"},
-            {"professional", "Professional Services"}
+            {"professional", "Professional Services"},
+            {"other", "Other"}
     };
 
     private IndustryCatalog() {

@@ -8,7 +8,8 @@ export const industries: { id: string; en: string; ms: string; zh: string }[] = 
   { id: "realestate", en: "Real Estate", ms: "Hartanah", zh: "房地产" },
   { id: "ecommerce", en: "E-commerce", ms: "E-dagang", zh: "电商" },
   { id: "automotive", en: "Automotive", ms: "Automotif", zh: "汽车" },
-  { id: "professional", en: "Professional Services", ms: "Perkhidmatan profesional", zh: "专业服务" }
+  { id: "professional", en: "Professional Services", ms: "Perkhidmatan profesional", zh: "专业服务" },
+  { id: "other", en: "Other", ms: "Lain-lain", zh: "其他" }
 ];
 
 export function industryLabel(id: string, lang: Lang) {
