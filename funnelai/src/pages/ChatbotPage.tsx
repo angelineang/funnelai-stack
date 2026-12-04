@@ -708,7 +708,7 @@ export function Child({
                       {personalityEmoji(String(agent.personality || "")) + " " + shown(agent.name)}
                     </option>
                   ))}
-                  {agents != null && <option value={NEW_AGENT}>Add new agent</option>}
+                  {agents != null && <option value={NEW_AGENT}>+ Add new agent</option>}
                 </select>
               </div>
               {(selected.handover || needsAgent) ? (
