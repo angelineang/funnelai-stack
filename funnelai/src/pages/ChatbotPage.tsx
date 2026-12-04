@@ -16,16 +16,6 @@ const LLM_OPTIONS = [
   { id: "llama", label: "Llama" }
 ];
 
-const PROVIDER_CODE: Record<string, string> = {
-  "azure-openai": "AZURE_OPENAI",
-  openai: "OPENAI",
-  claude: "ANTHROPIC",
-  gemini: "GEMINI",
-  deepseek: "DEEPSEEK",
-  qwen: "QWEN",
-  llama: "LLAMA"
-};
-
 const PERSONALITIES = [
   { id: "gentle", emoji: "😊" },
   { id: "professional", emoji: "🎩" },
@@ -74,11 +64,14 @@ function personalityEmoji(id: string) {
   return found ? found.emoji : "🤖";
 }
 
-function providerCode(id: string) {
-  const key = id.trim().toLowerCase();
-  if (PROVIDER_CODE[key]) return PROVIDER_CODE[key];
+function modelType(id: string) {
+  const key = id.trim().toLowerCase().replace(/_/g, "-");
   if (key === "") return "";
-  return key.replace(/[^a-z0-9]+/g, "_").toUpperCase();
+  if (key === "azure-openai") return "Azure OpenAI";
+  if (key === "anthropic") return "Claude";
+  const option = LLM_OPTIONS.find((item) => item.id === key);
+  if (option) return option.label;
+  return id.trim();
 }
 
 function planColony(colony: string, company: string) {
@@ -250,12 +243,12 @@ export function Child({
             const messages30 = storedCount(agent.messages30d);
             const live = String(agent.status || "").toUpperCase() === "LIVE" || agent.live === true;
             const language = String(agent.language || "").toUpperCase();
-            const provider = providerCode(String(agent.llmProvider || ""));
+            const provider = modelType(String(agent.llmProvider || ""));
             return (
               <article key={agent.id} className="rounded-xl border border-slate-800 bg-[#101624] p-4">
                 <div className="block text-2xl leading-none" style={emojiStyle} aria-hidden="true">{personalityEmoji(String(agent.personality || ""))}</div>
                 <div className="mt-2 font-medium text-white">{agent.name}</div>
-                <div className="text-xs uppercase tracking-wide text-slate-500">{language}{provider ? " · " + provider : ""}</div>
+                <div className="text-xs tracking-wide text-slate-500"><span className="uppercase">{language}</span>{provider ? " · " + provider : ""}</div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${live ? "border-emerald-600 text-emerald-300" : "border-slate-600 text-slate-400"}`}>{live ? t.chatLive : t.chatDraft}</span>
                   <span className="rounded-full border border-amber-800 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-amber-200/90">{fill(t.chatChannelCount, { n: channels })}</span>
