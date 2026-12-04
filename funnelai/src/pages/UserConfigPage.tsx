@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
 import { industries, industryLabel } from "../lib/industries";
+import { recordCountText } from "../lib/recordCount";
 import type { Lang } from "../lib/types";
 
 function DetailFields({ rows }: { rows: Array<{ label: string; value: string }> }) {
@@ -400,6 +401,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     if (key === "roles") return shownRoles(row, t);
     return String(row[key] || "");
   });
+  const recordShown = tab === "company" ? companyRows.length : tab === "role" ? roleRows.length : tab === "permission" ? permRows.length : userRows.length;
+  const recordTotal = tab === "company" ? companies.length : tab === "role" || tab === "permission" ? roles.length : users.length;
 
   const companyPick = companyRows.map((row: any) => String(row.code));
   const rolePick = roleRows.filter((row: any) => !row.locked && !row.builtin).map((row: any) => String(row.id));
@@ -552,7 +555,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+        <div>
+          <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+          {data && <p className="mt-1 text-sm tabular-nums text-slate-300">{recordCountText(recordShown, recordTotal)}</p>}
+        </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
           <button type="button" className={newClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
