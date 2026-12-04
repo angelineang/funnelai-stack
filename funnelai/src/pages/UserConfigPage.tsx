@@ -1044,14 +1044,17 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <div>
           {userOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>
-            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setShowPassword(false); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
+            <form className="space-y-3" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setShowPassword(false); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
+              {/* Hidden decoy inputs absorb browser autofill before the real fields */}
+              <input type="text" name="username" style={{ display: "none" }} readOnly autoComplete="username" />
+              <input type="password" name="password" style={{ display: "none" }} readOnly autoComplete="current-password" />
               <label className={fieldLabel}>
                 {t.usersLogin}
-                <input className={fieldInput} placeholder="e.g. rainelim" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value)} />
+                <input className={fieldInput} placeholder="e.g. rainelim" autoComplete="new-password" name="new-login" value={login} onChange={(e) => setLogin(e.target.value)} />
               </label>
               <label className={fieldLabel}>
                 {t.usersName}
-                <input className={fieldInput} placeholder="e.g. Raine Lim" autoComplete="off" value={person} onChange={(e) => setPerson(e.target.value)} />
+                <input className={fieldInput} placeholder="e.g. Raine Lim" autoComplete="new-password" name="new-name" value={person} onChange={(e) => setPerson(e.target.value)} />
               </label>
               <div>
                 <label className={fieldLabel} htmlFor="new-user-password">{t.usersPassword}</label>
@@ -1130,18 +1133,20 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           </div>
           {editUser && (
             <FloatPanel title={t.usersEdit} onClose={() => { setShowEditPassword(false); setEditUser(null); }}>
-              <form className="space-y-3" onSubmit={(event) => {
+              <form className="space-y-3" autoComplete="off" onSubmit={(event) => {
                 event.preventDefault();
                 if (!userEditDirty) return;
                 save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editCompanyCode, role: editUser.role }, () => { setShowEditPassword(false); setEditUser(null); });
               }}>
+                <input type="text" name="username" style={{ display: "none" }} readOnly autoComplete="username" />
+                <input type="password" name="password" style={{ display: "none" }} readOnly autoComplete="current-password" />
                 <div>
                   <div className={fieldLabel}>{t.usersLogin}</div>
                   <p className="mt-1 text-sm text-slate-100">{editUser.login}</p>
                 </div>
                 <label className={fieldLabel}>
                   {t.usersName}
-                  <input className={fieldInput} placeholder="e.g. Raine Lim" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
+                  <input className={fieldInput} placeholder="e.g. Raine Lim" autoComplete="new-password" name="edit-name" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
                 </label>
                 <div>
                   <label className={fieldLabel} htmlFor="edit-user-password">{t.usersPassword}</label>
