@@ -132,7 +132,8 @@ app:
     # QA cache is pure cosine. BM25 is not mixed into this decision.
     cache-min-score: 0.92
     # hybrid: final = cosine + 0.25 * (bm25 / maxBm25) only when cosine > 0.05.
-    # HNSW/pgvector is skipped: clinicbot-pg (postgres:16) has no vector extension, so embeddings stay JSON.
+    # 1536-d embeddings are also stored in embedding vector(1536) and read with the HNSW
+    # index (nearest 20, still filtered by tenant_id). Local mock AI stays 32 floats and keeps embedding_json.
     hybrid: true
   # All mocks ON by default = $0 local demo
   mock-ai:

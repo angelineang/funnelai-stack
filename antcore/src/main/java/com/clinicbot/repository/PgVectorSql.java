@@ -1,12 +1,19 @@
 package com.clinicbot.repository;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
+import java.sql.Statement;
 import java.sql.Types;
 import java.util.Collections;
 import java.util.List;
@@ -14,13 +21,36 @@ import java.util.List;
 /**
  * JDBC access for the unmapped embedding vector(1536) column.
  * Similarity is 1 minus pgvector cosine distance ({@code <=>}).
+ * The HNSW index uses {@code vector_cosine_ops}, which is this operator.
+ * Both reads filter {@code tenant_id} so another company's rows are not returned.
  */
 @Repository
 public class PgVectorSql {
 
     public static final int DIMENSIONS = 1536;
 
+    /** Nearest knowledge rows for one tenant. The second bind is tenant_id. */
+    static final String NEAREST_CHUNKS_SQL =
+            "SELECT content, (embedding <=> CAST(? AS vector)) AS distance "
+                    + "FROM knowledge_chunk "
+                    + "WHERE tenant_id = ? AND embedding IS NOT NULL "
+                    + "ORDER BY embedding <=> CAST(? AS vector) "
+                    + "LIMIT ?";
+
+    /** Nearest cache rows for one tenant. The second bind is tenant_id. */
+    static final String NEAREST_CACHE_SQL =
+            "SELECT id, (embedding <=> CAST(? AS vector)) AS distance "
+                    + "FROM qa_cache "
+                    + "WHERE tenant_id = ? AND embedding IS NOT NULL "
+                    + "ORDER BY embedding <=> CAST(? AS vector) "
+                    + "LIMIT ?";
+
+    private static final Logger log = LoggerFactory.getLogger(PgVectorSql.class);
+
     private final JdbcTemplate jdbcTemplate;
+    /** Null until the first lookup. False when this server has no such setting. */
+    private volatile Boolean iterativeScan;
+    private volatile boolean writeFailureLogged;
 
     public PgVectorSql(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
@@ -49,13 +79,10 @@ public class PgVectorSql {
         if (literal == null || tenantId == null) {
             return Collections.emptyList();
         }
+        preferIterativeScan();
         int bounded = bound(limit);
         return jdbcTemplate.query(
-                "SELECT content, (embedding <=> CAST(? AS vector)) AS distance "
-                        + "FROM knowledge_chunk "
-                        + "WHERE tenant_id = ? AND embedding IS NOT NULL "
-                        + "ORDER BY embedding <=> CAST(? AS vector) "
-                        + "LIMIT ?",
+                NEAREST_CHUNKS_SQL,
                 new Object[]{literal, tenantId, literal, Integer.valueOf(bounded)},
                 new int[]{Types.VARCHAR, Types.BIGINT, Types.VARCHAR, Types.INTEGER},
                 new RowMapper<ChunkHit>() {
@@ -71,13 +98,10 @@ public class PgVectorSql {
         if (literal == null || tenantId == null) {
             return Collections.emptyList();
         }
+        preferIterativeScan();
         int bounded = bound(limit);
         return jdbcTemplate.query(
-                "SELECT id, (embedding <=> CAST(? AS vector)) AS distance "
-                        + "FROM qa_cache "
-                        + "WHERE tenant_id = ? AND embedding IS NOT NULL "
-                        + "ORDER BY embedding <=> CAST(? AS vector) "
-                        + "LIMIT ?",
+                NEAREST_CACHE_SQL,
                 new Object[]{literal, tenantId, literal, Integer.valueOf(bounded)},
                 new int[]{Types.VARCHAR, Types.BIGINT, Types.VARCHAR, Types.INTEGER},
                 new RowMapper<CacheHit>() {
@@ -88,14 +112,136 @@ public class PgVectorSql {
                 });
     }
 
-    private void write(String sql, Long id, float[] vector) {
-        String literal = toLiteral(vector);
+    /**
+     * Keeps scanning the HNSW index until LIMIT rows match {@code tenant_id}.
+     * Without this, a global nearest-20 can be filtered down to another company's
+     * neighbors and return too few of this tenant's rows. No-op when the setting
+     * does not exist. Failure does not abort the caller's transaction.
+     */
+    private void preferIterativeScan() {
+        if (Boolean.FALSE.equals(iterativeScan)) {
+            return;
+        }
+        try {
+            jdbcTemplate.execute(new ConnectionCallback<Void>() {
+                @Override
+                public Void doInConnection(Connection con) throws SQLException {
+                    if (iterativeScan == null) {
+                        iterativeScan = Boolean.valueOf(settingExists(con, "hnsw.iterative_scan"));
+                    }
+                    if (!Boolean.TRUE.equals(iterativeScan)) {
+                        return null;
+                    }
+                    Savepoint savepoint = openSavepoint(con, "hnsw_iterative_scan");
+                    Statement st = con.createStatement();
+                    try {
+                        st.execute("SET LOCAL hnsw.iterative_scan = strict_order");
+                        releaseQuietly(con, savepoint);
+                    } catch (SQLException ex) {
+                        rollbackQuietly(con, savepoint);
+                    } finally {
+                        st.close();
+                    }
+                    return null;
+                }
+            });
+        } catch (DataAccessException ex) {
+            // The nearest-20 query still runs and still filters by tenant_id.
+        }
+    }
+
+    private void write(final String sql, final Long id, float[] vector) {
+        final String literal = toLiteral(vector);
         if (literal == null || id == null) {
             return;
         }
-        jdbcTemplate.update(sql,
-                new Object[]{literal, id},
-                new int[]{Types.VARCHAR, Types.BIGINT});
+        try {
+            jdbcTemplate.execute(new ConnectionCallback<Void>() {
+                @Override
+                public Void doInConnection(Connection con) throws SQLException {
+                    Savepoint savepoint = openSavepoint(con, "pgvector_embedding");
+                    PreparedStatement ps = con.prepareStatement(sql);
+                    try {
+                        ps.setString(1, literal);
+                        ps.setLong(2, id.longValue());
+                        ps.executeUpdate();
+                        releaseQuietly(con, savepoint);
+                    } catch (SQLException ex) {
+                        rollbackQuietly(con, savepoint);
+                        logWriteOnce(ex);
+                    } finally {
+                        ps.close();
+                    }
+                    return null;
+                }
+            });
+        } catch (DataAccessException ex) {
+            logWriteOnce(ex);
+        }
+    }
+
+    private void logWriteOnce(Exception ex) {
+        if (writeFailureLogged) {
+            return;
+        }
+        writeFailureLogged = true;
+        String message = ex.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            message = ex.getClass().getSimpleName();
+        }
+        int line = message.indexOf('\n');
+        if (line >= 0) {
+            message = message.substring(0, line);
+        }
+        log.warn("embedding vector column was not updated; embedding_json is unchanged: {}", message);
+    }
+
+    private static Savepoint openSavepoint(Connection con, String name) {
+        try {
+            if (con.getAutoCommit()) {
+                return null;
+            }
+            return con.setSavepoint(name);
+        } catch (SQLException ex) {
+            return null;
+        }
+    }
+
+    private static void releaseQuietly(Connection con, Savepoint savepoint) {
+        if (savepoint == null) {
+            return;
+        }
+        try {
+            con.releaseSavepoint(savepoint);
+        } catch (SQLException ignored) {
+            // The update already succeeded. Releasing the savepoint is optional.
+        }
+    }
+
+    private static void rollbackQuietly(Connection con, Savepoint savepoint) {
+        if (savepoint == null) {
+            return;
+        }
+        try {
+            con.rollback(savepoint);
+        } catch (SQLException ignored) {
+            // The caller still has embedding_json. A later commit may fail if this connection is aborted.
+        }
+    }
+
+    private static boolean settingExists(Connection con, String name) throws SQLException {
+        PreparedStatement ps = con.prepareStatement("SELECT 1 FROM pg_settings WHERE name = ?");
+        try {
+            ps.setString(1, name);
+            ResultSet rs = ps.executeQuery();
+            try {
+                return rs.next();
+            } finally {
+                rs.close();
+            }
+        } finally {
+            ps.close();
+        }
     }
 
     private int indexedCount(Long tenantId, float[] vector, String sql) {
@@ -131,7 +277,7 @@ public class PgVectorSql {
         return 1.0d - distance;
     }
 
-    /** pgvector text literal. Null when length is not 1536. Do not log the result. */
+    /** pgvector text literal. Null when length is not 1536, so mock 32-float vectors stay on JSON. Do not log the result. */
     static String toLiteral(float[] vector) {
         if (vector == null || vector.length != DIMENSIONS) {
             return null;

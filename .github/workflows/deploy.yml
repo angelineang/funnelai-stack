@@ -35,4 +35,5 @@ jobs:
             git fetch origin
             git reset --hard origin/main
             sh antcore/sql/apply-nuvo-clinic-chatbot.sh || echo "Nuvo chatbot SQL did not run; the app seeds it on startup"
+            sh antcore/sql/apply-pgvector-hnsw.sh || echo "pgvector HNSW SQL did not run; the app creates it on startup"
             docker compose up -d --build

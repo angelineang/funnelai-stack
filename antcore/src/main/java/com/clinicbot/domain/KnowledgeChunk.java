@@ -7,8 +7,9 @@ import java.time.Instant;
 
 /**
  * Knowledge row. {@code embedding_json} stays the Hibernate-mapped copy.
- * {@code embedding vector(1536)} is added in Postgres for the HNSW index and is
- * not a field: Hibernate 5 cannot map pgvector. Writes go through PgVectorSql.
+ * {@code embedding vector(1536)} is created by pgvector-hnsw.sql for the HNSW index
+ * and is not a field: Hibernate 5 cannot map pgvector. A 1536-d write also goes
+ * through PgVectorSql. Shorter vectors stay JSON only.
  */
 @Entity
 @Table(name = "knowledge_chunk", indexes = {

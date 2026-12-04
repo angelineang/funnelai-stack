@@ -7,7 +7,8 @@ import java.time.Instant;
 
 /**
  * QA cache row. {@code embedding_json} stays mapped. The pgvector {@code embedding}
- * column is unmapped and written by PgVectorSql. Cache hits stay pure cosine.
+ * vector(1536) column is created by pgvector-hnsw.sql, left unmapped, and written
+ * by PgVectorSql when the vector is 1536-d. Cache hits stay pure cosine.
  */
 @Entity
 @Table(name = "qa_cache", indexes = {
