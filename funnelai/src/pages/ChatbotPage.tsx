@@ -156,14 +156,14 @@ function shortClock(date: Date) {
 }
 
 function hoverStamp(date: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return String(date.getFullYear())
-    + pad(date.getMonth() + 1)
-    + pad(date.getDate())
-    + " "
-    + pad(date.getHours())
-    + ":"
-    + pad(date.getMinutes());
+  const day = date.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric"
+  });
+  const clock = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return day + " at " + clock;
 }
 
 function dayKey(date: Date) {
