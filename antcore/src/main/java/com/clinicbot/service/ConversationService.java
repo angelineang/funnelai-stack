@@ -13,6 +13,7 @@ import com.clinicbot.repository.ChatbotAgentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.util.Keywords;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +22,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -398,6 +400,39 @@ public class ConversationService {
 
     public List<ChatLog> inbox(Tenant tenant, String waUser) {
         return chatHistory(tenant, waUser);
+    }
+
+    /** Older chat rows for one company conversation, newest of that page first in the query then reversed to chronological order. */
+    public OlderInbox olderInbox(Tenant tenant, String waUser, long beforeId, int limit) {
+        int size = limit < 1 || limit > 100 ? 30 : limit;
+        List<ChatLog> found = chatLogRepository.findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(
+                tenant.getId(), waUser, Long.valueOf(beforeId), PageRequest.of(0, size + 1));
+        boolean hasMore = found.size() > size;
+        if (hasMore) {
+            found = new ArrayList<ChatLog>(found.subList(0, size));
+        } else {
+            found = new ArrayList<ChatLog>(found);
+        }
+        Collections.reverse(found);
+        return new OlderInbox(found, hasMore);
+    }
+
+    public static final class OlderInbox {
+        private final List<ChatLog> messages;
+        private final boolean hasMore;
+
+        public OlderInbox(List<ChatLog> messages, boolean hasMore) {
+            this.messages = messages;
+            this.hasMore = hasMore;
+        }
+
+        public List<ChatLog> getMessages() {
+            return messages;
+        }
+
+        public boolean isHasMore() {
+            return hasMore;
+        }
     }
 
     public Lead clearHandover(Tenant tenant, String waUser) {

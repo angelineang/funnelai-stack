@@ -76,21 +76,26 @@ public class ConversationController {
     @GetMapping("/inbox/{tenantCode}")
     public Map<String, Object> inbox(@RequestHeader(value = "Authorization", required = false) String authorization,
                                      @PathVariable String tenantCode,
-                                     @RequestParam String waUser) {
+                                     @RequestParam String waUser,
+                                     @RequestParam(value = "beforeId", required = false) Long beforeId,
+                                     @RequestParam(value = "limit", required = false) Integer limit) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        if (beforeId != null) {
+            ConversationService.OlderInbox page = conversationService.olderInbox(
+                    tenant, waUser, beforeId.longValue(), limit == null ? 30 : limit.intValue());
+            List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
+            for (ChatLog log : page.getMessages()) {
+                messages.add(inboxRow(log));
+            }
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("waUser", waUser);
+            out.put("messages", messages);
+            out.put("hasMore", Boolean.valueOf(page.isHasMore()));
+            return out;
+        }
         List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
         for (ChatLog log : conversationService.inbox(tenant, waUser)) {
-            Map<String, Object> row = new LinkedHashMap<String, Object>();
-            row.put("id", log.getId());
-            row.put("question", log.getQuestion());
-            row.put("answer", log.getAnswer());
-            row.put("emotion", log.getEmotion());
-            boolean staff = (log.getAnswer() != null && log.getAnswer().startsWith("[staff]"))
-                    || "[staff]".equals(log.getQuestion())
-                    || "staff".equals(log.getEmotion());
-            row.put("staff", staff);
-            row.put("createdAt", log.getCreatedAt() == null ? null : log.getCreatedAt().toString());
-            messages.add(row);
+            messages.add(inboxRow(log));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("waUser", waUser);
@@ -462,6 +467,26 @@ public class ConversationController {
             return Long.toString(((Number) item).longValue());
         }
         return String.valueOf(item).trim();
+    }
+
+    private static Map<String, Object> inboxRow(ChatLog log) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", log.getId());
+        row.put("waUser", log.getWaUser());
+        row.put("question", log.getQuestion());
+        row.put("answer", log.getAnswer());
+        row.put("emotion", log.getEmotion());
+        boolean staff = (log.getAnswer() != null && log.getAnswer().startsWith("[staff]"))
+                || "[staff]".equals(log.getQuestion())
+                || "staff".equals(log.getEmotion());
+        row.put("staff", Boolean.valueOf(staff));
+        row.put("cacheHit", Boolean.valueOf(log.isCacheHit()));
+        row.put("tokens", Integer.valueOf(log.getTokensUsed()));
+        String createdAt = log.getCreatedAt() == null ? null : log.getCreatedAt().toString();
+        row.put("createdAt", createdAt);
+        row.put("time", createdAt);
+        row.put("at", createdAt);
+        return row;
     }
 
     private static String text(Map<String, Object> body, String key) {

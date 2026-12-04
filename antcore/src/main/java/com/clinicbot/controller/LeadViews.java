@@ -104,6 +104,7 @@ final class LeadViews {
         String contact = lead != null && !blank(lead.getPhone()) ? lead.getPhone().trim() : chat.getWaUser();
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("type", "chat");
+        row.put("id", chat.getId());
         row.put("name", name);
         row.put("contact", contact);
         row.put("waUser", chat.getWaUser());

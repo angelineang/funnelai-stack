@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SavingDots } from "../components/Busy";
 import { CreateChatbotDialog, modelType, personalityEmoji } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
@@ -83,6 +83,49 @@ function sessionWaUser(session: any) {
 }
 
 const NEW_AGENT = "__new_agent__";
+const HISTORY_PAGE = 30;
+
+function messageId(row: any) {
+  const id = Number(row && row.id);
+  return Number.isFinite(id) ? id : null;
+}
+
+function oldestMessageId(rows: any[]) {
+  let oldest: number | null = null;
+  rows.forEach((row) => {
+    const id = messageId(row);
+    if (id == null) return;
+    if (oldest == null || id < oldest) oldest = id;
+  });
+  return oldest;
+}
+
+function visibleThread(all: any[], floorId: number | null, olderRows: any[]) {
+  const tail = floorId == null
+    ? (all.length > HISTORY_PAGE ? all.slice(all.length - HISTORY_PAGE) : all.slice())
+    : all.filter((row) => {
+      const id = messageId(row);
+      return id == null || id >= floorId;
+    });
+  const seen = new Set<string>();
+  const merged: any[] = [];
+  olderRows.concat(tail).forEach((row) => {
+    const id = messageId(row);
+    const key = id == null ? "" : String(id);
+    if (key !== "" && seen.has(key)) return;
+    if (key !== "") seen.add(key);
+    merged.push(row);
+  });
+  merged.sort((a, b) => {
+    const ia = messageId(a);
+    const ib = messageId(b);
+    if (ia != null && ib != null && ia !== ib) return ia - ib;
+    const ta = Date.parse(String((a && (a.createdAt || a.time)) || "")) || 0;
+    const tb = Date.parse(String((b && (b.createdAt || b.time)) || "")) || 0;
+    return ta - tb;
+  });
+  return merged;
+}
 
 function savedAgentId(session: any) {
   const raw = session && session.facts ? session.facts.chatbotAgentId : null;
@@ -307,7 +350,18 @@ export function Child({
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest" | "agent">("");
   const [threadError, setThreadError] = useState("");
   const [agentId, setAgentId] = useState("");
+  const [olderMessages, setOlderMessages] = useState<any[]>([]);
+  const [floorId, setFloorId] = useState<number | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyDone, setHistoryDone] = useState(false);
   const autoAgentKey = useRef("");
+  const historyLock = useRef(false);
+  const scrollMode = useRef<"bottom" | "anchor" | "hold">("bottom");
+  const pendingAnchor = useRef<{ height: number; top: number } | null>(null);
+  const threadScrollRef = useRef<HTMLDivElement | null>(null);
+  const readyForHistory = useRef(false);
+  const activeWaRef = useRef("");
+  const adjustingScroll = useRef(false);
   const expireKey = useRef("");
   const dataAt = useRef(Date.now());
   const seenData = useRef<any>(null);
@@ -359,6 +413,13 @@ export function Child({
     setCreating(false);
     autoAgentKey.current = "";
     expireKey.current = "";
+    setOlderMessages([]);
+    setFloorId(null);
+    setHistoryBusy(false);
+    setHistoryDone(false);
+    historyLock.current = false;
+    scrollMode.current = "bottom";
+    readyForHistory.current = false;
     api("/api/dashboard/" + company)
       .then((body) => {
         if (stopped || companyRef.current !== company) return;
@@ -459,10 +520,113 @@ export function Child({
     return () => window.clearTimeout(timer);
   }, [activity, sessionKey, company]);
 
+  useEffect(() => {
+    if (panel !== "conversation") return;
+    setOlderMessages([]);
+    setFloorId(null);
+    setHistoryBusy(false);
+    setHistoryDone(false);
+    historyLock.current = false;
+    scrollMode.current = "bottom";
+    readyForHistory.current = false;
+  }, [company, sessionKey, panel]);
+
+  useEffect(() => {
+    if (floorId != null || !activity) return;
+    const sessions = conversationSessions(activity.activity || []);
+    const current = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!current) return;
+    const all = current.messages || [];
+    const page = all.length > HISTORY_PAGE ? all.slice(all.length - HISTORY_PAGE) : all;
+    const oldest = oldestMessageId(page);
+    if (oldest == null) {
+      setFloorId(-1);
+      setHistoryDone(true);
+      return;
+    }
+    setFloorId(oldest);
+    setHistoryDone(all.length < HISTORY_PAGE);
+  }, [activity, sessionKey, company, floorId]);
+
   const sessions = conversationSessions((activity && activity.activity) || []);
   const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
   const needsAgent = selected && activity ? sessionChoiceRequired(selected, activity.serverNow, dataAt.current) : false;
   const shownAgentId = needsAgent ? "" : agentId;
+  const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
+  activeWaRef.current = selected ? sessionWaUser(selected) : "";
+
+  async function loadOlder() {
+    if (!selected || historyLock.current || historyDone || historyBusy) return;
+    const waUser = sessionWaUser(selected);
+    const beforeId = oldestMessageId(threadMessages);
+    if (!waUser || beforeId == null) {
+      setHistoryDone(true);
+      return;
+    }
+    const forCompany = company;
+    historyLock.current = true;
+    setHistoryBusy(true);
+    try {
+      const body = await api("/api/inbox/" + forCompany
+        + "?waUser=" + encodeURIComponent(waUser)
+        + "&beforeId=" + encodeURIComponent(String(beforeId))
+        + "&limit=" + HISTORY_PAGE);
+      if (companyRef.current !== forCompany || activeWaRef.current !== waUser) return;
+      const rows = Array.isArray(body.messages) ? body.messages : [];
+      const fresh = rows.filter((row: any) => {
+        const owner = String(row && row.waUser || "");
+        return owner === "" || owner === waUser;
+      });
+      if (fresh.length === 0 || body.hasMore !== true) setHistoryDone(true);
+      if (fresh.length > 0) {
+        const el = threadScrollRef.current;
+        if (el) pendingAnchor.current = { height: el.scrollHeight, top: el.scrollTop };
+        scrollMode.current = "anchor";
+        setOlderMessages((currentRows) => fresh.concat(currentRows));
+      }
+    } catch (err) {
+      if (companyRef.current === forCompany && activeWaRef.current === waUser) {
+        setThreadError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      historyLock.current = false;
+      if (companyRef.current === forCompany && activeWaRef.current === waUser) setHistoryBusy(false);
+    }
+  }
+
+  function onThreadScroll() {
+    const el = threadScrollRef.current;
+    if (!el || adjustingScroll.current || !readyForHistory.current) return;
+    const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (fromBottom > 80) scrollMode.current = "hold";
+    if (el.scrollHeight <= el.clientHeight + 1 || el.scrollTop > 48) return;
+    void loadOlder();
+  }
+
+  function onThreadWheel(event: { deltaY: number }) {
+    if (event.deltaY >= 0) return;
+    const el = threadScrollRef.current;
+    if (!el || !readyForHistory.current || el.scrollTop > 48) return;
+    void loadOlder();
+  }
+
+  useLayoutEffect(() => {
+    const el = threadScrollRef.current;
+    if (!el) return;
+    adjustingScroll.current = true;
+    if (scrollMode.current === "anchor" && pendingAnchor.current) {
+      const anchor = pendingAnchor.current;
+      pendingAnchor.current = null;
+      el.scrollTop = Math.max(0, el.scrollHeight - anchor.height + anchor.top);
+      scrollMode.current = "hold";
+      readyForHistory.current = true;
+    } else if (scrollMode.current === "bottom") {
+      el.scrollTop = el.scrollHeight;
+      scrollMode.current = "hold";
+      readyForHistory.current = true;
+    }
+    adjustingScroll.current = false;
+  });
 
   function applySaved(saved: any) {
     setAgents(saved.agents || []);
@@ -505,6 +669,8 @@ export function Child({
       if (companyRef.current !== forCompany) return;
       setReplyText("");
       await reloadConversation(keepKey, forCompany);
+      scrollMode.current = "bottom";
+      readyForHistory.current = false;
     } catch (err) {
       if (companyRef.current !== forCompany) return;
       setThreadError(err instanceof Error ? err.message : String(err));
@@ -760,10 +926,16 @@ export function Child({
             </div>
           </div>
           <div className="flex max-h-[40rem] min-h-[24rem] flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <div
+              ref={threadScrollRef}
+              className="min-h-0 flex-1 overflow-y-auto p-4"
+              onScroll={onThreadScroll}
+              onWheel={onThreadWheel}
+            >
+              {historyBusy && <p className="mb-3 text-center text-[11px] text-slate-500">Loading…</p>}
               <CapturedFacts session={selected} t={t} />
               <div className="mt-4 space-y-3">
-                {threadPieces(selected.messages).map((piece) => piece.kind === "date" ? (
+                {threadPieces(threadMessages).map((piece) => piece.kind === "date" ? (
                   <div key={piece.key} className="flex justify-center py-1">
                     <span className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-slate-200">{piece.label}</span>
                   </div>
