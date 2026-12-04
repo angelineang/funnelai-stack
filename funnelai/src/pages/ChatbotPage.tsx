@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { SavingDots } from "../components/Busy";
 import { CreateChatbotDialog, modelType, personalityEmoji } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
+import { hoverActive, hoverEmerald, hoverSlate, hoverTealChip } from "../lib/hover";
 
 function fill(template: string, values: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -22,6 +24,121 @@ function firstName(displayName: string) {
   return part.toLowerCase();
 }
 
+function shown(value: unknown) {
+  if (value == null) return "";
+  return String(value);
+}
+
+function activityTime(value: unknown) {
+  if (value == null || String(value).trim() === "") return "";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+    + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+function conversationSessions(rows: any[]) {
+  const order: string[] = [];
+  const grouped = new Map<string, any>();
+  rows.forEach((row) => {
+    const key = String(row.waUser || row.contact || row.name || "");
+    if (!key) return;
+    if (!grouped.has(key)) {
+      order.push(key);
+      grouped.set(key, {
+        key,
+        name: row.name,
+        contact: row.contact,
+        status: row.status,
+        handover: row.handover,
+        time: row.time,
+        facts: row,
+        messages: []
+      });
+    }
+    grouped.get(key).messages.push(row);
+  });
+  return order.map((key) => {
+    const session = grouped.get(key);
+    session.messages = session.messages.slice().reverse();
+    return session;
+  });
+}
+
+function sessionStatus(session: any, t: Record<string, string>) {
+  if (session.handover) return t.handedToHuman;
+  const status = String(session.status || "NEW").toLowerCase().replace(/_/g, " ");
+  return status;
+}
+
+function sessionWaUser(session: any) {
+  const fromFacts = session && session.facts ? session.facts.waUser : "";
+  return String(fromFacts || (session && session.key) || "").trim();
+}
+
+const NEW_AGENT = "__new_agent__";
+
+function savedAgentId(session: any) {
+  const raw = session && session.facts ? session.facts.chatbotAgentId : null;
+  if (raw == null || String(raw).trim() === "") return "";
+  return String(raw);
+}
+
+function stampActivityAgent(current: any, waUser: string, agentId: string, until?: string | null) {
+  if (!current || !Array.isArray(current.activity)) return current;
+  const id = Number(agentId);
+  return {
+    ...current,
+    activity: current.activity.map((row: any) => {
+      if (String(row.waUser || "") !== waUser) return row;
+      const next = { ...row, chatbotAgentId: id };
+      if (until != null && until !== "") next.chatbotAgentUntil = until;
+      return next;
+    })
+  };
+}
+
+function serverDelay(untilIso: string, serverNowIso: unknown, nowMs: number, receivedAt: number) {
+  const until = Date.parse(untilIso);
+  if (!Number.isFinite(until)) return null;
+  const serverNow = Date.parse(String(serverNowIso || ""));
+  if (!Number.isFinite(serverNow)) return until - nowMs;
+  return until - (nowMs + (serverNow - receivedAt));
+}
+
+function sessionChoiceRequired(session: any, serverNow: unknown, receivedAt: number) {
+  const untilRaw = session && session.facts ? session.facts.chatbotAgentUntil : null;
+  if (untilRaw == null || String(untilRaw).trim() === "") return false;
+  if (!savedAgentId(session)) return true;
+  const delay = serverDelay(String(untilRaw), serverNow, Date.now(), receivedAt);
+  return delay != null && delay <= 0;
+}
+
+function conversationBubbles(row: any) {
+  const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number }[] = [];
+  const question = shown(row.question);
+  if (question && question !== "[staff]") {
+    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0 });
+  }
+  const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
+  if (answer) {
+    bubbles.push({
+      side: row.staff ? "staff" : "bot",
+      text: answer,
+      cacheHit: row.cacheHit === true,
+      tokens: Number(row.tokens) || 0
+    });
+  }
+  return bubbles;
+}
+
+function conversationTabLabel(t: Record<string, string>) {
+  if (t.dashboard === "仪表板") return "对话";
+  if (t.dashboard === "Papan pemuka") return "Perbualan";
+  return "Conversation";
+}
+
 const emojiStyle = { fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", emoji, sans-serif' };
 
 function planColony(colony: string, company: string) {
@@ -35,6 +152,37 @@ function tokenQuota(colony: string, company: string) {
   if (code === "free") return colonyTokenQuota.free;
   if (code === "grove" || code === "canopy" || code === "sprout") return colonyTokenQuota[code];
   return colonyTokenQuota.sprout;
+}
+
+function CapturedFacts({ session, t }: { session: any; t: Record<string, string> }) {
+  const facts = [
+    [t.bookingName, session.facts.name],
+    [t.bookingContact, session.facts.contact],
+    [t.conversationInterest, session.facts.interest],
+    [t.bookingConcern, session.facts.mainConcern],
+    [t.bookingDate, session.facts.preferredDate],
+    [t.conversationTime, session.facts.preferredTime],
+    [t.bookingIc, session.facts.ic],
+    [t.bookingOccupation, session.facts.occupation],
+    [t.bookingBudget, session.facts.budget],
+    [t.bookingFound, session.facts.referralSource],
+    [t.bookingVisit, session.facts.visitType],
+    [t.bookingPrevious, session.facts.previousTreatments]
+  ].filter((pair) => shown(pair[1]) !== "");
+  if (facts.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+      <div className="text-xs uppercase tracking-wide text-slate-500">{t.capturedData} ({facts.length})</div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {facts.map((pair) => (
+          <div key={pair[0]} className="min-w-[8rem] rounded-lg bg-slate-900 px-2 py-1">
+            <div className="text-[10px] uppercase tracking-wide text-slate-500">{pair[0]}</div>
+            <div className="text-sm text-slate-100">{shown(pair[1])}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function Child({
@@ -51,7 +199,25 @@ export function Child({
   const [agents, setAgents] = useState<any[] | null>(null);
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
   const [creating, setCreating] = useState(false);
+  const [assignCreated, setAssignCreated] = useState(false);
   const [error, setError] = useState("");
+  const [panel, setPanel] = useState<"chatbot" | "conversation">("chatbot");
+  const [activity, setActivity] = useState<any>(null);
+  const [sessionKey, setSessionKey] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest" | "agent">("");
+  const [threadError, setThreadError] = useState("");
+  const [agentId, setAgentId] = useState("");
+  const autoAgentKey = useRef("");
+  const expireKey = useRef("");
+  const dataAt = useRef(Date.now());
+  const seenData = useRef<any>(null);
+  const companyRef = useRef(company);
+  companyRef.current = company;
+  if (seenData.current !== activity) {
+    seenData.current = activity;
+    dataAt.current = Date.now();
+  }
   const name = firstName(displayName);
   const quota = tokenQuota(colony, company);
   const tokens = usage.tokensMonth;
@@ -62,9 +228,10 @@ export function Child({
 
   useEffect(() => {
     let stopped = false;
+    setAgents(null);
     api("/api/child/" + company + "/agents")
       .then((body) => {
-        if (stopped) return;
+        if (stopped || companyRef.current !== company) return;
         setAgents(body.agents || []);
         const month = body.usage || {};
         setUsage({
@@ -74,12 +241,129 @@ export function Child({
         });
       })
       .catch((err) => {
-        if (!stopped) setError(String(err.message || err));
+        if (!stopped && companyRef.current === company) setError(String(err.message || err));
       });
     return () => {
       stopped = true;
     };
   }, [company]);
+
+  useEffect(() => {
+    let stopped = false;
+    setActivity(null);
+    setSessionKey("");
+    setReplyText("");
+    setThreadError("");
+    setThreadBusy("");
+    setAgentId("");
+    setAssignCreated(false);
+    setCreating(false);
+    autoAgentKey.current = "";
+    expireKey.current = "";
+    api("/api/dashboard/" + company)
+      .then((body) => {
+        if (stopped || companyRef.current !== company) return;
+        setActivity(body);
+      })
+      .catch((err) => {
+        if (stopped || companyRef.current !== company) return;
+        setThreadError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [company]);
+
+  useEffect(() => {
+    const sessions = conversationSessions((activity && activity.activity) || []);
+    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!agents || !selected) {
+      if (!agents || agents.length === 0) setAgentId("");
+      return;
+    }
+    if (sessionChoiceRequired(selected, activity && activity.serverNow, dataAt.current)) {
+      setAgentId("");
+      return;
+    }
+    const saved = savedAgentId(selected);
+    const known = agents.some((agent) => String(agent.id) === saved);
+    if (known) {
+      setAgentId(saved);
+      return;
+    }
+    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
+    const neverStarted = untilRaw == null || String(untilRaw).trim() === "";
+    if (neverStarted && agents.length === 1) {
+      setAgentId(String(agents[0].id));
+      return;
+    }
+    setAgentId("");
+  }, [agents, activity, sessionKey]);
+
+  useEffect(() => {
+    if (!agents || agents.length !== 1 || !activity) return;
+    const sessions = conversationSessions(activity.activity || []);
+    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!selected) return;
+    const only = String(agents[0].id);
+    if (savedAgentId(selected) === only) return;
+    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
+    if (untilRaw != null && String(untilRaw).trim() !== "") return;
+    if (sessionChoiceRequired(selected, activity.serverNow, dataAt.current)) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const token = company + ":" + waUser + ":" + only;
+    if (autoAgentKey.current === token) return;
+    autoAgentKey.current = token;
+    const forCompany = company;
+    api("/api/inbox/" + forCompany + "/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ waUser, agentId: Number(only) })
+    }).then((saved) => {
+      if (companyRef.current !== forCompany) return;
+      const until = saved && saved.chatbotAgentUntil ? String(saved.chatbotAgentUntil) : "";
+      setActivity((current: any) => stampActivityAgent(current, waUser, only, until));
+    }).catch(() => {
+      if (autoAgentKey.current === token) autoAgentKey.current = "";
+    });
+  }, [agents, activity, sessionKey, company]);
+
+  useEffect(() => {
+    if (!activity) return;
+    const sessions = conversationSessions(activity.activity || []);
+    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!selected) return;
+    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
+    const saved = savedAgentId(selected);
+    if (untilRaw == null || String(untilRaw).trim() === "" || saved === "") return;
+    const delay = serverDelay(String(untilRaw), activity.serverNow, Date.now(), dataAt.current);
+    if (delay == null) return;
+    const wait = delay;
+    const forCompany = company;
+    const keepKey = selected.key;
+    function reload() {
+      const token = forCompany + ":" + keepKey + ":" + String(untilRaw);
+      if (wait <= 0 && expireKey.current === token) return;
+      if (wait <= 0) expireKey.current = token;
+      api("/api/dashboard/" + forCompany).then((next) => {
+        if (companyRef.current !== forCompany) return;
+        setSessionKey(keepKey);
+        setActivity(next);
+      }).catch(() => {});
+    }
+    if (wait <= 0) {
+      reload();
+      return;
+    }
+    const timer = window.setTimeout(reload, wait);
+    return () => window.clearTimeout(timer);
+  }, [activity, sessionKey, company]);
+
+  const sessions = conversationSessions((activity && activity.activity) || []);
+  const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+  const needsAgent = selected && activity ? sessionChoiceRequired(selected, activity.serverNow, dataAt.current) : false;
+  const shownAgentId = needsAgent ? "" : agentId;
 
   function applySaved(saved: any) {
     setAgents(saved.agents || []);
@@ -91,14 +375,183 @@ export function Child({
     });
     setError("");
     setCreating(false);
+    setAssignCreated(false);
   }
+
+  async function reloadConversation(keepKey: string, forCompany: string) {
+    const next = await api("/api/dashboard/" + forCompany);
+    if (companyRef.current !== forCompany) return;
+    setSessionKey(keepKey);
+    setActivity(next);
+  }
+
+  async function sendStaffReply(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || threadBusy) return;
+    const text = replyText.trim();
+    if (!text) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("reply");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/inbox/" + forCompany + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser, text })
+      });
+      if (companyRef.current !== forCompany) return;
+      setReplyText("");
+      await reloadConversation(keepKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function handToPerson() {
+    if (!selected || threadBusy) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("handover");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/leads/" + forCompany + "/" + encodeURIComponent(waUser) + "/handover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: true })
+      });
+      await reloadConversation(keepKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function handBackToBot() {
+    if (!selected || threadBusy) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("handback");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/inbox/" + forCompany + "/handover/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser })
+      });
+      await reloadConversation(keepKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function chooseAgent(value: string) {
+    if (!selected || threadBusy || !value || value === shownAgentId) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const previous = agentId;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setAgentId(value);
+    setThreadError("");
+    setThreadBusy("agent");
+    setSessionKey(keepKey);
+    try {
+      const saved = await api("/api/inbox/" + forCompany + "/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser, agentId: Number(value) })
+      });
+      if (companyRef.current !== forCompany) return;
+      const until = saved && saved.chatbotAgentUntil ? String(saved.chatbotAgentUntil) : "";
+      setActivity((current: any) => stampActivityAgent(current, waUser, value, until));
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setAgentId(previous);
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function generateReply() {
+    if (!selected || threadBusy || !agentId) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("suggest");
+    setSessionKey(keepKey);
+    try {
+      const body = await api("/api/inbox/" + forCompany + "/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser, agentId: Number(agentId) })
+      });
+      if (companyRef.current !== forCompany) return;
+      const text = shown(body.text).trim();
+      if (!text) {
+        setThreadError("No reply was generated.");
+        return;
+      }
+      setReplyText(text);
+      if (body.agentId != null) {
+        const until = body.chatbotAgentUntil ? String(body.chatbotAgentUntil) : "";
+        setActivity((current: any) => stampActivityAgent(current, waUser, String(body.agentId), until));
+      }
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  const threadStatus = threadBusy === "reply"
+    ? t.conversationReplying
+    : threadBusy === "suggest"
+      ? (t.conversationGenerating || "Generating")
+      : threadBusy === "agent"
+        ? (t.conversationAgent || "Agent")
+        : threadBusy === "handover"
+          ? t.conversationHandOver
+          : threadBusy === "handback"
+            ? t.conversationHandBack
+            : "";
+  const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+  const pageName = t.child || "Chatbot";
 
   return (
     <section className="space-y-6">
       <div>
-        <h1 className="text-3xl font-semibold text-white">{name ? fill(t.chatHi, { name }) : t.chatHiPlain}</h1>
+        <h1 className="text-3xl font-semibold text-white">{pageName}</h1>
+        <p className="mt-2 max-w-3xl text-sm text-slate-400">{name ? fill(t.chatHi, { name }) : t.chatHiPlain}</p>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">{t.chatIsolated}</p>
       </div>
+      <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
+        <button type="button" role="tab" aria-selected={panel === "chatbot"} className={tabClass(panel === "chatbot")} onClick={() => setPanel("chatbot")}>{pageName}</button>
+        <button type="button" role="tab" aria-selected={panel === "conversation"} className={tabClass(panel === "conversation")} onClick={() => setPanel("conversation")}>{conversationTabLabel(t)}</button>
+      </div>
+      {panel === "chatbot" && (
+      <div role="tabpanel" className="space-y-6">
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem]">
         <article className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-[#101624] p-4 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
@@ -124,7 +577,6 @@ export function Child({
         </article>
       </div>
       <div>
-        <h2 className="text-lg font-medium text-white">Chatbot agent</h2>
         {error && !creating && <p className="mt-2 text-sm text-red-300">{error}</p>}
         <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {(agents || []).map((agent) => {
@@ -167,6 +619,7 @@ export function Child({
             type="button"
             className="flex min-h-[11rem] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-600 bg-transparent px-4 py-6 text-sm text-slate-400 transition-colors hover:border-orange-500 hover:text-white"
             onClick={() => {
+              setAssignCreated(false);
               setError("");
               setCreating(true);
             }}
@@ -176,13 +629,165 @@ export function Child({
           </button>
         </div>
       </div>
+      </div>
+      )}
+      {panel === "conversation" && (
+      <div role="tabpanel">
+      {!activity && !threadError && <p className="text-sm text-slate-400">Loading…</p>}
+      {!activity && threadError && <p className="text-sm text-red-300">{threadError}</p>}
+      {sessions.length === 0 && activity && <p className="text-sm text-slate-500">{t.noConversations}</p>}
+      {sessions.length > 0 && selected && (
+        <div className="grid min-h-[32rem] grid-cols-1 gap-3 lg:grid-cols-[18rem_minmax(0,1fr)]">
+          <div className="max-h-[40rem] overflow-y-auto rounded-xl border border-slate-800 bg-[#101624] p-3">
+            <div className="text-sm text-slate-300">{t.recentSessions}</div>
+            <div className="mt-2 space-y-2">
+              {sessions.map((row) => (
+                <button
+                  key={row.key}
+                  type="button"
+                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? `border-orange-500 bg-slate-950 ${hoverActive}` : `border-slate-800 bg-slate-950/40 ${hoverSlate}`}`}
+                  onClick={() => {
+                    if (row.key !== selected.key) {
+                      setReplyText("");
+                      setThreadError("");
+                    }
+                    setSessionKey(row.key);
+                  }}
+                >
+                  <div className="font-medium text-slate-100">{shown(row.name)}</div>
+                  <div className="mt-1 text-xs text-slate-400">WhatsApp · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex max-h-[40rem] min-h-[24rem] flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <CapturedFacts session={selected} t={t} />
+              <div className="mt-4 space-y-3">
+                {selected.messages.flatMap((row: any, index: number) => conversationBubbles(row).map((bubble, bubbleIndex) => (
+                  <div key={index + "-" + bubbleIndex} className={bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
+                    <div className={bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}>
+                      {bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
+                      <div className="whitespace-pre-wrap">{bubble.text}</div>
+                      {bubble.side !== "user" && bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{bubble.tokens} tok</div>}
+                    </div>
+                  </div>
+                )))}
+              </div>
+            </div>
+            <div className="shrink-0 border-t border-slate-800 p-3">
+              {threadError && <p className="mb-2 text-sm text-red-300">{threadError}</p>}
+              {threadBusy !== "" && (
+                <div className="mb-2 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
+                  <span>{threadStatus}<SavingDots /></span>
+                </div>
+              )}
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <label htmlFor="conversation-agent" className="text-sm text-slate-200">{t.conversationAgent || "Agent"}</label>
+                <select
+                  id="conversation-agent"
+                  className="min-w-[12rem] flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                  value={agents != null && agents.length === 0 ? "" : shownAgentId}
+                  disabled={threadBusy !== "" || agents == null}
+                  onChange={(event) => {
+                    if (event.target.value === NEW_AGENT) {
+                      setAssignCreated(true);
+                      setError("");
+                      setCreating(true);
+                      return;
+                    }
+                    void chooseAgent(event.target.value);
+                  }}
+                >
+                  {agents == null && <option value="">…</option>}
+                  {agents != null && agents.length === 0 && <option value="">{t.conversationNoAgent || "No agent"}</option>}
+                  {agents != null && agents.length > 0 && shownAgentId === "" && <option value="">{t.conversationChooseAgent || "Choose an agent"}</option>}
+                  {agents != null && agents.map((agent) => (
+                    <option key={String(agent.id)} value={String(agent.id)}>
+                      {personalityEmoji(String(agent.personality || "")) + " " + shown(agent.name)}
+                    </option>
+                  ))}
+                  {agents != null && <option value={NEW_AGENT}>Add new agent</option>}
+                </select>
+              </div>
+              {(selected.handover || needsAgent) ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
+                    disabled={threadBusy !== "" || shownAgentId === ""}
+                    onClick={() => { void generateReply(); }}
+                  >
+                    {threadBusy === "suggest" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                    {threadBusy === "suggest" ? (t.conversationGenerating || "Generating") : (t.conversationGenerate || "Generate reply")}
+                    {threadBusy === "suggest" && <SavingDots />}
+                  </button>
+                  <form className="flex gap-2" onSubmit={sendStaffReply}>
+                    <input
+                      className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                      placeholder={t.conversationReply}
+                      value={replyText}
+                      disabled={threadBusy !== ""}
+                      onChange={(e) => setReplyText(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                      disabled={threadBusy !== "" || replyText.trim() === ""}
+                    >
+                      {threadBusy === "reply" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
+                      {threadBusy === "reply" ? t.conversationReplying : t.conversationSend}
+                      {threadBusy === "reply" && <SavingDots />}
+                    </button>
+                  </form>
+                  {selected.handover && (
+                  <button
+                    type="button"
+                    className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
+                    disabled={threadBusy !== ""}
+                    onClick={handBackToBot}
+                  >
+                    {threadBusy === "handback" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                    {t.conversationHandBack}
+                    {threadBusy === "handback" && <SavingDots />}
+                  </button>
+                  )}
+                </div>
+              ) : null}
+              {!selected.handover && (
+                <button
+                  type="button"
+                  className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                  disabled={threadBusy !== ""}
+                  onClick={handToPerson}
+                >
+                  {threadBusy === "handover" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
+                  {t.conversationHandOver}
+                  {threadBusy === "handover" && <SavingDots />}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      </div>
+      )}
       <CreateChatbotDialog
         company={company}
         t={t}
         open={creating}
-        onClose={() => setCreating(false)}
+        onClose={() => {
+          setCreating(false);
+          setAssignCreated(false);
+        }}
         onFailed={setError}
-        onCreated={applySaved}
+        onCreated={(saved) => {
+          const createdId = saved.agent && saved.agent.id != null ? String(saved.agent.id) : "";
+          const assign = assignCreated;
+          applySaved(saved);
+          if (assign && createdId) void chooseAgent(createdId);
+        }}
       />
     </section>
   );
