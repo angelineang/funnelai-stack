@@ -519,8 +519,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const permDetail = roles.find((row: any) => row.id === permDetailId) || null;
   const fieldLabel = "block text-sm text-slate-300";
   const fieldInput = "mt-1 w-full rounded bg-slate-900 p-2";
-  const deleteClass = "rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40";
-  const deactivateClass = "rounded px-3 py-1.5 text-sm text-amber-200 transition-colors hover:bg-slate-800 disabled:opacity-40";
 
   return (
     <section className="space-y-6">
@@ -528,8 +526,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
-          <button type="button" className={deactivateClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
-          <button type="button" className={deleteClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
+          <button type="button" className={newClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
+          <button type="button" className={newClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
