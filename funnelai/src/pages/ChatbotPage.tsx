@@ -115,11 +115,27 @@ function sessionChoiceRequired(session: any, serverNow: unknown, receivedAt: num
   return delay != null && delay <= 0;
 }
 
+function bubbleClock(value: unknown) {
+  if (value == null || String(value).trim() === "") return "";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const today = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  if (today) return time;
+  const datePart = date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return datePart + ", " + time;
+}
+
 function conversationBubbles(row: any) {
-  const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number }[] = [];
+  const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number; time: string }[] = [];
+  const stored = row && row.time != null && String(row.time).trim() !== "" ? row.time : row && row.at;
+  const time = bubbleClock(stored);
   const question = shown(row.question);
   if (question && question !== "[staff]") {
-    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0 });
+    bubbles.push({ side: "user", text: question, cacheHit: false, tokens: 0, time });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
   if (answer) {
@@ -127,7 +143,8 @@ function conversationBubbles(row: any) {
       side: row.staff ? "staff" : "bot",
       text: answer,
       cacheHit: row.cacheHit === true,
-      tokens: Number(row.tokens) || 0
+      tokens: Number(row.tokens) || 0,
+      time
     });
   }
   return bubbles;
@@ -670,6 +687,7 @@ export function Child({
                       {bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
                       <div className="whitespace-pre-wrap">{bubble.text}</div>
                       {bubble.side !== "user" && bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{bubble.tokens} tok</div>}
+                      {bubble.time !== "" && <div className={"mt-1 text-right text-[10px] " + (bubble.side === "user" ? "text-white/70" : "text-slate-500")}>{bubble.time}</div>}
                     </div>
                   </div>
                 )))}
