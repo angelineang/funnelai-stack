@@ -837,7 +837,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <tr>
                         <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersName}</th>
                         <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersLogin}</th>
-                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersRole}</th>
                         <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersStatus || "Status"}</th>
                       </tr>
                     </thead>
@@ -848,7 +847,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                           <tr key={row.login} className={lineClass(on) + " cursor-pointer"} onClick={() => setUserDetailLogin(row.login)}>
                             <td className="px-2 py-2">{row.name}</td>
                             <td className="px-2 py-2">{row.login}</td>
-                            <td className="px-2 py-2">{shownRoles(row, t)}</td>
                             {statusCell(row)}
                           </tr>
                         );
@@ -1105,7 +1103,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersEmail || "Email"} column="email" table={userTable} placeholder={t.usersFilter} />
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />}
-                  <ColumnHead label={t.usersRole} column="roles" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={userTable} placeholder={t.usersFilter} />
                   <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
@@ -1120,7 +1117,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <td className="px-2 py-2">{row.login}</td>
                       <td className="px-2 py-2 text-slate-400">{row.email || ""}</td>
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
-                      <td className="px-2 py-2">{shownRoles(row, t)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
@@ -1130,7 +1126,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     </tr>
                   );
                 })}
-                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 8 : 7}>{t.usersEmpty}</td></tr>}
+                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 7 : 6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
