@@ -101,12 +101,13 @@ public class LlmChatService {
                 ? java.util.Collections.<String>emptyList()
                 : companyModelKeyService.enabled(tenant.getId());
         String engine;
+        String industry = tenant != null ? tenant.getIndustryTemplate() : null;
         ModelRuleEngine ruleEngine = routingRuleService != null ? routingRuleService.engine() : ModelRuleEngine.DEFAULT;
         if (enabled.isEmpty()) {
-            engine = ruleEngine.decide(userPrompt, null);
+            engine = ruleEngine.decide(userPrompt, null, industry);
         } else {
             String named = providerEngine(pinned);
-            engine = enabled.contains(named) ? named : ruleEngine.decide(userPrompt, enabled);
+            engine = enabled.contains(named) ? named : ruleEngine.decide(userPrompt, enabled, industry);
         }
         return chat(tenant, systemPrompt, userPrompt, engine);
     }

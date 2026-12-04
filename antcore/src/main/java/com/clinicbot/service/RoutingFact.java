@@ -13,14 +13,20 @@ public final class RoutingFact {
     private final int wordCount;
     private final boolean chineseCharactersPresent;
     private final List<String> enabledModels;
+    private final String industry;
 
     public RoutingFact(String question, List<String> enabledModels) {
+        this(question, enabledModels, null);
+    }
+
+    public RoutingFact(String question, List<String> enabledModels, String industry) {
         this.question = question == null ? "" : question;
         this.questionLower = this.question.trim().toLowerCase();
         String[] words = this.questionLower.trim().isEmpty() ? new String[0] : this.questionLower.trim().split("\\s+");
         this.wordCount = words.length;
         this.chineseCharactersPresent = detectChinese(this.question);
         this.enabledModels = enabledModels == null ? java.util.Collections.<String>emptyList() : enabledModels;
+        this.industry = industry == null ? "" : industry.trim().toLowerCase();
     }
 
     public String getQuestion() {
@@ -38,6 +44,11 @@ public final class RoutingFact {
     /** The providers the company has saved a key for. Empty means the platform route. */
     public List<String> getEnabledModels() {
         return enabledModels;
+    }
+
+    /** Industry template id of the company (e.g. "healthcare", "fnb"). Empty string if unknown. */
+    public String getIndustry() {
+        return industry;
     }
 
     public boolean startsWith(String prefix) {

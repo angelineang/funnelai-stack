@@ -1,7 +1,9 @@
 package com.clinicbot.service;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Orchestrates chat model selection using a priority-ordered list of routing rules.
@@ -119,6 +121,75 @@ public final class ModelRuleEngine {
     /** Shared singleton that every chat call uses unless overridden via RoutingRuleService. */
     public static final ModelRuleEngine DEFAULT = new ModelRuleEngine(DEFAULT_RULES);
 
+    // -------------------------------------------------------------------------
+    // Per-industry preference overrides: industryId → (ruleName → preference list).
+    // Only rules that differ from the global default need an entry.
+    // Key insight:
+    //   TECHNICAL  → Claude leads for precision industries (healthcare, education, law, professional, automotive)
+    //              → ChatGPT leads for transactional industries (fnb, ecommerce, realestate, beauty)
+    //   GENERAL    → Claude leads where accuracy matters (healthcare, law, professional, education)
+    //              → ChatGPT leads for casual/service industries (fnb, ecommerce, realestate, beauty, automotive)
+    // -------------------------------------------------------------------------
+    public static final Map<String, Map<String, List<String>>> INDUSTRY_PREFERENCES;
+
+    static {
+        INDUSTRY_PREFERENCES = new HashMap<String, Map<String, List<String>>>();
+
+        // Healthcare / Dental — clinical accuracy; Claude leads technical + general
+        Map<String, List<String>> healthcare = new HashMap<String, List<String>>();
+        healthcare.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        healthcare.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("healthcare", healthcare);
+
+        // Education / Tuition — explanations and reasoning; Claude leads
+        Map<String, List<String>> education = new HashMap<String, List<String>>();
+        education.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        education.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("education", education);
+
+        // Law / Legal — precision and nuance; Claude leads both
+        Map<String, List<String>> law = new HashMap<String, List<String>>();
+        law.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        law.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("law", law);
+
+        // Professional Services — consulting, finance, advisory; Claude leads
+        Map<String, List<String>> professional = new HashMap<String, List<String>>();
+        professional.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        professional.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("professional", professional);
+
+        // Automotive — technical specs dominate; Claude leads technical, ChatGPT leads general
+        Map<String, List<String>> automotive = new HashMap<String, List<String>>();
+        automotive.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        automotive.put("GENERAL",   Arrays.asList("openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("automotive", automotive);
+
+        // F&B / Restaurant — menu, hours, pricing; ChatGPT leads both
+        Map<String, List<String>> fnb = new HashMap<String, List<String>>();
+        fnb.put("TECHNICAL", Arrays.asList("openai", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
+        fnb.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        INDUSTRY_PREFERENCES.put("fnb", fnb);
+
+        // E-commerce — product queries, order tracking; ChatGPT leads
+        Map<String, List<String>> ecommerce = new HashMap<String, List<String>>();
+        ecommerce.put("TECHNICAL", Arrays.asList("openai", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
+        ecommerce.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        INDUSTRY_PREFERENCES.put("ecommerce", ecommerce);
+
+        // Real Estate — listings, prices, availability; ChatGPT leads
+        Map<String, List<String>> realestate = new HashMap<String, List<String>>();
+        realestate.put("TECHNICAL", Arrays.asList("openai", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
+        realestate.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        INDUSTRY_PREFERENCES.put("realestate", realestate);
+
+        // Beauty & Wellness — product photos + ingredient questions; Claude leads technical
+        Map<String, List<String>> beauty = new HashMap<String, List<String>>();
+        beauty.put("TECHNICAL", Arrays.asList("claude", "gemini", "openai", "grok", "deepseek", "qwen", "llama"));
+        beauty.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        INDUSTRY_PREFERENCES.put("beauty", beauty);
+    }
+
     private final List<RoutingRule> rules;
 
     public ModelRuleEngine(List<RoutingRule> rules) {
@@ -134,14 +205,45 @@ public final class ModelRuleEngine {
      * @return The provider id to use (e.g. "gemini", "openai", "claude").
      */
     public String decide(String question, List<String> enabledModels) {
+        return decide(question, enabledModels, null);
+    }
+
+    /**
+     * Industry-aware routing. Checks per-industry preference overrides before
+     * falling back to the rule's default preference list.
+     *
+     * @param question      The customer's message text.
+     * @param enabledModels The providers the company has saved a key for.
+     * @param industry      The company's industry template id (e.g. "healthcare").
+     * @return The provider id to use.
+     */
+    public String decide(String question, List<String> enabledModels, String industry) {
         List<String> pool = (enabledModels == null || enabledModels.isEmpty())
                 ? PLATFORM_MODELS
                 : enabledModels;
-        RoutingFact fact = new RoutingFact(question, pool);
+        RoutingFact fact = new RoutingFact(question, pool, industry);
+        Map<String, List<String>> industryOverrides = industry == null || industry.isEmpty()
+                ? null
+                : INDUSTRY_PREFERENCES.get(industry.trim().toLowerCase());
         for (RoutingRule rule : rules) {
             if (rule.matches(fact)) {
+                // Apply industry preference if available for this rule
+                if (industryOverrides != null) {
+                    List<String> industryPref = industryOverrides.get(rule.getName());
+                    if (industryPref != null && !industryPref.isEmpty()) {
+                        return resolveFromList(industryPref, pool);
+                    }
+                }
                 return rule.resolve(pool);
             }
+        }
+        return pool.get(0);
+    }
+
+    /** Walk a preference list and return the first entry that is in the pool. */
+    private static String resolveFromList(List<String> preference, List<String> pool) {
+        for (String model : preference) {
+            if (pool.contains(model)) return model;
         }
         return pool.get(0);
     }
