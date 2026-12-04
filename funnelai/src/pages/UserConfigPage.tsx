@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
@@ -184,7 +184,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">("user");
+  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">(sessionSuperuser() ? "company" : "user");
+  const tabPicked = useRef(false);
   const [companyOpen, setCompanyOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
@@ -251,9 +252,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     setData(await api("/api/admin/directory"));
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
+  function selectTab(next: "company" | "role" | "permission" | "user") {
+    tabPicked.current = true;
+    setTab(next);
+  }
   useEffect(() => {
     if (!data) return;
     if (data.superuser !== true) {
+      setTab((current) => current === "company" ? "user" : current);
       const code = signedInCompany() || ((data.companies || []).filter((row: any) => isOn(row))[0]?.code || "");
       if (code) {
         setUserCompany(code);
@@ -261,6 +267,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       }
       return;
     }
+    if (!tabPicked.current) setTab("company");
     const list = (data.companies || []).filter((row: any) => isOn(row));
     if (list.length === 1) {
       setUserCompany((current) => current || list[0].code);
@@ -456,24 +463,29 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal;
   const createLabel = t.usersCreateAction || "Create";
 
-  function pickBox(name: string, id: string, disabled: boolean, onCheck?: () => void) {
+  function pickBox(name: string, id: string, disabled: boolean) {
     return (
       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-        <input type="checkbox" checked={pickedIds(name).indexOf(id) >= 0} disabled={disabled || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => {
-          if (disabled) return;
-          const turningOn = pickedIds(name).indexOf(id) < 0;
-          togglePick(name, id);
-          if (turningOn && onCheck) onCheck();
-        }} />
+        <input
+          type="checkbox"
+          checked={pickedIds(name).indexOf(id) >= 0}
+          disabled={disabled || action.busy !== ""}
+          aria-label={t.usersDeleteSelected}
+          onClick={(event) => event.stopPropagation()}
+          onChange={() => {
+            if (disabled) return;
+            togglePick(name, id);
+          }}
+        />
       </td>
     );
   }
 
-  function pickHead(name: string, ids: string[], onAdded?: (id: string) => void) {
+  function pickHead(name: string, ids: string[]) {
     const checked = ids.length > 0 && ids.every((id) => pickedIds(name).indexOf(id) >= 0);
     return (
       <th className="w-8 px-2 py-2 align-top">
-        <input type="checkbox" checked={checked} disabled={!ids.length || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => toggleAll(name, ids, onAdded)} />
+        <input type="checkbox" checked={checked} disabled={!ids.length || action.busy !== ""} aria-label={t.usersDeleteSelected} onClick={(event) => event.stopPropagation()} onChange={() => toggleAll(name, ids)} />
       </th>
     );
   }
@@ -619,15 +631,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
-        <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
-        <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>
-        <button type="button" className={tabClass("role")} onClick={() => setTab("role")}>{t.usersRole}</button>
-        <button type="button" className={tabClass("permission")} onClick={() => setTab("permission")}>{t.usersPermission}</button>
+        {superuser && <button type="button" className={tabClass("company")} onClick={() => selectTab("company")}>{t.usersCompany}</button>}
+        <button type="button" className={tabClass("user")} onClick={() => selectTab("user")}>{t.usersCreate}</button>
+        <button type="button" className={tabClass("role")} onClick={() => selectTab("role")}>{t.usersRole}</button>
+        <button type="button" className={tabClass("permission")} onClick={() => selectTab("permission")}>{t.usersPermission}</button>
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
 
-      {tab === "company" && (
+      {superuser && tab === "company" && (
         <div>
           {superuser && <p className="mb-3 text-sm">
             <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
@@ -671,7 +683,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const on = isOn(row);
                   return (
                     <tr key={row.code} className={lineClass(on) + " cursor-pointer"} onClick={() => openCompany(row)}>
-                      {pickBox("company", String(row.code), false, () => openCompany(row))}
+                      {pickBox("company", String(row.code), false)}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
                       <td className="px-2 py-2">
@@ -770,7 +782,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  {pickHead("role", rolePick, (id) => { const row = roles.find((item: any) => String(item.id) === id); if (row) setRoleDetailId(row.id); })}
+                  {pickHead("role", rolePick)}
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersName} column="name" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={roleTable} placeholder={t.usersFilter} />
@@ -784,7 +796,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const locked = !!row.locked || !!row.builtin;
                   return (
                     <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setRoleDetailId(row.id)}>
-                      {pickBox("role", String(row.id), locked, () => setRoleDetailId(row.id))}
+                      {pickBox("role", String(row.id), locked)}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
@@ -882,7 +894,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  {pickHead("permission", permPick, (id) => { const row = roles.find((item: any) => String(item.id) === id); if (row) setPermDetailId(row.id); })}
+                  {pickHead("permission", permPick)}
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersRole} column="name" table={permTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={permTable} placeholder={t.usersFilter} />
@@ -895,7 +907,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const locked = !!row.locked || !(row.permissions || []).length;
                   return (
                     <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setPermDetailId(row.id)}>
-                      {pickBox("permission", String(row.id), locked, () => setPermDetailId(row.id))}
+                      {pickBox("permission", String(row.id), locked)}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">
                         <button type="button" className="text-left text-teal-200 underline decoration-teal-800 underline-offset-2" onClick={() => setPermDetailId(row.id)}>{row.name}</button>
@@ -1009,7 +1021,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  {pickHead("user", userPick, (id) => setUserDetailLogin(id))}
+                  {pickHead("user", userPick)}
                   <ColumnHead label={t.usersName} column="name" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />}
@@ -1023,7 +1035,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const on = isOn(row);
                   return (
                     <tr key={row.login} className={lineClass(on) + " cursor-pointer"} onClick={() => setUserDetailLogin(row.login)}>
-                      {pickBox("user", String(row.login), false, () => setUserDetailLogin(row.login))}
+                      {pickBox("user", String(row.login), false)}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.login}</td>
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
