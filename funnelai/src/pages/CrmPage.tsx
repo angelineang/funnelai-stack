@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
@@ -22,6 +23,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [tagRows, setTagRows] = useState<any[]>([]);
   const [tagSnap, setTagSnap] = useState("");
   const action = useActionLock();
+  const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const tagDirty = tagKey(tagRows) !== tagSnap;
   const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn]) !== fieldKey(["", "", "", ""]);
   const replyDirty = reply.trim() !== "";
@@ -116,6 +118,14 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     } finally {
       action.finish();
     }
+  }
+
+  function requestDeactivatePromo(id: number) {
+    if (action.held()) return;
+    confirmGate.ask({
+      ...confirmCopy(t, "deactivate", 1),
+      run: () => deactivatePromo(id)
+    });
   }
 
   async function deactivatePromo(id: number) {
@@ -262,7 +272,15 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           <h2 className="text-sm text-slate-300">{t.crmTagsTitle}</h2>
           <div className="flex gap-2">
             <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.concat([{ id: "", label: "", phrases: "", explicitOnly: false, selected: false }]))}>{t.addRow}</button>
-            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(tagRows.filter((row) => !row.selected))}>{t.deleteSelected}</button>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => {
+              const count = tagRows.filter((row) => row.selected).length;
+              if (!count) return;
+              const next = tagRows.filter((row) => !row.selected);
+              confirmGate.ask({
+                ...confirmCopy(t, "delete", count),
+                run: () => setTagRows(next)
+              });
+            }}>{t.deleteSelected}</button>
           </div>
         </div>
         <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>
@@ -301,7 +319,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.runningToday ? " · today" : ""}</div>
               </div>
               {promo.active && (
-                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => deactivatePromo(promo.id)}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestDeactivatePromo(promo.id)}>
                   {action.busy === "off:" + promo.id && <BusySpinner onDark />}
                   {action.busy === "off:" + promo.id ? t.actionWorking : t.deactivate}
                   {action.busy === "off:" + promo.id && <SavingDots />}
@@ -323,6 +341,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
         </button>
         {(action.busy === "promo" || action.busy.indexOf("off:") === 0) && <BusyLine label={t.actionWorking} />}
       </div>
+      {confirmGate.dialog}
     </section>
   );
 }

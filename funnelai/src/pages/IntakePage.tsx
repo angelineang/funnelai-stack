@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
@@ -169,6 +170,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   const [note, setNote] = useState("");
   const [ready, setReady] = useState(false);
   const action = useActionLock();
+  const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const companyRef = useRef(company);
   const readyRef = useRef(false);
   companyRef.current = company;
@@ -333,13 +335,12 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
       const next = questions.filter((row, index) => !picked[pickKey("question", row, index)]);
       if (next.length === questions.length) return;
       setPicked({});
-      void persist(next, rules, questions, rules);
-      return;
+      return persist(next, rules, questions, rules);
     }
     const next = rules.filter((row, index) => !picked[pickKey("rule", row, index)]);
     if (next.length === rules.length) return;
     setPicked({});
-    void persist(questions, next, questions, rules);
+    return persist(questions, next, questions, rules);
   }
 
   function onDrop(from: number, to: number) {
@@ -357,6 +358,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   const kind = tab === "questions" ? "question" : "rule";
   const rows = tab === "questions" ? questions : rules;
   const anyPicked = rows.some((row, index) => picked[pickKey(kind, row, index)]);
+  const pickedCount = rows.filter((row, index) => picked[pickKey(kind, row, index)]).length;
   const canSave = draft != null && mandatoryFilled(draft) && action.busy === "";
   const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
   const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 text-sm text-white disabled:opacity-70 " + hoverTeal;
@@ -392,7 +394,13 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
       <div className="mt-4" role="tabpanel">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <button type="button" className={newClass} disabled={!ready || action.busy !== ""} onClick={openNew}>{t.usersNew || "+ New"}</button>
-          <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={removeSelected}>{t.deleteSelected}</button>
+          <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={() => {
+            if (!pickedCount || action.held()) return;
+            confirmGate.ask({
+              ...confirmCopy(t, "delete", pickedCount),
+              run: () => removeSelected()
+            });
+          }}>{t.deleteSelected}</button>
         </div>
         {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
         <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
@@ -544,6 +552,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
           </form>
         </div>
       )}
+      {confirmGate.dialog}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
@@ -19,6 +20,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const action = useActionLock();
+  const confirmGate = useConfirm(t.usersCancel || "Cancel");
 
   async function load() {
     const [promoData, scheduleData] = await Promise.all([
@@ -83,6 +85,14 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     } finally {
       action.finish();
     }
+  }
+
+  function requestRemove(id: number) {
+    if (action.held()) return;
+    confirmGate.ask({
+      ...confirmCopy(t, "delete", 1),
+      run: () => remove(id)
+    });
   }
 
   async function remove(id: number) {
@@ -236,7 +246,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
                   <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => edit(row)}>
                     {t.promoScheduleEdit}
                   </button>
-                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => remove(row.id)}>
+                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestRemove(row.id)}>
                     {action.busy === "delete:" + row.id && <BusySpinner onDark />}
                     {action.busy === "delete:" + row.id ? t.knowledgeDeleting : t.promoScheduleDelete}
                     {action.busy === "delete:" + row.id && <SavingDots />}
@@ -247,6 +257,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           ))}
         </ul>
       </div>
+      {confirmGate.dialog}
     </section>
   );
 }

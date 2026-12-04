@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatKnowledgeDate, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverEmerald, hoverSlate } from "../lib/hover";
@@ -44,6 +45,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const listToken = useRef(0);
   const loadGen = useRef(0);
   const upgrade = useActionLock();
+  const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const textNow = title + "\n" + content;
   const textDirty = (title.trim() !== "" || content.trim() !== "") && textNow !== textSnap;
   const deleting = deletingIds.length > 0;
@@ -169,6 +171,14 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
 
   function toggleAll() {
     setSelected(allSelected ? [] : rows.map((row) => row.id));
+  }
+
+  function requestRemove(targets: KnowledgeRecord[]) {
+    if (!targets.length || knowledgeLock.current || upgrade.held()) return;
+    confirmGate.ask({
+      ...confirmCopy(t, "delete", targets.length),
+      run: () => removeRows(targets)
+    });
   }
 
   async function removeRows(targets: KnowledgeRecord[]) {
@@ -346,7 +356,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                 <input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked} onChange={toggleAll} />
                 {t.knowledgeSelectAll}
               </label>
-              <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => removeRows(rows.filter((row) => selected.includes(row.id)))}>
+              <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={selected.length === 0 || locked} onClick={() => requestRemove(rows.filter((row) => selected.includes(row.id)))}>
                 {selectionDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
                 {selectionDeleting ? t.knowledgeDeleting : t.deleteSelected}
                 {selectionDeleting && <SavingDots />}
@@ -396,7 +406,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                     {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
                   </div>
                 </div>
-                <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => removeRows([row])}>
+                <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => requestRemove([row])}>
                   {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
                   {rowDeleting ? t.knowledgeDeleting : t.knowledgeDelete}
                   {rowDeleting && <SavingDots />}
@@ -406,6 +416,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           })}
         </ul>
       </div>
+      {confirmGate.dialog}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { sessionSuperuser } from "../lib/access";
 import { api } from "../lib/api";
@@ -177,6 +178,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const permTable = useDirectoryTable();
   const userTable = useDirectoryTable();
   const action = useActionLock();
+  const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const superuser = data ? data.superuser === true : sessionSuperuser();
   const companies = data?.companies || [];
   const roles = data?.roles || [];
@@ -279,17 +281,25 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   function remove(key: string, path: string) {
-    if (!window.confirm(t.usersDelete + "?")) return;
-    save(key, path, "DELETE", null, () => {
-      setEditCompany(null);
-      setEditRole(null);
-      setEditUser(null);
+    confirmGate.ask({
+      ...confirmCopy(t, "delete", 1),
+      run: () => save(key, path, "DELETE", null, () => {
+        setEditCompany(null);
+        setEditRole(null);
+        setEditUser(null);
+      })
     });
   }
 
-  async function removeMany(key: string, name: string, jobs: Array<() => Promise<unknown>>) {
+  function removeMany(key: string, name: string, jobs: Array<() => Promise<unknown>>) {
     if (!jobs.length) return;
-    if (!window.confirm(t.usersDeleteSelected + "?")) return;
+    confirmGate.ask({
+      ...confirmCopy(t, "delete", jobs.length),
+      run: () => deleteMany(key, name, jobs)
+    });
+  }
+
+  async function deleteMany(key: string, name: string, jobs: Array<() => Promise<unknown>>) {
     if (!action.start(key)) return;
     setError("");
     setNote("");
@@ -316,13 +326,37 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     }
   }
 
+  function turningOff(body: unknown) {
+    return !!body && typeof body === "object" && (body as { active?: unknown }).active === false;
+  }
+
   function flip(key: string, path: string, body: unknown, blocked: boolean) {
     if (blocked) {
       setNote("");
       setError(t.usersKeepOwner);
       return;
     }
+    if (turningOff(body)) {
+      confirmGate.ask({
+        ...confirmCopy(t, "deactivate", 1),
+        run: () => save(key, path, "PUT", body, () => {})
+      });
+      return;
+    }
     save(key, path, "PUT", body, () => {});
+  }
+
+  function clearPermissions(row: any) {
+    if (row.locked || !(row.permissions || []).length) return;
+    confirmGate.ask({
+      ...confirmCopy(t, "delete", 1),
+      run: () => save("permissions", "/api/admin/roles/" + row.id + "/permissions", "PUT", { permissions: [] }, () => {
+        setChecks([]);
+        setPermSnap(permKey([]));
+        setSelectedRole("");
+        setPermMode("");
+      })
+    });
   }
 
   function openPerm(row: any, mode: "create" | "edit") {
@@ -680,7 +714,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activeButton(on, false, () => flip("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: !on }, false))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(row, "edit")}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => { if (row.locked || !(row.permissions || []).length || !window.confirm(t.usersDelete + "?")) return; save("permissions", "/api/admin/roles/" + row.id + "/permissions", "PUT", { permissions: [] }, () => { setChecks([]); setPermSnap(permKey([])); setSelectedRole(""); setPermMode(""); }); }}>{t.usersDelete}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => clearPermissions(row)}>{t.usersDelete}</button>
                       </td>
                     </tr>
                   );
@@ -823,6 +857,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
         </div>
       )}
+      {confirmGate.dialog}
     </section>
   );
 }
