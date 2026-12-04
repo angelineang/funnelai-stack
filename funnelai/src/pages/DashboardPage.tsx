@@ -57,6 +57,37 @@ function sessionWaUser(session: any) {
   return String(fromFacts || (session && session.key) || "").trim();
 }
 
+const PERSONALITY_EMOJI: Record<string, string> = {
+  gentle: "😊",
+  professional: "🎩",
+  playful: "🎉",
+  confident: "😎",
+  calm: "🧘",
+  chatty: "🌸",
+  expert: "🔬"
+};
+
+function personalityEmoji(id: string) {
+  return PERSONALITY_EMOJI[id] || "🤖";
+}
+
+function savedAgentId(session: any) {
+  const raw = session && session.facts ? session.facts.chatbotAgentId : null;
+  if (raw == null || String(raw).trim() === "") return "";
+  return String(raw);
+}
+
+function stampActivityAgent(current: any, waUser: string, agentId: string) {
+  if (!current || !Array.isArray(current.activity)) return current;
+  const id = Number(agentId);
+  return {
+    ...current,
+    activity: current.activity.map((row: any) =>
+      String(row.waUser || "") === waUser ? { ...row, chatbotAgentId: id } : row
+    )
+  };
+}
+
 function conversationBubbles(row: any) {
   const bubbles: { side: string; text: string; cacheHit: boolean; tokens: number }[] = [];
   const question = shown(row.question);
@@ -124,13 +155,16 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [sessionKey, setSessionKey] = useState("");
   const [replyText, setReplyText] = useState("");
-  const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback">("");
+  const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest" | "agent">("");
   const [channelBusy, setChannelBusy] = useState("");
   const [channelError, setChannelError] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
   const [threadError, setThreadError] = useState("");
   const [panel, setPanel] = useState<"overview" | "conversation">("overview");
+  const [agents, setAgents] = useState<any[] | null>(null);
+  const [agentId, setAgentId] = useState("");
+  const autoAgentKey = useRef("");
   const companyRef = useRef(company);
   companyRef.current = company;
 
@@ -142,8 +176,72 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     setConnectForm("");
     setConnectValue("");
     setChannelError("");
+    setAgents(null);
+    setAgentId("");
+    autoAgentKey.current = "";
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
+
+  useEffect(() => {
+    let stopped = false;
+    api("/api/child/" + company + "/agents")
+      .then((body) => {
+        if (stopped || companyRef.current !== company) return;
+        setAgents(Array.isArray(body.agents) ? body.agents : []);
+      })
+      .catch((err) => {
+        if (stopped || companyRef.current !== company) return;
+        setThreadError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [company]);
+
+  useEffect(() => {
+    const sessions = conversationSessions((data && data.activity) || []);
+    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!agents || !selected) {
+      if (!agents || agents.length === 0) setAgentId("");
+      return;
+    }
+    const saved = savedAgentId(selected);
+    const known = agents.some((agent) => String(agent.id) === saved);
+    if (known) {
+      setAgentId(saved);
+      return;
+    }
+    if (agents.length === 1) {
+      setAgentId(String(agents[0].id));
+      return;
+    }
+    setAgentId("");
+  }, [agents, data, sessionKey]);
+
+  useEffect(() => {
+    if (!agents || agents.length !== 1 || !data) return;
+    const sessions = conversationSessions(data.activity || []);
+    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!selected) return;
+    const only = String(agents[0].id);
+    if (savedAgentId(selected) === only) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const token = company + ":" + waUser + ":" + only;
+    if (autoAgentKey.current === token) return;
+    autoAgentKey.current = token;
+    const forCompany = company;
+    api("/api/inbox/" + forCompany + "/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ waUser, agentId: Number(only) })
+    }).then(() => {
+      if (companyRef.current !== forCompany) return;
+      setData((current: any) => stampActivityAgent(current, waUser, only));
+    }).catch(() => {
+      if (autoAgentKey.current === token) autoAgentKey.current = "";
+    });
+  }, [agents, data, sessionKey, company]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -264,11 +362,76 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
 
   const threadStatus = threadBusy === "reply"
     ? t.conversationReplying
-    : threadBusy === "handover"
-      ? t.conversationHandOver
-      : threadBusy === "handback"
-        ? t.conversationHandBack
-        : "";
+    : threadBusy === "suggest"
+      ? (t.conversationGenerating || "Generating")
+      : threadBusy === "agent"
+        ? (t.conversationAgent || "Agent")
+        : threadBusy === "handover"
+          ? t.conversationHandOver
+          : threadBusy === "handback"
+            ? t.conversationHandBack
+            : "";
+
+  async function chooseAgent(value: string) {
+    if (!selected || threadBusy || !value || value === agentId) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const previous = agentId;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setAgentId(value);
+    setThreadError("");
+    setThreadBusy("agent");
+    setSessionKey(keepKey);
+    try {
+      await api("/api/inbox/" + forCompany + "/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser, agentId: Number(value) })
+      });
+      if (companyRef.current !== forCompany) return;
+      setData((current: any) => stampActivityAgent(current, waUser, value));
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setAgentId(previous);
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
+  async function generateReply() {
+    if (!selected || threadBusy || !agentId) return;
+    const waUser = sessionWaUser(selected);
+    if (!waUser) return;
+    const keepKey = selected.key;
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("suggest");
+    setSessionKey(keepKey);
+    try {
+      const body = await api("/api/inbox/" + forCompany + "/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser, agentId: Number(agentId) })
+      });
+      if (companyRef.current !== forCompany) return;
+      const text = shown(body.text).trim();
+      if (!text) {
+        setThreadError("No reply was generated.");
+        return;
+      }
+      setReplyText(text);
+      if (body.agentId != null) {
+        setData((current: any) => stampActivityAgent(current, waUser, String(body.agentId)));
+      }
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
   async function connectPlatform(platform: string) {
     if (channelBusy) return;
     setChannelError("");
@@ -593,8 +756,37 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                   <span>{threadStatus}<SavingDots /></span>
                 </div>
               )}
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <label htmlFor="conversation-agent" className="text-sm text-slate-200">{t.conversationAgent || "Agent"}</label>
+                <select
+                  id="conversation-agent"
+                  className="min-w-[12rem] flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                  value={agents != null && agents.length === 0 ? "" : agentId}
+                  disabled={threadBusy !== "" || agents == null || agents.length === 0}
+                  onChange={(event) => { void chooseAgent(event.target.value); }}
+                >
+                  {agents == null && <option value="">…</option>}
+                  {agents != null && agents.length === 0 && <option value="">{t.conversationNoAgent || "No agent"}</option>}
+                  {agents != null && agents.length > 1 && agentId === "" && <option value="">{t.conversationChooseAgent || "Choose an agent"}</option>}
+                  {agents != null && agents.map((agent) => (
+                    <option key={String(agent.id)} value={String(agent.id)}>
+                      {personalityEmoji(String(agent.personality || "")) + " " + shown(agent.name)}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {selected.handover ? (
                 <div className="space-y-2">
+                  <button
+                    type="button"
+                    className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
+                    disabled={threadBusy !== "" || agentId === ""}
+                    onClick={() => { void generateReply(); }}
+                  >
+                    {threadBusy === "suggest" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                    {threadBusy === "suggest" ? (t.conversationGenerating || "Generating") : (t.conversationGenerate || "Generate reply")}
+                    {threadBusy === "suggest" && <SavingDots />}
+                  </button>
                   <form className="flex gap-2" onSubmit={sendStaffReply}>
                     <input
                       className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"

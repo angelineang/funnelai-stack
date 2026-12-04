@@ -2,12 +2,14 @@ package com.clinicbot.service;
 
 import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadType;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.ChatbotAgentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.util.Keywords;
@@ -18,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +46,8 @@ public class ConversationService {
     private final HandoverRules handoverRules;
     private final CrmTagger crmTagger;
     private final IntakeSettingsService intakeSettings;
+    private final ChatbotAgentRepository chatbotAgentRepository;
+    private final RagService ragService;
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -54,7 +59,9 @@ public class ConversationService {
                                LeadQualifier leadQualifier,
                                HandoverRules handoverRules,
                                CrmTagger crmTagger,
-                               IntakeSettingsService intakeSettings) {
+                               IntakeSettingsService intakeSettings,
+                               ChatbotAgentRepository chatbotAgentRepository,
+                               RagService ragService) {
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
@@ -66,6 +73,107 @@ public class ConversationService {
         this.handoverRules = handoverRules;
         this.crmTagger = crmTagger;
         this.intakeSettings = intakeSettings;
+        this.chatbotAgentRepository = chatbotAgentRepository;
+        this.ragService = ragService;
+    }
+
+    /**
+     * Saved agent for this conversation when it belongs to the company.
+     * Otherwise the company's only agent. Several agents and no saved choice returns null.
+     */
+    static ChatbotAgent pickAgent(Long savedAgentId, List<ChatbotAgent> companyAgents) {
+        if (companyAgents == null || companyAgents.isEmpty()) {
+            return null;
+        }
+        if (savedAgentId != null) {
+            for (int i = 0; i < companyAgents.size(); i++) {
+                ChatbotAgent agent = companyAgents.get(i);
+                if (agent != null && savedAgentId.equals(agent.getId())) {
+                    return agent;
+                }
+            }
+        }
+        if (companyAgents.size() == 1) {
+            return companyAgents.get(0);
+        }
+        return null;
+    }
+
+    /**
+     * Agent for the next inbound reply. Remembers the company's single agent on the conversation.
+     */
+    @Transactional
+    public ChatbotAgent agentForInbound(Tenant tenant, Lead lead) {
+        List<ChatbotAgent> agents = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
+        ChatbotAgent agent = pickAgent(lead == null ? null : lead.getChatbotAgentId(), agents);
+        if (agent == null || lead == null || lead.getId() == null) {
+            return agent;
+        }
+        if (lead.getChatbotAgentId() == null || !agent.getId().equals(lead.getChatbotAgentId())) {
+            lead.setChatbotAgentId(agent.getId());
+            leadRepository.save(lead);
+        }
+        return agent;
+    }
+
+    @Transactional
+    public Lead assignAgent(Tenant tenant, String waUser, Long agentId) {
+        if (agentId == null) {
+            throw new IllegalArgumentException("Choose an agent.");
+        }
+        ChatbotAgent agent = chatbotAgentRepository.findByIdAndTenantId(agentId, tenant.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Agent not found"));
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
+                .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
+        lead.setChatbotAgentId(agent.getId());
+        return leadRepository.save(lead);
+    }
+
+    /** Drafts a reply with the conversation's agent. Does not send it. */
+    @Transactional
+    public Map<String, Object> suggestReply(Tenant tenant, String waUser, Long agentId) {
+        if (agentId != null) {
+            assignAgent(tenant, waUser, agentId);
+        }
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
+                .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
+        ChatbotAgent agent = agentForInbound(tenant, lead);
+        if (agent == null) {
+            throw new IllegalArgumentException("No agent");
+        }
+        String question = latestCustomerQuestion(tenant.getId(), waUser);
+        if (question.isEmpty()) {
+            throw new IllegalArgumentException("There is no customer message to answer.");
+        }
+        String replyLocale = ChatbotAgentService.agentLocale(agent,
+                localeService.replyLocale(question, tenant.getLocale()));
+        BookingRequest booking = latestBooking(tenant, waUser);
+        List<Promotion> activePromos = activePromotions(tenant);
+        boolean asksPromo = asksPromo(question);
+        String extra = buildExtraInstructions(tenant, lead, booking, activePromos, asksPromo, replyLocale);
+        RagService.AskResult result = ragService.draft(tenant, question, extra, agent);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("text", result.getAnswer() == null ? "" : result.getAnswer().trim());
+        out.put("agentId", agent.getId());
+        out.put("agentName", agent.getName());
+        out.put("waUser", waUser);
+        return out;
+    }
+
+    private String latestCustomerQuestion(Long tenantId, String waUser) {
+        List<ChatLog> logs = chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenantId, waUser);
+        for (int i = logs.size() - 1; i >= 0; i--) {
+            String question = logs.get(i).getQuestion();
+            if (question == null) {
+                continue;
+            }
+            String trimmed = question.trim();
+            if (trimmed.isEmpty() || "[staff]".equals(trimmed)) {
+                continue;
+            }
+            return trimmed;
+        }
+        return "";
     }
 
     public HandoverRules handoverRules() {

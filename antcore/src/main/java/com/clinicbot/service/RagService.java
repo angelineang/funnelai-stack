@@ -65,7 +65,7 @@ public class RagService {
 
     @Transactional
     public AskResult ask(Tenant tenant, String waUser, String question) {
-        return ask(tenant, waUser, question, null, true);
+        return ask(tenant, waUser, question, null, true, null);
     }
 
     /**
@@ -74,10 +74,36 @@ public class RagService {
      */
     @Transactional
     public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions, boolean allowCache) {
+        return ask(tenant, waUser, question, extraInstructions, allowCache, null);
+    }
+
+    /**
+     * Company knowledge, spoken with {@code agent} when one is set.
+     * A chosen agent does not read or write the shared answer cache.
+     */
+    @Transactional
+    public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions,
+                         boolean allowCache, ChatbotAgent agent) {
+        return complete(tenant, waUser, question, extraInstructions, allowCache, agent, true);
+    }
+
+    /** Suggested staff reply. Does not store a chat row and does not send a message. */
+    @Transactional
+    public AskResult draft(Tenant tenant, String question, String extraInstructions, ChatbotAgent agent) {
+        if (agent == null || tenant == null || agent.getTenantId() == null
+                || !agent.getTenantId().equals(tenant.getId())) {
+            throw new IllegalArgumentException("No agent");
+        }
+        return complete(tenant, null, question, extraInstructions, false, agent, false);
+    }
+
+    private AskResult complete(Tenant tenant, String waUser, String question, String extraInstructions,
+                               boolean allowCache, ChatbotAgent agent, boolean persist) {
         float[] vector = openAiClientService.embed(question);
         String emotion = emotionOf(tenant, question);
+        boolean useCache = persist && allowCache && agent == null;
 
-        CachedHit cacheHit = allowCache ? findCacheHit(tenant.getId(), vector) : null;
+        CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), vector) : null;
         if (cacheHit != null) {
             cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
             qaCacheEntryRepository.save(cacheHit.entry);
@@ -86,22 +112,33 @@ public class RagService {
         }
 
         List<String> chunks = topChunks(tenant.getId(), vector, question);
-        String locale = localeService.replyLocale(question, tenant.getLocale());
-        String system = buildSystemPrompt(tenant, emotion, locale);
+        String detected = localeService.replyLocale(question, tenant.getLocale());
+        String locale = agent == null ? detected : ChatbotAgentService.agentLocale(agent, detected);
+        String system = buildSystemPrompt(tenant, emotion, locale, agent);
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
         }
         String userPrompt = buildUserPrompt(chunks, question);
-        OpenAiClientService.LlmResult llm = llmChatService.chat(tenant, system, userPrompt);
-
-        boolean lowConfidence = chunks.isEmpty() || llm.isError();
-        if (chunks.isEmpty()) {
-            saveUnanswered(tenant.getId(), question);
-        } else if (allowCache && !llm.isError()) {
-            saveQaCache(tenant.getId(), question, llm.getContent(), vector);
+        OpenAiClientService.LlmResult llm = agent == null
+                ? llmChatService.chat(tenant, system, userPrompt)
+                : llmChatService.chat(tenant, system, userPrompt, agent.getLlmProvider());
+        if (!persist && llm.isError()) {
+            throw new IllegalStateException(llm.getContent() == null || llm.getContent().trim().isEmpty()
+                    ? "No reply was generated." : llm.getContent());
+        }
+        if (!persist && (llm.getContent() == null || llm.getContent().trim().isEmpty())) {
+            throw new IllegalStateException("No reply was generated.");
         }
 
-        saveLog(tenant.getId(), waUser, question, llm.getContent(), emotion, false, llm.getTokens());
+        boolean lowConfidence = chunks.isEmpty() || llm.isError();
+        if (persist) {
+            if (chunks.isEmpty()) {
+                saveUnanswered(tenant.getId(), question);
+            } else if (useCache && !llm.isError()) {
+                saveQaCache(tenant.getId(), question, llm.getContent(), vector);
+            }
+            saveLog(tenant.getId(), waUser, question, llm.getContent(), emotion, false, llm.getTokens());
+        }
         return new AskResult(llm.getContent(), emotion, false, llm.getTokens(), lowConfidence);
     }
 
@@ -275,17 +312,37 @@ public class RagService {
         }
     }
 
-    private String buildSystemPrompt(Tenant tenant, String emotion, String locale) {
+    private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent) {
         String bookingCta = localeService.msg("bot.booking.cta", locale);
-        String prompt = tenant.getPersonaPrompt()
+        String persona = agent == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(agent);
+        String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
+        String prompt = persona
                 + "\nEmotion=" + emotion
                 + toneInstruction(emotion)
-                + "\n" + replyLanguageInstruction(tenant, locale)
+                + "\n" + languageLine
                 + "\nUse CONTEXT only. Keep 2-5 WhatsApp lines.";
         if (!"angry".equals(emotion)) {
             prompt = prompt + "\nIf suitable, gently include: " + bookingCta;
         }
         return prompt;
+    }
+
+    /** The agent's saved language, including Cantonese. */
+    private String agentLanguageInstruction(ChatbotAgent agent) {
+        String language = agent == null || agent.getLanguage() == null ? "" : agent.getLanguage().trim().toLowerCase();
+        if ("yue".equals(language) || "cantonese".equals(language)) {
+            return "Reply in Traditional Chinese using Cantonese wording.";
+        }
+        if (language.startsWith("zh")) {
+            return "Reply in Simplified Chinese.";
+        }
+        if ("ms".equals(language) || language.startsWith("my") || language.startsWith("bm")) {
+            return "Reply in Malay.";
+        }
+        if ("en".equals(language) || language.isEmpty()) {
+            return "Reply in English.";
+        }
+        return "Reply in " + language + ".";
     }
 
     /** Reply language only. Retrieval stays cosine plus BM25 on the same embedding. */

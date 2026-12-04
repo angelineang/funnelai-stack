@@ -102,6 +102,33 @@ public class ConversationController {
         return out;
     }
 
+    /** Remembers which of this company's chatbot agents answers the conversation. Body: waUser, agentId. */
+    @PostMapping("/inbox/{tenantCode}/agent")
+    public Map<String, Object> assignAgent(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                           @PathVariable String tenantCode, @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String waUser = text(body, "waUser");
+        if (waUser.isEmpty()) {
+            throw new IllegalArgumentException("waUser is required");
+        }
+        return LeadViews.lead(conversationService.assignAgent(tenant, waUser, longValue(body.get("agentId"))));
+    }
+
+    /**
+     * Writes a suggested reply with the conversation's agent into the staff box.
+     * Does not send it. Body: waUser.
+     */
+    @PostMapping("/inbox/{tenantCode}/suggest")
+    public Map<String, Object> suggestReply(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                            @PathVariable String tenantCode, @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String waUser = text(body, "waUser");
+        if (waUser.isEmpty()) {
+            throw new IllegalArgumentException("waUser is required");
+        }
+        return conversationService.suggestReply(tenant, waUser, longValue(body.get("agentId")));
+    }
+
     /** Staff reply on the same clinic Meta WhatsApp number (coexistence). Body: waUser, text. */
     @PostMapping("/inbox/{tenantCode}/reply")
     public Map<String, Object> staffReply(@RequestHeader(value = "Authorization", required = false) String authorization,
@@ -435,6 +462,31 @@ public class ConversationController {
             return Long.toString(((Number) item).longValue());
         }
         return String.valueOf(item).trim();
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) {
+            return "";
+        }
+        return String.valueOf(body.get(key)).trim();
+    }
+
+    private static Long longValue(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number) {
+            return Long.valueOf(((Number) raw).longValue());
+        }
+        String token = String.valueOf(raw).trim();
+        if (token.isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(token);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Choose an agent.");
+        }
     }
 
     private static LocalDate date(String s) {

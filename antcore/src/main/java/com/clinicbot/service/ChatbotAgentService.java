@@ -100,7 +100,7 @@ public class ChatbotAgentService {
         agent.setPersonality(personality);
         agent.setBusinessContext(context);
         agent = chatbotAgentRepository.save(agent);
-        tenant.setPersonaPrompt(personaText(name, personalityLine, languageName, greeting, industry, context));
+        tenant.setPersonaPrompt(personaPrompt(agent));
         tenant.setLocale(language.equals("yue") ? "zh" : language);
         tenant.setBrandVoice(language);
         tenantService.save(tenant);
@@ -147,6 +147,38 @@ public class ChatbotAgentService {
         row.put("context", agent.getBusinessContext() == null ? "" : agent.getBusinessContext());
         row.put("createdAt", agent.getCreatedAt() == null ? "" : agent.getCreatedAt().toString());
         return row;
+    }
+
+    /** Voice used when this agent answers: personality, language, greeting, and business context. */
+    public static String personaPrompt(ChatbotAgent agent) {
+        String personality = agent == null || agent.getPersonality() == null ? "" : agent.getPersonality().trim();
+        String personalityLine = PERSONALITIES.get(personality);
+        if (personalityLine == null) {
+            personalityLine = personality.isEmpty() ? "Warm and helpful." : personality;
+        }
+        String language = agent == null || agent.getLanguage() == null ? "" : agent.getLanguage().trim();
+        String languageName = LANGUAGES.get(language);
+        if (languageName == null) {
+            languageName = language.isEmpty() ? "English" : language;
+        }
+        String name = agent == null || agent.getName() == null || agent.getName().trim().isEmpty()
+                ? "the assistant" : agent.getName().trim();
+        String greeting = agent == null || agent.getGreeting() == null ? "" : agent.getGreeting().trim();
+        String industry = agent == null || agent.getIndustry() == null ? "" : agent.getIndustry().trim();
+        String context = agent == null || agent.getBusinessContext() == null ? "" : agent.getBusinessContext().trim();
+        return personaText(name, personalityLine, languageName, greeting, industry, context);
+    }
+
+    /** Message-catalog locale for this agent. Cantonese uses the Chinese catalog plus a Cantonese instruction. */
+    public static String agentLocale(ChatbotAgent agent, String fallback) {
+        if (agent == null || agent.getLanguage() == null || agent.getLanguage().trim().isEmpty()) {
+            return fallback == null || fallback.trim().isEmpty() ? "en" : fallback.trim();
+        }
+        String language = agent.getLanguage().trim().toLowerCase();
+        if ("yue".equals(language)) {
+            return "zh";
+        }
+        return language;
     }
 
     private static String personaText(String name, String personalityLine, String languageName,

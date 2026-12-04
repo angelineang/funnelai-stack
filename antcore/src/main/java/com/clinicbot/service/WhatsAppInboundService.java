@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
@@ -142,9 +143,16 @@ public class WhatsAppInboundService {
         List<Promotion> activePromos = conversationService.activePromotions(tenant);
         boolean asksPromo = conversationService.asksPromo(text);
 
+        ChatbotAgent agent = conversationService.agentForInbound(tenant, lead);
+        if (agent == null) {
+            ragService.logOnly(tenant, fromWaUser, text, "", emotion);
+            return AskResult.fromLead("", emotion, false, 0, false, lead);
+        }
+        String answerLocale = ChatbotAgentService.agentLocale(agent, replyLocale);
+
         // Exact promo check line when customer asks and nothing is verified.
         if (asksPromo && activePromos.isEmpty()) {
-            String line = conversationService.promoCheckLine(tenant, replyLocale);
+            String line = conversationService.promoCheckLine(tenant, answerLocale);
             ragService.logOnly(tenant, fromWaUser, text, line, emotion);
             metaWhatsAppService.sendText(phoneNumberId, fromWaUser, line);
             return AskResult.fromLead(line, emotion, false, 0, false, lead);
@@ -155,16 +163,16 @@ public class WhatsAppInboundService {
                 || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus()));
         boolean allowCache = !conversationService.skipCache(asksPromo, bookingInPlay, lead);
         String extra = conversationService.buildExtraInstructions(
-                tenant, lead, booking, activePromos, asksPromo, replyLocale);
+                tenant, lead, booking, activePromos, asksPromo, answerLocale);
 
-        AskResult result = ragService.ask(tenant, fromWaUser, text, extra, allowCache);
+        AskResult result = ragService.ask(tenant, fromWaUser, text, extra, allowCache, agent);
         String answer = result.getAnswer();
         if (booking != null && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
                 && answer != null && !answer.contains("confirm")) {
             // Reinforce non-confirmation if model drifted; still prefer model answer.
         }
         if (result.isLowConfidence()) {
-            answer = answer + "\n\n" + localeService.msg("bot.fallback", replyLocale);
+            answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
         }
         metaWhatsAppService.sendText(phoneNumberId, fromWaUser, answer);
         return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),

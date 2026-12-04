@@ -104,6 +104,10 @@ public class Lead {
     @Column(name = "handover_at")
     private Instant handoverAt;
 
+    /** Chatbot that answers this conversation. Null until one company agent is chosen. */
+    @Column(name = "chatbot_agent_id")
+    private Long chatbotAgentId;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 
@@ -168,6 +172,8 @@ public class Lead {
     public void setIntakePending(String intakePending) { this.intakePending = intakePending; }
     public Instant getHandoverAt() { return handoverAt; }
     public void setHandoverAt(Instant handoverAt) { this.handoverAt = handoverAt; }
+    public Long getChatbotAgentId() { return chatbotAgentId; }
+    public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
     public Instant getLastMessageAt() { return lastMessageAt; }
     public void setLastMessageAt(Instant lastMessageAt) { this.lastMessageAt = lastMessageAt; }
     public Instant getCreatedAt() { return createdAt; }

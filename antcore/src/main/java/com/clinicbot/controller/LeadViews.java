@@ -51,6 +51,7 @@ final class LeadViews {
         row.put("profile", profile);
         row.put("customAnswers", lead.getCustomAnswers());
         row.put("lastMessageAt", lead.getLastMessageAt());
+        row.put("chatbotAgentId", lead.getChatbotAgentId());
         return row;
     }
 
@@ -114,6 +115,7 @@ final class LeadViews {
         row.put("tokens", Integer.valueOf(chat.getTokensUsed()));
         row.put("status", lead == null || lead.getStatus() == null ? "NEW" : lead.getStatus().name());
         row.put("handover", Boolean.valueOf(lead != null && lead.isHandover()));
+        row.put("chatbotAgentId", lead == null ? null : lead.getChatbotAgentId());
         row.put("interest", lead == null ? null : emptyToNull(lead.getInterestTreatment()));
         row.put("preferredTime", lead == null ? null : emptyToNull(lead.getPreferredTime()));
         row.put("preferredDate", lead == null ? null : emptyToNull(lead.getPreferredDay()));
