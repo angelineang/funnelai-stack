@@ -25,6 +25,9 @@ import java.util.Map;
 @Service
 public class AdminDirectoryService {
 
+    /** Shown when a role already has users in its company, so the name cannot change. */
+    public static final String ROLE_HAS_USERS = "This role has users assigned, so it cannot be edited.";
+
     private final TenantRepository tenantRepository;
     private final TenantService tenantService;
     private final PortalAuthService portalAuthService;
@@ -329,6 +332,9 @@ public class AdminDirectoryService {
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
         rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
+        if (roleHasAssignedUsers(assignedUsersInCompany(role))) {
+            throw new IllegalArgumentException(ROLE_HAS_USERS);
+        }
         String title = name == null ? "" : name.trim();
         if (title.isEmpty()) {
             throw new IllegalArgumentException("Role name is required.");
@@ -546,7 +552,50 @@ public class AdminDirectoryService {
         row.put("active", Boolean.valueOf(role.isActive()));
         row.put("permissionsActive", Boolean.valueOf(role.isPermissionsActive()));
         row.put("permissions", pages);
+        row.put("userCount", Integer.valueOf(assignedUsersInCompany(role)));
         return row;
+    }
+
+    /** Users in this role's company who hold the role. Another company's users do not count. */
+    private int assignedUsersInCompany(PortalRole role) {
+        if (role == null || role.getId() == null) {
+            return 0;
+        }
+        List<Long> companies = new ArrayList<Long>();
+        for (PortalUserRole link : userRoleRepository.findByRoleId(role.getId())) {
+            if (link == null || link.getUserId() == null) {
+                continue;
+            }
+            PortalUser member = portalUserRepository.findById(link.getUserId()).orElse(null);
+            Long companyId = null;
+            if (member != null && member.getTenant() != null) {
+                companyId = member.getTenant().getId();
+            }
+            companies.add(companyId);
+        }
+        return usersHoldingRoleInCompany(role.getTenantId(), companies);
+    }
+
+    /** A role can be renamed only while nobody in its company holds it. */
+    public static boolean roleHasAssignedUsers(int usersInSameCompany) {
+        return usersInSameCompany > 0;
+    }
+
+    /**
+     * How many assigned users belong to the role's company.
+     * A superuser still counts only that company. An owner or admin only sees their own company's roles.
+     */
+    public static int usersHoldingRoleInCompany(Long roleCompanyId, List<Long> assigneeCompanyIds) {
+        if (roleCompanyId == null || assigneeCompanyIds == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Long companyId : assigneeCompanyIds) {
+            if (roleCompanyId.equals(companyId)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private Map<String, Object> companyRow(Tenant tenant) {

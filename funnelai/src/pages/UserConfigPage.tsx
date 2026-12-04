@@ -153,6 +153,12 @@ function lineClass(on: boolean) {
   return "border-t border-slate-800 " + (on ? "" : "bg-slate-950/70 text-slate-500");
 }
 
+const ROLE_HAS_USERS = "This role has users assigned, so it cannot be edited.";
+
+function roleHasAssignedUsers(row: { userCount?: number } | null | undefined) {
+  return !!row && Number(row.userCount) > 0;
+}
+
 function signedInEmail() {
   try {
     return (sessionStorage.getItem("email") || "").trim().toLowerCase();
@@ -246,7 +252,9 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     editCompany.chat !== editCompany.baseChat || editCompany.idle !== editCompany.baseIdle
   );
   const companyEditDirty = !!editCompany && companyChatOk && companyIdleOk && (companyProfileDirty || companyTimesDirty);
-  const roleEditDirty = !!editRole && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
+  const editingRoleRow = editRole ? roles.find((row: any) => row.id === editRole.id) : null;
+  const roleEditLocked = roleHasAssignedUsers(editingRoleRow);
+  const roleEditDirty = !!editRole && !roleEditLocked && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
   const userEditDirty = !!editUser && editUser.name.trim() !== "" && editCompanyCode.trim() !== "" && editUser.role.trim() !== "" && (
     editUser.name.trim() !== editUser.baseName || editUser.password !== "" || (superuser && editUser.company !== editUser.baseCompany) || editUser.role !== editUser.baseRole
   );
@@ -848,8 +856,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <thead>
                 <tr>
                   {pickHead("role", rolePick)}
-                  {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersName} column="name" table={roleTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={roleTable} placeholder={t.usersFilter} />
                   <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
@@ -862,8 +870,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   return (
                     <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setRoleDetailId(row.id)}>
                       {pickBox("role", String(row.id), locked)}
-                      {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
+                      <td className="px-2 py-2">{row.companyName}</td>
                       <td className="px-2 py-2">{row.code}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
@@ -874,7 +882,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     </tr>
                   );
                 })}
-                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 6 : 5}>{t.usersEmpty}</td></tr>}
+                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -882,15 +890,16 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <FloatPanel title={t.usersEdit} onClose={() => setEditRole(null)}>
               <form className="space-y-3" onSubmit={(event) => {
                 event.preventDefault();
-                if (!roleEditDirty) return;
+                if (roleEditLocked || !roleEditDirty) return;
                 save("role-edit", "/api/admin/roles/" + editRole.id, "PUT", { name: editRole.name }, () => setEditRole(null));
               }}>
+                {roleEditLocked && <p className="text-sm text-amber-200">{ROLE_HAS_USERS}</p>}
                 <label className={fieldLabel}>
                   {t.usersName}
-                  <input className={fieldInput} placeholder="e.g. Staff" value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
+                  <input className={fieldInput + " disabled:cursor-not-allowed disabled:opacity-60"} placeholder="e.g. Staff" value={editRole.name} disabled={roleEditLocked} onChange={(e) => { if (roleEditLocked) return; setEditRole({ ...editRole, name: e.target.value }); }} />
                 </label>
                 <div className="flex gap-2">
-                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleEditDirty || action.busy !== ""}>
+                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={roleEditLocked || !roleEditDirty || action.busy !== ""}>
                     {action.busy === "role-edit" && <BusySpinner onDark />}
                     {action.busy === "role-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "role-edit" && <SavingDots />}
@@ -903,6 +912,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           {action.busy === "role-edit" && <BusyLine label={t.knowledgeSaving} />}
           {roleDetail && (
             <FloatPanel title={roleDetail.name || t.usersRole} onClose={() => setRoleDetailId("")}>
+              {roleHasAssignedUsers(roleDetail) && <p className="mb-3 text-sm text-amber-200">{ROLE_HAS_USERS}</p>}
               <DetailFields rows={[
                 { label: t.usersName, value: roleDetail.name || "" },
                 { label: t.usersCode, value: roleDetail.code || "" },
