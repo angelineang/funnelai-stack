@@ -716,13 +716,22 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           </p>}
           {superuser && companyOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setCompanyOpen(false)}>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
-              <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
-              <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-              <select className="rounded bg-slate-900 p-2" value={companyIndustry} onChange={(e) => setCompanyIndustry(e.target.value)}>
-                <option value="">{t.usersIndustryChoose || "Choose industry"}</option>
-                {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
-              </select>
+            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
+              <label className={fieldLabel}>
+                {t.usersCode}
+                <input className={fieldInput} placeholder="e.g. nuvoclinic" autoComplete="off" value={companyCode} onChange={(e) => setCompanyCode(e.target.value)} />
+              </label>
+              <label className={fieldLabel}>
+                {t.usersName}
+                <input className={fieldInput} placeholder="e.g. Nuvo Clinic" autoComplete="off" value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
+              </label>
+              <label className={fieldLabel}>
+                {t.usersIndustry || "Industry"}
+                <select className={fieldInput} value={companyIndustry} onChange={(e) => setCompanyIndustry(e.target.value)}>
+                  <option value="">{t.usersIndustryChoose || "Choose industry"}</option>
+                  {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
+                </select>
+              </label>
               <div className="flex gap-2">
                 <button className={newClass} type="submit" disabled={!companyDirty || action.busy !== ""}>
                   {action.busy === "company" && <BusySpinner onDark />}
@@ -983,17 +992,23 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setShowPassword(false); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
               <label className={fieldLabel}>
                 {t.usersLogin}
-                <input className={fieldInput} placeholder="e.g. rainelim" value={login} onChange={(e) => setLogin(e.target.value)} />
+                <input className={fieldInput} placeholder="e.g. rainelim" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value)} />
               </label>
               <label className={fieldLabel}>
                 {t.usersName}
-                <input className={fieldInput} placeholder="e.g. Raine Lim" value={person} onChange={(e) => setPerson(e.target.value)} />
+                <input className={fieldInput} placeholder="e.g. Raine Lim" autoComplete="off" value={person} onChange={(e) => setPerson(e.target.value)} />
               </label>
               <div>
                 <label className={fieldLabel} htmlFor="new-user-password">{t.usersPassword}</label>
                 <div className="mt-1 flex gap-2">
-                  <input id="new-user-password" className="w-full rounded bg-slate-900 p-2" type={showPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} />
-                  <button type="button" className={"shrink-0 rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setShowPassword((current) => !current)}>{showPassword ? "Hide" : "Show"}</button>
+                  <input id="new-user-password" className="w-full rounded bg-slate-900 p-2" type={showPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} className={"shrink-0 rounded bg-slate-800 px-2.5 py-2 " + hoverSlate} onClick={() => setShowPassword((current) => !current)}>
+                    {showPassword ? (
+                      <svg className="h-4 w-4 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" /><circle cx="12" cy="12" r="3" /></svg>
+                    ) : (
+                      <svg className="h-4 w-4 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    )}
+                  </button>
                 </div>
               </div>
               {superuser && <label className={fieldLabel}>
@@ -1076,8 +1091,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 <div>
                   <label className={fieldLabel} htmlFor="edit-user-password">{t.usersPassword}</label>
                   <div className="mt-1 flex gap-2">
-                    <input id="edit-user-password" className="w-full rounded bg-slate-900 p-2" type={showEditPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
-                    <button type="button" className={"shrink-0 rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setShowEditPassword((current) => !current)}>{showEditPassword ? "Hide" : "Show"}</button>
+                    <input id="edit-user-password" className="w-full rounded bg-slate-900 p-2" type={showEditPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" autoComplete="new-password" value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
+                    <button type="button" aria-label={showEditPassword ? "Hide password" : "Show password"} className={"shrink-0 rounded bg-slate-800 px-2.5 py-2 " + hoverSlate} onClick={() => setShowEditPassword((current) => !current)}>
+                      {showEditPassword ? (
+                        <svg className="h-4 w-4 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" /><circle cx="12" cy="12" r="3" /></svg>
+                      ) : (
+                        <svg className="h-4 w-4 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                      )}
+                    </button>
                   </div>
                 </div>
                 {superuser && <label className={fieldLabel}>
