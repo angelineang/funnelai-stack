@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate, hoverTeal } from "../lib/hover";
 
 export function EngineHub({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
-  const [picking, setPicking] = useState("");
+  const [pickingRole, setPickingRole] = useState<{ id: string; label: string; choices: any[] } | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [videoTitle, setVideoTitle] = useState("");
@@ -14,6 +15,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
   const [jobs, setJobs] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const action = useActionLock();
+  const confirm = useConfirm(t.cancel || "Cancel");
 
   useEffect(() => {
     api("/api/engines/" + company).then(setData).catch((err) => setError(String(err.message || err)));
@@ -31,7 +33,6 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
         body: JSON.stringify({ role, engineId })
       });
       setData(next);
-      setPicking("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot change engine");
     } finally {
@@ -76,16 +77,191 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     }
   }
 
+  function requestAssign(roleId: string, roleName: string, engine: any) {
+    setPickingRole(null);
+    confirm.ask({
+      kind: "deactivate",
+      title: "Switch engine?",
+      message: `Set "${roleName}" to ${engine.name}?`,
+      confirmLabel: "Switch",
+      run: () => assign(roleId, engine.id)
+    });
+  }
+
+  function requestSaveKey(providerId: string, providerName: string) {
+    confirm.ask({
+      kind: "deactivate",
+      title: "Save company key?",
+      message: `Replace the platform key for ${providerName} with your company key?`,
+      confirmLabel: "Save key",
+      run: () => saveKey(providerId)
+    });
+  }
+
+  function requestClearKey(providerId: string, providerName: string) {
+    confirm.ask({
+      kind: "deactivate",
+      title: "Remove company key?",
+      message: `${providerName} will fall back to the platform key after this.`,
+      confirmLabel: "Remove key",
+      run: () => clearKey(providerId)
+    });
+  }
+
   if (error && !data) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
 
   const engines = data.engines || [];
+  const llmEngines = engines.filter((e: any) => e.group === "llm");
+  const savedKeys = llmEngines.filter((e: any) => e.companyKey);
+  const byokActive = savedKeys.length > 0;
+
+  const keyEditor = data.canEditKeys === true ? {
+    drafts,
+    busy: action.busy,
+    onDraft: (id: string, value: string) => setDrafts((current) => ({ ...current, [id]: value })),
+    onSave: requestSaveKey,
+    onClear: requestClearKey
+  } : null;
 
   return (
     <section>
       <h1 className="text-2xl font-semibold">AI Engine Hub</h1>
-      <p className="mt-1 text-sm text-slate-400">Bring your own AI and assign it to a layer. An owner or admin can save a company key for ChatGPT, Claude, Gemini, DeepSeek, Qwen, and Llama. Chat uses that key when it is saved, and the platform key otherwise. Video and voice engines stay unconnected.</p>
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <p className="mt-1 text-sm text-slate-400">
+        Choose how the chatbot picks an AI model. Use Antcore Smart Routing (no keys needed) or bring your own API keys to route to specific providers.
+      </p>
+
+      {/* ── Two-card mode selector ── */}
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
+
+        {/* Card 1 — Antcore Smart Routing */}
+        <div className={`rounded-2xl border p-5 transition-colors ${!byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0c1220]"}`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-teal-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3l1.5 4.5H18l-3.75 2.7 1.5 4.5L12 12l-3.75 2.7 1.5-4.5L6 7.5h4.5z" />
+              </svg>
+              <span className="font-semibold text-white">Antcore Smart Routing</span>
+            </div>
+            {!byokActive ? (
+              <span className="shrink-0 rounded-full bg-teal-500/20 px-2 py-0.5 text-xs font-medium text-teal-300">ACTIVE</span>
+            ) : (
+              <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-500">INACTIVE</span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-400">Recommended — Antcore provides the AI. No keys needed.</p>
+
+          <ul className="mt-4 space-y-2.5 text-sm">
+            <li className="flex items-center gap-3">
+              <span className="text-base">📸</span>
+              <span className="text-slate-300">Photo message</span>
+              <span className="ml-auto flex items-center gap-1 text-sky-300"><LlmMark id="gemini" /> Gemini</span>
+            </li>
+            <li className="flex items-center gap-3">
+              <span className="text-base">💬</span>
+              <span className="text-slate-300">General / short</span>
+              <span className="ml-auto flex items-center gap-1 text-slate-200"><LlmMark id="openai" /> ChatGPT</span>
+            </li>
+            <li className="flex items-center gap-3">
+              <span className="text-base">🔬</span>
+              <span className="text-slate-300">Technical / long</span>
+              <span className="ml-auto flex items-center gap-1 text-orange-300"><LlmMark id="claude" /> Claude</span>
+            </li>
+            <li className="flex items-center gap-3">
+              <span className="text-base">🀄</span>
+              <span className="text-slate-300">Chinese message</span>
+              <span className="ml-auto flex items-center gap-1 text-violet-300"><LlmMark id="qwen" /> Qwen / ChatGPT</span>
+            </li>
+          </ul>
+
+          {byokActive && (
+            <p className="mt-4 text-xs text-slate-500">Remove all company keys below to switch back to Smart Routing.</p>
+          )}
+        </div>
+
+        {/* Card 2 — Bring Your Own Keys */}
+        <div className={`rounded-2xl border p-5 transition-colors ${byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0c1220]"}`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-teal-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="8" cy="15" r="3" />
+                <path d="M11 15h9M17 12v6" />
+              </svg>
+              <span className="font-semibold text-white">Bring Your Own Keys</span>
+            </div>
+            {byokActive ? (
+              <span className="shrink-0 rounded-full bg-teal-500/20 px-2 py-0.5 text-xs font-medium text-teal-300">
+                ACTIVE · {savedKeys.length} key{savedKeys.length !== 1 ? "s" : ""}
+              </span>
+            ) : (
+              <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-500">INACTIVE</span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-400">Save at least one key to activate. The routing engine uses only your saved models.</p>
+
+          {data.canEditKeys ? (
+            <ul className="mt-4 space-y-3">
+              {llmEngines.map((engine: any) => {
+                const draft = drafts[engine.id] || "";
+                const saving = action.busy === "key:" + engine.id;
+                const clearing = action.busy === "clear:" + engine.id;
+                return (
+                  <li key={engine.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <div className="flex w-24 shrink-0 items-center gap-1.5 text-slate-200">
+                      <LlmMark id={engine.id} name={engine.name} />
+                      <span className="truncate">{engine.name}</span>
+                    </div>
+                    {engine.companyKey ? (
+                      <>
+                        <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-emerald-400">{engine.companyKey}</span>
+                        <button
+                          type="button"
+                          className={"rounded px-2 py-0.5 text-xs text-slate-400 disabled:opacity-60 " + hoverSlate}
+                          disabled={action.busy !== ""}
+                          onClick={() => requestClearKey(engine.id, engine.name)}
+                        >
+                          {clearing ? "Removing…" : "Remove"}
+                        </button>
+                      </>
+                    ) : (
+                      <form
+                        className="flex min-w-0 flex-1 items-center gap-1.5"
+                        onSubmit={(e) => { e.preventDefault(); if (draft.trim()) requestSaveKey(engine.id, engine.name); }}
+                      >
+                        <input
+                          type="password"
+                          name={"key-" + engine.id}
+                          autoComplete="new-password"
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          className="min-w-0 flex-1 rounded bg-slate-900 px-2 py-1 text-xs placeholder-slate-600"
+                          placeholder="Paste API key…"
+                          value={draft}
+                          onChange={(e) => setDrafts((c) => ({ ...c, [engine.id]: e.target.value }))}
+                        />
+                        <button
+                          type="submit"
+                          className={"shrink-0 rounded bg-teal-600 px-2 py-1 text-xs disabled:opacity-60 " + hoverTeal}
+                          disabled={!draft.trim() || action.busy !== ""}
+                        >
+                          {saving ? "Saving…" : "Save"}
+                        </button>
+                      </form>
+                    )}
+                    <TokenPriceTip engineId={engine.id} />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-4 text-xs text-slate-500">Only an owner or admin can manage company keys.</p>
+          )}
+        </div>
+      </div>
+
+      {/* ── AI stack roles (always visible) ── */}
+      <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <h2 className="text-sm text-slate-300">Your AI stack</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           {(data.roles || []).map((role: any) => {
@@ -99,57 +275,27 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                   {role.group === "llm" ? <TokenPriceTip engineId={role.engineId} /> : null}
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
-                <button className="mt-3 rounded px-1.5 py-0.5 text-xs text-emerald-400 transition-colors hover:bg-teal-900/60 hover:text-teal-200" type="button" onClick={() => setPicking(picking === role.id ? "" : role.id)}>
+                <button
+                  className="mt-3 rounded px-1.5 py-0.5 text-xs text-emerald-400 transition-colors hover:bg-teal-900/60 hover:text-teal-200"
+                  type="button"
+                  onClick={() => setPickingRole({ id: role.id, label: role.label, choices })}
+                >
                   Change engine
                 </button>
-                {picking === role.id && (
-                  <div className="mt-2 space-y-1">
-                    {choices.length === 0 && <p className="text-xs text-slate-500">No connected engine for this layer.</p>}
-                    {choices.map((engine: any) => (
-                      <div key={engine.id} className="flex items-center gap-1">
-                        <button type="button" className={"flex min-w-0 flex-1 items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => assign(role.id, engine.id)}>
-                          {action.busy === "assign:" + role.id + ":" + engine.id ? (
-                            <>
-                              <BusySpinner onDark />
-                              <span>{t.actionWorking}</span>
-                              <SavingDots />
-                            </>
-                          ) : (
-                            <>
-                              {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
-                              <span>{engine.name}</span>
-                            </>
-                          )}
-                        </button>
-                        {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })}
         </div>
         {action.busy.indexOf("assign:") === 0 && <BusyLine label={t.actionWorking} />}
       </div>
+
+      {/* ── Video & Voice engines ── */}
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
-        <EngineList
-          title="LLM engines"
-          engines={engines.filter((engine: any) => engine.group === "llm")}
-          onConnect={setNote}
-          keys={data.canEditKeys === true ? {
-            drafts,
-            busy: action.busy,
-            onDraft: (id, value) => setDrafts((current) => ({ ...current, [id]: value })),
-            onSave: saveKey,
-            onClear: clearKey
-          } : null}
-        />
-        <div className="space-y-3">
-          <EngineList title="Video generation engines" engines={engines.filter((engine: any) => engine.group === "video")} onConnect={setNote} />
-          <EngineList title="Voice & audio engines" engines={engines.filter((engine: any) => engine.group === "voice")} onConnect={setNote} />
-        </div>
+        <EngineList title="Video generation engines" engines={engines.filter((e: any) => e.group === "video")} onConnect={setNote} />
+        <EngineList title="Voice & audio engines" engines={engines.filter((e: any) => e.group === "voice")} onConnect={setNote} />
       </div>
+
+      {/* ── Video job form ── */}
       <form
         className="mt-4 max-w-xl space-y-2"
         onSubmit={async (event) => {
@@ -163,7 +309,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ tenantCode: company, title: videoTitle, prompt: videoPrompt })
             });
-            setJobs((rows) => [saved, ...rows.filter((row) => row.id !== saved.id)]);
+            setJobs((rows) => [saved, ...rows.filter((row: any) => row.id !== saved.id)]);
             setVideoTitle("");
             setVideoPrompt("");
             setNote(t.videoNote);
@@ -186,7 +332,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
         {action.busy === "video" && <BusyLine label={t.knowledgeSaving} />}
       </form>
       <ul className="mt-3 max-w-xl space-y-2 text-sm">
-        {jobs.map((job) => (
+        {jobs.map((job: any) => (
           <li key={job.id} className="rounded bg-slate-900 p-3">
             <div>{job.title}</div>
             <div className="text-slate-400">{job.prompt}</div>
@@ -195,8 +341,57 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
         ))}
         {jobs.length === 0 && <li className="text-slate-500">0</li>}
       </ul>
+
       {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+
+      {/* ── Floating engine picker modal ── */}
+      {pickingRole && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          onClick={() => setPickingRole(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-medium text-white">Change engine</h3>
+              <button
+                type="button"
+                className="rounded p-1 text-slate-400 transition-colors hover:text-white"
+                onClick={() => setPickingRole(null)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="mt-0.5 text-xs uppercase tracking-wide text-slate-400">{pickingRole.label}</p>
+            <ul className="mt-3 space-y-2">
+              {pickingRole.choices.length === 0 && (
+                <li className="text-xs text-slate-500">No connected engine for this layer.</li>
+              )}
+              {pickingRole.choices.map((engine: any) => (
+                <li key={engine.id} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={"flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-left text-sm transition-colors " + hoverSlate}
+                    onClick={() => requestAssign(pickingRole.id, pickingRole.label, engine)}
+                  >
+                    {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                    <span>{engine.name}</span>
+                  </button>
+                  {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {confirm.dialog}
     </section>
   );
 }
@@ -289,8 +484,6 @@ function LlmMark({ id, name }: { id?: string; name?: string }) {
   );
 }
 
-const COMPANY_KEY_PROVIDERS = ["openai", "claude", "gemini", "grok", "deepseek", "qwen", "llama"];
-
 const TOKEN_PRICES: Record<string, string> = {
   openai: "List price for gpt-4o-mini: $0.15 in / $0.60 out per 1M tokens.",
   claude: "List price for claude-3-5-haiku-20241022: $0.80 in / $4.00 out per 1M tokens.",
@@ -323,76 +516,34 @@ function TokenPriceTip({ engineId }: { engineId?: string }) {
   );
 }
 
-type KeyEditor = {
-  drafts: Record<string, string>;
-  busy: string;
-  onDraft: (id: string, value: string) => void;
-  onSave: (id: string) => void;
-  onClear: (id: string) => void;
-};
-
-function EngineList({ title, engines, onConnect, keys }: { title: string; engines: any[]; onConnect: (note: string) => void; keys?: KeyEditor | null }) {
+function EngineList({ title, engines, onConnect }: { title: string; engines: any[]; onConnect: (note: string) => void }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
       <h2 className="text-sm text-slate-300">{title}</h2>
       <ul className="mt-3 space-y-2">
-        {engines.map((engine) => {
-          const canEditKey = !!keys && COMPANY_KEY_PROVIDERS.indexOf(engine.id) >= 0;
-          const draft = keys && keys.drafts[engine.id] ? keys.drafts[engine.id] : "";
-          const saving = !!keys && keys.busy === "key:" + engine.id;
-          const clearing = !!keys && keys.busy === "clear:" + engine.id;
-          return (
-            <li key={engine.id} className="rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1">
-                      <span>{engine.name}</span>
-                      {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
-                    </div>
-                    <div className="text-xs text-slate-500">{engine.vendor}</div>
+        {engines.map((engine) => (
+          <li key={engine.id} className="rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <span>{engine.name}</span>
+                    {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
                   </div>
+                  <div className="text-xs text-slate-500">{engine.vendor}</div>
                 </div>
-                {engine.connected ? (
-                  <span className="shrink-0 text-xs text-emerald-400">Connected</span>
-                ) : (
-                  <button type="button" className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 " + hoverSlate} onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
-                    Connect
-                  </button>
-                )}
               </div>
-              {canEditKey && keys && (
-                <form className="mt-2 space-y-2 border-t border-slate-800 pt-2" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) keys.onSave(engine.id); }}>
-                  <p className="text-xs text-slate-400">{engine.companyKey ? "Company key " + engine.companyKey : "Using the platform key."}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      type="password"
-                      name="company-model-key"
-                      autoComplete="new-password"
-                      autoCapitalize="off"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      className="min-w-0 flex-1 rounded bg-slate-900 px-2 py-1 text-xs"
-                      placeholder="Company API key"
-                      aria-label={engine.name + " company API key"}
-                      value={draft}
-                      onChange={(event) => keys.onDraft(engine.id, event.target.value)}
-                    />
-                    <button type="submit" className={"rounded bg-teal-600 px-2 py-1 text-xs disabled:opacity-70 " + hoverTeal} disabled={draft.trim() === "" || keys.busy !== ""}>
-                      {saving ? "Saving" : "Save key"}
-                    </button>
-                    {engine.companyKey ? (
-                      <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 disabled:opacity-70 " + hoverSlate} disabled={keys.busy !== ""} onClick={() => keys.onClear(engine.id)}>
-                        {clearing ? "Clearing" : "Use platform key"}
-                      </button>
-                    ) : null}
-                  </div>
-                </form>
+              {engine.connected ? (
+                <span className="shrink-0 text-xs text-emerald-400">Connected</span>
+              ) : (
+                <button type="button" className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 " + hoverSlate} onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
+                  Connect
+                </button>
               )}
-            </li>
-          );
-        })}
+            </div>
+          </li>
+        ))}
       </ul>
     </div>
   );
