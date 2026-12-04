@@ -17,6 +17,11 @@ export type KnowledgeChunkInput = {
 
 export type KnowledgeStatus = "" | "EXTRACTING" | "FAILED";
 
+export type KnowledgePiece = {
+  title: string;
+  content: string;
+};
+
 export type KnowledgeRecord = {
   id: string;
   documentKey: string;
@@ -25,6 +30,7 @@ export type KnowledgeRecord = {
   content: string;
   parts: number;
   chunkIds: number[];
+  pieces: KnowledgePiece[];
   createdAt: string;
   fileName: string;
   fileSize: number | null;
@@ -115,6 +121,15 @@ function chunkText(chunk: KnowledgeChunkInput) {
   return textOf(chunk.snippet);
 }
 
+function savedPieces(chunks: KnowledgeChunkInput[]): KnowledgePiece[] {
+  const pieces: KnowledgePiece[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const piece = { title: textOf(chunks[i].title), content: chunkText(chunks[i]) };
+    if (piece.title || piece.content) pieces.push(piece);
+  }
+  return pieces;
+}
+
 function readableTitle(chunks: KnowledgeChunkInput[]) {
   for (let i = 0; i < chunks.length; i++) {
     const titled = textOf(chunks[i].documentTitle);
@@ -147,6 +162,7 @@ function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): Knowledge
     content: ordered.map(chunkText).filter((text) => text.length > 0).join("\n"),
     parts: pendingOnly ? 0 : ordered.length,
     chunkIds,
+    pieces: savedPieces(ordered),
     createdAt: earliestAt(ordered),
     fileName: fileNameOf(ordered),
     fileSize: fileSizeOf(ordered),
@@ -213,6 +229,7 @@ function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
     content: chunkText(row),
     parts,
     chunkIds,
+    pieces: savedPieces([row]),
     createdAt: earliestAt([row]),
     fileName: fileNameOf([row]),
     fileSize: fileSizeOf([row]),

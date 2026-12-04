@@ -42,6 +42,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [saving, setSaving] = useState<"" | "text" | "file">("");
   const [selected, setSelected] = useState<string[]>([]);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
+  const [viewing, setViewing] = useState<KnowledgeRecord | null>(null);
   const knowledgeLock = useRef("");
   const listToken = useRef(0);
   const loadGen = useRef(0);
@@ -86,9 +87,17 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   useEffect(() => {
     setQuota(null);
     setSelected([]);
+    setViewing(null);
     listToken.current += 1;
     load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [company]);
+
+  useEffect(() => {
+    if (!viewing) return;
+    const next = rows.find((row) => row.id === viewing.id);
+    if (!next) setViewing(null);
+    else if (next !== viewing) setViewing(next);
+  }, [rows, viewing]);
 
   const reading = saving === "file" || rows.some((row) => row.status === "EXTRACTING");
   useEffect(() => {
@@ -392,7 +401,9 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="break-words font-medium text-slate-100">{row.title}</span>
+                      <button type="button" className="break-words text-left font-medium text-slate-100 underline-offset-2 hover:underline" onClick={() => setViewing(row)}>
+                        {row.title}
+                      </button>
                       {row.status === "EXTRACTING" && (
                         <span className="shrink-0 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
                           {t.knowledgeExtracting}
@@ -426,6 +437,27 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           })}
         </ul>
       </div>
+      {viewing && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setViewing(null)}>
+          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label={viewing.title}>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="break-words text-lg text-slate-100">{viewing.title}</h2>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label="Close" onClick={() => setViewing(null)}>×</button>
+            </div>
+            <div className="mt-4 max-h-[60vh] space-y-4 overflow-y-auto">
+              {viewing.pieces.map((piece, index) => (
+                <article key={index}>
+                  {piece.title !== "" && <h3 className="text-sm font-medium text-slate-200">{piece.title}</h3>}
+                  {piece.content !== "" && <p className={"whitespace-pre-wrap text-sm text-slate-100" + (piece.title !== "" ? " mt-1" : "")}>{piece.content}</p>}
+                </article>
+              ))}
+            </div>
+            <button type="button" className={"mt-4 rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => setViewing(null)}>
+              {t.usersCancel || "Cancel"}
+            </button>
+          </div>
+        </div>
+      )}
       {confirmGate.dialog}
     </section>
   );

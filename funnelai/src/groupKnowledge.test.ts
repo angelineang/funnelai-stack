@@ -13,6 +13,8 @@ const combined = groupKnowledge([
 assert(combined.length === 2, "one row per document key");
 assert(combined[0].id === "k1" && combined[0].title === "Price list", "readable document title");
 assert(combined[0].content === "first\nsecond\nthird", "chunks joined in part order");
+assert(combined[0].pieces.map((piece) => piece.title + "=" + piece.content).join("|") === "Price list (1)=first|Price list (2)=second|Price list (3)=third", "saved chunk title and content stay in part order");
+assert(combined[1].pieces.length === 1 && combined[1].pieces[0].title === "Hours" && combined[1].pieces[0].content === "Open 10 to 7", "single save keeps its title and content");
 assert(combined[0].parts === 3 && combined[0].chunkIds.join(",") === "2,3,4", "part count and chunk ids");
 assert(combined[1].title === "Hours" && combined[1].parts === 1 && combined[1].content === "Open 10 to 7", "single save stays one row");
 assert(combined[0].createdAt === "2026-01-01T00:00:01Z" && combined[0].status === "" && combined[0].fileSize === null, "finished file keeps its earliest date and no status");
