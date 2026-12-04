@@ -9,6 +9,19 @@ import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
 import { industries, industryLabel } from "../lib/industries";
 import type { Lang } from "../lib/types";
 
+function DetailFields({ rows }: { rows: Array<{ label: string; value: string }> }) {
+  return (
+    <dl className="space-y-3 text-sm">
+      {rows.map((row) => (
+        <div key={row.label}>
+          <dt className="text-slate-400">{row.label}</dt>
+          <dd className="mt-1 text-slate-100">{row.value || "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function FloatPanel({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={onClose}>
@@ -168,6 +181,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [permDetailId, setPermDetailId] = useState<number | "">("");
+  const [userDetailLogin, setUserDetailLogin] = useState("");
+  const [roleDetailId, setRoleDetailId] = useState<number | "">("");
   const [userCompany, setUserCompany] = useState("");
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
@@ -247,7 +262,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     setPickedIds(name, ids.indexOf(id) >= 0 ? ids.filter((item) => item !== id) : ids.concat(id));
   }
 
-  function toggleAll(name: string, ids: string[]) {
+  function toggleAll(name: string, ids: string[], onAdded?: (id: string) => void) {
     const current = pickedIds(name);
     const allOn = ids.length > 0 && ids.every((id) => current.indexOf(id) >= 0);
     if (allOn) {
@@ -255,8 +270,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       return;
     }
     const next = current.slice();
-    ids.forEach((id) => { if (next.indexOf(id) < 0) next.push(id); });
+    let added = "";
+    ids.forEach((id) => {
+      if (next.indexOf(id) < 0) {
+        next.push(id);
+        added = id;
+      }
+    });
     setPickedIds(name, next);
+    if (added && onAdded) onAdded(added);
   }
 
   function chosen(name: string, rows: any[], idOf: (row: any) => string) {
@@ -388,19 +410,24 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal;
   const createLabel = t.usersCreateAction || "Create";
 
-  function pickBox(name: string, id: string, disabled: boolean) {
+  function pickBox(name: string, id: string, disabled: boolean, onCheck?: () => void) {
     return (
       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-        <input type="checkbox" checked={pickedIds(name).indexOf(id) >= 0} disabled={disabled || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => { if (!disabled) togglePick(name, id); }} />
+        <input type="checkbox" checked={pickedIds(name).indexOf(id) >= 0} disabled={disabled || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => {
+          if (disabled) return;
+          const turningOn = pickedIds(name).indexOf(id) < 0;
+          togglePick(name, id);
+          if (turningOn && onCheck) onCheck();
+        }} />
       </td>
     );
   }
 
-  function pickHead(name: string, ids: string[]) {
+  function pickHead(name: string, ids: string[], onAdded?: (id: string) => void) {
     const checked = ids.length > 0 && ids.every((id) => pickedIds(name).indexOf(id) >= 0);
     return (
       <th className="w-8 px-2 py-2 align-top">
-        <input type="checkbox" checked={checked} disabled={!ids.length || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => toggleAll(name, ids)} />
+        <input type="checkbox" checked={checked} disabled={!ids.length || action.busy !== ""} aria-label={t.usersDeleteSelected} onChange={() => toggleAll(name, ids, onAdded)} />
       </th>
     );
   }
@@ -517,6 +544,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   const permDetail = roles.find((row: any) => row.id === permDetailId) || null;
+  const userDetail = users.find((row: any) => row.login === userDetailLogin) || null;
+  const roleDetail = roles.find((row: any) => row.id === roleDetailId) || null;
   const fieldLabel = "block text-sm text-slate-300";
   const fieldInput = "mt-1 w-full rounded bg-slate-900 p-2";
 
@@ -654,7 +683,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  {pickHead("role", rolePick)}
+                  {pickHead("role", rolePick, (id) => { const row = roles.find((item: any) => String(item.id) === id); if (row) setRoleDetailId(row.id); })}
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersName} column="name" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={roleTable} placeholder={t.usersFilter} />
@@ -667,8 +696,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const on = isOn(row);
                   const locked = !!row.locked || !!row.builtin;
                   return (
-                    <tr key={row.id} className={lineClass(on)}>
-                      {pickBox("role", String(row.id), locked)}
+                    <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setRoleDetailId(row.id)}>
+                      {pickBox("role", String(row.id), locked, () => setRoleDetailId(row.id))}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
@@ -699,6 +728,16 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </FloatPanel>
           )}
           {action.busy === "role-edit" && <BusyLine label={t.knowledgeSaving} />}
+          {roleDetail && (
+            <FloatPanel title={roleDetail.name || t.usersRole} onClose={() => setRoleDetailId("")}>
+              <DetailFields rows={[
+                { label: t.usersName, value: roleDetail.name || "" },
+                { label: t.usersCode, value: roleDetail.code || "" },
+                { label: t.usersCompany, value: roleDetail.companyName || roleDetail.company || "" },
+                { label: t.usersStatus || "Status", value: statusLabel(roleDetail, t) }
+              ]} />
+            </FloatPanel>
+          )}
         </div>
       )}
 
@@ -756,7 +795,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  {pickHead("permission", permPick)}
+                  {pickHead("permission", permPick, (id) => { const row = roles.find((item: any) => String(item.id) === id); if (row) setPermDetailId(row.id); })}
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersRole} column="name" table={permTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={permTable} placeholder={t.usersFilter} />
@@ -768,8 +807,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const on = isOn(row, "permissionsActive");
                   const locked = !!row.locked || !(row.permissions || []).length;
                   return (
-                    <tr key={row.id} className={lineClass(on)}>
-                      {pickBox("permission", String(row.id), locked)}
+                    <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setPermDetailId(row.id)}>
+                      {pickBox("permission", String(row.id), locked, () => setPermDetailId(row.id))}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">
                         <button type="button" className="text-left text-teal-200 underline decoration-teal-800 underline-offset-2" onClick={() => setPermDetailId(row.id)}>{row.name}</button>
@@ -883,7 +922,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  {pickHead("user", userPick)}
+                  {pickHead("user", userPick, (id) => setUserDetailLogin(id))}
                   <ColumnHead label={t.usersName} column="name" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />}
@@ -896,8 +935,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 {userRows.map((row: any) => {
                   const on = isOn(row);
                   return (
-                    <tr key={row.login} className={lineClass(on)}>
-                      {pickBox("user", String(row.login), false)}
+                    <tr key={row.login} className={lineClass(on) + " cursor-pointer"} onClick={() => setUserDetailLogin(row.login)}>
+                      {pickBox("user", String(row.login), false, () => setUserDetailLogin(row.login))}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.login}</td>
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
@@ -942,6 +981,17 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </FloatPanel>
           )}
           {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
+          {userDetail && (
+            <FloatPanel title={userDetail.name || userDetail.login} onClose={() => setUserDetailLogin("")}>
+              <DetailFields rows={[
+                { label: t.usersLogin, value: userDetail.login || "" },
+                { label: t.usersName, value: userDetail.name || "" },
+                { label: t.usersRole, value: shownRoles(userDetail, t) },
+                { label: t.usersCompany, value: userDetail.companyName || userDetail.company || "" },
+                { label: t.usersStatus || "Status", value: statusLabel(userDetail, t) }
+              ]} />
+            </FloatPanel>
+          )}
         </div>
       )}
       {confirmGate.dialog}
