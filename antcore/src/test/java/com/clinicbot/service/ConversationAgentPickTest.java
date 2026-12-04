@@ -1,12 +1,16 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.ChatbotAgent;
+import com.clinicbot.service.ConversationService.AgentSession;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,6 +65,63 @@ class ConversationAgentPickTest {
         assertTrue(prompt.contains("beauty"));
         assertTrue(prompt.contains("Open Tuesday to Sunday."));
         assertEquals("ms", ChatbotAgentService.agentLocale(agent, "en"));
+    }
+
+    @Test
+    void customerMessageInsideFiveMinutesKeepsTheAgentAndResetsTheDeadline() {
+        Instant now = Instant.parse("2026-12-04T03:00:00Z");
+        ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
+        ChatbotAgent other = agent(8L, 9L, "Night Desk");
+        AgentSession next = ConversationService.onCustomerMessage(
+                Long.valueOf(4L), now.plus(1, ChronoUnit.MINUTES), null, Arrays.asList(other, nuvo), now);
+        assertEquals(Long.valueOf(4L), next.agentId);
+        assertEquals(now.plus(5, ChronoUnit.MINUTES), next.until);
+        assertTrue(next.changed);
+    }
+
+    @Test
+    void messageAtFiveMinutesClosesTheSessionAndDoesNotPickTheOnlyAgent() {
+        Instant start = Instant.parse("2026-12-04T03:00:00Z");
+        Instant now = start.plus(5, ChronoUnit.MINUTES);
+        ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
+        AgentSession next = ConversationService.onCustomerMessage(
+                Long.valueOf(4L), now, null, Collections.singletonList(nuvo), now);
+        assertNull(next.agentId);
+        assertEquals(now, next.until);
+        assertTrue(next.changed);
+        assertTrue(ConversationService.choiceRequired(next.agentId, next.until, now));
+    }
+
+    @Test
+    void closedSessionDoesNotReuseThePreviousAgent() {
+        Instant closedAt = Instant.parse("2026-12-04T03:05:00Z");
+        Instant now = closedAt.plus(1, ChronoUnit.MINUTES);
+        ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
+        AgentSession next = ConversationService.onCustomerMessage(
+                null, closedAt, null, Collections.singletonList(nuvo), now);
+        assertNull(next.agentId);
+        assertFalse(next.changed);
+    }
+
+    @Test
+    void silenceLongerThanFiveMinutesMeasuredFromTheLastCustomerMessageDoesNotAutoPick() {
+        Instant previous = Instant.parse("2026-12-04T03:00:00Z");
+        Instant now = previous.plus(6, ChronoUnit.MINUTES);
+        ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
+        AgentSession next = ConversationService.onCustomerMessage(
+                Long.valueOf(4L), null, previous, Collections.singletonList(nuvo), now);
+        assertNull(next.agentId);
+        assertEquals(previous.plus(5, ChronoUnit.MINUTES), next.until);
+    }
+
+    @Test
+    void firstSessionStillUsesTheOnlyAgent() {
+        Instant now = Instant.parse("2026-12-04T03:00:00Z");
+        ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
+        AgentSession next = ConversationService.onCustomerMessage(
+                null, null, null, Collections.singletonList(nuvo), now);
+        assertEquals(Long.valueOf(4L), next.agentId);
+        assertEquals(now.plus(5, ChronoUnit.MINUTES), next.until);
     }
 
     private static ChatbotAgent agent(Long id, Long tenantId, String name) {

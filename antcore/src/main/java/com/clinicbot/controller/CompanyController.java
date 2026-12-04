@@ -84,6 +84,8 @@ public class CompanyController {
                                          @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
+        Instant serverNow = Instant.now();
+        conversationService.expireAgentSessions(tenant.getId(), leads, serverNow);
         List<ChatLog> chats = chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
         ZoneId zone = ZoneId.systemDefault();
         Instant startOfToday = LocalDate.now(zone).atStartOfDay(zone).toInstant();
@@ -107,6 +109,7 @@ public class CompanyController {
         out.put("conversionDenominator", Long.valueOf(leadCount));
         out.put("funnel", funnel);
         out.put("platforms", platforms(tenant, chats.size()));
+        out.put("serverNow", serverNow.toString());
         out.put("activity", activity(chats, leads));
         out.put("funnelPeople", funnelPeople(tenant, leads));
         return out;

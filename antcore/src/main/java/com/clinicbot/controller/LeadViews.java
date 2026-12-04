@@ -5,6 +5,7 @@ import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -52,6 +53,7 @@ final class LeadViews {
         row.put("customAnswers", lead.getCustomAnswers());
         row.put("lastMessageAt", lead.getLastMessageAt());
         row.put("chatbotAgentId", lead.getChatbotAgentId());
+        row.put("chatbotAgentUntil", instant(lead.getChatbotAgentUntil()));
         return row;
     }
 
@@ -116,6 +118,7 @@ final class LeadViews {
         row.put("status", lead == null || lead.getStatus() == null ? "NEW" : lead.getStatus().name());
         row.put("handover", Boolean.valueOf(lead != null && lead.isHandover()));
         row.put("chatbotAgentId", lead == null ? null : lead.getChatbotAgentId());
+        row.put("chatbotAgentUntil", lead == null ? null : instant(lead.getChatbotAgentUntil()));
         row.put("interest", lead == null ? null : emptyToNull(lead.getInterestTreatment()));
         row.put("preferredTime", lead == null ? null : emptyToNull(lead.getPreferredTime()));
         row.put("preferredDate", lead == null ? null : emptyToNull(lead.getPreferredDay()));
@@ -143,6 +146,10 @@ final class LeadViews {
             }
         }
         return null;
+    }
+
+    private static String instant(Instant value) {
+        return value == null ? null : value.toString();
     }
 
     private static String emptyToNull(String value) {

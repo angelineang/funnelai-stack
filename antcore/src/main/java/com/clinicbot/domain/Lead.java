@@ -108,6 +108,13 @@ public class Lead {
     @Column(name = "chatbot_agent_id")
     private Long chatbotAgentId;
 
+    /**
+     * When this agent session stops if the customer does not write again.
+     * A value with no agent id means the last session already closed.
+     */
+    @Column(name = "chatbot_agent_until")
+    private Instant chatbotAgentUntil;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 
@@ -174,6 +181,8 @@ public class Lead {
     public void setHandoverAt(Instant handoverAt) { this.handoverAt = handoverAt; }
     public Long getChatbotAgentId() { return chatbotAgentId; }
     public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
+    public Instant getChatbotAgentUntil() { return chatbotAgentUntil; }
+    public void setChatbotAgentUntil(Instant chatbotAgentUntil) { this.chatbotAgentUntil = chatbotAgentUntil; }
     public Instant getLastMessageAt() { return lastMessageAt; }
     public void setLastMessageAt(Instant lastMessageAt) { this.lastMessageAt = lastMessageAt; }
     public Instant getCreatedAt() { return createdAt; }

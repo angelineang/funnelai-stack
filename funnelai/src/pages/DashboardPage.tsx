@@ -77,15 +77,34 @@ function savedAgentId(session: any) {
   return String(raw);
 }
 
-function stampActivityAgent(current: any, waUser: string, agentId: string) {
+function stampActivityAgent(current: any, waUser: string, agentId: string, until?: string | null) {
   if (!current || !Array.isArray(current.activity)) return current;
   const id = Number(agentId);
   return {
     ...current,
-    activity: current.activity.map((row: any) =>
-      String(row.waUser || "") === waUser ? { ...row, chatbotAgentId: id } : row
-    )
+    activity: current.activity.map((row: any) => {
+      if (String(row.waUser || "") !== waUser) return row;
+      const next = { ...row, chatbotAgentId: id };
+      if (until != null && until !== "") next.chatbotAgentUntil = until;
+      return next;
+    })
   };
+}
+
+function serverDelay(untilIso: string, serverNowIso: unknown, nowMs: number, receivedAt: number) {
+  const until = Date.parse(untilIso);
+  if (!Number.isFinite(until)) return null;
+  const serverNow = Date.parse(String(serverNowIso || ""));
+  if (!Number.isFinite(serverNow)) return until - nowMs;
+  return until - (nowMs + (serverNow - receivedAt));
+}
+
+function sessionChoiceRequired(session: any, serverNow: unknown, receivedAt: number) {
+  const untilRaw = session && session.facts ? session.facts.chatbotAgentUntil : null;
+  if (untilRaw == null || String(untilRaw).trim() === "") return false;
+  if (!savedAgentId(session)) return true;
+  const delay = serverDelay(String(untilRaw), serverNow, Date.now(), receivedAt);
+  return delay != null && delay <= 0;
 }
 
 function conversationBubbles(row: any) {
@@ -165,8 +184,15 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const [agents, setAgents] = useState<any[] | null>(null);
   const [agentId, setAgentId] = useState("");
   const autoAgentKey = useRef("");
+  const expireKey = useRef("");
+  const dataAt = useRef(Date.now());
+  const seenData = useRef<any>(null);
   const companyRef = useRef(company);
   companyRef.current = company;
+  if (seenData.current !== data) {
+    seenData.current = data;
+    dataAt.current = Date.now();
+  }
 
   useEffect(() => {
     setSessionKey("");
@@ -205,13 +231,19 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       if (!agents || agents.length === 0) setAgentId("");
       return;
     }
+    if (sessionChoiceRequired(selected, data && data.serverNow, dataAt.current)) {
+      setAgentId("");
+      return;
+    }
     const saved = savedAgentId(selected);
     const known = agents.some((agent) => String(agent.id) === saved);
     if (known) {
       setAgentId(saved);
       return;
     }
-    if (agents.length === 1) {
+    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
+    const neverStarted = untilRaw == null || String(untilRaw).trim() === "";
+    if (neverStarted && agents.length === 1) {
       setAgentId(String(agents[0].id));
       return;
     }
@@ -225,6 +257,9 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     if (!selected) return;
     const only = String(agents[0].id);
     if (savedAgentId(selected) === only) return;
+    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
+    if (untilRaw != null && String(untilRaw).trim() !== "") return;
+    if (sessionChoiceRequired(selected, data.serverNow, dataAt.current)) return;
     const waUser = sessionWaUser(selected);
     if (!waUser) return;
     const token = company + ":" + waUser + ":" + only;
@@ -235,13 +270,45 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ waUser, agentId: Number(only) })
-    }).then(() => {
+    }).then((saved) => {
       if (companyRef.current !== forCompany) return;
-      setData((current: any) => stampActivityAgent(current, waUser, only));
+      const until = saved && saved.chatbotAgentUntil ? String(saved.chatbotAgentUntil) : "";
+      setData((current: any) => stampActivityAgent(current, waUser, only, until));
     }).catch(() => {
       if (autoAgentKey.current === token) autoAgentKey.current = "";
     });
   }, [agents, data, sessionKey, company]);
+
+  useEffect(() => {
+    if (!data) return;
+    const sessions = conversationSessions(data.activity || []);
+    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    if (!selected) return;
+    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
+    const saved = savedAgentId(selected);
+    if (untilRaw == null || String(untilRaw).trim() === "" || saved === "") return;
+    const delay = serverDelay(String(untilRaw), data.serverNow, Date.now(), dataAt.current);
+    if (delay == null) return;
+    const wait = delay;
+    const forCompany = company;
+    const keepKey = selected.key;
+    function reload() {
+      const token = forCompany + ":" + keepKey + ":" + String(untilRaw);
+      if (wait <= 0 && expireKey.current === token) return;
+      if (wait <= 0) expireKey.current = token;
+      api("/api/dashboard/" + forCompany).then((next) => {
+        if (companyRef.current !== forCompany) return;
+        setSessionKey(keepKey);
+        setData(next);
+      }).catch(() => {});
+    }
+    if (wait <= 0) {
+      reload();
+      return;
+    }
+    const timer = window.setTimeout(reload, wait);
+    return () => window.clearTimeout(timer);
+  }, [data, sessionKey, company]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -275,6 +342,8 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const labels = data.funnel?.labels || {};
   const sessions = conversationSessions(data.activity || []);
   const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+  const needsAgent = selected ? sessionChoiceRequired(selected, data.serverNow, dataAt.current) : false;
+  const shownAgentId = needsAgent ? "" : agentId;
 
   async function reloadConversation(keepKey: string, forCompany: string) {
     const next = await api("/api/dashboard/" + forCompany);
@@ -373,7 +442,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             : "";
 
   async function chooseAgent(value: string) {
-    if (!selected || threadBusy || !value || value === agentId) return;
+    if (!selected || threadBusy || !value || value === shownAgentId) return;
     const waUser = sessionWaUser(selected);
     if (!waUser) return;
     const previous = agentId;
@@ -384,13 +453,14 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     setThreadBusy("agent");
     setSessionKey(keepKey);
     try {
-      await api("/api/inbox/" + forCompany + "/agent", {
+      const saved = await api("/api/inbox/" + forCompany + "/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ waUser, agentId: Number(value) })
       });
       if (companyRef.current !== forCompany) return;
-      setData((current: any) => stampActivityAgent(current, waUser, value));
+      const until = saved && saved.chatbotAgentUntil ? String(saved.chatbotAgentUntil) : "";
+      setData((current: any) => stampActivityAgent(current, waUser, value, until));
     } catch (err) {
       if (companyRef.current !== forCompany) return;
       setAgentId(previous);
@@ -423,7 +493,8 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       }
       setReplyText(text);
       if (body.agentId != null) {
-        setData((current: any) => stampActivityAgent(current, waUser, String(body.agentId)));
+        const until = body.chatbotAgentUntil ? String(body.chatbotAgentUntil) : "";
+        setData((current: any) => stampActivityAgent(current, waUser, String(body.agentId), until));
       }
     } catch (err) {
       if (companyRef.current !== forCompany) return;
@@ -761,13 +832,13 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                 <select
                   id="conversation-agent"
                   className="min-w-[12rem] flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
-                  value={agents != null && agents.length === 0 ? "" : agentId}
+                  value={agents != null && agents.length === 0 ? "" : shownAgentId}
                   disabled={threadBusy !== "" || agents == null || agents.length === 0}
                   onChange={(event) => { void chooseAgent(event.target.value); }}
                 >
                   {agents == null && <option value="">…</option>}
                   {agents != null && agents.length === 0 && <option value="">{t.conversationNoAgent || "No agent"}</option>}
-                  {agents != null && agents.length > 1 && agentId === "" && <option value="">{t.conversationChooseAgent || "Choose an agent"}</option>}
+                  {agents != null && agents.length > 0 && shownAgentId === "" && <option value="">{t.conversationChooseAgent || "Choose an agent"}</option>}
                   {agents != null && agents.map((agent) => (
                     <option key={String(agent.id)} value={String(agent.id)}>
                       {personalityEmoji(String(agent.personality || "")) + " " + shown(agent.name)}
@@ -775,12 +846,12 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                   ))}
                 </select>
               </div>
-              {selected.handover ? (
+              {(selected.handover || needsAgent) ? (
                 <div className="space-y-2">
                   <button
                     type="button"
                     className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
-                    disabled={threadBusy !== "" || agentId === ""}
+                    disabled={threadBusy !== "" || shownAgentId === ""}
                     onClick={() => { void generateReply(); }}
                   >
                     {threadBusy === "suggest" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
@@ -805,6 +876,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                       {threadBusy === "reply" && <SavingDots />}
                     </button>
                   </form>
+                  {selected.handover && (
                   <button
                     type="button"
                     className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
@@ -815,8 +887,10 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                     {t.conversationHandBack}
                     {threadBusy === "handback" && <SavingDots />}
                   </button>
+                  )}
                 </div>
-              ) : (
+              ) : null}
+              {!selected.handover && (
                 <button
                   type="button"
                   className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
