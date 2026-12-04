@@ -166,6 +166,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [login, setLogin] = useState("");
   const [person, setPerson] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [permDetailId, setPermDetailId] = useState<number | "">("");
   const [userCompany, setUserCompany] = useState("");
   const [userRole, setUserRole] = useState("");
   const [permSnap, setPermSnap] = useState("");
@@ -441,7 +443,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       setSelectedRole("");
       setChecks([]);
       setPermSnap("");
-    } else setUserOpen(true);
+    } else {
+      setShowPassword(false);
+      setUserOpen(true);
+    }
   }
 
   function deleteCurrentSelected() {
@@ -507,6 +512,13 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : "user";
+  function permissionLabel(code: string) {
+    return t[code] || code;
+  }
+
+  const permDetail = roles.find((row: any) => row.id === permDetailId) || null;
+  const fieldLabel = "block text-sm text-slate-300";
+  const fieldInput = "mt-1 w-full rounded bg-slate-900 p-2";
   const deleteClass = "rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40";
   const deactivateClass = "rounded px-3 py-1.5 text-sm text-amber-200 transition-colors hover:bg-slate-800 disabled:opacity-40";
 
@@ -696,34 +708,40 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <div>
           {permMode === "create" && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={closePerm}>
-            <div className="space-y-2">
-              <select className="rounded bg-slate-900 p-2" value={selectedRole === "" ? "" : String(selectedRole)} onChange={(e) => {
-                if (e.target.value === "") {
-                  setSelectedRole("");
-                  setChecks([]);
-                  setPermSnap("");
-                  return;
-                }
-                const next = roles.find((row: any) => String(row.id) === e.target.value);
-                if (next) openPerm(next, "create");
-              }}>
-                <option value="">{t.usersRole}</option>
-                {permChoices.map((row: any) => <option key={row.id} value={row.id}>{superuser ? row.companyName + " — " + row.name : row.name}</option>)}
-              </select>
-              {role && (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {permissions.map((item: any) => (
-                    <label key={item.code} className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={checks.indexOf(item.code) >= 0}
-                        onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
-                      />
-                      {t[item.code] || item.code}
-                    </label>
-                  ))}
-                </div>
-              )}
+            <div className="space-y-3">
+              <label className={fieldLabel}>
+                {t.usersRole}
+                <select className={fieldInput} value={selectedRole === "" ? "" : String(selectedRole)} onChange={(e) => {
+                  if (e.target.value === "") {
+                    setSelectedRole("");
+                    setChecks([]);
+                    setPermSnap("");
+                    return;
+                  }
+                  const next = roles.find((row: any) => String(row.id) === e.target.value);
+                  if (next) openPerm(next, "create");
+                }}>
+                  <option value="">e.g. Staff</option>
+                  {permChoices.map((row: any) => <option key={row.id} value={row.id}>{superuser ? row.companyName + " — " + row.name : row.name}</option>)}
+                </select>
+              </label>
+              <div>
+                <div className={fieldLabel}>{t.usersPermission}</div>
+                {role && (
+                  <div className="mt-2 space-y-2">
+                    {permissions.map((item: any) => (
+                      <label key={item.code} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={checks.indexOf(item.code) >= 0}
+                          onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
+                        />
+                        {permissionLabel(item.code)}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="flex gap-2">
                 <button type="button" className={newClass} disabled={!role || !permDirty || action.busy !== ""} onClick={() => { if (!role || !permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", "PUT", { permissions: checks }, () => closePerm()); }}>
                   {action.busy === "permissions" && <BusySpinner onDark />}
@@ -743,7 +761,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   {pickHead("permission", permPick)}
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersRole} column="name" table={permTable} placeholder={t.usersFilter} />
-                  <ColumnHead label={t.usersPermission} column="permissions" table={permTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={permTable} placeholder={t.usersFilter} />
                   <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
                 </tr>
@@ -756,8 +773,9 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     <tr key={row.id} className={lineClass(on)}>
                       {pickBox("permission", String(row.id), locked)}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
-                      <td className="px-2 py-2">{row.name}</td>
-                      <td className="px-2 py-2 text-slate-300">{(row.permissions || []).join(", ") || "—"}</td>
+                      <td className="px-2 py-2">
+                        <button type="button" className="text-left text-teal-200 underline decoration-teal-800 underline-offset-2" onClick={() => setPermDetailId(row.id)}>{row.name}</button>
+                      </td>
                       {statusCell(row, "permissionsActive")}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: true }))}
@@ -767,7 +785,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                     </tr>
                   );
                 })}
-                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 6 : 5}>{t.usersEmpty}</td></tr>}
+                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 5 : 4}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -784,7 +802,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       disabled={role.locked}
                       onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
                     />
-                    {t[item.code] || item.code}
+                    {permissionLabel(item.code)}
                   </label>
                 ))}
               </div>
@@ -801,6 +819,19 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </div>
             </FloatPanel>
           )}
+          {permDetail && (
+            <FloatPanel title={permDetail.name || t.usersRole} onClose={() => setPermDetailId("")}>
+              <ul className="space-y-1 text-sm text-slate-200">
+                {permissions.filter((item: any) => (permDetail.permissions || []).indexOf(item.code) >= 0).map((item: any) => (
+                  <li key={item.code}>{permissionLabel(item.code)}</li>
+                ))}
+                {(permDetail.permissions || []).filter((code: string) => !permissions.some((item: any) => item.code === code)).map((code: string) => (
+                  <li key={code}>{permissionLabel(code)}</li>
+                ))}
+                {!(permDetail.permissions || []).length && <li className="text-slate-500">{t.usersEmpty}</li>}
+              </ul>
+            </FloatPanel>
+          )}
         </div>
       )}
 
@@ -808,25 +839,43 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <div>
           {userOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
-              <input className="rounded bg-slate-900 p-2" placeholder={t.usersLogin} value={login} onChange={(e) => setLogin(e.target.value)} />
-              <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={person} onChange={(e) => setPerson(e.target.value)} />
-              <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={password} onChange={(e) => setPassword(e.target.value)} />
-              {superuser && <select className="rounded bg-slate-900 p-2" value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
-                <option value="">{t.usersCompany}</option>
-                {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-              </select>}
-              <select className="rounded bg-slate-900 p-2" value={userRole} onChange={(e) => setUserRole(e.target.value)}>
-                <option value="">{t.usersRole}</option>
-                {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
-              </select>
+            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setShowPassword(false); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
+              <label className={fieldLabel}>
+                {t.usersLogin}
+                <input className={fieldInput} placeholder="e.g. rainelim" value={login} onChange={(e) => setLogin(e.target.value)} />
+              </label>
+              <label className={fieldLabel}>
+                {t.usersName}
+                <input className={fieldInput} placeholder="e.g. Raine Lim" value={person} onChange={(e) => setPerson(e.target.value)} />
+              </label>
+              <div>
+                <label className={fieldLabel} htmlFor="new-user-password">{t.usersPassword}</label>
+                <div className="mt-1 flex gap-2">
+                  <input id="new-user-password" className="w-full rounded bg-slate-900 p-2" type={showPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" className={"shrink-0 rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setShowPassword((current) => !current)}>{showPassword ? "Hide" : "Show"}</button>
+                </div>
+              </div>
+              {superuser && <label className={fieldLabel}>
+                {t.usersCompany}
+                <select className={fieldInput} value={userCompany} onChange={(e) => { setUserCompany(e.target.value); setUserRole(""); }}>
+                  <option value="">Choose a company</option>
+                  {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+                </select>
+              </label>}
+              <label className={fieldLabel}>
+                {t.usersRole}
+                <select className={fieldInput} value={userRole} onChange={(e) => setUserRole(e.target.value)}>
+                  <option value="">Choose a role</option>
+                  {companyRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
+                </select>
+              </label>
               <div className="flex gap-2">
                 <button className={newClass} type="submit" disabled={!userDirty || action.busy !== ""}>
                   {action.busy === "user" && <BusySpinner onDark />}
                   {action.busy === "user" ? t.knowledgeSaving : createLabel}
                   {action.busy === "user" && <SavingDots />}
                 </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setUserOpen(false)}>{t.usersCancel}</button>
+                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => { setShowPassword(false); setUserOpen(false); }}>{t.usersCancel}</button>
               </div>
             </form>
             </FloatPanel>
