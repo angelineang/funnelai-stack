@@ -38,6 +38,9 @@ public class PortalAccessService {
 
     public static final String SUPERUSER = "superuser";
 
+    /** Display name of the one Antcore superuser permission. Not a second role. */
+    public static final String SUPERUSER_NAME = "Superuser";
+
     public static final List<String> PAGES = Arrays.asList(
             "dashboard",
             "engine",
@@ -76,15 +79,46 @@ public class PortalAccessService {
 
     @Transactional
     public void ensure(Tenant tenant) {
-        Map<String, PortalPermission> permissions = ensurePermissions();
+        ensurePermissions();
         PortalRole owner = ensureRole(tenant, "owner", "Owner", true);
         ensureRole(tenant, "staff", "Staff", false);
         ensureRole(tenant, "admin", "Admin", true);
+        if (!assignOwnerToUserWithNoRole()) {
+            return;
+        }
         for (PortalUser user : portalUserRepository.findByTenant_Id(tenant.getId())) {
             if (userRoleRepository.findByUserId(user.getId()).isEmpty()) {
                 grantRole(user.getId(), owner.getId());
             }
         }
+    }
+
+    /**
+     * Deleting a permission clears that role link and leaves the account as it is.
+     * A user with no role is not turned into an owner and is not deactivated.
+     */
+    static boolean assignOwnerToUserWithNoRole() {
+        return false;
+    }
+
+    /**
+     * A person with no role does not receive every company page.
+     * Clearing their role link must not open the rest of the product.
+     */
+    static boolean grantEveryPageWhenNoRole() {
+        return false;
+    }
+
+    /**
+     * Owner and admin pick up a new page only while they still have pages.
+     * A permission delete that clears every page stays cleared.
+     * A role created now still starts with its pages.
+     */
+    static boolean restoreMissingPages(boolean created, boolean grantAll, int existingPageCount) {
+        if (created) {
+            return true;
+        }
+        return grantAll && existingPageCount > 0;
     }
 
     /**
@@ -112,7 +146,7 @@ public class PortalAccessService {
                 }
             }
         }
-        if (roles.isEmpty()) {
+        if (roles.isEmpty() && grantEveryPageWhenNoRole()) {
             pages.addAll(PAGES);
         }
         for (PortalUserPermission override : userPermissionRepository.findByUserId(user.getId())) {
@@ -173,7 +207,7 @@ public class PortalAccessService {
             return;
         }
         ensure(website);
-        PortalRole role = ensureRole(website, SUPERUSER, "Superuser", true);
+        PortalRole role = ensureRole(website, SUPERUSER, SUPERUSER_NAME, true);
         grantRole(user.getId(), role.getId());
     }
 
@@ -400,7 +434,7 @@ public class PortalAccessService {
         return byCode;
     }
 
-    /** @param grantAll when the role already exists, still attach any missing page */
+    /** @param grantAll when the role still has pages, attach any missing page. A cleared set stays cleared. */
     private PortalRole ensureRole(Tenant tenant, String code, String name, boolean grantAll) {
         PortalRole role = roleRepository.findByTenantIdAndCode(tenant.getId(), code).orElse(null);
         boolean created = role == null;
@@ -411,7 +445,8 @@ public class PortalAccessService {
             role.setName(name);
             role = roleRepository.save(role);
         }
-        if (created || grantAll) {
+        int existingPages = rolePermissionRepository.findByRoleId(role.getId()).size();
+        if (restoreMissingPages(created, grantAll, existingPages)) {
             for (String page : PAGES) {
                 PortalPermission permission = permissionRepository.findByCode(page).orElse(null);
                 if (permission == null) {

@@ -8,6 +8,12 @@ import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
 import { hoverSlate, hoverTeal, hoverTealChip, tealButtonClass } from "../lib/hover";
 import { industries, industryLabel } from "../lib/industries";
+import {
+  SUPERUSER_PERMISSION_KEPT,
+  isSuperuserPermission,
+  permissionDeleteNotice,
+  permissionRowsToDelete
+} from "../lib/permissionDelete";
 import { recordCountText } from "../lib/recordCount";
 import type { Lang } from "../lib/types";
 
@@ -405,15 +411,15 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     });
   }
 
-  function removeMany(key: string, name: string, jobs: Array<() => Promise<unknown>>) {
+  function removeMany(key: string, name: string, jobs: Array<() => Promise<unknown>>, doneNote?: string) {
     if (!jobs.length) return;
     confirmGate.ask({
       ...confirmCopy(t, "delete", jobs.length),
-      run: () => deleteMany(key, name, jobs)
+      run: () => deleteMany(key, name, jobs, doneNote)
     });
   }
 
-  async function deleteMany(key: string, name: string, jobs: Array<() => Promise<unknown>>) {
+  async function deleteMany(key: string, name: string, jobs: Array<() => Promise<unknown>>, doneNote?: string) {
     if (!action.start(key)) return;
     setError("");
     setNote("");
@@ -431,7 +437,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       setEditRole(null);
       setEditUser(null);
       if (failed) setError(failed);
-      else setNote(t.usersSaved);
+      else setNote(doneNote || t.usersSaved);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -445,16 +451,12 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   function clearPermissions(row: any) {
-    if (row.locked || !(row.permissions || []).length) return;
-    confirmGate.ask({
-      ...confirmCopy(t, "delete", 1),
-      run: () => save("permissions", "/api/admin/roles/" + row.id + "/permissions", "PUT", { permissions: [] }, () => {
-        setChecks([]);
-        setPermSnap(permKey([]));
-        setSelectedRole("");
-        setPermMode("");
-      })
-    });
+    if (isSuperuserPermission(row.code)) {
+      setNote("");
+      setError(t.superuserPermissionKept || SUPERUSER_PERMISSION_KEPT);
+      return;
+    }
+    remove("perm-delete", "/api/admin/roles/" + row.id + "/permissions");
   }
 
   function openPerm(row: any, mode: "create" | "edit") {
@@ -480,7 +482,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     return String(row[key] || "");
   });
   const roleRows = sortFilter(roles, roleTable, (row, key) => key === "status" ? statusLabel(row, t) : String(row[key] || ""));
-  const permRows = sortFilter(roles, permTable, (row, key) => {
+  const permissionRecords = roles.filter((row: any) => isSuperuserPermission(row.code) || (row.permissions || []).length > 0);
+  const permRows = sortFilter(permissionRecords, permTable, (row, key) => {
     if (key === "status") return statusLabel(row, t, "permissionsActive");
     if (key === "permissions") return (row.permissions || []).join(", ");
     return String(row[key] || "");
@@ -491,11 +494,11 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     return String(row[key] || "");
   });
   const recordShown = tab === "company" ? companyRows.length : tab === "role" ? roleRows.length : tab === "permission" ? permRows.length : userRows.length;
-  const recordTotal = tab === "company" ? companies.length : tab === "role" || tab === "permission" ? roles.length : users.length;
+  const recordTotal = tab === "company" ? companies.length : tab === "role" ? roles.length : tab === "permission" ? permissionRecords.length : users.length;
 
   const companyPick = companyRows.map((row: any) => String(row.code));
   const rolePick = roleRows.filter((row: any) => !row.locked && !row.builtin).map((row: any) => String(row.id));
-  const permPick = permRows.filter((row: any) => !row.locked && (row.permissions || []).length).map((row: any) => String(row.id));
+  const permPick = permRows.map((row: any) => String(row.id));
   const userPick = userRows.map((row: any) => String(row.login));
 
   const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
@@ -588,8 +591,18 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       return;
     }
     if (tab === "permission") {
-      const rows = chosen("permission", roles, (row) => String(row.id)).filter((row) => !row.locked && (row.permissions || []).length);
-      removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: [] }) })));
+      const picked = chosen("permission", permissionRecords, (row) => String(row.id));
+      const rows = permissionRowsToDelete(picked);
+      const notice = permissionDeleteNotice(picked);
+      if (!rows.length) {
+        if (notice.error) {
+          setNote("");
+          setError(t.superuserPermissionKept || notice.error);
+        }
+        return;
+      }
+      const keptNote = notice.note ? (t.superuserPermissionKeptNote || notice.note) : undefined;
+      removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "DELETE" })), keptNote);
       return;
     }
     const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !userDeleteRefused(row, superuser)).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
@@ -612,7 +625,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       const rows = chosen("role", roles, (row) => String(row.id));
       jobs = rows.map((row) => putOff("/api/admin/roles/" + row.id + "/active", { active: false }));
     } else if (tab === "permission") {
-      const rows = chosen("permission", roles, (row) => String(row.id));
+      const rows = chosen("permission", permissionRecords, (row) => String(row.id));
       jobs = rows.map((row) => putOff("/api/admin/roles/" + row.id + "/permissions/active", { active: false }));
     } else {
       name = "user";
@@ -993,10 +1006,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <tbody>
                 {permRows.map((row: any) => {
                   const on = isOn(row, "permissionsActive");
-                  const locked = !!row.locked || !(row.permissions || []).length;
+                  const protectedPerm = isSuperuserPermission(row.code);
                   return (
                     <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setPermDetailId(row.id)}>
-                      {pickBox("permission", String(row.id), locked)}
+                      {pickBox("permission", String(row.id), false)}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">
                         <button type="button" className="text-left text-teal-200 underline decoration-teal-800 underline-offset-2" onClick={() => setPermDetailId(row.id)}>{row.name}</button>
@@ -1005,7 +1018,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(row, "edit")}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => clearPermissions(row)}>{t.usersDelete}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={protectedPerm ? (t.superuserPermissionKept || SUPERUSER_PERMISSION_KEPT) : undefined} disabled={protectedPerm || action.busy !== ""} onClick={() => clearPermissions(row)}>{t.usersDelete}</button>
                       </td>
                     </tr>
                   );
@@ -1023,7 +1036,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   <label key={item.code} className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox"
-                      checked={role.locked || checks.indexOf(item.code) >= 0}
+                      checked={checks.indexOf(item.code) >= 0}
                       disabled={role.locked}
                       onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
                     />

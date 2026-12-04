@@ -117,6 +117,13 @@ public class AdminController {
         return adminDirectoryService.deleteRole(roleId, actor);
     }
 
+    @DeleteMapping("/roles/{roleId}/permissions")
+    public Map<String, Object> deletePermission(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @PathVariable Long roleId) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.deletePermission(roleId, actor);
+    }
+
     @PutMapping("/roles/{roleId}/permissions")
     public Map<String, Object> savePermissions(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                @PathVariable Long roleId,

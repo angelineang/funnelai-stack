@@ -486,7 +486,9 @@ const copy: Record<Lang, Record<string, string>> = {
     roleStaff: "Staff",
     roleAdmin: "Admin",
     roleSuperuser: "Superuser",
-    usersKeepOwner: "A company must keep at least one owner."
+    usersKeepOwner: "A company must keep at least one owner.",
+    superuserPermissionKept: "The Antcore superuser permission cannot be deleted.",
+    superuserPermissionKeptNote: "The Antcore superuser permission was kept."
   },
   ms: {
     login: "Log masuk",
@@ -939,7 +941,9 @@ const copy: Record<Lang, Record<string, string>> = {
     roleStaff: "Kakitangan",
     roleAdmin: "Admin",
     roleSuperuser: "Superuser",
-    usersKeepOwner: "Syarikat mesti menyimpan sekurang-kurangnya seorang pemilik."
+    usersKeepOwner: "Syarikat mesti menyimpan sekurang-kurangnya seorang pemilik.",
+    superuserPermissionKept: "Kebenaran superuser Antcore tidak boleh dipadam.",
+    superuserPermissionKeptNote: "Kebenaran superuser Antcore dikekalkan."
   },
   zh: {
     login: "登录",
@@ -1405,7 +1409,9 @@ const copy: Record<Lang, Record<string, string>> = {
     roleStaff: "员工",
     roleAdmin: "管理员",
     roleSuperuser: "超级用户",
-    usersKeepOwner: "公司必须保留至少一位拥有者。"
+    usersKeepOwner: "公司必须保留至少一位拥有者。",
+    superuserPermissionKept: "无法删除 Antcore 超级用户权限。",
+    superuserPermissionKeptNote: "已保留 Antcore 超级用户权限。"
   }
 };
 

@@ -28,6 +28,9 @@ public class AdminDirectoryService {
     /** Shown when a role already has users in its company, so the name cannot change. */
     public static final String ROLE_HAS_USERS = "This role has users assigned, so it cannot be edited.";
 
+    /** The Antcore superuser permission (role code superuser, name Superuser) cannot be deleted. */
+    public static final String SUPERUSER_PERMISSION_KEPT = "The Antcore superuser permission cannot be deleted.";
+
     private final TenantRepository tenantRepository;
     private final TenantService tenantService;
     private final PortalAuthService portalAuthService;
@@ -370,6 +373,9 @@ public class AdminDirectoryService {
     public Map<String, Object> deleteRole(Long roleId, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        if (protectedSuperuserPermission(role.getCode())) {
+            throw new PortalForbiddenException(SUPERUSER_PERMISSION_KEPT);
+        }
         rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         if ("owner".equals(role.getCode()) || "admin".equals(role.getCode()) || "staff".equals(role.getCode())) {
@@ -388,10 +394,40 @@ public class AdminDirectoryService {
         return row;
     }
 
+    /**
+     * Removes one permission from the Permission tab.
+     * The Antcore superuser permission is refused.
+     * Every other permission is removed, including owner, admin, and staff.
+     * Users who held it lose that role link only. Their accounts stay, and they stay active.
+     * An owner or admin can do this only in their own company. Staff cannot.
+     */
+    @Transactional
+    public Map<String, Object> deletePermission(Long roleId, PortalUser actor) {
+        PortalRole role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        if (protectedSuperuserPermission(role.getCode())) {
+            throw new PortalForbiddenException(SUPERUSER_PERMISSION_KEPT);
+        }
+        requireCompany(actor, tenantOf(role));
+        for (PortalRolePermission link : rolePermissionRepository.findByRoleId(role.getId())) {
+            rolePermissionRepository.delete(link);
+        }
+        for (PortalUserRole link : userRoleRepository.findByRoleId(role.getId())) {
+            userRoleRepository.delete(link);
+        }
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", roleId);
+        row.put("deleted", Boolean.TRUE);
+        return row;
+    }
+
     @Transactional
     public Map<String, Object> savePermissions(Long roleId, List<String> codes, PortalUser actor) {
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
+        if (protectedSuperuserPermission(role.getCode()) && (codes == null || codes.isEmpty())) {
+            throw new PortalForbiddenException(SUPERUSER_PERMISSION_KEPT);
+        }
         rejectSuperuserChange(role);
         requireCompany(actor, tenantOf(role));
         if ("owner".equals(role.getCode()) || "admin".equals(role.getCode())) {
@@ -768,6 +804,57 @@ public class AdminDirectoryService {
     /** The two website owners can manage every company. Every other owner or admin stays on their own company. */
     private boolean platform(PortalUser actor) {
         return portalAccessService.isSuperuser(actor);
+    }
+
+    /** True only for the existing Antcore superuser permission. */
+    public static boolean protectedSuperuserPermission(String roleCode) {
+        return PortalAccessService.isSuperuserCode(roleCode);
+    }
+
+    /** Role codes on the Permission tab that a delete may remove. Superuser is left out. */
+    public static List<String> permissionCodesToDelete(List<String> roleCodes) {
+        List<String> out = new ArrayList<String>();
+        if (roleCodes == null) {
+            return out;
+        }
+        for (String code : roleCodes) {
+            if (!protectedSuperuserPermission(code)) {
+                out.add(code);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * When the selection is only the Antcore superuser permission, nothing is deleted.
+     * A mix is not refused here: the other codes are deleted and this one is kept.
+     */
+    public static String permissionDeleteRefusal(List<String> roleCodes) {
+        if (roleCodes == null || roleCodes.isEmpty()) {
+            return null;
+        }
+        if (!permissionCodesToDelete(roleCodes).isEmpty()) {
+            return null;
+        }
+        for (String code : roleCodes) {
+            if (protectedSuperuserPermission(code)) {
+                return SUPERUSER_PERMISSION_KEPT;
+            }
+        }
+        return null;
+    }
+
+    /** Deleting a permission clears the role link. It does not delete or deactivate the user. */
+    public static boolean permissionDeleteClearsRoleLink(boolean userAssigned) {
+        return userAssigned;
+    }
+
+    public static boolean permissionDeleteRemovesUser() {
+        return false;
+    }
+
+    public static boolean permissionDeleteDeactivatesUser() {
+        return false;
     }
 
     private void rejectSuperuserChange(PortalRole role) {
