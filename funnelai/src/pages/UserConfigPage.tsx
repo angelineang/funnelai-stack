@@ -135,7 +135,7 @@ function shownRoles(row: any, t: Record<string, string>) {
 }
 
 function lineClass(on: boolean) {
-  return "border-t border-slate-800 cursor-pointer " + (on ? "" : "bg-slate-950/70 text-slate-500");
+  return "border-t border-slate-800 " + (on ? "" : "bg-slate-950/70 text-slate-500");
 }
 
 function signedInCompany() {
@@ -326,23 +326,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     }
   }
 
-  function turningOff(body: unknown) {
-    return !!body && typeof body === "object" && (body as { active?: unknown }).active === false;
-  }
-
-  function flip(key: string, path: string, body: unknown, blocked: boolean) {
-    if (blocked) {
-      setNote("");
-      setError(t.usersKeepOwner);
-      return;
-    }
-    if (turningOff(body)) {
-      confirmGate.ask({
-        ...confirmCopy(t, "deactivate", 1),
-        run: () => save(key, path, "PUT", body, () => {})
-      });
-      return;
-    }
+  function turnOn(key: string, path: string, body: unknown) {
     save(key, path, "PUT", body, () => {});
   }
 
@@ -396,7 +380,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const companyPick = companyRows.map((row: any) => String(row.code));
   const rolePick = roleRows.filter((row: any) => !row.locked && !row.builtin).map((row: any) => String(row.id));
   const permPick = permRows.filter((row: any) => !row.locked && (row.permissions || []).length).map((row: any) => String(row.id));
-  const userPick = userRows.filter((row: any) => !row.lastOwner).map((row: any) => String(row.login));
+  const userPick = userRows.map((row: any) => String(row.login));
 
   const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
   const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal;
@@ -430,16 +414,16 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     );
   }
 
-  function activeButton(on: boolean, blocked: boolean, onClick: () => void) {
+  function activateControl(on: boolean, onClick: () => void) {
+    if (on) return null;
     return (
       <button
         type="button"
-        className={"mr-2 rounded px-2 py-1 text-xs transition-colors hover:bg-slate-800 disabled:opacity-40 " + (on ? "text-amber-200" : "text-teal-200")}
-        title={blocked ? t.usersKeepOwner : undefined}
-        disabled={blocked || action.busy !== ""}
-        onClick={(event) => { event.stopPropagation(); onClick(); }}
+        className="mr-2 rounded px-2 py-1 text-xs text-teal-200 transition-colors hover:bg-slate-800 disabled:opacity-40"
+        disabled={action.busy !== ""}
+        onClick={onClick}
       >
-        {on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")}
+        {t.usersActivate || "Activate"}
       </button>
     );
   }
@@ -480,8 +464,51 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     removeMany("user-delete", "user", deleteJobs(rows, (row) => "/api/admin/users?login=" + encodeURIComponent(row.login)));
   }
 
+  function putOff(path: string, body: unknown) {
+    return () => api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  }
+
+  function deactivateCurrentSelected() {
+    let name = currentPickName;
+    let jobs: Array<() => Promise<unknown>> = [];
+    let blocked = false;
+    if (tab === "company") {
+      const rows = chosen("company", companies, (row) => String(row.code));
+      jobs = rows.map((row) => putOff("/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: false }));
+    } else if (tab === "role") {
+      const rows = chosen("role", roles, (row) => String(row.id));
+      jobs = rows.map((row) => putOff("/api/admin/roles/" + row.id + "/active", { active: false }));
+    } else if (tab === "permission") {
+      const rows = chosen("permission", roles, (row) => String(row.id));
+      jobs = rows.map((row) => putOff("/api/admin/roles/" + row.id + "/permissions/active", { active: false }));
+    } else {
+      name = "user";
+      const rows = chosen("user", users, (row) => String(row.login));
+      blocked = rows.some((row) => row.lastOwner && isOn(row));
+      jobs = rows.filter((row) => !(row.lastOwner && isOn(row))).map((row) => putOff("/api/admin/users/active", { login: row.login, active: false }));
+    }
+    if (!jobs.length && !blocked) return;
+    const text = confirmCopy(t, "deactivate", Math.max(jobs.length, 1));
+    const keep = t.usersKeepOwner || "A company must keep at least one owner.";
+    const actionMessage = jobs.length ? confirmCopy(t, "deactivate", jobs.length).message : "";
+    confirmGate.ask({
+      ...text,
+      message: blocked ? (actionMessage ? actionMessage + " " + keep : keep) : actionMessage,
+      run: () => (jobs.length ? deleteMany("deactivate-selected", name, jobs) : undefined)
+    });
+  }
+
+  function deactivateSelectedLabel() {
+    const phrase = t.usersDeleteSelected || "Delete selected";
+    const word = t.usersDelete || "Delete";
+    const next = t.deactivate || "Deactivate";
+    if (phrase.indexOf(word) === 0) return next + phrase.slice(word.length);
+    return next + " selected";
+  }
+
   const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : "user";
   const deleteClass = "rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40";
+  const deactivateClass = "rounded px-3 py-1.5 text-sm text-amber-200 transition-colors hover:bg-slate-800 disabled:opacity-40";
 
   return (
     <section className="space-y-6">
@@ -489,6 +516,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
+          <button type="button" className={deactivateClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
           <button type="button" className={deleteClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
         </div>
       </div>
@@ -544,7 +572,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 {companyRows.map((row: any) => {
                   const on = isOn(row);
                   return (
-                    <tr key={row.code} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: !on }, false)}>
+                    <tr key={row.code} className={lineClass(on)}>
                       {pickBox("company", String(row.code), false)}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
@@ -556,7 +584,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <td className="px-2 py-2">{industryLabel(String(row.industry || ""), lang)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                        {activeButton(on, false, () => flip("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: !on }, false))}
+                        {activateControl(on, () => turnOn("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditCompany({ code: row.code, name: row.name || "", base: row.name || "", industry: String(row.industry || ""), baseIndustry: String(row.industry || "") })}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>
                       </td>
@@ -629,14 +657,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const on = isOn(row);
                   const locked = !!row.locked || !!row.builtin;
                   return (
-                    <tr key={row.id} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("role-active", "/api/admin/roles/" + row.id + "/active", { active: !on }, false)}>
+                    <tr key={row.id} className={lineClass(on)}>
                       {pickBox("role", String(row.id), locked)}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.code}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                        {activeButton(on, false, () => flip("role-active", "/api/admin/roles/" + row.id + "/active", { active: !on }, false))}
+                        {activateControl(on, () => turnOn("role-active", "/api/admin/roles/" + row.id + "/active", { active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={locked || action.busy !== ""} onClick={() => { if (locked) return; remove("role-delete", "/api/admin/roles/" + row.id); }}>{t.usersDelete}</button>
                       </td>
@@ -725,14 +753,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   const on = isOn(row, "permissionsActive");
                   const locked = !!row.locked || !(row.permissions || []).length;
                   return (
-                    <tr key={row.id} className={lineClass(on)} title={on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate")} onClick={() => flip("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: !on }, false)}>
+                    <tr key={row.id} className={lineClass(on)}>
                       {pickBox("permission", String(row.id), locked)}
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2 text-slate-300">{(row.permissions || []).join(", ") || "—"}</td>
                       {statusCell(row, "permissionsActive")}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                        {activeButton(on, false, () => flip("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: !on }, false))}
+                        {activateControl(on, () => turnOn("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(row, "edit")}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!!row.locked || !(row.permissions || []).length || action.busy !== ""} onClick={() => clearPermissions(row)}>{t.usersDelete}</button>
                       </td>
@@ -820,17 +848,16 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <tbody>
                 {userRows.map((row: any) => {
                   const on = isOn(row);
-                  const block = !!row.lastOwner && on;
                   return (
-                    <tr key={row.login} className={lineClass(on)} title={block ? t.usersKeepOwner : (on ? (t.deactivate || "Deactivate") : (t.usersActivate || "Activate"))} onClick={() => flip("user-active", "/api/admin/users/active", { login: row.login, active: !on }, block)}>
-                      {pickBox("user", String(row.login), !!row.lastOwner)}
+                    <tr key={row.login} className={lineClass(on)}>
+                      {pickBox("user", String(row.login), false)}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.login}</td>
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{shownRoles(row, t)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                        {activeButton(on, block, () => flip("user-active", "/api/admin/users/active", { login: row.login, active: !on }, block))}
+                        {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner })}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={!!row.lastOwner || action.busy !== ""} onClick={() => { if (row.lastOwner) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
                       </td>
