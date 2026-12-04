@@ -228,7 +228,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
   const superuser = data ? data.superuser === true : sessionSuperuser();
   const companyTable = useDirectoryTable("name");
-  const roleTable = useDirectoryTable(superuser ? "companyName" : "name");
+  const roleTable = useDirectoryTable("name");
   const permTable = useDirectoryTable(superuser ? "companyName" : "name");
   const userTable = useDirectoryTable("name");
   const action = useActionLock();
