@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * Superuser-only endpoints for the model routing rule engine.
@@ -65,6 +66,28 @@ public class RoutingRuleController {
         return wrap(routingRuleService.resetToDefaults());
     }
 
+    // Industry preference endpoints ----------------------------------------
+
+    @GetMapping("/industry")
+    public Map<String, Object> getIndustryRules(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireSuperuser(authorization);
+        return wrapIndustry(routingRuleService.industryView());
+    }
+
+    @PutMapping("/industry")
+    public Map<String, Object> saveIndustryRules(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                  @RequestBody Map<String, Object> body) {
+        requireSuperuser(authorization);
+        Map<String, Map<String, List<String>>> updates = parseIndustryUpdates(body);
+        return wrapIndustry(routingRuleService.saveIndustryPreferences(updates));
+    }
+
+    @PutMapping("/industry/reset")
+    public Map<String, Object> resetIndustryRules(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireSuperuser(authorization);
+        return wrapIndustry(routingRuleService.resetIndustryToDefaults());
+    }
+
     // -------------------------------------------------------------------------
 
     private void requireSuperuser(String authorization) {
@@ -79,6 +102,35 @@ public class RoutingRuleController {
         out.put("rules", rules);
         out.put("totalRules", Integer.valueOf(rules.size()));
         out.put("note", "Conditions are defined in code. Only preference order can be changed here.");
+        return out;
+    }
+
+    private Map<String, Object> wrapIndustry(List<Map<String, Object>> industries) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("industries", industries);
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Map<String, List<String>>> parseIndustryUpdates(Map<String, Object> body) {
+        Map<String, Map<String, List<String>>> out = new LinkedHashMap<String, Map<String, List<String>>>();
+        if (body == null) return out;
+        for (Map.Entry<String, Object> entry : body.entrySet()) {
+            String industryId = entry.getKey();
+            if (!(entry.getValue() instanceof Map)) continue;
+            Map<String, Object> ruleMap = (Map<String, Object>) entry.getValue();
+            Map<String, List<String>> rulePref = new LinkedHashMap<String, List<String>>();
+            for (Map.Entry<String, Object> rEntry : ruleMap.entrySet()) {
+                String ruleName = rEntry.getKey().toUpperCase();
+                if (!(rEntry.getValue() instanceof List)) continue;
+                List<String> pref = new java.util.ArrayList<String>();
+                for (Object p : (List<?>) rEntry.getValue()) {
+                    if (p instanceof String) pref.add((String) p);
+                }
+                if (!pref.isEmpty()) rulePref.put(ruleName, pref);
+            }
+            if (!rulePref.isEmpty()) out.put(industryId, rulePref);
+        }
         return out;
     }
 

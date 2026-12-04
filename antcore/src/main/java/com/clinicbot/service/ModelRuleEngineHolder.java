@@ -22,9 +22,11 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ModelRuleEngineHolder {
 
     private final AtomicReference<ModelRuleEngine> engine;
+    private final AtomicReference<Map<String, Map<String, List<String>>>> industryOverrides;
 
     public ModelRuleEngineHolder() {
         this.engine = new AtomicReference<ModelRuleEngine>(ModelRuleEngine.DEFAULT);
+        this.industryOverrides = new AtomicReference<Map<String, Map<String, List<String>>>>(new LinkedHashMap<String, Map<String, List<String>>>());
     }
 
     public ModelRuleEngine get() {
@@ -51,7 +53,18 @@ public class ModelRuleEngineHolder {
                 rebuilt.add(rule);
             }
         }
-        ModelRuleEngine next = new ModelRuleEngine(rebuilt);
+        ModelRuleEngine next = new ModelRuleEngine(rebuilt, industryOverrides.get());
+        engine.set(next);
+        return next;
+    }
+
+    /** Replace the per-industry preference overrides and rebuild the engine. */
+    public ModelRuleEngine applyIndustryOverrides(Map<String, Map<String, List<String>>> overrides) {
+        Map<String, Map<String, List<String>>> copy = overrides == null
+                ? new LinkedHashMap<String, Map<String, List<String>>>()
+                : new LinkedHashMap<String, Map<String, List<String>>>(overrides);
+        industryOverrides.set(copy);
+        ModelRuleEngine next = new ModelRuleEngine(engine.get().getRules(), copy);
         engine.set(next);
         return next;
     }
@@ -66,6 +79,10 @@ public class ModelRuleEngineHolder {
             out.put(rule.getName(), new ArrayList<String>(rule.getPreference()));
         }
         return out;
+    }
+
+    public Map<String, Map<String, List<String>>> currentIndustryOverrides() {
+        return new LinkedHashMap<String, Map<String, List<String>>>(industryOverrides.get());
     }
 
     /** All rules as plain maps for the admin API (name, description, preference). */

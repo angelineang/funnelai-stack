@@ -58,11 +58,23 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "routing_rule_prefs", columnDefinition = "TEXT")
     private String routingRulePrefs;
 
+    /** JSON blob for per-industry model preference overrides. Null means use code defaults. */
+    @Column(name = "routing_industry_prefs", columnDefinition = "TEXT")
+    private String routingIndustryPrefs;
+
     public String getRoutingRulePrefs() {
         return routingRulePrefs;
     }
 
     public void setRoutingRulePrefs(String routingRulePrefs) {
         this.routingRulePrefs = routingRulePrefs;
+    }
+
+    public String getRoutingIndustryPrefs() {
+        return routingIndustryPrefs;
+    }
+
+    public void setRoutingIndustryPrefs(String routingIndustryPrefs) {
+        this.routingIndustryPrefs = routingIndustryPrefs;
     }
 }

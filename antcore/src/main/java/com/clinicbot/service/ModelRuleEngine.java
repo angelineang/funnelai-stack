@@ -188,12 +188,45 @@ public final class ModelRuleEngine {
         beauty.put("TECHNICAL", Arrays.asList("claude", "gemini", "openai", "grok", "deepseek", "qwen", "llama"));
         beauty.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
         INDUSTRY_PREFERENCES.put("beauty", beauty);
+
+        // Technology — code, APIs, architecture; Claude leads both
+        Map<String, List<String>> technology = new HashMap<String, List<String>>();
+        technology.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        technology.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("technology", technology);
+
+        // Advertising / Marketing — creative copy + campaign ideas; ChatGPT leads general
+        Map<String, List<String>> advertising = new HashMap<String, List<String>>();
+        advertising.put("TECHNICAL", Arrays.asList("claude", "openai", "grok", "gemini", "deepseek", "qwen", "llama"));
+        advertising.put("GENERAL",   Arrays.asList("openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("advertising", advertising);
     }
 
     private final List<RoutingRule> rules;
+    private final Map<String, Map<String, List<String>>> activeIndustryPreferences;
 
     public ModelRuleEngine(List<RoutingRule> rules) {
+        this(rules, null);
+    }
+
+    public ModelRuleEngine(List<RoutingRule> rules, Map<String, Map<String, List<String>>> industryOverrides) {
         this.rules = rules;
+        if (industryOverrides == null || industryOverrides.isEmpty()) {
+            this.activeIndustryPreferences = INDUSTRY_PREFERENCES;
+        } else {
+            // Merge: use override where present, fall back to static default
+            Map<String, Map<String, List<String>>> merged = new HashMap<String, Map<String, List<String>>>(INDUSTRY_PREFERENCES);
+            for (Map.Entry<String, Map<String, List<String>>> entry : industryOverrides.entrySet()) {
+                if (entry.getValue() != null && !entry.getValue().isEmpty()) {
+                    merged.put(entry.getKey(), entry.getValue());
+                }
+            }
+            this.activeIndustryPreferences = merged;
+        }
+    }
+
+    public Map<String, Map<String, List<String>>> getIndustryPreferences() {
+        return activeIndustryPreferences;
     }
 
     /**
@@ -224,7 +257,7 @@ public final class ModelRuleEngine {
         RoutingFact fact = new RoutingFact(question, pool, industry);
         Map<String, List<String>> industryOverrides = industry == null || industry.isEmpty()
                 ? null
-                : INDUSTRY_PREFERENCES.get(industry.trim().toLowerCase());
+                : activeIndustryPreferences.get(industry.trim().toLowerCase());
         for (RoutingRule rule : rules) {
             if (rule.matches(fact)) {
                 // Apply industry preference if available for this rule

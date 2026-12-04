@@ -218,6 +218,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [selectedRole, setSelectedRole] = useState<number | "">("");
   const [checks, setChecks] = useState<string[]>([]);
   const [login, setLogin] = useState("");
+  const [email, setEmail] = useState("");
   const [person, setPerson] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -233,7 +234,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [companyUsers, setCompanyUsers] = useState<any[]>([]);
   const [companyUsersCode, setCompanyUsersCode] = useState("");
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
-  const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
+  const [editUser, setEditUser] = useState<{ login: string; email: string; baseEmail: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
   const superuser = data ? data.superuser === true : sessionSuperuser();
   const companyTable = useDirectoryTable("name");
   const roleTable = useDirectoryTable("name");
@@ -269,7 +270,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const roleEditLocked = roleHasAssignedUsers(editingRoleRow);
   const roleEditDirty = !!editRole && !roleEditLocked && editRole.name.trim() !== "" && editRole.name.trim() !== editRole.base;
   const userEditDirty = !!editUser && editUser.name.trim() !== "" && editCompanyCode.trim() !== "" && editUser.role.trim() !== "" && (
-    editUser.name.trim() !== editUser.baseName || editUser.password !== "" || (superuser && editUser.company !== editUser.baseCompany) || editUser.role !== editUser.baseRole
+    editUser.name.trim() !== editUser.baseName || editUser.email !== editUser.baseEmail || editUser.password !== "" || (superuser && editUser.company !== editUser.baseCompany) || editUser.role !== editUser.baseRole
   );
 
   async function load() {
@@ -957,7 +958,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <div className="mt-5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t.usersPermission}</p>
-                  {!roleDetail.locked && permMode !== "edit" && (
+                  {permMode !== "edit" && (
                     <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(roleDetail, "edit")}>{t.usersEdit}</button>
                   )}
                 </div>
@@ -1040,13 +1041,17 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <div>
           {userOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>
-            <form className="space-y-3" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setShowPassword(false); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
+            <form className="space-y-3" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, email, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setEmail(""); setPerson(""); setPassword(""); setShowPassword(false); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
               {/* Hidden decoy inputs absorb browser autofill before the real fields */}
               <input type="text" name="username" style={{ display: "none" }} readOnly autoComplete="username" />
               <input type="password" name="password" style={{ display: "none" }} readOnly autoComplete="current-password" />
               <label className={fieldLabel}>
                 {t.usersLogin}
                 <input className={fieldInput} placeholder="e.g. rainelim" autoComplete="new-password" name="new-login" value={login} onChange={(e) => setLogin(e.target.value)} />
+              </label>
+              <label className={fieldLabel}>
+                {t.usersEmail || "Email"}
+                <input className={fieldInput} placeholder="e.g. raine@example.com" autoComplete="new-password" name="new-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </label>
               <label className={fieldLabel}>
                 {t.usersName}
@@ -1098,6 +1103,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   {pickHead("user", userPick)}
                   <ColumnHead label={t.usersName} column="name" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
+                  <ColumnHead label={t.usersEmail || "Email"} column="email" table={userTable} placeholder={t.usersFilter} />
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersRole} column="roles" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={userTable} placeholder={t.usersFilter} />
@@ -1112,18 +1118,19 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       {pickBox("user", String(row.login), false)}
                       <td className="px-2 py-2">{row.name}</td>
                       <td className="px-2 py-2">{row.login}</td>
+                      <td className="px-2 py-2 text-slate-400">{row.email || ""}</td>
                       {superuser && <td className="px-2 py-2">{row.companyName}</td>}
                       <td className="px-2 py-2">{shownRoles(row, t)}</td>
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner }); }}>{t.usersEdit}</button>
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser({ login: row.login, email: row.email || "", baseEmail: row.email || "", name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner }); }}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={!superuser && row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
                       </td>
                     </tr>
                   );
                 })}
-                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 7 : 6}>{t.usersEmpty}</td></tr>}
+                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 8 : 7}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -1132,7 +1139,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               <form className="space-y-3" autoComplete="off" onSubmit={(event) => {
                 event.preventDefault();
                 if (!userEditDirty) return;
-                save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editCompanyCode, role: editUser.role }, () => { setShowEditPassword(false); setEditUser(null); });
+                save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, email: editUser.email, name: editUser.name, password: editUser.password, company: editCompanyCode, role: editUser.role }, () => { setShowEditPassword(false); setEditUser(null); });
               }}>
                 <input type="text" name="username" style={{ display: "none" }} readOnly autoComplete="username" />
                 <input type="password" name="password" style={{ display: "none" }} readOnly autoComplete="current-password" />
@@ -1140,6 +1147,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   <div className={fieldLabel}>{t.usersLogin}</div>
                   <p className="mt-1 text-sm text-slate-100">{editUser.login}</p>
                 </div>
+                <label className={fieldLabel}>
+                  {t.usersEmail || "Email"}
+                  <input className={fieldInput} placeholder="e.g. raine@example.com" autoComplete="new-password" name="edit-email" type="email" value={editUser.email} onChange={(e) => setEditUser({ ...editUser, email: e.target.value })} />
+                </label>
                 <label className={fieldLabel}>
                   {t.usersName}
                   <input className={fieldInput} placeholder="e.g. Raine Lim" autoComplete="new-password" name="edit-name" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
@@ -1190,6 +1201,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
         <FloatPanel title={userDetail.name || userDetail.login} onClose={() => setUserDetailLogin("")}>
           <DetailFields rows={[
             { label: t.usersLogin, value: userDetail.login || "" },
+            { label: t.usersEmail || "Email", value: userDetail.email || "" },
             { label: t.usersName, value: userDetail.name || "" },
             { label: t.usersCompany, value: userDetail.companyName || userDetail.company || "" },
             { label: t.usersStatus || "Status", value: statusLabel(userDetail, t) }

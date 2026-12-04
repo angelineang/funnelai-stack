@@ -138,6 +138,7 @@ public class AdminController {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.createUser(
                 body.get("login"),
+                body.get("email"),
                 body.get("name"),
                 body.get("password"),
                 body.get("company"),
@@ -152,6 +153,7 @@ public class AdminController {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         return adminDirectoryService.updateUser(
                 body.get("login"),
+                body.get("email"),
                 body.get("name"),
                 body.get("password"),
                 body.get("company"),

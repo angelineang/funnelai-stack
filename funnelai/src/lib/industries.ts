@@ -10,6 +10,8 @@ export const industries: { id: string; en: string; ms: string; zh: string }[] = 
   { id: "automotive", en: "Automotive", ms: "Automotif", zh: "汽车" },
   { id: "professional", en: "Professional Services", ms: "Perkhidmatan profesional", zh: "专业服务" },
   { id: "law", en: "Law / Legal", ms: "Undang-undang / Guaman", zh: "法律" },
+  { id: "technology", en: "Technology", ms: "Teknologi", zh: "科技" },
+  { id: "advertising", en: "Advertising / Marketing", ms: "Pengiklanan / Pemasaran", zh: "广告 / 营销" },
   { id: "other", en: "Other", ms: "Lain-lain", zh: "其他" }
 ];
 

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,15 +48,24 @@ public class RoutingRuleService implements CommandLineRunner {
     @Transactional(readOnly = true)
     public void loadSavedPreferences() {
         PlatformSetting row = repository.findById(Long.valueOf(PlatformSetting.ROW_ID)).orElse(null);
-        if (row == null || row.getRoutingRulePrefs() == null || row.getRoutingRulePrefs().trim().isEmpty()) {
-            return;
+        if (row != null && row.getRoutingRulePrefs() != null && !row.getRoutingRulePrefs().trim().isEmpty()) {
+            try {
+                TypeReference<Map<String, List<String>>> type = new TypeReference<Map<String, List<String>>>() {};
+                Map<String, List<String>> saved = objectMapper.readValue(row.getRoutingRulePrefs(), type);
+                holder.applyOverrides(saved);
+            } catch (Exception ex) {
+                log.warn("Could not parse saved routing rule preferences: {}", ex.getMessage());
+            }
         }
-        try {
-            TypeReference<Map<String, List<String>>> type = new TypeReference<Map<String, List<String>>>() {};
-            Map<String, List<String>> saved = objectMapper.readValue(row.getRoutingRulePrefs(), type);
-            holder.applyOverrides(saved);
-        } catch (Exception ex) {
-            log.warn("Could not parse saved routing rule preferences: {}", ex.getMessage());
+        if (row != null && row.getRoutingIndustryPrefs() != null && !row.getRoutingIndustryPrefs().trim().isEmpty()) {
+            try {
+                TypeReference<Map<String, Map<String, List<String>>>> type =
+                        new TypeReference<Map<String, Map<String, List<String>>>>() {};
+                Map<String, Map<String, List<String>>> saved = objectMapper.readValue(row.getRoutingIndustryPrefs(), type);
+                holder.applyIndustryOverrides(saved);
+            } catch (Exception ex) {
+                log.warn("Could not parse saved industry routing preferences: {}", ex.getMessage());
+            }
         }
     }
 
@@ -114,5 +124,75 @@ public class RoutingRuleService implements CommandLineRunner {
         holder.applyOverrides(new LinkedHashMap<String, List<String>>());
         persist(new LinkedHashMap<String, List<String>>());
         return rulesView();
+    }
+
+    // -------------------------------------------------------------------------
+    // Industry preference methods
+    // -------------------------------------------------------------------------
+
+    /** Returns the current per-industry model preference map as the admin view. */
+    public List<Map<String, Object>> industryView() {
+        Map<String, Map<String, List<String>>> active = holder.get().getIndustryPreferences();
+        String[][] catalog = IndustryCatalog.all();
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (String[] row : catalog) {
+            String id = row[0];
+            String label = row[1];
+            Map<String, List<String>> pref = active.get(id);
+            Map<String, Object> entry = new LinkedHashMap<String, Object>();
+            entry.put("id", id);
+            entry.put("label", label);
+            entry.put("TECHNICAL", pref != null ? pref.get("TECHNICAL") : defaultOrder());
+            entry.put("GENERAL",   pref != null ? pref.get("GENERAL")   : defaultOrder());
+            out.add(entry);
+        }
+        return out;
+    }
+
+    /**
+     * Save per-industry preference overrides.
+     * updates is industryId → (ruleName → preference list).
+     */
+    @Transactional
+    public List<Map<String, Object>> saveIndustryPreferences(Map<String, Map<String, List<String>>> updates) {
+        if (updates == null || updates.isEmpty()) {
+            return industryView();
+        }
+        Map<String, Map<String, List<String>>> current = holder.currentIndustryOverrides();
+        // Start from static defaults, then merge saved overrides, then merge new updates
+        Map<String, Map<String, List<String>>> merged = new LinkedHashMap<String, Map<String, List<String>>>(ModelRuleEngine.INDUSTRY_PREFERENCES);
+        merged.putAll(current);
+        merged.putAll(updates);
+        holder.applyIndustryOverrides(merged);
+        persistIndustry(merged);
+        return industryView();
+    }
+
+    /** Reset industry preferences back to the code-defined defaults. */
+    @Transactional
+    public List<Map<String, Object>> resetIndustryToDefaults() {
+        holder.applyIndustryOverrides(new LinkedHashMap<String, Map<String, List<String>>>());
+        persistIndustry(new LinkedHashMap<String, Map<String, List<String>>>());
+        return industryView();
+    }
+
+    private void persistIndustry(Map<String, Map<String, List<String>>> prefs) {
+        try {
+            String json = objectMapper.writeValueAsString(prefs);
+            PlatformSetting row = repository.findById(Long.valueOf(PlatformSetting.ROW_ID)).orElse(null);
+            if (row == null) {
+                row = new PlatformSetting();
+                row.setId(Long.valueOf(PlatformSetting.ROW_ID));
+                row.setIdleMinutes(10);
+            }
+            row.setRoutingIndustryPrefs(json);
+            repository.save(row);
+        } catch (Exception ex) {
+            log.error("Could not persist industry routing preferences: {}", ex.getMessage());
+        }
+    }
+
+    private static List<String> defaultOrder() {
+        return Arrays.asList("gemini", "openai", "claude");
     }
 }

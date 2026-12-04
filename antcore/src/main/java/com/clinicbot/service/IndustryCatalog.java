@@ -14,6 +14,9 @@ public final class IndustryCatalog {
             {"ecommerce", "E-commerce"},
             {"automotive", "Automotive"},
             {"professional", "Professional Services"},
+            {"law", "Law / Legal"},
+            {"technology", "Technology"},
+            {"advertising", "Advertising / Marketing"},
             {"other", "Other"}
     };
 

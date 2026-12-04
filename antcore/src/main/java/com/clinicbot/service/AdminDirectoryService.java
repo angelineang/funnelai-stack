@@ -125,7 +125,7 @@ public class AdminDirectoryService {
             boolean holdsOwner = codes.contains("owner");
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("login", user.getEmail());
-            row.put("username", user.getUsername() == null ? "" : user.getUsername());
+            row.put("email", user.getUsername() == null ? "" : user.getUsername());
             row.put("name", user.getDisplayName());
             row.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
             row.put("companyName", user.getTenant() == null ? "" : user.getTenant().getName());
@@ -458,7 +458,7 @@ public class AdminDirectoryService {
     }
 
     @Transactional
-    public Map<String, Object> createUser(String login, String displayName, String password, String companyCode, String roleCode, PortalUser actor) {
+    public Map<String, Object> createUser(String login, String email, String displayName, String password, String companyCode, String roleCode, PortalUser actor) {
         String userLogin = login == null ? "" : login.trim().toLowerCase();
         if (!userLogin.matches("[a-z][a-z0-9._-]{2,40}")) {
             throw new IllegalArgumentException("Login must start with a letter and use letters, numbers, dots, or dashes.");
@@ -483,12 +483,17 @@ public class AdminDirectoryService {
         portalAuthService.ensureAccount(tenant, userLogin, name, password);
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(userLogin)
                 .orElseThrow(() -> new IllegalArgumentException("User was not saved."));
+        String emailVal = email == null ? "" : email.trim();
+        if (!emailVal.isEmpty()) {
+            user.setUsername(emailVal);
+            portalUserRepository.save(user);
+        }
         portalAccessService.assignSingleRole(user, role);
         return userRow(user, tenant);
     }
 
     @Transactional
-    public Map<String, Object> updateUser(String login, String displayName, String password, String companyCode, String roleCode, PortalUser actor) {
+    public Map<String, Object> updateUser(String login, String email, String displayName, String password, String companyCode, String roleCode, PortalUser actor) {
         String userLogin = login == null ? "" : login.trim();
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(userLogin).orElse(null);
         if (user == null) {
@@ -510,6 +515,9 @@ public class AdminDirectoryService {
         keepLastOwner(user, tenant, role.getCode());
         user.setDisplayName(name);
         user.setTenant(tenant);
+        if (email != null) {
+            user.setUsername(email.trim().isEmpty() ? null : email.trim());
+        }
         portalUserRepository.save(user);
         if (password != null && !password.isEmpty()) {
             portalAuthService.replacePassword(user, password);
@@ -672,7 +680,7 @@ public class AdminDirectoryService {
             boolean holdsOwner = codes.contains("owner");
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("login", user.getEmail());
-            row.put("username", user.getUsername() == null ? "" : user.getUsername());
+            row.put("email", user.getUsername() == null ? "" : user.getUsername());
             row.put("name", user.getDisplayName());
             row.put("company", code);
             row.put("companyName", tenant.getName() == null ? "" : tenant.getName());
@@ -690,6 +698,7 @@ public class AdminDirectoryService {
         List<String> codes = portalAccessService.roleCodes(user);
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("login", user.getEmail());
+        row.put("email", user.getUsername() == null ? "" : user.getUsername());
         row.put("name", user.getDisplayName());
         row.put("company", tenant == null ? "" : tenant.getCode());
         row.put("roles", codes);

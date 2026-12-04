@@ -148,6 +148,7 @@ public class DemoDataLoader implements CommandLineRunner {
             );
         }
         antcore.setColony("grove");
+        antcore.setIndustryTemplate("technology");
         tenantRepository.save(antcore);
         portalAuthService.ensureAntcoreLogo(antcore);
         portalAuthService.ensureAccount(antcore, "darryllim", "Darryl Lim", "password@123");
