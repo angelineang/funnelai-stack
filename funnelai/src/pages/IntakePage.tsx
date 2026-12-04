@@ -381,7 +381,19 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.intake}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{t.intake}</h1>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <button type="button" className={newClass} disabled={!ready || action.busy !== ""} onClick={openNew}>{t.usersNew || "+ New"}</button>
+          <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={() => {
+            if (!pickedCount || action.held()) return;
+            confirmGate.ask({
+              ...confirmCopy(t, "delete", pickedCount),
+              run: () => removeSelected()
+            });
+          }}>{t.deleteSelected}</button>
+        </div>
+      </div>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.intakeIntro}</p>
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
@@ -392,16 +404,6 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
       </div>
 
       <div className="mt-4" role="tabpanel">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <button type="button" className={newClass} disabled={!ready || action.busy !== ""} onClick={openNew}>{t.usersNew || "+ New"}</button>
-          <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={() => {
-            if (!pickedCount || action.held()) return;
-            confirmGate.ask({
-              ...confirmCopy(t, "delete", pickedCount),
-              run: () => removeSelected()
-            });
-          }}>{t.deleteSelected}</button>
-        </div>
         {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
         <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
           <table className="w-full min-w-[36rem] border-collapse text-left text-sm">

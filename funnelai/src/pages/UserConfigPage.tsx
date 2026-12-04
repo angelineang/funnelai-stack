@@ -448,9 +448,50 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     return rows.map((row) => () => api(pathOf(row), { method: "DELETE" }));
   }
 
+  function openCurrentNew() {
+    if (action.busy !== "") return;
+    if (tab === "company") setCompanyOpen(true);
+    else if (tab === "role") setRoleOpen(true);
+    else if (tab === "permission") {
+      setPermMode("create");
+      setSelectedRole("");
+      setChecks([]);
+      setPermSnap("");
+    } else setUserOpen(true);
+  }
+
+  function deleteCurrentSelected() {
+    if (tab === "company") {
+      const rows = chosen("company", companies, (row) => String(row.code));
+      removeMany("company-delete", "company", deleteJobs(rows, (row) => "/api/admin/companies/" + encodeURIComponent(row.code)));
+      return;
+    }
+    if (tab === "role") {
+      const rows = chosen("role", roles, (row) => String(row.id)).filter((row) => !row.locked && !row.builtin);
+      removeMany("role-delete", "role", deleteJobs(rows, (row) => "/api/admin/roles/" + row.id));
+      return;
+    }
+    if (tab === "permission") {
+      const rows = chosen("permission", roles, (row) => String(row.id)).filter((row) => !row.locked && (row.permissions || []).length);
+      removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: [] }) })));
+      return;
+    }
+    const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !row.lastOwner).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
+    removeMany("user-delete", "user", deleteJobs(rows, (row) => "/api/admin/users?login=" + encodeURIComponent(row.login)));
+  }
+
+  const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : "user";
+  const deleteClass = "rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40";
+
   return (
     <section className="space-y-6">
-      <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <button type="button" className={newClass} disabled={action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
+          <button type="button" className={deleteClass} disabled={!pickedIds(currentPickName).length || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
+        </div>
+      </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
         <button type="button" className={tabClass("user")} onClick={() => setTab("user")}>{t.usersCreate}</button>
         {superuser && <button type="button" className={tabClass("company")} onClick={() => setTab("company")}>{t.usersCompany}</button>}
@@ -465,13 +506,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           <p className="mb-3 text-sm">
             <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
           </p>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setCompanyOpen(true)}>{t.usersNew || "+ New"}</button>
-            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("company").length || action.busy !== ""} onClick={() => {
-              const rows = chosen("company", companies, (row) => String(row.code));
-              removeMany("company-delete", "company", deleteJobs(rows, (row) => "/api/admin/companies/" + encodeURIComponent(row.code)));
-            }}>{t.usersDeleteSelected || "Delete selected"}</button>
-          </div>
           {companyOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setCompanyOpen(false)}>
             <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>
@@ -557,13 +591,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
       {tab === "role" && (
         <div>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setRoleOpen(true)}>{t.usersNew || "+ New"}</button>
-            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("role").length || action.busy !== ""} onClick={() => {
-              const rows = chosen("role", roles, (row) => String(row.id)).filter((row) => !row.locked && !row.builtin);
-              removeMany("role-delete", "role", deleteJobs(rows, (row) => "/api/admin/roles/" + row.id));
-            }}>{t.usersDeleteSelected || "Delete selected"}</button>
-          </div>
           {roleOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setRoleOpen(false)}>
             <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: createRoleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
@@ -639,13 +666,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
       {tab === "permission" && (
         <div>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => { setPermMode("create"); setSelectedRole(""); setChecks([]); setPermSnap(""); }}>{t.usersNew || "+ New"}</button>
-            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("permission").length || action.busy !== ""} onClick={() => {
-              const rows = chosen("permission", roles, (row) => String(row.id)).filter((row) => !row.locked && (row.permissions || []).length);
-              removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: [] }) })));
-            }}>{t.usersDeleteSelected || "Delete selected"}</button>
-          </div>
           {permMode === "create" && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={closePerm}>
             <div className="space-y-2">
@@ -758,13 +778,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
       {tab === "user" && (
         <div>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" className={newClass} disabled={action.busy !== ""} onClick={() => setUserOpen(true)}>{t.usersNew || "+ New"}</button>
-            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!pickedIds("user").length || action.busy !== ""} onClick={() => {
-              const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !row.lastOwner).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
-              removeMany("user-delete", "user", deleteJobs(rows, (row) => "/api/admin/users?login=" + encodeURIComponent(row.login)));
-            }}>{t.usersDeleteSelected || "Delete selected"}</button>
-          </div>
           {userOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>
             <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userDirty) return; save("user", "/api/admin/users", "POST", { login, name: person, password, company: createCompanyCode, role: userRole }, () => { setLogin(""); setPerson(""); setPassword(""); setUserCompany(superuser ? "" : ownCompany); setUserRole(""); setUserOpen(false); }); }}>
