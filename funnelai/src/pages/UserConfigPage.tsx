@@ -6,7 +6,7 @@ import { useActionLock } from "../lib/actionLock";
 import { refusesUserDelete, sessionSuperuser, websiteOwnerLogin } from "../lib/access";
 import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
-import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
+import { hoverSlate, hoverTeal, hoverTealChip, tealButtonClass } from "../lib/hover";
 import { industries, industryLabel } from "../lib/industries";
 import { recordCountText } from "../lib/recordCount";
 import type { Lang } from "../lib/types";
@@ -499,7 +499,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const userPick = userRows.map((row: any) => String(row.login));
 
   const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
-  const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal;
+  const newClass = tealButtonClass;
   const createLabel = t.usersCreateAction || "Create";
 
   function pickBox(name: string, id: string, disabled: boolean) {

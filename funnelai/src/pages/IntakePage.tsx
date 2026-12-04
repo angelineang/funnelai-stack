@@ -4,7 +4,7 @@ import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
+import { hoverSlate, hoverTeal, hoverTealChip, tealButtonClass } from "../lib/hover";
 
 type Tab = "questions" | "rules";
 
@@ -387,7 +387,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={!ready || action.busy !== ""} onClick={openNew}>{t.usersNew || "+ New"}</button>
           <DisabledHint hint={!anyPicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
-            <button type="button" className="rounded px-3 py-1.5 text-sm text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={!anyPicked || action.busy !== ""} onClick={() => {
+            <button type="button" className={tealButtonClass} disabled={!anyPicked || action.busy !== ""} onClick={() => {
               if (!pickedCount || action.held()) return;
               confirmGate.ask({
                 ...confirmCopy(t, "delete", pickedCount),
