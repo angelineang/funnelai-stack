@@ -1,7 +1,9 @@
 #!/bin/sh
 # Run on the deploy host from any directory while the Postgres container is up.
 # Uses that container's own POSTGRES_USER. Does not read a password.
-# Inserts one Nuvo Clinic chatbot when that tenant has none. Safe to repeat.
+# Inserts one Nuvo Clinic chatbot when that tenant has none.
+# Sets that company's colony to canopy and its monthly token quota to 50000000.
+# Safe to repeat. The colony update changes the existing row.
 set -eu
 cd "$(dirname "$0")/../.."
 

@@ -5,6 +5,8 @@
 -- Greeting stays blank so the app uses its default greeting.
 -- Picks one tenant: name Nuvo Clinic, else the rainelim login, else slug demo-clinic.
 -- Does not insert when that tenant already has a chatbot.
+-- Also sets that same company's colony to canopy and its monthly token quota
+-- to 50,000,000. The update runs when the row already exists. Safe to repeat.
 -- Does not change any other company.
 
 INSERT INTO chatbot_agent (
@@ -56,4 +58,41 @@ WHERE NOT EXISTS (
     SELECT 1
     FROM chatbot_agent existing
     WHERE existing.tenant_id = picked.id
+);
+
+-- Canopy is the existing top colony. Quota 50000000 is that colony's monthly allowance.
+-- Same one-tenant pick as the insert above: name Nuvo Clinic, else rainelim, else demo-clinic.
+UPDATE tenant AS t
+SET colony = 'canopy',
+    token_quota_month = 50000000
+WHERE t.id = (
+    SELECT picked.id
+    FROM (
+        SELECT t2.id
+        FROM tenant t2
+        WHERE lower(btrim(t2.name)) = 'nuvo clinic'
+           OR t2.code = 'demo-clinic'
+           OR t2.id IN (
+               SELECT u.tenant_id
+               FROM portal_user u
+               WHERE lower(btrim(u.username)) = 'rainelim'
+           )
+        ORDER BY
+            CASE
+                WHEN lower(btrim(t2.name)) = 'nuvo clinic' THEN 0
+                WHEN t2.id IN (
+                    SELECT u.tenant_id
+                    FROM portal_user u
+                    WHERE lower(btrim(u.username)) = 'rainelim'
+                ) THEN 1
+                WHEN t2.code = 'demo-clinic' THEN 2
+                ELSE 3
+            END,
+            t2.id
+        LIMIT 1
+    ) picked
+)
+AND (
+    t.colony IS DISTINCT FROM 'canopy'
+    OR t.token_quota_month IS DISTINCT FROM 50000000
 );

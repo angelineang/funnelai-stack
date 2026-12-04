@@ -126,7 +126,8 @@ public class DemoDataLoader implements CommandLineRunner {
                 tenantRepository.save(nuvo);
             }
             nuvo.setKnowledgePlan("VIP");
-            nuvo.setColony("sprout");
+            nuvo.setColony(colonyForNuvoClinic());
+            nuvo.setTokenQuotaMonth(tokenQuotaForNuvoClinic());
             nuvo.setIndustryTemplate(industryForNuvoClinic());
             tenantRepository.save(nuvo);
             portalAuthService.ensureNuvoLogo(nuvo);
@@ -208,6 +209,19 @@ public class DemoDataLoader implements CommandLineRunner {
      */
     static String industryForNuvoClinic() {
         return "beauty";
+    }
+
+    /**
+     * Colony stored for Nuvo Clinic (Raine Lim, tenant code demo-clinic).
+     * Canopy is the existing top tier. A blank value would otherwise stay sprout.
+     */
+    static String colonyForNuvoClinic() {
+        return "canopy";
+    }
+
+    /** Monthly token quota stored with the Canopy colony. The billing cards use the same number. */
+    static int tokenQuotaForNuvoClinic() {
+        return 50000000;
     }
 
     /** Value the create dialog stores for Chatty & Warm. */

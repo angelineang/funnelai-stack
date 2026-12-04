@@ -17,5 +17,7 @@ class DemoDataLoaderIndustryTest {
         assertEquals("Real Estate", IndustryCatalog.name("realestate"));
         assertEquals("chatty", DemoDataLoader.personalityForNuvoChatbot());
         assertEquals("azure-openai", DemoDataLoader.providerForNuvoChatbot());
+        assertEquals("canopy", DemoDataLoader.colonyForNuvoClinic());
+        assertEquals(50000000, DemoDataLoader.tokenQuotaForNuvoClinic());
     }
 }
