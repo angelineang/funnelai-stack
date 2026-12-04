@@ -316,15 +316,17 @@ function CapturedFacts({ session, t }: { session: any; t: Record<string, string>
   ].filter((pair) => shown(pair[1]) !== "");
   if (facts.length === 0) return null;
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-      <div className="text-xs uppercase tracking-wide text-slate-500">{t.capturedData} ({facts.length})</div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {facts.map((pair) => (
-          <div key={pair[0]} className="min-w-[8rem] rounded-lg bg-slate-900 px-2 py-1">
-            <div className="text-[10px] uppercase tracking-wide text-slate-500">{pair[0]}</div>
-            <div className="text-sm text-slate-100">{shown(pair[1])}</div>
-          </div>
-        ))}
+    <div className="shrink-0 px-4 pt-4">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+        <div className="text-xs uppercase tracking-wide text-slate-500">{t.capturedData} ({facts.length})</div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {facts.map((pair) => (
+            <div key={pair[0]} className="min-w-[8rem] rounded-lg bg-slate-900 px-2 py-1">
+              <div className="text-[10px] uppercase tracking-wide text-slate-500">{pair[0]}</div>
+              <div className="text-sm text-slate-100">{shown(pair[1])}</div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -807,14 +809,16 @@ export function Child({
   const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
   const pageName = t.child || "Chatbot";
 
+  const conversationLayout = panel === "conversation";
+
   return (
-    <section className="space-y-6">
-      <div>
+    <section className={conversationLayout ? "flex h-[calc(100vh-2rem)] min-h-0 flex-col gap-6 overflow-hidden md:h-[calc(100vh-3rem)]" : "space-y-6"}>
+      <div className="shrink-0">
         <h1 className="text-3xl font-semibold text-white">{pageName}</h1>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">{name ? fill(t.chatHi, { name }) : t.chatHiPlain}</p>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">{t.chatIsolated}</p>
       </div>
-      <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
+      <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
         <button type="button" role="tab" aria-selected={panel === "chatbot"} className={tabClass(panel === "chatbot")} onClick={() => setPanel("chatbot")}>{pageName}</button>
         <button type="button" role="tab" aria-selected={panel === "conversation"} className={tabClass(panel === "conversation")} onClick={() => setPanel("conversation")}>{conversationTabLabel(t)}</button>
       </div>
@@ -900,13 +904,13 @@ export function Child({
       </div>
       )}
       {panel === "conversation" && (
-      <div role="tabpanel">
+      <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {!activity && !threadError && <p className="text-sm text-slate-400">Loading…</p>}
       {!activity && threadError && <p className="text-sm text-red-300">{threadError}</p>}
       {sessions.length === 0 && activity && <p className="text-sm text-slate-500">{t.noConversations}</p>}
       {sessions.length > 0 && selected && (
-        <div className="grid min-h-[32rem] grid-cols-1 gap-3 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <div className="max-h-[40rem] overflow-y-auto rounded-xl border border-slate-800 bg-[#101624] p-3">
+        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
+          <div className="min-h-0 overflow-y-auto rounded-xl border border-slate-800 bg-[#101624] p-3">
             <div className="text-sm text-slate-300">{t.recentSessions}</div>
             <div className="mt-2 space-y-2">
               {sessions.map((row) => (
@@ -928,7 +932,8 @@ export function Child({
               ))}
             </div>
           </div>
-          <div className="flex max-h-[40rem] min-h-[24rem] flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
+            <CapturedFacts session={selected} t={t} />
             <div
               ref={threadScrollRef}
               className="min-h-0 flex-1 overflow-y-auto p-4"
@@ -936,8 +941,7 @@ export function Child({
               onWheel={onThreadWheel}
             >
               {historyBusy && <p className="mb-3 text-center text-[11px] text-slate-500">Loading…</p>}
-              <CapturedFacts session={selected} t={t} />
-              <div className="mt-4 space-y-3">
+              <div className="space-y-3">
                 {threadPieces(threadMessages).map((piece) => piece.kind === "date" ? (
                   <div key={piece.key} className="flex justify-center py-1">
                     <span className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-slate-200">{piece.label}</span>
