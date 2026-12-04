@@ -172,6 +172,22 @@ public class AdminDirectoryService {
     }
 
     /**
+     * One company and only that company's users.
+     * A superuser may open any company. An owner or admin may open only their own.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> companyDetail(String code, PortalUser actor) {
+        requireManager(actor);
+        Tenant tenant = companyAny(code);
+        if (!PortalAccessService.canReachCompany(platform(actor), sameCompany(actor, tenant))) {
+            throw new PortalForbiddenException("You can only manage users of your own company.");
+        }
+        Map<String, Object> row = companyRow(tenant);
+        row.put("users", usersOf(tenant));
+        return row;
+    }
+
+    /**
      * Saves the company record.
      * Name and industry stay with a superuser.
      * Chat timeout and login kick-out are saved on this company by a superuser, or by that company's owner or admin.
@@ -505,6 +521,35 @@ public class AdminDirectoryService {
         row.put("chatSessionMinutes", Integer.valueOf(tenant.getChatSessionMinutes()));
         row.put("idleMinutes", Integer.valueOf(tenant.getIdleMinutes()));
         return row;
+    }
+
+    /** Users whose tenant id is this company. Another company's rows are left out. */
+    private List<Map<String, Object>> usersOf(Tenant tenant) {
+        List<Map<String, Object>> users = new ArrayList<Map<String, Object>>();
+        if (tenant == null || tenant.getId() == null) {
+            return users;
+        }
+        int[] tally = ownerTally(tenant);
+        String code = tenant.getCode() == null ? "" : tenant.getCode();
+        for (PortalUser user : portalUserRepository.findByTenant_Id(tenant.getId())) {
+            if (user == null || user.getTenant() == null || !tenant.getId().equals(user.getTenant().getId())) {
+                continue;
+            }
+            List<String> codes = portalAccessService.roleCodes(user);
+            boolean holdsOwner = codes.contains("owner");
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("login", user.getEmail());
+            row.put("username", user.getUsername() == null ? "" : user.getUsername());
+            row.put("name", user.getDisplayName());
+            row.put("company", code);
+            row.put("companyName", tenant.getName() == null ? "" : tenant.getName());
+            row.put("roles", codes);
+            row.put("role", PortalAccessService.primaryAccountRole(codes));
+            row.put("active", Boolean.valueOf(user.isActive()));
+            row.put("lastOwner", Boolean.valueOf(holdsOwner && ((user.isActive() && tally[1] <= 1) || tally[0] <= 1)));
+            users.add(row);
+        }
+        return users;
     }
 
     private Map<String, Object> userRow(PortalUser user, Tenant tenant) {

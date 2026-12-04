@@ -43,6 +43,13 @@ public class AdminController {
         return adminDirectoryService.createCompany(body.get("code"), body.get("name"), body.get("industry"), actor);
     }
 
+    @GetMapping("/companies/{code}")
+    public Map<String, Object> company(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @PathVariable String code) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        return adminDirectoryService.companyDetail(code, actor);
+    }
+
     @PutMapping("/companies/{code}")
     public Map<String, Object> updateCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @PathVariable String code,

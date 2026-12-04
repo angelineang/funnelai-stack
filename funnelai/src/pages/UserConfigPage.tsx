@@ -210,6 +210,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [permSnap, setPermSnap] = useState("");
   const [picked, setPicked] = useState<Record<string, string[]>>({ company: [], role: [], permission: [], user: [] });
   const [editCompany, setEditCompany] = useState<{ code: string; name: string; base: string; industry: string; baseIndustry: string; chat: string; baseChat: string; idle: string; baseIdle: string } | null>(null);
+  const [companyUsers, setCompanyUsers] = useState<any[]>([]);
+  const [companyUsersCode, setCompanyUsersCode] = useState("");
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
   const companyTable = useDirectoryTable();
@@ -273,6 +275,29 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       setUserCompany((current) => current || list[0].code);
     }
   }, [data]);
+  useEffect(() => {
+    const code = editCompany ? editCompany.code : "";
+    if (!code) {
+      setCompanyUsers([]);
+      setCompanyUsersCode("");
+      return;
+    }
+    let stopped = false;
+    api("/api/admin/companies/" + encodeURIComponent(code))
+      .then((body) => {
+        if (stopped) return;
+        const list = Array.isArray(body && body.users) ? body.users : [];
+        setCompanyUsers(list.filter((row: any) => String(row.company || "") === code));
+        setCompanyUsersCode(code);
+      })
+      .catch((err) => {
+        if (stopped) return;
+        setCompanyUsers([]);
+        setCompanyUsersCode(code);
+        setError(String(err.message || err));
+      });
+    return () => { stopped = true; };
+  }, [editCompany ? editCompany.code : ""]);
 
   function openCompany(row: any) {
     const chat = String(row.chatSessionMinutes == null ? 5 : row.chatSessionMinutes);
@@ -608,7 +633,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   const permDetail = roles.find((row: any) => row.id === permDetailId) || null;
-  const userDetail = users.find((row: any) => row.login === userDetailLogin) || null;
+  const openedCompany = editCompany ? editCompany.code : "";
+  const companyReady = openedCompany !== "" && companyUsersCode === openedCompany;
+  const companyPeople = companyReady
+    ? companyUsers.filter((row: any) => String(row.company || "") === openedCompany)
+    : [];
+  const userDetail = users.find((row: any) => row.login === userDetailLogin)
+    || companyPeople.find((row: any) => row.login === userDetailLogin)
+    || null;
   const roleDetail = roles.find((row: any) => row.id === roleDetailId) || null;
   const fieldLabel = "block text-sm text-slate-300";
   const fieldInput = "mt-1 w-full rounded bg-slate-900 p-2";
@@ -749,6 +781,35 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                   <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
                 </div>
               </form>
+              <div className="mt-6">
+                <p className="mb-2 text-sm tabular-nums text-slate-300">{companyReady ? recordCountText(companyPeople.length, companyPeople.length) : ""}</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr>
+                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersName}</th>
+                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersLogin}</th>
+                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersRole}</th>
+                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersStatus || "Status"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {companyPeople.map((row: any) => {
+                        const on = isOn(row);
+                        return (
+                          <tr key={row.login} className={lineClass(on) + " cursor-pointer"} onClick={() => setUserDetailLogin(row.login)}>
+                            <td className="px-2 py-2">{row.name}</td>
+                            <td className="px-2 py-2">{row.login}</td>
+                            <td className="px-2 py-2">{shownRoles(row, t)}</td>
+                            {statusCell(row)}
+                          </tr>
+                        );
+                      })}
+                      {companyReady && companyPeople.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </FloatPanel>
           )}
           {action.busy === "company-edit" && <BusyLine label={t.knowledgeSaving} />}
@@ -1080,18 +1141,18 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </FloatPanel>
           )}
           {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
-          {userDetail && (
-            <FloatPanel title={userDetail.name || userDetail.login} onClose={() => setUserDetailLogin("")}>
-              <DetailFields rows={[
-                { label: t.usersLogin, value: userDetail.login || "" },
-                { label: t.usersName, value: userDetail.name || "" },
-                { label: t.usersRole, value: shownRoles(userDetail, t) },
-                { label: t.usersCompany, value: userDetail.companyName || userDetail.company || "" },
-                { label: t.usersStatus || "Status", value: statusLabel(userDetail, t) }
-              ]} />
-            </FloatPanel>
-          )}
         </div>
+      )}
+      {userDetail && (
+        <FloatPanel title={userDetail.name || userDetail.login} onClose={() => setUserDetailLogin("")}>
+          <DetailFields rows={[
+            { label: t.usersLogin, value: userDetail.login || "" },
+            { label: t.usersName, value: userDetail.name || "" },
+            { label: t.usersRole, value: shownRoles(userDetail, t) },
+            { label: t.usersCompany, value: userDetail.companyName || userDetail.company || "" },
+            { label: t.usersStatus || "Status", value: statusLabel(userDetail, t) }
+          ]} />
+        </FloatPanel>
       )}
       {confirmGate.dialog}
     </section>
