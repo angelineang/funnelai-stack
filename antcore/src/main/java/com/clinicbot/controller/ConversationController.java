@@ -20,8 +20,12 @@ import com.clinicbot.service.SubscriptionBillingService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -258,7 +262,7 @@ public class ConversationController {
     public Map<String, Object> knowledge(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        List<KnowledgeDocument> documents = knowledgeDocumentRepository.findByTenantId(tenant.getId());
+        List<KnowledgeDocument> documents = knowledgeDocumentRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
         Map<String, KnowledgeDocument> byKey = new HashMap<String, KnowledgeDocument>();
         for (int i = 0; i < documents.size(); i++) {
             KnowledgeDocument doc = documents.get(i);
@@ -269,7 +273,7 @@ public class ConversationController {
         }
         Set<String> seen = new HashSet<String>();
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        for (KnowledgeChunk c : knowledgeChunkRepository.findByTenantId(tenant.getId())) {
+        for (KnowledgeChunk c : knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("id", c.getId());
             row.put("title", c.getTitle());
@@ -295,6 +299,7 @@ public class ConversationController {
             }
             rows.add(pendingRow(doc));
         }
+        sortKnowledgeNewestFirst(rows);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("chunks", rows);
         long used = knowledgeChunkRepository.countByTenantId(tenant.getId());
@@ -419,6 +424,42 @@ public class ConversationController {
             }
         }
         return removed;
+    }
+
+    /** Newest upload first. Missing timestamps stay at the bottom. */
+    private static void sortKnowledgeNewestFirst(List<Map<String, Object>> rows) {
+        Collections.sort(rows, new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> left, Map<String, Object> right) {
+                Instant leftAt = createdInstant(left.get("createdAt"));
+                Instant rightAt = createdInstant(right.get("createdAt"));
+                if (leftAt == null && rightAt == null) {
+                    return 0;
+                }
+                if (leftAt == null) {
+                    return 1;
+                }
+                if (rightAt == null) {
+                    return -1;
+                }
+                return rightAt.compareTo(leftAt);
+            }
+        });
+    }
+
+    private static Instant createdInstant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Instant.parse(text);
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
     }
 
     private static boolean openStatus(String status) {

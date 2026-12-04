@@ -10,15 +10,18 @@ const combined = groupKnowledge([
   { id: 4, title: "Price list (3)", documentKey: "k1", documentTitle: "Price list", source: "prices.txt", content: "third", createdAt: "2026-01-01T00:00:03Z" },
   { id: 5, title: "Hours", documentKey: "k2", documentTitle: "Hours", source: "manual", content: "Open 10 to 7", createdAt: "2026-01-02T00:00:00Z" }
 ]);
-assert(combined.length === 2, "one row per document key");
-assert(combined[0].id === "k1" && combined[0].title === "Price list", "readable document title");
-assert(combined[0].content === "first\nsecond\nthird", "chunks joined in part order");
-assert(combined[0].pieces.map((piece) => piece.title + "=" + piece.content).join("|") === "Price list (1)=first|Price list (2)=second|Price list (3)=third", "saved chunk title and content stay in part order");
-assert(combined[1].pieces.length === 1 && combined[1].pieces[0].title === "Hours" && combined[1].pieces[0].content === "Open 10 to 7", "single save keeps its title and content");
-assert(combined[0].parts === 3 && combined[0].chunkIds.join(",") === "2,3,4", "part count and chunk ids");
-assert(combined[1].title === "Hours" && combined[1].parts === 1 && combined[1].content === "Open 10 to 7", "single save stays one row");
-assert(combined[0].createdAt === "2026-01-01T00:00:01Z" && combined[0].status === "" && combined[0].fileSize === null, "finished file keeps its earliest date and no status");
-assert(isKnowledgeFile(combined[0]) === true && isKnowledgeFile(combined[1]) === false, "file source is FILE and typed knowledge is TEXT");
+const price = combined.find((row) => row.id === "k1");
+const hours = combined.find((row) => row.id === "k2");
+assert(combined.length === 2 && price != null && hours != null, "one row per document key");
+assert(price.title === "Price list", "readable document title");
+assert(price.content === "first\nsecond\nthird", "chunks joined in part order");
+assert(price.pieces.map((piece) => piece.title + "=" + piece.content).join("|") === "Price list (1)=first|Price list (2)=second|Price list (3)=third", "saved chunk title and content stay in part order");
+assert(hours.pieces.length === 1 && hours.pieces[0].title === "Hours" && hours.pieces[0].content === "Open 10 to 7", "single save keeps its title and content");
+assert(price.parts === 3 && price.chunkIds.join(",") === "2,3,4", "part count and chunk ids");
+assert(hours.title === "Hours" && hours.parts === 1 && hours.content === "Open 10 to 7", "single save stays one row");
+assert(price.createdAt === "2026-01-01T00:00:01Z" && price.status === "" && price.fileSize === null, "finished file keeps its earliest date and no status");
+assert(isKnowledgeFile(price) === true && isKnowledgeFile(hours) === false, "file source is FILE and typed knowledge is TEXT");
+assert(combined[0].id === "k2" && combined[1].id === "k1", "newest upload is listed first");
 
 const sameTitle = groupKnowledge([
   { id: 1, title: "Hours", documentKey: "a", documentTitle: "Hours", source: "manual", content: "Open 10" },
@@ -33,9 +36,9 @@ const legacy = groupKnowledge([
   { id: 4, title: "Guide (2)", source: "manual", content: "D", createdAt: "2026-01-01T00:10:02Z" }
 ]);
 assert(legacy.length === 2, "legacy batches stay separate");
-assert(legacy[0].title === "Guide" && legacy[0].content === "A\nB" && legacy[0].documentKey === "", "legacy title drops the part suffix");
-assert(legacy[1].title === "Guide" && legacy[1].content === "C\nD", "second legacy batch");
-assert(legacy[0].id === "chunks-1-2" && legacy[0].chunkIds.join(",") === "1,2", "legacy delete ids");
+assert(legacy[0].title === "Guide" && legacy[0].content === "C\nD" && legacy[0].documentKey === "", "newer legacy batch is listed first and the part suffix is dropped");
+assert(legacy[1].title === "Guide" && legacy[1].content === "A\nB", "older legacy batch follows");
+assert(legacy[1].id === "chunks-1-2" && legacy[1].chunkIds.join(",") === "1,2", "legacy delete ids");
 
 const namedPart = groupKnowledge([{ id: 1, title: "Note (1)", source: "manual", content: "Only" }]);
 assert(namedPart.length === 1 && namedPart[0].title === "Note (1)", "a real title that ends in (1) stays");
@@ -47,7 +50,7 @@ const twins = groupKnowledge([
   { id: 1, title: "Hours", source: "manual", content: "A", createdAt: "2026-01-01T00:00:00Z" },
   { id: 2, title: "Hours", source: "manual", content: "B", createdAt: "2026-01-01T00:00:01Z" }
 ]);
-assert(twins.length === 2 && twins[0].title === "Hours" && twins[1].content === "B", "identical titles without a part suffix stay separate");
+assert(twins.length === 2 && twins[0].title === "Hours" && twins[0].content === "B" && twins[1].content === "A", "newer identical title is listed first");
 
 const interleaved = groupKnowledge([
   { id: 1, title: "Guide (1)", source: "manual", content: "A1", createdAt: "2026-01-01T00:00:00Z" },
@@ -56,7 +59,7 @@ const interleaved = groupKnowledge([
   { id: 4, title: "Guide (2)", source: "manual", content: "B2", createdAt: "2026-01-01T00:00:03Z" }
 ]);
 assert(interleaved.length === 2, "interleaved legacy parts stay with their own save");
-assert(interleaved[0].content === "A1\nA2" && interleaved[1].content === "B1\nB2", "oldest open part sequence wins");
+assert(interleaved[0].content === "B1\nB2" && interleaved[1].content === "A1\nA2", "newer open part sequence is listed first");
 
 const custom = groupKnowledge([
   { id: 1, title: "menu.pdf (1)", documentKey: "f", documentTitle: "Lunch menu", source: "menu.pdf", content: "Pasta" },
@@ -115,11 +118,11 @@ const open = groupKnowledge([
     createdAt: failedOn.toISOString()
   }
 ]);
-assert(open.length === 2 && open[0].status === "FAILED" && open[1].status === "EXTRACTING", "open uploads sort by the real date");
-assert(open[0].parts === 0 && open[0].chunkIds.length === 0 && open[0].content === "", "a failed upload has no chunk body");
-assert(open[0].error === "That file could not be read. Use a text PDF, Word file, or a clear photo.", "the server error is kept");
-assert(formatKnowledgeSize(open[0].fileSize) === "869.1KB" && formatKnowledgeDate(open[0].createdAt) === "29 Nov 2026, 9:00 AM", "failed file size and date");
-assert(formatKnowledgeDate(open[1].createdAt) === "30 Nov 2026, 3:00 PM" && open[1].error === "", "extracting has no error line");
+assert(open.length === 2 && open[0].status === "EXTRACTING" && open[1].status === "FAILED", "open uploads list the newer date first");
+assert(open[1].parts === 0 && open[1].chunkIds.length === 0 && open[1].content === "", "a failed upload has no chunk body");
+assert(open[1].error === "That file could not be read. Use a text PDF, Word file, or a clear photo.", "the server error is kept");
+assert(formatKnowledgeSize(open[1].fileSize) === "869.1KB" && formatKnowledgeDate(open[1].createdAt) === "29 Nov 2026, 9:00 AM", "failed file size and date");
+assert(formatKnowledgeDate(open[0].createdAt) === "30 Nov 2026, 3:00 PM" && open[0].error === "", "extracting has no error line");
 assert(formatKnowledgeDate("") === "" && formatKnowledgeSize(null) === "" && formatKnowledgeSize(-1) === "", "missing date and size stay blank");
 assert(formatKnowledgeDate("2026-12-04") === "4 Dec 2026" && formatKnowledgeHover("2026-12-04") === "", "a date with no stored clock does not invent a time");
 const trained = new Date(2026, 11, 4, 15, 32, 0);
@@ -130,6 +133,6 @@ const newest = sortKnowledgeByDate(combined, "desc");
 assert(newest[0].id === "k2" && newest[1].id === "k1", "newest first puts the later save above the earlier one");
 const oldest = sortKnowledgeByDate(newest, "asc");
 assert(oldest[0].id === "k1" && oldest[1].id === "k2", "oldest first restores date order");
-assert(combined[0].id === "k1", "date sort does not reorder the grouped list");
+assert(combined[0].id === "k2", "date sort does not reorder the grouped list");
 
 console.log("groupKnowledge tests passed");

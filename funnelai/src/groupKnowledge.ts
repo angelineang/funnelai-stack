@@ -243,7 +243,7 @@ function byDocument(a: KnowledgeRecord, b: KnowledgeRecord) {
   const rightAt = Date.parse(b.createdAt || "");
   const leftStamp = Number.isNaN(leftAt) ? 0 : leftAt;
   const rightStamp = Number.isNaN(rightAt) ? 0 : rightAt;
-  if (leftStamp && rightStamp && leftStamp !== rightStamp) return leftStamp - rightStamp;
+  if (leftStamp && rightStamp && leftStamp !== rightStamp) return rightStamp - leftStamp;
   const left = a.chunkIds[0] || 0;
   const right = b.chunkIds[0] || 0;
   if (left !== right) return left - right;

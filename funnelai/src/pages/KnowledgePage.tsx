@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, type KnowledgeRecord } from "../groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
@@ -72,7 +72,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
     const data = await api("/api/knowledge/" + company);
     if (token !== listToken.current || gen !== loadGen.current) return;
     const chunks = data.chunks || [];
-    const next = groupKnowledge(chunks);
+    const next = sortKnowledgeByDate(groupKnowledge(chunks), "desc");
     setRows(next);
     setSelected((prev) => prev.filter((id) => next.some((row) => row.id === id)));
     setQuota({
