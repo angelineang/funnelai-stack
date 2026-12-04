@@ -202,6 +202,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [person, setPerson] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showEditPassword, setShowEditPassword] = useState(false);
   const [permDetailId, setPermDetailId] = useState<number | "">("");
   const [userDetailLogin, setUserDetailLogin] = useState("");
   const [roleDetailId, setRoleDetailId] = useState<number | "">("");
@@ -879,15 +880,24 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           </div>
           {editRole && (
             <FloatPanel title={t.usersEdit} onClose={() => setEditRole(null)}>
-            <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!roleEditDirty) return; save("role-edit", "/api/admin/roles/" + editRole.id, "PUT", { name: editRole.name }, () => setEditRole(null)); }}>
-              <input className="rounded bg-slate-900 p-2" value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
-              <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleEditDirty || action.busy !== ""}>
-                {action.busy === "role-edit" && <BusySpinner onDark />}
-                {action.busy === "role-edit" ? t.knowledgeSaving : t.usersSave}
-                {action.busy === "role-edit" && <SavingDots />}
-              </button>
-              <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditRole(null)}>{t.usersCancel}</button>
-            </form>
+              <form className="space-y-3" onSubmit={(event) => {
+                event.preventDefault();
+                if (!roleEditDirty) return;
+                save("role-edit", "/api/admin/roles/" + editRole.id, "PUT", { name: editRole.name }, () => setEditRole(null));
+              }}>
+                <label className={fieldLabel}>
+                  {t.usersName}
+                  <input className={fieldInput} placeholder="e.g. Staff" value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
+                </label>
+                <div className="flex gap-2">
+                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!roleEditDirty || action.busy !== ""}>
+                    {action.busy === "role-edit" && <BusySpinner onDark />}
+                    {action.busy === "role-edit" ? t.knowledgeSaving : t.usersSave}
+                    {action.busy === "role-edit" && <SavingDots />}
+                  </button>
+                  <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditRole(null)}>{t.usersCancel}</button>
+                </div>
+              </form>
             </FloatPanel>
           )}
           {action.busy === "role-edit" && <BusyLine label={t.knowledgeSaving} />}
@@ -1107,7 +1117,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       {statusCell(row)}
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner })}>{t.usersEdit}</button>
+                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner }); }}>{t.usersEdit}</button>
                         <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={!superuser && row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
                       </td>
                     </tr>
@@ -1118,29 +1128,51 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
             </table>
           </div>
           {editUser && (
-            <FloatPanel title={t.usersEdit} onClose={() => setEditUser(null)}>
-            <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!userEditDirty) return; save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editCompanyCode, role: editUser.role }, () => setEditUser(null)); }}>
-              <div className="text-sm text-slate-400 sm:col-span-2">{editUser.login}</div>
-              <input className="rounded bg-slate-900 p-2" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
-              <input className="rounded bg-slate-900 p-2" type="password" placeholder={t.usersPassword} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
-              {superuser && <select className="rounded bg-slate-900 p-2 disabled:opacity-70" value={editUser.company} disabled={editUser.lastOwner} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
-                <option value="">{t.usersCompany}</option>
-                {companyChoices(editUser.company).map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
-              </select>}
-              <select className="rounded bg-slate-900 p-2" value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}>
-                <option value="">{t.usersRole}</option>
-                {editRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
-              </select>
-              {editUser.lastOwner && <p className="text-sm text-slate-400 sm:col-span-2">{t.usersKeepOwner}</p>}
-              <div className="flex gap-2">
-                <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userEditDirty || action.busy !== ""}>
-                  {action.busy === "user-edit" && <BusySpinner onDark />}
-                  {action.busy === "user-edit" ? t.knowledgeSaving : t.usersSave}
-                  {action.busy === "user-edit" && <SavingDots />}
-                </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditUser(null)}>{t.usersCancel}</button>
-              </div>
-            </form>
+            <FloatPanel title={t.usersEdit} onClose={() => { setShowEditPassword(false); setEditUser(null); }}>
+              <form className="space-y-3" onSubmit={(event) => {
+                event.preventDefault();
+                if (!userEditDirty) return;
+                save("user-edit", "/api/admin/users", "PUT", { login: editUser.login, name: editUser.name, password: editUser.password, company: editCompanyCode, role: editUser.role }, () => { setShowEditPassword(false); setEditUser(null); });
+              }}>
+                <div>
+                  <div className={fieldLabel}>{t.usersLogin}</div>
+                  <p className="mt-1 text-sm text-slate-100">{editUser.login}</p>
+                </div>
+                <label className={fieldLabel}>
+                  {t.usersName}
+                  <input className={fieldInput} placeholder="e.g. Raine Lim" value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
+                </label>
+                <div>
+                  <label className={fieldLabel} htmlFor="edit-user-password">{t.usersPassword}</label>
+                  <div className="mt-1 flex gap-2">
+                    <input id="edit-user-password" className="w-full rounded bg-slate-900 p-2" type={showEditPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
+                    <button type="button" className={"shrink-0 rounded bg-slate-800 px-3 " + hoverSlate} onClick={() => setShowEditPassword((current) => !current)}>{showEditPassword ? "Hide" : "Show"}</button>
+                  </div>
+                </div>
+                {superuser && <label className={fieldLabel}>
+                  {t.usersCompany}
+                  <select className={fieldInput + " disabled:opacity-70"} value={editUser.company} disabled={editUser.lastOwner} onChange={(e) => setEditUser({ ...editUser, company: e.target.value, role: "" })}>
+                    <option value="">Choose a company</option>
+                    {companyChoices(editUser.company).map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
+                  </select>
+                </label>}
+                <label className={fieldLabel}>
+                  {t.usersRole}
+                  <select className={fieldInput} value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}>
+                    <option value="">Choose a role</option>
+                    {editRoles.map((row: any) => <option key={row.id} value={row.code}>{accountRoleOptionLabel(row, t)}</option>)}
+                  </select>
+                </label>
+                {editUser.lastOwner && <p className="text-sm text-slate-400">{t.usersKeepOwner}</p>}
+                <div className="flex gap-2">
+                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userEditDirty || action.busy !== ""}>
+                    {action.busy === "user-edit" && <BusySpinner onDark />}
+                    {action.busy === "user-edit" ? t.knowledgeSaving : t.usersSave}
+                    {action.busy === "user-edit" && <SavingDots />}
+                  </button>
+                  <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser(null); }}>{t.usersCancel}</button>
+                </div>
+              </form>
             </FloatPanel>
           )}
           {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
