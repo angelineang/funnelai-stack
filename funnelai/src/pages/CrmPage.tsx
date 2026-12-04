@@ -13,6 +13,7 @@ function tagKey(rows: any[]) {
 }
 
 export function Crm({ company, t }: { company: string; t: Record<string, string> }) {
+  const [tab, setTab] = useState<"prospects" | "integration">("prospects");
   const [leads, setLeads] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [messages, setMessages] = useState<any[]>([]);
@@ -182,14 +183,28 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     }
   }
 
+  const tabClass = (active: boolean) =>
+    "px-4 py-2 text-sm font-medium border-b-2 transition-colors " +
+    (active ? "border-teal-400 text-teal-300" : "border-transparent text-slate-400 hover:text-slate-200");
+
   return (
     <section>
       <h1 className="text-2xl font-semibold">{t.crm}</h1>
-      <p className="mt-1 text-sm text-slate-400">{t.crmInboxIntro}</p>
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      {/* Tab bar */}
+      <div className="mt-4 flex border-b border-slate-700">
+        <button type="button" className={tabClass(tab === "prospects")} onClick={() => setTab("prospects")}>
+          {t.leads || "Prospects"}
+        </button>
+        <button type="button" className={tabClass(tab === "integration")} onClick={() => setTab("integration")}>
+          {t.crmIntegration || "CRM Integration"}
+        </button>
+      </div>
+
+      {/* Prospects tab — leads list + WhatsApp inbox */}
+      {tab === "prospects" && <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
           <h2 className="text-sm text-slate-300">{t.leads}</h2>
           <ul className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto text-sm">
@@ -267,9 +282,11 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             </>
           )}
         </div>
-      </div>
+      </div>}
 
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+      {/* CRM Integration tab — tags + promotions */}
+      {tab === "integration" && <div className="mt-4 space-y-4">
+      <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm text-slate-300">{t.crmTagsTitle}</h2>
           <div className="flex gap-2">
@@ -344,6 +361,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
         </button>
         {(action.busy === "promo" || action.busy.indexOf("off:") === 0) && <BusyLine label={t.actionWorking} />}
       </div>
+      </div>}
       {confirmGate.dialog}
     </section>
   );

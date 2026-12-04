@@ -928,12 +928,23 @@ export function Child({
                 >
                   <div className="font-medium text-slate-100">{shown(row.name)}</div>
                   <div className="mt-1 text-xs text-slate-400">{sessionChannel(row)} · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
+                  {row.handover && row.facts?.handoverReason && (
+                    <div className="mt-1 truncate rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">{row.facts.handoverReason}</div>
+                  )}
                 </button>
               ))}
             </div>
           </div>
           <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
             <CapturedFacts session={selected} t={t} />
+            {selected.handover && selected.facts?.handoverReason && (
+              <div className="shrink-0 px-4 pt-2">
+                <div className="flex items-center gap-2 rounded-xl border border-amber-700/40 bg-amber-500/10 px-3 py-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-amber-400">{t.handoverBadge}</span>
+                  <span className="text-sm text-amber-200">{selected.facts.handoverReason}</span>
+                </div>
+              </div>
+            )}
             <div
               ref={threadScrollRef}
               className="min-h-0 flex-1 overflow-y-auto p-4"
