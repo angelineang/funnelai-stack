@@ -241,10 +241,61 @@ export function isKnowledgeFile(row: KnowledgeRecord) {
   return row.fileName.trim() !== "";
 }
 
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function knowledgeInstant(iso: string): { date: Date; hasTime: boolean } | null {
+  const text = (iso || "").trim();
+  if (!text) return null;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+    return { date, hasTime: false };
+  }
+  const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (slash) {
+    const month = Number(slash[1]);
+    const day = Number(slash[2]);
+    const year = Number(slash[3]);
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+    return { date, hasTime: false };
+  }
+  if (!/\d{1,2}:\d{2}/.test(text)) return null;
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return null;
+  return { date, hasTime: true };
+}
+
+function clockLabel(date: Date) {
+  let hours = date.getHours();
+  const minutes = date.getMinutes();
+  const suffix = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  const minuteText = minutes < 10 ? "0" + minutes : String(minutes);
+  return hours + ":" + minuteText + " " + suffix;
+}
+
 export function formatKnowledgeDate(iso: string) {
-  const date = new Date(iso || "");
-  if (Number.isNaN(date.getTime())) return "";
-  return date.getMonth() + 1 + "/" + date.getDate() + "/" + date.getFullYear();
+  const parsed = knowledgeInstant(iso);
+  if (!parsed) return "";
+  const date = parsed.date;
+  const datePart = date.getDate() + " " + SHORT_MONTHS[date.getMonth()] + " " + date.getFullYear();
+  if (!parsed.hasTime) return datePart;
+  return datePart + ", " + clockLabel(date);
+}
+
+export function formatKnowledgeHover(iso: string) {
+  const parsed = knowledgeInstant(iso);
+  if (!parsed || !parsed.hasTime) return "";
+  const date = parsed.date;
+  return WEEKDAYS[date.getDay()] + ", " + LONG_MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear() + " at " + clockLabel(date);
 }
 
 export function formatKnowledgeSize(bytes: number | null) {

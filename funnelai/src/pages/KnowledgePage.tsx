@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatKnowledgeDate, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, type KnowledgeRecord } from "../groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
@@ -16,15 +16,16 @@ function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
   const chunks = (row.parts === 1 ? labels.knowledgeChunk : labels.knowledgeChunks).replace("{n}", String(row.parts));
   const addedDate = formatKnowledgeDate(row.createdAt);
   const added = addedDate ? labels.knowledgeAdded.replace("{date}", addedDate) : "";
-  if (!isKnowledgeFile(row)) return added ? chunks + " · " + added : chunks;
+  const hover = formatKnowledgeHover(row.createdAt);
   const bits: string[] = [];
-  const name = row.fileName || row.source;
-  if (name) bits.push(name);
-  const size = formatKnowledgeSize(row.fileSize);
-  if (size) bits.push(size);
+  if (isKnowledgeFile(row)) {
+    const name = row.fileName || row.source;
+    if (name) bits.push(name);
+    const size = formatKnowledgeSize(row.fileSize);
+    if (size) bits.push(size);
+  }
   bits.push(chunks);
-  if (added) bits.push(added);
-  return bits.join(" · ");
+  return { lead: bits.join(" · "), added, hover };
 }
 
 export function Knowledge({ company, t }: { company: string; t: Record<string, string> }) {
@@ -381,6 +382,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           {rows.map((row) => {
             const rowDeleting = deletingIds.includes(row.id);
             const file = isKnowledgeFile(row);
+            const meta = knowledgeMeta(row, t);
             return (
               <li key={row.id} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2">
                 <input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} />
@@ -402,7 +404,15 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 break-all text-xs text-slate-400">{knowledgeMeta(row, t)}</p>
+                    <p className="mt-0.5 break-all text-xs text-slate-400">
+                      {meta.lead}
+                      {meta.added && (
+                        <>
+                          {meta.lead ? " · " : ""}
+                          <span title={meta.hover || undefined}>{meta.added}</span>
+                        </>
+                      )}
+                    </p>
                     {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
                   </div>
                 </div>
