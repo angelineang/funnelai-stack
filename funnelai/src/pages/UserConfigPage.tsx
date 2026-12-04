@@ -50,11 +50,16 @@ type DirTable = {
   toggle: (key: string) => void;
 };
 
-function useDirectoryTable(): DirTable {
+function useDirectoryTable(firstColumn: string): DirTable {
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const [sortKey, setSortKey] = useState("");
+  const [sortKey, setSortKey] = useState(firstColumn);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const pickedSort = useRef(false);
+  useEffect(() => {
+    if (!pickedSort.current) setSortKey(firstColumn);
+  }, [firstColumn]);
   function toggle(key: string) {
+    pickedSort.current = true;
     setSortKey((current) => {
       if (current === key) {
         setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
@@ -221,13 +226,13 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const [companyUsersCode, setCompanyUsersCode] = useState("");
   const [editRole, setEditRole] = useState<{ id: number; name: string; base: string } | null>(null);
   const [editUser, setEditUser] = useState<{ login: string; name: string; baseName: string; password: string; company: string; baseCompany: string; role: string; baseRole: string; lastOwner: boolean } | null>(null);
-  const companyTable = useDirectoryTable();
-  const roleTable = useDirectoryTable();
-  const permTable = useDirectoryTable();
-  const userTable = useDirectoryTable();
+  const superuser = data ? data.superuser === true : sessionSuperuser();
+  const companyTable = useDirectoryTable("name");
+  const roleTable = useDirectoryTable(superuser ? "companyName" : "name");
+  const permTable = useDirectoryTable(superuser ? "companyName" : "name");
+  const userTable = useDirectoryTable("name");
   const action = useActionLock();
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
-  const superuser = data ? data.superuser === true : sessionSuperuser();
   const companies = data?.companies || [];
   const roles = data?.roles || [];
   const permissions = data?.permissions || [];
