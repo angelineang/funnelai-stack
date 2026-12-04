@@ -11,6 +11,7 @@ public final class RoutingFact {
     private final String question;
     private final String questionLower;
     private final int wordCount;
+    private final boolean chineseCharactersPresent;
     private final List<String> enabledModels;
 
     public RoutingFact(String question, List<String> enabledModels) {
@@ -18,6 +19,7 @@ public final class RoutingFact {
         this.questionLower = this.question.trim().toLowerCase();
         String[] words = this.questionLower.trim().isEmpty() ? new String[0] : this.questionLower.trim().split("\\s+");
         this.wordCount = words.length;
+        this.chineseCharactersPresent = detectChinese(this.question);
         this.enabledModels = enabledModels == null ? java.util.Collections.<String>emptyList() : enabledModels;
     }
 
@@ -48,5 +50,28 @@ public final class RoutingFact {
 
     public boolean wordsExceed(int limit) {
         return wordCount > limit;
+    }
+
+    /**
+     * True when the message contains at least one CJK (Chinese/Japanese/Korean) character.
+     * Covers the main Unified Ideographs block plus Extension A, which covers all
+     * standard Simplified and Traditional Chinese characters.
+     */
+    public boolean hasChinese() {
+        return chineseCharactersPresent;
+    }
+
+    private static boolean detectChinese(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            // CJK Unified Ideographs (most common)
+            if (c >= '\u4E00' && c <= '\u9FFF') return true;
+            // CJK Extension A
+            if (c >= '\u3400' && c <= '\u4DBF') return true;
+            // CJK Compatibility Ideographs
+            if (c >= '\uF900' && c <= '\uFAFF') return true;
+        }
+        return false;
     }
 }
