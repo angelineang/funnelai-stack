@@ -147,8 +147,35 @@ public class SubscriptionBillingService {
         });
     }
 
+    @Transactional
     public boolean canUseBot(Tenant tenant) {
+        if (tenant == null) {
+            return false;
+        }
+        expireIfDue(tenant);
         return tenant.isActive() && tenant.hasActiveSubscription();
+    }
+
+    /** Starts a 30-day month when none is set, and marks the company expired once that month has passed. */
+    @Transactional
+    public boolean expireIfDue(Tenant tenant) {
+        if (tenant == null) {
+            return false;
+        }
+        Instant now = Instant.now();
+        SubscriptionClock.Action action = SubscriptionClock.decide(tenant.getSubscriptionStatus(), tenant.getSubscriptionEndsAt(), now);
+        if (action == SubscriptionClock.Action.START) {
+            tenant.setSubscriptionEndsAt(now.plus(30, ChronoUnit.DAYS));
+            tenantRepository.save(tenant);
+            return false;
+        }
+        if (action == SubscriptionClock.Action.EXPIRE) {
+            tenant.setSubscriptionStatus(SubscriptionStatus.EXPIRED);
+            tenantRepository.save(tenant);
+            saveEvent(tenant.getId(), PaymentProvider.MOCK, "subscription.expired", tenant.getCode());
+            return true;
+        }
+        return tenant.getSubscriptionStatus() == SubscriptionStatus.EXPIRED;
     }
 
     /**
@@ -182,7 +209,9 @@ public class SubscriptionBillingService {
         return 1;
     }
 
+    @Transactional
     public Map<String, Object> status(Tenant tenant) {
+        expireIfDue(tenant);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("tenant", tenant.getCode());
         out.put("plan", tenant.getSubscriptionPlan().name());

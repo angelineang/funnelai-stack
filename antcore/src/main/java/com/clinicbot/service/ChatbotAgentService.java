@@ -40,15 +40,18 @@ public class ChatbotAgentService {
     private final TenantService tenantService;
     private final ChatbotAgentRepository chatbotAgentRepository;
     private final ChatLogRepository chatLogRepository;
+    private final CompanyModelKeyService companyModelKeyService;
 
     public ChatbotAgentService(PortalAuthService portalAuthService,
                                TenantService tenantService,
                                ChatbotAgentRepository chatbotAgentRepository,
-                               ChatLogRepository chatLogRepository) {
+                               ChatLogRepository chatLogRepository,
+                               CompanyModelKeyService companyModelKeyService) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.chatbotAgentRepository = chatbotAgentRepository;
         this.chatLogRepository = chatLogRepository;
+        this.companyModelKeyService = companyModelKeyService;
     }
 
     @Transactional(readOnly = true)
@@ -84,6 +87,12 @@ public class ChatbotAgentService {
         }
         if (!CompanyModelKeyService.isProvider(provider)) {
             throw new IllegalArgumentException("Choose a language model.");
+        }
+        if (companyModelKeyService != null) {
+            java.util.List<String> enabled = companyModelKeyService.enabled(tenant.getId());
+            if (!enabled.isEmpty() && !enabled.contains(provider)) {
+                throw new IllegalArgumentException("That model is not enabled for this company.");
+            }
         }
         String greeting = clip(text(body, "greeting"), 1000);
         String context = text(body, "context");

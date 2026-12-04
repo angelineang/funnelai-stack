@@ -44,12 +44,15 @@ public class WhatsAppInboundService {
                         continue;
                     }
                     for (JsonNode message : messages) {
-                        if (!"text".equals(message.path("type").asText())) {
-                            continue;
-                        }
+                        String type = message.path("type").asText();
                         String from = message.path("from").asText();
-                        String text = message.path("text").path("body").asText("");
-                        processIncoming(phoneNumberId, from, text);
+                        if ("text".equals(type)) {
+                            processIncoming(phoneNumberId, from, message.path("text").path("body").asText(""));
+                        } else if ("image".equals(type)) {
+                            String caption = message.path("image").path("caption").asText("");
+                            String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
+                            processIncoming(phoneNumberId, from, text);
+                        }
                     }
                 }
             }

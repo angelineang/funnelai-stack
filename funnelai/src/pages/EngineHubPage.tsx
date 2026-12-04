@@ -209,6 +209,7 @@ function llmMarkKind(id?: string, name?: string) {
   if (key === "deepseek") return "deepseek";
   if (key === "qwen") return "qwen";
   if (key === "llama") return "llama";
+  if (key === "grok") return "grok";
   const label = `${name || ""}`.toLowerCase();
   if (label.includes("chatgpt") || label.includes("gpt-4") || label.includes("openai")) return "openai";
   if (label.includes("claude")) return "claude";
@@ -216,6 +217,7 @@ function llmMarkKind(id?: string, name?: string) {
   if (label.includes("deepseek")) return "deepseek";
   if (label.includes("qwen")) return "qwen";
   if (label.includes("llama")) return "llama";
+  if (label.includes("grok")) return "grok";
   return "";
 }
 
@@ -260,6 +262,13 @@ function LlmMark({ id, name }: { id?: string; name?: string }) {
       </svg>
     );
   }
+  if (kind === "grok") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-slate-100`} aria-hidden="true">
+        <path fill="currentColor" d="M4 6.2h2.2l5.8 8.4 5.8-8.4H20L12.6 18h-1.2z" />
+      </svg>
+    );
+  }
   if (kind === "qwen") {
     return (
       <svg viewBox="0 0 24 24" className={`${box} text-violet-300`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -280,7 +289,7 @@ function LlmMark({ id, name }: { id?: string; name?: string }) {
   );
 }
 
-const COMPANY_KEY_PROVIDERS = ["openai", "claude", "gemini", "deepseek", "qwen", "llama"];
+const COMPANY_KEY_PROVIDERS = ["openai", "claude", "gemini", "grok", "deepseek", "qwen", "llama"];
 
 const TOKEN_PRICES: Record<string, string> = {
   openai: "List price for gpt-4o-mini: $0.15 in / $0.60 out per 1M tokens.",
@@ -288,7 +297,8 @@ const TOKEN_PRICES: Record<string, string> = {
   gemini: "List price for gemini-3.8-flash: $0.75 in / $3.75 out per 1M tokens through December 31, 2026.",
   deepseek: "DeepSeek's current table does not list deepseek-chat. Listed Flash is $0.15 off-peak or $0.30 peak in, and $0.60 or $1.20 out, per 1M tokens.",
   qwen: "List price for qwen-plus, prompts up to 256K: $0.40 in / $1.20 out per 1M tokens. Thinking output is $4.",
-  llama: "OpenRouter lists Llama 3.3 70B from $0.10 in / $0.32 out per 1M tokens. The host can charge more."
+  llama: "OpenRouter lists Llama 3.3 70B from $0.10 in / $0.32 out per 1M tokens. The host can charge more.",
+  grok: "xAI prices Grok per 1M tokens. The server model is grok-4 unless GROK_MODEL is set."
 };
 
 function TokenPriceTip({ engineId }: { engineId?: string }) {

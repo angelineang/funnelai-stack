@@ -54,6 +54,12 @@ deepseek:
   model: ${DEEPSEEK_MODEL:deepseek-chat}
   max-tokens: ${DEEPSEEK_MAX_TOKENS:1024}
 
+# Chat only. xAI's OpenAI-compatible endpoint. Embeddings stay on OpenAI.
+grok:
+  api-key: ${GROK_API_KEY:}
+  model: ${GROK_MODEL:grok-4}
+  max-tokens: ${GROK_MAX_TOKENS:1024}
+
 # Chat only. base-url is the full chat-completions URL.
 # International DashScope is the default (Malaysia). China DashScope is selected with QWEN_BASE_URL.
 qwen:

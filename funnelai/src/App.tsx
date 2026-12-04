@@ -1747,6 +1747,7 @@ export default function App() {
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>("dashboard");
   const [accountOpen, setAccountOpen] = useState(false);
+  const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const t = copy[lang];
 
@@ -1762,6 +1763,14 @@ export default function App() {
   }
 
   const siteSuperuser = isSiteSuperuser(roles, email, username);
+
+  useEffect(() => {
+    function syncSubscription() {
+      setSubscriptionExpired(sessionStorage.getItem("subscriptionExpired") === "1");
+    }
+    window.addEventListener("funnelai-subscription", syncSubscription);
+    return () => window.removeEventListener("funnelai-subscription", syncSubscription);
+  }, []);
 
   useEffect(() => {
     if (siteSuperuser) {
@@ -1788,6 +1797,8 @@ export default function App() {
     sessionStorage.removeItem("pages");
     sessionStorage.removeItem("tier");
     sessionStorage.removeItem("colony");
+    sessionStorage.removeItem("subscriptionExpired");
+    setSubscriptionExpired(false);
     setCompany("");
     setColony("sprout");
     setColonyOpen("");
@@ -1980,6 +1991,9 @@ export default function App() {
             sessionStorage.setItem("industry", body.industry);
             setIndustry(body.industry);
           }
+          const expired = body.subscriptionExpired === true;
+          sessionStorage.setItem("subscriptionExpired", expired ? "1" : "0");
+          setSubscriptionExpired(expired);
         })
         .catch(() => { /* keep the stored limit */ });
     }
@@ -2010,6 +2024,7 @@ export default function App() {
           setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
           setColony(colonyCode(sessionStorage.getItem("colony"), code));
           setIndustry(sessionStorage.getItem("industry") || "");
+          setSubscriptionExpired(sessionStorage.getItem("subscriptionExpired") === "1");
         }}
       />
     );
@@ -2209,6 +2224,21 @@ export default function App() {
               onClick={() => setAccountOpen(false)}
             >
               {t.usersCancel}
+            </button>
+          </div>
+        </div>
+      )}
+      {subscriptionExpired && !siteSuperuser && screen !== "billing" && (
+        <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-950/70 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="resubscribe-title" className="mt-24 w-full max-w-md rounded-2xl border border-amber-700 bg-[#0c1220] p-5 shadow-2xl">
+            <h2 id="resubscribe-title" className="text-lg text-white">Your monthly subscription has ended</h2>
+            <p className="mt-2 text-sm text-slate-300">Resubscribe to keep using Antcore for this company.</p>
+            <button
+              type="button"
+              className="mt-5 rounded bg-teal-600 px-4 py-2 text-sm text-white"
+              onClick={() => choosePage("billing")}
+            >
+              Resubscribe
             </button>
           </div>
         </div>

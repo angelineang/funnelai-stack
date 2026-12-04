@@ -4,11 +4,12 @@ import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
-/** The six language models this server can call. ChatGPT is the direct OpenAI model. */
+/** Language models this server can call. ChatGPT is the direct OpenAI model. */
 const LLM_OPTIONS = [
   { id: "openai", label: "ChatGPT / GPT-4o" },
   { id: "claude", label: "Claude" },
   { id: "gemini", label: "Gemini" },
+  { id: "grok", label: "Grok" },
   { id: "deepseek", label: "DeepSeek" },
   { id: "qwen", label: "Qwen" },
   { id: "llama", label: "Llama" }
@@ -48,6 +49,7 @@ export function modelType(id: string) {
   if (key === "") return "";
   if (key === "azure" || key === "azure-openai") return "ChatGPT / GPT-4o";
   if (key === "anthropic") return "Claude";
+  if (key === "xai" || key === "grok-4") return "Grok";
   const option = LLM_OPTIONS.find((item) => item.id === key);
   if (option) return option.label;
   return id.trim();
@@ -76,6 +78,7 @@ export function CreateChatbotDialog({
   const [botPersonality, setBotPersonality] = useState("gentle");
   const [botContext, setBotContext] = useState("");
   const [error, setError] = useState("");
+  const [modelOptions, setModelOptions] = useState(LLM_OPTIONS);
   const action = useActionLock();
   const wasOpen = useRef(false);
 
@@ -100,9 +103,33 @@ export function CreateChatbotDialog({
     if (open && !wasOpen.current) {
       resetForm();
       setError("");
+      setModelOptions(LLM_OPTIONS);
     }
     wasOpen.current = open;
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !company) return;
+    let live = true;
+    api("/api/engines/" + company)
+      .then((view) => {
+        if (!live) return;
+        const engines = view && Array.isArray(view.engines) ? view.engines : [];
+        const keyed = engines
+          .filter((engine: any) => String(engine.companyKey || "").trim() !== "")
+          .map((engine: any) => String(engine.id || ""));
+        const limited = engines.some((engine: any) => String(engine.note || "").indexOf("Not enabled") === 0);
+        const connected = engines
+          .filter((engine: any) => engine.connected === true)
+          .map((engine: any) => String(engine.id || ""));
+        const allowed = keyed.length ? keyed : (limited ? connected : []);
+        const next = allowed.length ? LLM_OPTIONS.filter((item) => allowed.indexOf(item.id) >= 0) : LLM_OPTIONS;
+        setModelOptions(next.length ? next : LLM_OPTIONS);
+        setBotProvider((current) => (next.some((item) => item.id === current) ? current : (next[0] ? next[0].id : "openai")));
+      })
+      .catch(() => { /* keep the full list when the engine list cannot be read */ });
+    return () => { live = false; };
+  }, [open, company]);
 
   useEffect(() => {
     if (!open) return;
@@ -187,7 +214,7 @@ export function CreateChatbotDialog({
               <label className="block">
                 <span className={labelClass}>{t.chatProvider}</span>
                 <select className={fieldClass} value={botProvider} onChange={(e) => setBotProvider(e.target.value)}>
-                  {LLM_OPTIONS.map((item) => (
+                  {modelOptions.map((item) => (
                     <option key={item.id} value={item.id}>{item.label}</option>
                   ))}
                 </select>

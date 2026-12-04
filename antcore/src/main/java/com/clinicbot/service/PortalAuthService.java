@@ -32,16 +32,19 @@ public class PortalAuthService {
     private final TenantRepository tenantRepository;
     private final PortalAccessService portalAccessService;
     private final PlatformSettingService platformSettingService;
+    private final SubscriptionBillingService subscriptionBillingService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public PortalAuthService(PortalUserRepository portalUserRepository,
                              TenantRepository tenantRepository,
                              PortalAccessService portalAccessService,
-                             PlatformSettingService platformSettingService) {
+                             PlatformSettingService platformSettingService,
+                             SubscriptionBillingService subscriptionBillingService) {
         this.portalUserRepository = portalUserRepository;
         this.tenantRepository = tenantRepository;
         this.portalAccessService = portalAccessService;
         this.platformSettingService = platformSettingService;
+        this.subscriptionBillingService = subscriptionBillingService;
     }
 
     /**
@@ -196,6 +199,7 @@ public class PortalAuthService {
         out.put("colony", tenant.getColony());
         out.put("industry", tenant.getIndustryTemplate() == null ? "" : tenant.getIndustryTemplate());
         out.put("tokenLabel", tokenLabel(tenant));
+        putSubscription(tenant, out);
         return out;
     }
 
@@ -301,7 +305,18 @@ public class PortalAuthService {
         out.put("colony", user.getTenant() == null ? "sprout" : user.getTenant().getColony());
         out.put("industry", user.getTenant() == null || user.getTenant().getIndustryTemplate() == null ? "" : user.getTenant().getIndustryTemplate());
         out.put("tokenLabel", tokenLabel(user.getTenant()));
+        putSubscription(user.getTenant(), out);
         return out;
+    }
+
+    private void putSubscription(Tenant tenant, Map<String, Object> out) {
+        if (tenant != null && subscriptionBillingService != null) {
+            subscriptionBillingService.expireIfDue(tenant);
+        }
+        String status = tenant == null || tenant.getSubscriptionStatus() == null ? "" : tenant.getSubscriptionStatus().name();
+        boolean expired = tenant != null && !tenant.hasActiveSubscription();
+        out.put("subscriptionStatus", status);
+        out.put("subscriptionExpired", Boolean.valueOf(expired));
     }
 
     /** Platform or bring-your-own-key token label shown beside the signed-in company. */

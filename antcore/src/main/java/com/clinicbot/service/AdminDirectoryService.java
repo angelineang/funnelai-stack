@@ -40,6 +40,7 @@ public class AdminDirectoryService {
     private final PortalRolePermissionRepository rolePermissionRepository;
     private final PortalUserRepository portalUserRepository;
     private final PortalUserRoleRepository userRoleRepository;
+    private final SubscriptionBillingService subscriptionBillingService;
 
     public AdminDirectoryService(TenantRepository tenantRepository,
                                  TenantService tenantService,
@@ -49,7 +50,8 @@ public class AdminDirectoryService {
                                  PortalPermissionRepository permissionRepository,
                                  PortalRolePermissionRepository rolePermissionRepository,
                                  PortalUserRepository portalUserRepository,
-                                 PortalUserRoleRepository userRoleRepository) {
+                                 PortalUserRoleRepository userRoleRepository,
+                                 SubscriptionBillingService subscriptionBillingService) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.portalAuthService = portalAuthService;
@@ -59,6 +61,7 @@ public class AdminDirectoryService {
         this.rolePermissionRepository = rolePermissionRepository;
         this.portalUserRepository = portalUserRepository;
         this.userRoleRepository = userRoleRepository;
+        this.subscriptionBillingService = subscriptionBillingService;
     }
 
     @Transactional
@@ -642,7 +645,11 @@ public class AdminDirectoryService {
         row.put("colony", tenant.getColony());
         row.put("industry", tenant.getIndustryTemplate());
         row.put("industryName", IndustryCatalog.name(tenant.getIndustryTemplate()));
+        if (subscriptionBillingService != null) {
+            subscriptionBillingService.expireIfDue(tenant);
+        }
         row.put("active", Boolean.valueOf(tenant.isActive()));
+        row.put("subscriptionStatus", tenant.getSubscriptionStatus() == null ? "" : tenant.getSubscriptionStatus().name());
         row.put("logo", PortalAuthService.logoPath(tenant));
         row.put("chatSessionMinutes", Integer.valueOf(tenant.getChatSessionMinutes()));
         row.put("idleMinutes", Integer.valueOf(tenant.getIdleMinutes()));
@@ -672,6 +679,7 @@ public class AdminDirectoryService {
             row.put("roles", codes);
             row.put("role", PortalAccessService.primaryAccountRole(codes));
             row.put("active", Boolean.valueOf(user.isActive()));
+            row.put("subscriptionStatus", tenant.getSubscriptionStatus() == null ? "" : tenant.getSubscriptionStatus().name());
             row.put("lastOwner", Boolean.valueOf(holdsOwner && ((user.isActive() && tally[1] <= 1) || tally[0] <= 1)));
             users.add(row);
         }
@@ -686,7 +694,11 @@ public class AdminDirectoryService {
         row.put("company", tenant == null ? "" : tenant.getCode());
         row.put("roles", codes);
         row.put("role", PortalAccessService.primaryAccountRole(codes));
+        if (tenant != null && subscriptionBillingService != null) {
+            subscriptionBillingService.expireIfDue(tenant);
+        }
         row.put("active", Boolean.valueOf(user.isActive()));
+        row.put("subscriptionStatus", tenant == null || tenant.getSubscriptionStatus() == null ? "" : tenant.getSubscriptionStatus().name());
         return row;
     }
 

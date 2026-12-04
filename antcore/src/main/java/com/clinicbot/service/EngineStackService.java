@@ -4,6 +4,7 @@ import com.clinicbot.config.AnthropicProperties;
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.config.DeepSeekProperties;
 import com.clinicbot.config.GeminiProperties;
+import com.clinicbot.config.GrokProperties;
 import com.clinicbot.config.LlamaProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.QwenProperties;
@@ -44,6 +45,7 @@ public class EngineStackService {
     private final DeepSeekProperties deepSeekProperties;
     private final LlamaProperties llamaProperties;
     private final QwenProperties qwenProperties;
+    private final GrokProperties grokProperties;
     private final CompanyModelKeyService companyModelKeyService;
 
     public EngineStackService(TenantRepository tenantRepository,
@@ -58,7 +60,24 @@ public class EngineStackService {
                               LlamaProperties llamaProperties,
                               QwenProperties qwenProperties) {
         this(tenantRepository, tenantService, openAiClientService, openAiProperties, objectMapper, appProperties,
-                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null);
+                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null, null);
+    }
+
+    public EngineStackService(TenantRepository tenantRepository,
+                              TenantService tenantService,
+                              OpenAiClientService openAiClientService,
+                              OpenAiProperties openAiProperties,
+                              ObjectMapper objectMapper,
+                              AppProperties appProperties,
+                              AnthropicProperties anthropicProperties,
+                              GeminiProperties geminiProperties,
+                              DeepSeekProperties deepSeekProperties,
+                              LlamaProperties llamaProperties,
+                              QwenProperties qwenProperties,
+                              CompanyModelKeyService companyModelKeyService) {
+        this(tenantRepository, tenantService, openAiClientService, openAiProperties, objectMapper, appProperties,
+                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null,
+                companyModelKeyService);
     }
 
     @Autowired
@@ -73,6 +92,7 @@ public class EngineStackService {
                               DeepSeekProperties deepSeekProperties,
                               LlamaProperties llamaProperties,
                               QwenProperties qwenProperties,
+                              GrokProperties grokProperties,
                               CompanyModelKeyService companyModelKeyService) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
@@ -85,6 +105,7 @@ public class EngineStackService {
         this.deepSeekProperties = deepSeekProperties;
         this.llamaProperties = llamaProperties;
         this.qwenProperties = qwenProperties;
+        this.grokProperties = grokProperties;
         this.companyModelKeyService = companyModelKeyService;
     }
 
@@ -227,24 +248,41 @@ public class EngineStackService {
         boolean qwenPlatform = !mockOn && hasText(qwenProperties.getApiKey());
         boolean qwenCompany = companyHas(tenant, "qwen");
         boolean qwenOn = qwenPlatform || qwenCompany;
+        boolean grokPlatform = grokProperties != null && !mockOn && hasText(grokProperties.getApiKey());
+        boolean grokCompany = companyHas(tenant, "grok");
+        boolean grokOn = grokPlatform || grokCompany;
+        boolean byok = openAiCompany || claudeCompany || geminiCompany || deepseekCompany || llamaCompany || qwenCompany || grokCompany;
+        if (byok) {
+            openAiOn = openAiCompany;
+            claudeOn = claudeCompany;
+            geminiOn = geminiCompany;
+            deepseekOn = deepseekCompany;
+            llamaOn = llamaCompany;
+            qwenOn = qwenCompany;
+            grokOn = grokCompany;
+        }
+        String off = byok ? "Not enabled. Save a company key to use this model." : null;
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
         engines.add(engine("openai", "ChatGPT / GPT-4o", "OpenAI", "llm", openAiOn,
-                openAiOn ? liveNote(openAiPlatform, openAiCompany, model) : "Key is not stored yet."));
+                openAiOn ? liveNote(openAiPlatform, openAiCompany, model) : (off != null ? off : "Key is not stored yet.")));
         engines.add(engine("claude", "Claude", "Anthropic", "llm", claudeOn, claudeOn
                 ? liveNote(claudePlatform, claudeCompany, anthropicProperties.getModel())
-                : disconnectNote(mockOn)));
+                : (off != null ? off : disconnectNote(mockOn))));
         engines.add(engine("gemini", "Gemini", "Google", "llm", geminiOn, geminiOn
                 ? liveNote(geminiPlatform, geminiCompany, geminiProperties.getModel())
-                : disconnectNote(mockOn)));
+                : (off != null ? off : disconnectNote(mockOn))));
+        engines.add(engine("grok", "Grok", "xAI", "llm", grokOn, grokOn
+                ? liveNote(grokPlatform, grokCompany, grokProperties == null ? "" : grokProperties.getModel())
+                : (off != null ? off : disconnectNote(mockOn))));
         engines.add(engine("deepseek", "DeepSeek", "DeepSeek", "llm", deepseekOn, deepseekOn
                 ? liveNote(deepseekPlatform, deepseekCompany, deepSeekProperties.getModel())
-                : disconnectNote(mockOn)));
+                : (off != null ? off : disconnectNote(mockOn))));
         engines.add(engine("qwen", "Qwen", "Alibaba", "llm", qwenOn, qwenOn
                 ? liveNote(qwenPlatform, qwenCompany, qwenProperties.getModel())
-                : disconnectNote(mockOn)));
+                : (off != null ? off : disconnectNote(mockOn))));
         engines.add(engine("llama", "Llama", "Meta", "llm", llamaOn, llamaOn
                 ? liveNote(llamaPlatform, llamaCompany, llamaProperties.getModel())
-                : disconnectNote(mockOn)));
+                : (off != null ? off : disconnectNote(mockOn))));
         engines.add(engine("gemini-omni-1.2-flash", "Gemini Omni 1.2 Flash", "Google", "video", false, "Key is not stored yet."));
         engines.add(engine("runway", "Runway", "Runway", "video", false, "Key is not stored yet."));
         engines.add(engine("kling", "Kling", "Kuaishou", "video", false, "Key is not stored yet."));
@@ -308,6 +346,8 @@ public class EngineStackService {
             model = qwenProperties.getModel();
         } else if ("llama".equals(engineId)) {
             model = llamaProperties.getModel();
+        } else if ("grok".equals(engineId) && grokProperties != null) {
+            model = grokProperties.getModel();
         }
         if (model == null) {
             return "";
@@ -332,7 +372,7 @@ public class EngineStackService {
 
     private static boolean isProviderEngine(String engineId) {
         return "claude".equals(engineId) || "gemini".equals(engineId) || "deepseek".equals(engineId)
-                || "qwen".equals(engineId) || "llama".equals(engineId);
+                || "qwen".equals(engineId) || "llama".equals(engineId) || "grok".equals(engineId);
     }
 
     private static Map<String, Object> engine(String id, String name, String vendor, String group,

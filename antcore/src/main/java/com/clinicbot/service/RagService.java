@@ -128,9 +128,8 @@ public class RagService {
             system = system + "\n" + extraInstructions;
         }
         String userPrompt = buildUserPrompt(chunks, question);
-        OpenAiClientService.LlmResult llm = agent == null
-                ? llmChatService.chat(tenant, system, userPrompt)
-                : llmChatService.chat(tenant, system, userPrompt, agent.getLlmProvider());
+        String pinned = agent == null ? "" : agent.getLlmProvider();
+        OpenAiClientService.LlmResult llm = llmChatService.chatRouted(tenant, system, userPrompt, pinned);
         if (!persist && llm.isError()) {
             throw new IllegalStateException(llm.getContent() == null || llm.getContent().trim().isEmpty()
                     ? "No reply was generated." : llm.getContent());

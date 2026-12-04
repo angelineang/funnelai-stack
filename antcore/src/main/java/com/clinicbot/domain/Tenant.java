@@ -308,7 +308,9 @@ public class Tenant {
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
     public boolean hasActiveSubscription() {
-        return subscriptionStatus == SubscriptionStatus.TRIALING
-                || subscriptionStatus == SubscriptionStatus.ACTIVE;
+        if (subscriptionStatus != SubscriptionStatus.TRIALING && subscriptionStatus != SubscriptionStatus.ACTIVE) {
+            return false;
+        }
+        return subscriptionEndsAt == null || !subscriptionEndsAt.isBefore(Instant.now());
     }
 }

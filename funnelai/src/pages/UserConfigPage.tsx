@@ -126,6 +126,7 @@ function isOn(row: any, field = "active") {
 }
 
 function statusLabel(row: any, t: Record<string, string>, field = "active") {
+  if (row && String(row.subscriptionStatus || "") === "EXPIRED") return "Expired";
   return isOn(row, field) ? (t.active || "Active") : (t.inactive || "Inactive");
 }
 
@@ -533,10 +534,12 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   }
 
   function statusCell(row: any, field = "active") {
+    const expired = !!row && String(row.subscriptionStatus || "") === "EXPIRED";
     const on = isOn(row, field);
+    const chip = expired ? "bg-amber-900 text-amber-100" : on ? "bg-teal-900 text-teal-100" : "bg-slate-800 text-slate-400";
     return (
       <td className="px-2 py-2">
-        <span className={"rounded px-1.5 py-0.5 text-[10px] font-medium " + (on ? "bg-teal-900 text-teal-100" : "bg-slate-800 text-slate-400")}>
+        <span className={"rounded px-1.5 py-0.5 text-[10px] font-medium " + chip}>
           {statusLabel(row, t, field)}
         </span>
       </td>
@@ -813,7 +816,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
               </form>
               <div className="mt-6">
                 <p className="mb-2 text-sm tabular-nums text-slate-300">{companyReady ? recordCountText(companyPeople.length, companyPeople.length) : ""}</p>
-                <div className="overflow-x-auto">
+                <div className="max-h-48 overflow-y-auto overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr>

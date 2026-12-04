@@ -4,6 +4,8 @@ import com.clinicbot.domain.Tenant;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 /**
  * Customer-answer chat. Embeddings stay on the platform OpenAI key.
  * Claude, Gemini, DeepSeek, Qwen, or Llama on the chat role wins, then the brain role.
@@ -20,6 +22,7 @@ public class LlmChatService {
     private final DeepSeekClientService deepSeekClientService;
     private final LlamaClientService llamaClientService;
     private final QwenClientService qwenClientService;
+    private final GrokClientService grokClientService;
     private final CompanyModelKeyService companyModelKeyService;
 
     public LlmChatService(EngineStackService engineStackService,
@@ -30,7 +33,19 @@ public class LlmChatService {
                           LlamaClientService llamaClientService,
                           QwenClientService qwenClientService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null);
+                deepSeekClientService, llamaClientService, qwenClientService, null, null);
+    }
+
+    public LlmChatService(EngineStackService engineStackService,
+                          OpenAiClientService openAiClientService,
+                          AnthropicClientService anthropicClientService,
+                          GeminiClientService geminiClientService,
+                          DeepSeekClientService deepSeekClientService,
+                          LlamaClientService llamaClientService,
+                          QwenClientService qwenClientService,
+                          CompanyModelKeyService companyModelKeyService) {
+        this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
+                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService);
     }
 
     @Autowired
@@ -41,6 +56,7 @@ public class LlmChatService {
                           DeepSeekClientService deepSeekClientService,
                           LlamaClientService llamaClientService,
                           QwenClientService qwenClientService,
+                          GrokClientService grokClientService,
                           CompanyModelKeyService companyModelKeyService) {
         this.engineStackService = engineStackService;
         this.openAiClientService = openAiClientService;
@@ -49,7 +65,26 @@ public class LlmChatService {
         this.deepSeekClientService = deepSeekClientService;
         this.llamaClientService = llamaClientService;
         this.qwenClientService = qwenClientService;
+        this.grokClientService = grokClientService;
         this.companyModelKeyService = companyModelKeyService;
+    }
+
+    /**
+     * No company keys means the customer is on our models, so the message is routed.
+     * Saved company keys limit the reply to those models.
+     */
+    public OpenAiClientService.LlmResult chatRouted(Tenant tenant, String systemPrompt, String userPrompt, String pinned) {
+        List<String> enabled = companyModelKeyService == null || tenant == null
+                ? java.util.Collections.<String>emptyList()
+                : companyModelKeyService.enabled(tenant.getId());
+        String engine;
+        if (enabled.isEmpty()) {
+            engine = ModelRoute.choose(userPrompt, null);
+        } else {
+            String named = providerEngine(pinned);
+            engine = enabled.contains(named) ? named : ModelRoute.choose(userPrompt, enabled);
+        }
+        return chat(tenant, systemPrompt, userPrompt, engine);
     }
 
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt) {
@@ -80,6 +115,14 @@ public class LlmChatService {
                     ? llamaClientService.chat(systemPrompt, userPrompt)
                     : llamaClientService.chat(systemPrompt, userPrompt, companyKey);
         }
+        if ("grok".equals(engine)) {
+            if (grokClientService == null) {
+                return new OpenAiClientService.LlmResult("grok chat failed: that engine is not available.", 0, true);
+            }
+            return companyKey.isEmpty()
+                    ? grokClientService.chat(systemPrompt, userPrompt)
+                    : grokClientService.chat(systemPrompt, userPrompt, companyKey);
+        }
         if ("openai".equals(engine)) {
             return companyKey.isEmpty()
                     ? openAiClientService.chat(systemPrompt, userPrompt)
@@ -96,7 +139,7 @@ public class LlmChatService {
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt, String provider) {
         String engine = providerEngine(provider);
         if ("claude".equals(engine) || "gemini".equals(engine) || "deepseek".equals(engine)
-                || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine)) {
+                || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine) || "grok".equals(engine)) {
             String companyKey = companyKey(tenant, engine);
             if ("claude".equals(engine)) {
                 return companyKey.isEmpty()
@@ -123,6 +166,14 @@ public class LlmChatService {
                         ? llamaClientService.chat(systemPrompt, userPrompt)
                         : llamaClientService.chat(systemPrompt, userPrompt, companyKey);
             }
+            if ("grok".equals(engine)) {
+                if (grokClientService == null) {
+                    return new OpenAiClientService.LlmResult("grok chat failed: that engine is not available.", 0, true);
+                }
+                return companyKey.isEmpty()
+                        ? grokClientService.chat(systemPrompt, userPrompt)
+                        : grokClientService.chat(systemPrompt, userPrompt, companyKey);
+            }
             return companyKey.isEmpty()
                     ? openAiClientService.chat(systemPrompt, userPrompt)
                     : openAiClientService.chat(systemPrompt, userPrompt, companyKey);
@@ -145,6 +196,9 @@ public class LlmChatService {
         }
         if ("gpt-4o".equals(key) || "chatgpt".equals(key)) {
             return "openai";
+        }
+        if ("xai".equals(key) || "grok-4".equals(key)) {
+            return "grok";
         }
         return key;
     }

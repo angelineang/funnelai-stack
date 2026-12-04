@@ -5,6 +5,7 @@ import com.clinicbot.repository.CompanyModelKeyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -18,7 +19,7 @@ public class CompanyModelKeyService {
 
     /** Chat providers LlmChatService can call. Runway and Kling are not included. */
     public static final List<String> PROVIDERS = Arrays.asList(
-            "openai", "claude", "gemini", "deepseek", "qwen", "llama");
+            "openai", "claude", "gemini", "grok", "deepseek", "qwen", "llama");
 
     private static final int MAX_KEY_LENGTH = 2000;
 
@@ -62,6 +63,21 @@ public class CompanyModelKeyService {
     @Transactional(readOnly = true)
     public boolean has(Long tenantId, String provider) {
         return !secret(tenantId, provider).isEmpty();
+    }
+
+    /** Providers this company has saved a key for. Empty means the company uses the platform models. */
+    @Transactional(readOnly = true)
+    public List<String> enabled(Long tenantId) {
+        List<String> out = new ArrayList<String>();
+        if (tenantId == null) {
+            return out;
+        }
+        for (String provider : PROVIDERS) {
+            if (has(tenantId, provider)) {
+                out.add(provider);
+            }
+        }
+        return out;
     }
 
     @Transactional(readOnly = true)

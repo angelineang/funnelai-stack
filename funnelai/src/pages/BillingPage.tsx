@@ -72,6 +72,10 @@ export function Billing({
       .then((body) => {
         setMessage(body.message || "");
         setStatus(body);
+        if (String(body.status || "").toUpperCase() === "ACTIVE" || String(body.status || "").toUpperCase() === "TRIALING") {
+          sessionStorage.setItem("subscriptionExpired", "0");
+          window.dispatchEvent(new Event("funnelai-subscription"));
+        }
         const next = colonyFromCheckout(body);
         if (next) onColony(next);
         window.history.replaceState({}, "", window.location.pathname);
@@ -97,7 +101,12 @@ export function Billing({
       const next = colonyFromCheckout(body);
       if (next) onColony(next);
       setMessage(body.message || "");
-      setStatus(await api("/api/billing/" + company));
+      const nextStatus = await api("/api/billing/" + company);
+      setStatus(nextStatus);
+      if (String(nextStatus.status || "").toUpperCase() === "ACTIVE" || String(nextStatus.status || "").toUpperCase() === "TRIALING") {
+        sessionStorage.setItem("subscriptionExpired", "0");
+        window.dispatchEvent(new Event("funnelai-subscription"));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed");
     } finally {
