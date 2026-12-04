@@ -1,4 +1,4 @@
-import { formatKnowledgeDate, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
 
 function assert(cond: boolean, message: string) {
   if (!cond) throw new Error(message);
@@ -116,9 +116,13 @@ const open = groupKnowledge([
 assert(open.length === 2 && open[0].status === "FAILED" && open[1].status === "EXTRACTING", "open uploads sort by the real date");
 assert(open[0].parts === 0 && open[0].chunkIds.length === 0 && open[0].content === "", "a failed upload has no chunk body");
 assert(open[0].error === "That file could not be read. Use a text PDF, Word file, or a clear photo.", "the server error is kept");
-assert(formatKnowledgeSize(open[0].fileSize) === "869.1KB" && formatKnowledgeDate(open[0].createdAt) === "11/29/2026", "failed file size and date");
-assert(formatKnowledgeDate(open[1].createdAt) === "11/30/2026" && open[1].error === "", "extracting has no error line");
+assert(formatKnowledgeSize(open[0].fileSize) === "869.1KB" && formatKnowledgeDate(open[0].createdAt) === "29 Nov 2026, 9:00 AM", "failed file size and date");
+assert(formatKnowledgeDate(open[1].createdAt) === "30 Nov 2026, 3:00 PM" && open[1].error === "", "extracting has no error line");
 assert(formatKnowledgeDate("") === "" && formatKnowledgeSize(null) === "" && formatKnowledgeSize(-1) === "", "missing date and size stay blank");
+assert(formatKnowledgeDate("2026-12-04") === "4 Dec 2026" && formatKnowledgeHover("2026-12-04") === "", "a date with no stored clock does not invent a time");
+const trained = new Date(2026, 11, 4, 15, 32, 0);
+assert(formatKnowledgeDate(trained.toISOString()) === "4 Dec 2026, 3:32 PM", "stored clock is shown beside the date");
+assert(formatKnowledgeHover(trained.toISOString()) === "Friday, December 4, 2026 at 3:32 PM", "hover uses the full date and time");
 
 const newest = sortKnowledgeByDate(combined, "desc");
 assert(newest[0].id === "k2" && newest[1].id === "k1", "newest first puts the later save above the earlier one");
