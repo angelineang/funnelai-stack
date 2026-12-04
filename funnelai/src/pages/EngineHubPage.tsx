@@ -96,6 +96,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                 <div className="mt-2 flex items-center gap-2 text-emerald-300">
                   {role.group === "llm" && role.engineId ? <LlmMark id={role.engineId} name={role.engineName} /> : null}
                   <span>{role.engineName || "None connected"}</span>
+                  {role.group === "llm" ? <TokenPriceTip engineId={role.engineId} /> : null}
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
                 <button className="mt-3 rounded px-1.5 py-0.5 text-xs text-emerald-400 transition-colors hover:bg-teal-900/60 hover:text-teal-200" type="button" onClick={() => setPicking(picking === role.id ? "" : role.id)}>
@@ -105,20 +106,23 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                   <div className="mt-2 space-y-1">
                     {choices.length === 0 && <p className="text-xs text-slate-500">No connected engine for this layer.</p>}
                     {choices.map((engine: any) => (
-                      <button key={engine.id} type="button" className={"flex w-full items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => assign(role.id, engine.id)}>
-                        {action.busy === "assign:" + role.id + ":" + engine.id ? (
-                          <>
-                            <BusySpinner onDark />
-                            <span>{t.actionWorking}</span>
-                            <SavingDots />
-                          </>
-                        ) : (
-                          <>
-                            {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
-                            <span>{engine.name}</span>
-                          </>
-                        )}
-                      </button>
+                      <div key={engine.id} className="flex items-center gap-1">
+                        <button type="button" className={"flex min-w-0 flex-1 items-center gap-2 rounded bg-slate-900 px-2 py-1 text-left text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => assign(role.id, engine.id)}>
+                          {action.busy === "assign:" + role.id + ":" + engine.id ? (
+                            <>
+                              <BusySpinner onDark />
+                              <span>{t.actionWorking}</span>
+                              <SavingDots />
+                            </>
+                          ) : (
+                            <>
+                              {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                              <span>{engine.name}</span>
+                            </>
+                          )}
+                        </button>
+                        {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -278,6 +282,37 @@ function LlmMark({ id, name }: { id?: string; name?: string }) {
 
 const COMPANY_KEY_PROVIDERS = ["openai", "claude", "gemini", "deepseek", "qwen", "llama"];
 
+const TOKEN_PRICES: Record<string, string> = {
+  openai: "List price for gpt-4o-mini: $0.15 in / $0.60 out per 1M tokens.",
+  claude: "List price for claude-3-5-haiku-20241022: $0.80 in / $4.00 out per 1M tokens.",
+  gemini: "List price for gemini-3.8-flash: $0.75 in / $3.75 out per 1M tokens through December 31, 2026.",
+  deepseek: "DeepSeek's current table does not list deepseek-chat. Listed Flash is $0.15 off-peak or $0.30 peak in, and $0.60 or $1.20 out, per 1M tokens.",
+  qwen: "List price for qwen-plus, prompts up to 256K: $0.40 in / $1.20 out per 1M tokens. Thinking output is $4.",
+  llama: "OpenRouter lists Llama 3.3 70B from $0.10 in / $0.32 out per 1M tokens. The host can charge more."
+};
+
+function TokenPriceTip({ engineId }: { engineId?: string }) {
+  const text = engineId ? TOKEN_PRICES[engineId] : "";
+  if (!text) return null;
+  return (
+    <span className="relative inline-flex shrink-0">
+      <button
+        type="button"
+        className="peer inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-600 text-[10px] leading-none text-slate-400 hover:border-teal-300 hover:text-teal-200 focus:border-teal-300 focus:text-teal-200"
+        aria-label="Token price"
+      >
+        ?
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-0 top-5 z-30 hidden w-64 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-left text-xs font-normal normal-case tracking-normal text-slate-200 shadow-lg peer-hover:block peer-focus:block"
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+
 type KeyEditor = {
   drafts: Record<string, string>;
   busy: string;
@@ -302,7 +337,10 @@ function EngineList({ title, engines, onConnect, keys }: { title: string; engine
                 <div className="flex min-w-0 items-center gap-2">
                   {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
                   <div className="min-w-0">
-                    <div>{engine.name}</div>
+                    <div className="flex items-center gap-1">
+                      <span>{engine.name}</span>
+                      {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
+                    </div>
                     <div className="text-xs text-slate-500">{engine.vendor}</div>
                   </div>
                 </div>
