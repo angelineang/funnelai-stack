@@ -946,7 +946,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           )}
           {action.busy === "role-edit" && <BusyLine label={t.knowledgeSaving} />}
           {roleDetail && (
-            <FloatPanel title={roleDetail.name || t.usersRole} onClose={() => setRoleDetailId("")}>
+            <FloatPanel title={roleDetail.name || t.usersRole} onClose={() => { setRoleDetailId(""); closePerm(); }}>
               {roleHasAssignedUsers(roleDetail) && <p className="mb-3 text-sm text-amber-200">{ROLE_HAS_USERS}</p>}
               <DetailFields rows={[
                 { label: t.usersName, value: roleDetail.name || "" },
@@ -954,6 +954,61 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                 { label: t.usersCompany, value: roleDetail.companyName || roleDetail.company || "" },
                 { label: t.usersStatus || "Status", value: statusLabel(roleDetail, t) }
               ]} />
+              <div className="mt-5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t.usersPermission}</p>
+                  {!roleDetail.locked && permMode !== "edit" && (
+                    <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(roleDetail, "edit")}>{t.usersEdit}</button>
+                  )}
+                </div>
+                {permMode === "edit" && selectedRole === Number(roleDetail.id) ? (
+                  <div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {permissions.map((item: any) => (
+                        <label key={item.code} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={checks.indexOf(item.code) >= 0}
+                            onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((c: string) => c !== item.code) : checks.concat(item.code))}
+                          />
+                          {permissionLabel(item.code)}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-3 py-1.5 text-sm disabled:opacity-70 " + hoverTeal} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + roleDetail.id + "/permissions", "PUT", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
+                        {action.busy === "permissions" && <BusySpinner onDark />}
+                        {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
+                        {action.busy === "permissions" && <SavingDots />}
+                      </button>
+                      <button type="button" className={"rounded bg-slate-800 px-3 py-1.5 text-sm " + hoverSlate} onClick={closePerm}>{t.usersCancel}</button>
+                    </div>
+                    {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
+                  </div>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-700">
+                        <th className="pb-1 text-left text-xs font-medium text-slate-400">{t.usersPermission}</th>
+                        <th className="pb-1 text-left text-xs font-medium text-slate-400">Code</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {permissions
+                        .filter((item: any) => (roleDetail.permissions || []).indexOf(item.code) >= 0)
+                        .map((item: any) => (
+                          <tr key={item.code} className="border-t border-slate-800">
+                            <td className="py-1.5 text-slate-200">{permissionLabel(item.code)}</td>
+                            <td className="py-1.5 font-mono text-xs text-slate-400">{item.code}</td>
+                          </tr>
+                        ))}
+                      {!(roleDetail.permissions || []).length && (
+                        <tr><td className="py-2 text-slate-500" colSpan={2}>{t.usersEmpty}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </FloatPanel>
           )}
         </div>
