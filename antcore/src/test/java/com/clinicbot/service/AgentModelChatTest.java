@@ -18,16 +18,37 @@ class AgentModelChatTest {
         EngineStackService stack = mock(EngineStackService.class);
         OpenAiClientService openai = mock(OpenAiClientService.class);
         QwenClientService qwen = mock(QwenClientService.class);
-        when(openai.chat("system", "user")).thenReturn(new OpenAiClientService.LlmResult("from azure", 3));
+        when(openai.chat("system", "user")).thenReturn(new OpenAiClientService.LlmResult("from chatgpt", 3));
 
         LlmChatService chat = new LlmChatService(stack, openai, mock(AnthropicClientService.class),
                 mock(GeminiClientService.class), mock(DeepSeekClientService.class),
                 mock(LlamaClientService.class), qwen);
         OpenAiClientService.LlmResult result = chat.chat(new Tenant(), "system", "user", "azure-openai");
 
-        assertEquals("from azure", result.getContent());
+        assertEquals("from chatgpt", result.getContent());
         verify(openai).chat("system", "user");
         verify(qwen, never()).chat(anyString(), anyString());
+        verify(stack, never()).completionEngine(any(Tenant.class));
+    }
+
+    @Test
+    void storedAzureOpenAiUsesTheCompanyChatGptKey() {
+        EngineStackService stack = mock(EngineStackService.class);
+        OpenAiClientService openai = mock(OpenAiClientService.class);
+        CompanyModelKeyService keys = mock(CompanyModelKeyService.class);
+        when(keys.secret(7L, "openai")).thenReturn("sk-company-openai");
+        when(openai.chat("system", "user", "sk-company-openai"))
+                .thenReturn(new OpenAiClientService.LlmResult("from chatgpt", 4));
+
+        LlmChatService chat = new LlmChatService(stack, openai, mock(AnthropicClientService.class),
+                mock(GeminiClientService.class), mock(DeepSeekClientService.class),
+                mock(LlamaClientService.class), mock(QwenClientService.class), keys);
+        Tenant tenant = new Tenant();
+        tenant.setId(7L);
+        OpenAiClientService.LlmResult result = chat.chat(tenant, "system", "user", "AZURE_OPENAI");
+
+        assertEquals("from chatgpt", result.getContent());
+        verify(openai).chat("system", "user", "sk-company-openai");
         verify(stack, never()).completionEngine(any(Tenant.class));
     }
 }

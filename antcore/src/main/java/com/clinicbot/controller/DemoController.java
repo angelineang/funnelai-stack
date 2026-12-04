@@ -23,7 +23,7 @@ public class DemoController {
         out.put("server", "embedded-tomcat");
         out.put("aiProvider", openAiClientService.provider());
         out.put("demo", "http://localhost:8080/");
-        out.put("note", "MOCK means no Azure key yet. Set AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY and APP_MOCK_AI=false to use Azure.");
+        out.put("note", "MOCK means mock answers are on. Set OPENAI_API_KEY and APP_MOCK_AI=false to use ChatGPT.");
         return out;
     }
 }

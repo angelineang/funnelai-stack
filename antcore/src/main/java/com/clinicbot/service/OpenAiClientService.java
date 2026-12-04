@@ -1,7 +1,6 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
-import com.clinicbot.config.AzureProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,8 +19,8 @@ import org.springframework.web.client.RestTemplate;
 import java.util.Base64;
 
 /**
- * Chat + embeddings.
- * Priority: mock (local demo) -> Azure OpenAI if endpoint+key are set -> public OpenAI API.
+ * Chat + embeddings on the public OpenAI API (ChatGPT).
+ * Priority: mock (local demo) -> public OpenAI API.
  */
 @Service
 public class OpenAiClientService {
@@ -30,26 +29,20 @@ public class OpenAiClientService {
 
     private final RestTemplate restTemplate;
     private final OpenAiProperties openAiProperties;
-    private final AzureProperties azureProperties;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public OpenAiClientService(RestTemplate restTemplate,
                                OpenAiProperties openAiProperties,
-                               AzureProperties azureProperties,
                                AppProperties appProperties) {
         this.restTemplate = restTemplate;
         this.openAiProperties = openAiProperties;
-        this.azureProperties = azureProperties;
         this.appProperties = appProperties;
     }
 
     public String provider() {
         if (appProperties.getMockAi().isEnabled()) {
             return "MOCK";
-        }
-        if (azureProperties.isOpenAiConfigured()) {
-            return "AZURE";
         }
         return "OPENAI";
     }
@@ -61,21 +54,10 @@ public class OpenAiClientService {
         try {
             ObjectNode body = objectMapper.createObjectNode();
             body.put("input", text);
-            String url;
-            HttpHeaders headers;
-            if ("AZURE".equals(provider())) {
-                AzureProperties.Openai az = azureProperties.getOpenai();
-                url = trimSlash(az.getEndpoint())
-                        + "/openai/deployments/" + az.getEmbedDeployment()
-                        + "/embeddings?api-version=" + az.getApiVersion();
-                headers = azureHeaders(az.getApiKey());
-            } else {
-                body.put("model", openAiProperties.getEmbedModel());
-                url = trimSlash(openAiProperties.getBaseUrl()) + "/embeddings";
-                headers = openAiHeaders();
-            }
+            body.put("model", openAiProperties.getEmbedModel());
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/embeddings";
             ResponseEntity<String> response = restTemplate.exchange(
-                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), openAiHeaders()), String.class);
             JsonNode arr = objectMapper.readTree(response.getBody()).path("data").path(0).path("embedding");
             float[] out = new float[arr.size()];
             for (int i = 0; i < arr.size(); i++) {
@@ -94,7 +76,7 @@ public class OpenAiClientService {
 
     /**
      * companyKey sends this chat to the public OpenAI API with that key.
-     * A blank value keeps mock, Azure, or the platform OpenAI key, in that order.
+     * A blank value keeps mock, or the platform OpenAI key.
      * Embeddings stay on the platform path.
      */
     public LlmResult chat(String systemPrompt, String userPrompt, String companyKey) {
@@ -109,30 +91,10 @@ public class OpenAiClientService {
             return new LlmResult(answer, 0);
         }
         try {
-            ObjectNode body = objectMapper.createObjectNode();
-            ArrayNode messages = body.putArray("messages");
-            ObjectNode sys = messages.addObject();
-            sys.put("role", "system");
-            sys.put("content", systemPrompt);
-            ObjectNode user = messages.addObject();
-            user.put("role", "user");
-            user.put("content", userPrompt);
-
-            String url;
-            HttpHeaders headers;
-            if ("AZURE".equals(provider())) {
-                AzureProperties.Openai az = azureProperties.getOpenai();
-                url = trimSlash(az.getEndpoint())
-                        + "/openai/deployments/" + az.getChatDeployment()
-                        + "/chat/completions?api-version=" + az.getApiVersion();
-                headers = azureHeaders(az.getApiKey());
-            } else {
-                body.put("model", openAiProperties.getChatModel());
-                url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
-                headers = openAiHeaders();
-            }
-
-            return readChat(url, body, headers);
+            ObjectNode body = chatBody(systemPrompt, userPrompt);
+            body.put("model", openAiProperties.getChatModel());
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+            return readChat(url, body, openAiHeaders());
         } catch (Exception e) {
             log.error("chat failed via {}", provider(), e);
             return new LlmResult("Sorry, I am temporarily unavailable. / Maaf, sistem sementara tidak tersedia.", 0);
@@ -141,14 +103,7 @@ public class OpenAiClientService {
 
     private LlmResult publicChat(String systemPrompt, String userPrompt, String apiKey) {
         try {
-            ObjectNode body = objectMapper.createObjectNode();
-            ArrayNode messages = body.putArray("messages");
-            ObjectNode sys = messages.addObject();
-            sys.put("role", "system");
-            sys.put("content", systemPrompt);
-            ObjectNode user = messages.addObject();
-            user.put("role", "user");
-            user.put("content", userPrompt);
+            ObjectNode body = chatBody(systemPrompt, userPrompt);
             body.put("model", openAiProperties.getChatModel());
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
             return readChat(url, body, bearerHeaders(apiKey));
@@ -156,6 +111,18 @@ public class OpenAiClientService {
             log.error("chat failed via company OPENAI key: {}", e.getClass().getSimpleName());
             return new LlmResult("Sorry, I am temporarily unavailable. / Maaf, sistem sementara tidak tersedia.", 0);
         }
+    }
+
+    private ObjectNode chatBody(String systemPrompt, String userPrompt) {
+        ObjectNode body = objectMapper.createObjectNode();
+        ArrayNode messages = body.putArray("messages");
+        ObjectNode sys = messages.addObject();
+        sys.put("role", "system");
+        sys.put("content", systemPrompt);
+        ObjectNode user = messages.addObject();
+        user.put("role", "user");
+        user.put("content", userPrompt);
+        return body;
     }
 
     private LlmResult readChat(String url, ObjectNode body, HttpHeaders headers) throws Exception {
@@ -181,44 +148,10 @@ public class OpenAiClientService {
             throw new IllegalArgumentException("A photo needs the OpenAI key before its text can be stored.");
         }
         try {
-            ObjectNode body = objectMapper.createObjectNode();
-            ArrayNode messages = body.putArray("messages");
-            ObjectNode sys = messages.addObject();
-            sys.put("role", "system");
-            sys.put("content", "Copy every readable fact and line of text from the image. "
-                    + "Do not add anything that is not visible. Plain text only.");
-            ObjectNode user = messages.addObject();
-            user.put("role", "user");
-            ArrayNode content = user.putArray("content");
-            ObjectNode text = content.addObject();
-            text.put("type", "text");
-            text.put("text", "Read this image for the company knowledge base.");
-            ObjectNode image = content.addObject();
-            image.put("type", "image_url");
-            image.putObject("image_url").put("url", "data:" + mime + ";base64,"
-                    + Base64.getEncoder().encodeToString(bytes));
-
-            String url;
-            HttpHeaders headers;
-            if ("AZURE".equals(provider())) {
-                AzureProperties.Openai az = azureProperties.getOpenai();
-                url = trimSlash(az.getEndpoint())
-                        + "/openai/deployments/" + az.getChatDeployment()
-                        + "/chat/completions?api-version=" + az.getApiVersion();
-                headers = azureHeaders(az.getApiKey());
-            } else {
-                body.put("model", openAiProperties.getChatModel());
-                url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
-                headers = openAiHeaders();
-            }
-            ResponseEntity<String> response = restTemplate.exchange(
-                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
-            String extracted = objectMapper.readTree(response.getBody())
-                    .path("choices").path(0).path("message").path("content").asText("").trim();
-            if (extracted.isEmpty()) {
-                throw new IllegalArgumentException("No text could be read from that photo.");
-            }
-            return extracted;
+            ObjectNode body = imageBody(bytes, mime);
+            body.put("model", openAiProperties.getChatModel());
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+            return readImageResponse(url, body, openAiHeaders());
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -229,32 +162,10 @@ public class OpenAiClientService {
 
     private String readImageWithKey(byte[] bytes, String mime, String apiKey) {
         try {
-            ObjectNode body = objectMapper.createObjectNode();
-            ArrayNode messages = body.putArray("messages");
-            ObjectNode sys = messages.addObject();
-            sys.put("role", "system");
-            sys.put("content", "Copy every readable fact and line of text from the image. "
-                    + "Do not add anything that is not visible. Plain text only.");
-            ObjectNode user = messages.addObject();
-            user.put("role", "user");
-            ArrayNode content = user.putArray("content");
-            ObjectNode text = content.addObject();
-            text.put("type", "text");
-            text.put("text", "Read this image for the company knowledge base.");
-            ObjectNode image = content.addObject();
-            image.put("type", "image_url");
-            image.putObject("image_url").put("url", "data:" + mime + ";base64,"
-                    + Base64.getEncoder().encodeToString(bytes));
+            ObjectNode body = imageBody(bytes, mime);
             body.put("model", openAiProperties.getChatModel());
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
-            ResponseEntity<String> response = restTemplate.exchange(
-                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), bearerHeaders(apiKey)), String.class);
-            String extracted = objectMapper.readTree(response.getBody())
-                    .path("choices").path(0).path("message").path("content").asText("").trim();
-            if (extracted.isEmpty()) {
-                throw new IllegalArgumentException("No text could be read from that photo.");
-            }
-            return extracted;
+            return readImageResponse(url, body, bearerHeaders(apiKey));
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -263,11 +174,35 @@ public class OpenAiClientService {
         }
     }
 
-    private HttpHeaders azureHeaders(String apiKey) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("api-key", apiKey);
-        return headers;
+    private ObjectNode imageBody(byte[] bytes, String mime) {
+        ObjectNode body = objectMapper.createObjectNode();
+        ArrayNode messages = body.putArray("messages");
+        ObjectNode sys = messages.addObject();
+        sys.put("role", "system");
+        sys.put("content", "Copy every readable fact and line of text from the image. "
+                + "Do not add anything that is not visible. Plain text only.");
+        ObjectNode user = messages.addObject();
+        user.put("role", "user");
+        ArrayNode content = user.putArray("content");
+        ObjectNode text = content.addObject();
+        text.put("type", "text");
+        text.put("text", "Read this image for the company knowledge base.");
+        ObjectNode image = content.addObject();
+        image.put("type", "image_url");
+        image.putObject("image_url").put("url", "data:" + mime + ";base64,"
+                + Base64.getEncoder().encodeToString(bytes));
+        return body;
+    }
+
+    private String readImageResponse(String url, ObjectNode body, HttpHeaders headers) throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+        String extracted = objectMapper.readTree(response.getBody())
+                .path("choices").path(0).path("message").path("content").asText("").trim();
+        if (extracted.isEmpty()) {
+            throw new IllegalArgumentException("No text could be read from that photo.");
+        }
+        return extracted;
     }
 
     private HttpHeaders openAiHeaders() {

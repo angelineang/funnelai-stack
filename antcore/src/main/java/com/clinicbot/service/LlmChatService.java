@@ -90,15 +90,14 @@ public class LlmChatService {
     }
 
     /**
-     * Chat with the agent's stored provider. azure-openai stays on the platform Azure or OpenAI client.
+     * Chat with the agent's stored provider. A leftover azure-openai value is ChatGPT.
      * A named provider is not replaced with the company engine stack.
      */
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt, String provider) {
         String engine = providerEngine(provider);
         if ("claude".equals(engine) || "gemini".equals(engine) || "deepseek".equals(engine)
-                || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine)
-                || "azure-openai".equals(engine)) {
-            String companyKey = "azure-openai".equals(engine) ? "" : companyKey(tenant, engine);
+                || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine)) {
+            String companyKey = companyKey(tenant, engine);
             if ("claude".equals(engine)) {
                 return companyKey.isEmpty()
                         ? anthropicClientService.chat(systemPrompt, userPrompt)
@@ -142,7 +141,7 @@ public class LlmChatService {
             return "claude";
         }
         if ("azure".equals(key) || "azure-openai".equals(key)) {
-            return "azure-openai";
+            return "openai";
         }
         if ("gpt-4o".equals(key) || "chatgpt".equals(key)) {
             return "openai";

@@ -4,9 +4,8 @@ import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
-/** Platform Azure plus the six language models this server can call. */
+/** The six language models this server can call. ChatGPT is the direct OpenAI model. */
 const LLM_OPTIONS = [
-  { id: "azure-openai", label: "Azure OpenAI (platform)" },
   { id: "openai", label: "ChatGPT / GPT-4o" },
   { id: "claude", label: "Claude" },
   { id: "gemini", label: "Gemini" },
@@ -47,7 +46,7 @@ export function personalityEmoji(id: string) {
 export function modelType(id: string) {
   const key = id.trim().toLowerCase().replace(/_/g, "-");
   if (key === "") return "";
-  if (key === "azure-openai") return "Azure OpenAI";
+  if (key === "azure" || key === "azure-openai") return "ChatGPT / GPT-4o";
   if (key === "anthropic") return "Claude";
   const option = LLM_OPTIONS.find((item) => item.id === key);
   if (option) return option.label;
@@ -72,7 +71,7 @@ export function CreateChatbotDialog({
   const [botName, setBotName] = useState("");
   const [botIndustry, setBotIndustry] = useState("");
   const [botLanguage, setBotLanguage] = useState("en");
-  const [botProvider, setBotProvider] = useState("azure-openai");
+  const [botProvider, setBotProvider] = useState("openai");
   const [botGreeting, setBotGreeting] = useState("");
   const [botPersonality, setBotPersonality] = useState("gentle");
   const [botContext, setBotContext] = useState("");
@@ -87,7 +86,7 @@ export function CreateChatbotDialog({
     setBotContext("");
     setBotPersonality("gentle");
     setBotLanguage("en");
-    setBotProvider("azure-openai");
+    setBotProvider("openai");
   }
 
   function closeDialog() {
@@ -130,7 +129,7 @@ export function CreateChatbotDialog({
           name: botName.trim(),
           industry: botIndustry.trim(),
           language: botLanguage,
-          llmProvider: botProvider || "azure-openai",
+          llmProvider: botProvider || "openai",
           greeting: botGreeting.trim(),
           personality: botPersonality,
           context: botContext.trim()

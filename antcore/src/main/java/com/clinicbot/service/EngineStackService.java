@@ -256,19 +256,15 @@ public class EngineStackService {
     }
 
     private boolean openAiLive() {
-        String provider = openAiClientService.provider();
-        return "OPENAI".equals(provider) || "AZURE".equals(provider);
+        return "OPENAI".equals(openAiClientService.provider());
     }
 
-    /** Platform OpenAI is connected only when its own environment key, or Azure, is set. */
+    /** Platform ChatGPT is connected only when its own environment key is set. */
     private boolean openAiPlatformKey(boolean platformOn) {
         if (!platformOn || openAiProperties == null) {
             return false;
         }
-        if (hasText(openAiProperties.getApiKey())) {
-            return true;
-        }
-        return openAiClientService != null && "AZURE".equals(openAiClientService.provider());
+        return hasText(openAiProperties.getApiKey());
     }
 
     private boolean companyHas(Tenant tenant, String provider) {

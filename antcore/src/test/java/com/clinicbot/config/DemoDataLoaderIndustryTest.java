@@ -16,7 +16,10 @@ class DemoDataLoaderIndustryTest {
         assertNotEquals("realestate", industry);
         assertEquals("Real Estate", IndustryCatalog.name("realestate"));
         assertEquals("chatty", DemoDataLoader.personalityForNuvoChatbot());
-        assertEquals("azure-openai", DemoDataLoader.providerForNuvoChatbot());
+        assertEquals("openai", DemoDataLoader.providerForNuvoChatbot());
+        assertEquals(true, DemoDataLoader.isAzureOpenAi("azure-openai"));
+        assertEquals(true, DemoDataLoader.isAzureOpenAi("AZURE_OPENAI"));
+        assertEquals(false, DemoDataLoader.isAzureOpenAi("openai"));
         assertEquals("canopy", DemoDataLoader.colonyForNuvoClinic());
         assertEquals(50000000, DemoDataLoader.tokenQuotaForNuvoClinic());
     }

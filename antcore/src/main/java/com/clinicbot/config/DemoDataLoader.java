@@ -157,6 +157,7 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.ensureSiteOwners();
         portalAuthService.backfillUsernames();
         ensureNuvoChatbot();
+        retargetAzureOpenAi();
     }
 
     /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */
@@ -229,9 +230,18 @@ public class DemoDataLoader implements CommandLineRunner {
         return "chatty";
     }
 
-    /** Server default when the create dialog does not send a provider. */
+    /** ChatGPT, the direct OpenAI model, when the create dialog does not send a provider. */
     static String providerForNuvoChatbot() {
-        return "azure-openai";
+        return "openai";
+    }
+
+    /** True when a stored provider is the removed Azure OpenAI engine. */
+    static boolean isAzureOpenAi(String provider) {
+        if (provider == null) {
+            return false;
+        }
+        String key = provider.trim().toLowerCase().replace('_', '-');
+        return "azure-openai".equals(key) || "azure".equals(key);
     }
 
     /**
@@ -259,6 +269,25 @@ public class DemoDataLoader implements CommandLineRunner {
         agent.setBusinessContext("");
         agent = chatbotAgentRepository.save(agent);
         log.info("Created Nuvo Clinic chatbot id={} for tenant id={}", agent.getId(), tenant.getId());
+    }
+
+    /**
+     * Every chatbot still stored as azure-openai uses ChatGPT.
+     * Safe to run more than once. Does not delete agents or change other providers.
+     */
+    private void retargetAzureOpenAi() {
+        int moved = 0;
+        for (ChatbotAgent agent : chatbotAgentRepository.findAll()) {
+            if (!isAzureOpenAi(agent.getLlmProvider())) {
+                continue;
+            }
+            agent.setLlmProvider(providerForNuvoChatbot());
+            chatbotAgentRepository.save(agent);
+            moved++;
+        }
+        if (moved > 0) {
+            log.info("Moved {} chatbot agent(s) from azure-openai to openai", Integer.valueOf(moved));
+        }
     }
 
     private Tenant nuvoTenant() {

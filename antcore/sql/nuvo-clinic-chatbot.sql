@@ -1,13 +1,15 @@
 -- One chatbot for Nuvo Clinic (Raine Lim). Safe to run more than once.
 -- Industry code beauty is the existing Beauty & Wellness category.
 -- Personality chatty is the value the create dialog stores for Chatty & Warm.
--- Provider azure-openai is the server default when the dialog sends none.
+-- Provider openai is ChatGPT / GPT-4o, the direct model.
 -- Greeting stays blank so the app uses its default greeting.
 -- Picks one tenant: name Nuvo Clinic, else the rainelim login, else slug demo-clinic.
 -- Does not insert when that tenant already has a chatbot.
 -- Also sets that same company's colony to canopy and its monthly token quota
 -- to 50,000,000. The update runs when the row already exists. Safe to repeat.
 -- Does not change any other company.
+-- Then points every chatbot still stored as azure-openai at ChatGPT.
+-- That update covers every company, not only Nuvo. Other providers stay as they are.
 
 INSERT INTO chatbot_agent (
     tenant_id,
@@ -25,7 +27,7 @@ SELECT
     'Nuvo Clinic',
     'beauty',
     'en',
-    'azure-openai',
+    'openai',
     '',
     'chatty',
     '',
@@ -96,3 +98,7 @@ AND (
     t.colony IS DISTINCT FROM 'canopy'
     OR t.token_quota_month IS DISTINCT FROM 50000000
 );
+
+UPDATE chatbot_agent
+SET llm_provider = 'openai'
+WHERE replace(lower(btrim(llm_provider)), '_', '-') IN ('azure-openai', 'azure');

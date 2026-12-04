@@ -78,11 +78,11 @@ public class ChatbotAgentService {
             throw new IllegalArgumentException("Choose a language.");
         }
         String industry = clip(text(body, "industry"), 128);
-        String provider = clip(text(body, "llmProvider"), 64);
-        if (provider.isEmpty()) {
-            provider = "azure-openai";
+        String provider = clip(text(body, "llmProvider"), 64).trim().toLowerCase().replace('_', '-');
+        if (provider.isEmpty() || "azure".equals(provider) || "azure-openai".equals(provider)) {
+            provider = "openai";
         }
-        if (!"azure-openai".equals(provider) && !CompanyModelKeyService.isProvider(provider)) {
+        if (!CompanyModelKeyService.isProvider(provider)) {
             throw new IllegalArgumentException("Choose a language model.");
         }
         String greeting = clip(text(body, "greeting"), 1000);

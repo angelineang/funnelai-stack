@@ -34,7 +34,7 @@ Multi-tenant WhatsApp RAG bot for clinics with:
 4. Mocks ON locally = **$0**
 5. Aggressive short WhatsApp answers
 
-When revenue grows, move knowledge to Azure AI Search free/basic and optionally Azure OpenAI.
+When revenue grows, move knowledge to Azure AI Search free/basic. Chat stays on ChatGPT.
 
 ---
 

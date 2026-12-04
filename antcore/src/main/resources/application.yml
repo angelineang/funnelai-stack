@@ -30,8 +30,7 @@ spring:
       max-file-size: 15MB
       max-request-size: 15MB
 
-# --- Cheap AI path: OpenAI API directly (gpt-4o-mini) ---
-# Azure OpenAI optional later when you scale
+# --- Cheap AI path: OpenAI API directly (gpt-4o-mini / ChatGPT) ---
 openai:
   api-key: ${OPENAI_API_KEY:}
   base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
@@ -71,12 +70,6 @@ llama:
   max-tokens: ${LLAMA_MAX_TOKENS:1024}
 
 azure:
-  openai:
-    endpoint: ${AZURE_OPENAI_ENDPOINT:}
-    api-key: ${AZURE_OPENAI_API_KEY:}
-    api-version: 2024-06-01
-    chat-deployment: gpt-4o-mini
-    embed-deployment: text-embedding-3-small
   search:
     # Prefer free Azure AI Search tier OR in-app/pgvector mock for $50 budget
     endpoint: ${AZURE_SEARCH_ENDPOINT:}

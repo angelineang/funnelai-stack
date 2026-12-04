@@ -2,7 +2,6 @@ package com.clinicbot.service;
 
 import com.clinicbot.config.AnthropicProperties;
 import com.clinicbot.config.AppProperties;
-import com.clinicbot.config.AzureProperties;
 import com.clinicbot.config.DeepSeekProperties;
 import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.LlamaProperties;
@@ -214,7 +213,7 @@ class CompanyModelKeyTest {
         props.setEmbedModel("text-embedding-3-small");
         AppProperties app = new AppProperties();
         app.getMockAi().setEnabled(false);
-        OpenAiClientService client = new OpenAiClientService(rest, props, new AzureProperties(), app);
+        OpenAiClientService client = new OpenAiClientService(rest, props, app);
 
         OpenAiClientService.LlmResult result = client.chat("Be brief.", "Hello", "sk-company-openai");
         assertFalse(result.isError());
