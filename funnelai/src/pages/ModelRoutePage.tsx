@@ -2,6 +2,72 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
+// Industry-aware preference overrides — mirrors ModelRuleEngine.INDUSTRY_PREFERENCES in Java.
+// Only TECHNICAL and GENERAL differ per industry. PHOTO and CHINESE use the global rule.
+const INDUSTRY_OVERRIDES: Record<string, { TECHNICAL: string; GENERAL: string }> = {
+  healthcare:   { TECHNICAL: "Claude",   GENERAL: "Claude"   },
+  education:    { TECHNICAL: "Claude",   GENERAL: "Claude"   },
+  law:          { TECHNICAL: "Claude",   GENERAL: "Claude"   },
+  professional: { TECHNICAL: "Claude",   GENERAL: "Claude"   },
+  automotive:   { TECHNICAL: "Claude",   GENERAL: "ChatGPT"  },
+  beauty:       { TECHNICAL: "Claude",   GENERAL: "ChatGPT"  },
+  fnb:          { TECHNICAL: "ChatGPT",  GENERAL: "ChatGPT"  },
+  ecommerce:    { TECHNICAL: "ChatGPT",  GENERAL: "ChatGPT"  },
+  realestate:   { TECHNICAL: "ChatGPT",  GENERAL: "ChatGPT"  },
+};
+
+const INDUSTRY_LABELS: Record<string, string> = {
+  healthcare:   "Healthcare / Dental",
+  education:    "Education / Tuition",
+  law:          "Law / Legal",
+  professional: "Professional Services",
+  automotive:   "Automotive",
+  beauty:       "Beauty & Wellness",
+  fnb:          "F&B / Restaurant",
+  ecommerce:    "E-commerce",
+  realestate:   "Real Estate",
+};
+
+function IndustryContextTable() {
+  return (
+    <div className="rounded-xl border border-slate-700 bg-[#101626] p-4">
+      <p className="mb-3 text-sm font-medium text-white">Industry Context — Auto Preference</p>
+      <p className="mb-3 text-xs text-slate-400">
+        PHOTO and CHINESE rules use the global preference above. TECHNICAL and GENERAL automatically favour the best model for each industry.
+        Platform companies (no BYOK key) always fall back to the platform pool: Gemini, ChatGPT, Claude.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-700">
+              <th className="pb-2 text-left text-xs font-medium text-slate-400">Industry</th>
+              <th className="pb-2 text-left text-xs font-medium text-slate-400">Technical questions</th>
+              <th className="pb-2 text-left text-xs font-medium text-slate-400">General questions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(INDUSTRY_OVERRIDES).map(([id, pref]) => (
+              <tr key={id} className="border-t border-slate-800">
+                <td className="py-1.5 text-slate-300">{INDUSTRY_LABELS[id]}</td>
+                <td className="py-1.5">
+                  <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${pref.TECHNICAL === "Claude" ? "bg-violet-900 text-violet-200" : "bg-sky-900 text-sky-200"}`}>
+                    {pref.TECHNICAL} first
+                  </span>
+                </td>
+                <td className="py-1.5">
+                  <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${pref.GENERAL === "Claude" ? "bg-violet-900 text-violet-200" : "bg-sky-900 text-sky-200"}`}>
+                    {pref.GENERAL} first
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 const MODEL_LABELS: Record<string, string> = {
   openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
   deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama"
@@ -131,6 +197,7 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
           Reset to defaults
         </button>
       )}
+      <IndustryContextTable />
     </div>
   );
 }
