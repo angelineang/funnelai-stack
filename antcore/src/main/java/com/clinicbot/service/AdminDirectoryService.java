@@ -225,6 +225,11 @@ public class AdminDirectoryService {
         return companyRow(tenantService.save(tenant));
     }
 
+    /**
+     * Turns a company on or off.
+     * Turning it off also turns off every user of that company, except darryllim and angelineang.
+     * Turning it on leaves those users as they are.
+     */
     @Transactional
     public Map<String, Object> setCompanyActive(String code, boolean active, PortalUser actor) {
         requirePlatform(actor);
@@ -234,7 +239,43 @@ public class AdminDirectoryService {
         }
         tenant.setActive(active);
         tenant.setRemoved(false);
-        return companyRow(tenantService.save(tenant));
+        Tenant saved = tenantService.save(tenant);
+        if (!active) {
+            deactivateUsersInCompany(saved);
+        }
+        return companyRow(saved);
+    }
+
+    /**
+     * Same save as deactivating one user: inactive, and the current sign-in is cleared.
+     * Only users whose company is this one. Website owners stay active.
+     * Callers must not use this when the company is being turned back on.
+     */
+    private void deactivateUsersInCompany(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            return;
+        }
+        Long companyId = tenant.getId();
+        for (PortalUser user : portalUserRepository.findByTenant_Id(companyId)) {
+            if (!includedInCompanyDeactivation(user, companyId)) {
+                continue;
+            }
+            user.setActive(false);
+            user.setSessionToken(null);
+            user.setSessionSeenAt(null);
+            portalUserRepository.save(user);
+        }
+    }
+
+    /** Owner, admin, and staff of this company. Not darryllim or angelineang, and not another company. */
+    static boolean includedInCompanyDeactivation(PortalUser user, Long companyId) {
+        if (user == null || companyId == null || user.getTenant() == null || user.getTenant().getId() == null) {
+            return false;
+        }
+        if (!companyId.equals(user.getTenant().getId())) {
+            return false;
+        }
+        return !siteOwner(user);
     }
 
     @Transactional

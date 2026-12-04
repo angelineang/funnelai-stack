@@ -12,6 +12,14 @@ export type ConfirmRequest = {
   run: () => Promise<unknown> | unknown;
 };
 
+/** Company deactivate also turns off that company's users. Other tabs keep the row copy. */
+export function companyDeactivateMessage(t: Record<string, string>, count: number) {
+  if (count > 1) {
+    return (t.confirmDeactivateCompanyMany || "This will deactivate {n} companies and every user in those companies.").replace("{n}", String(count));
+  }
+  return t.confirmDeactivateCompanyOne || "This will deactivate this company and every user in it.";
+}
+
 export function confirmCopy(t: Record<string, string>, kind: ConfirmKind, count: number) {
   const many = count > 1;
   if (kind === "delete") {

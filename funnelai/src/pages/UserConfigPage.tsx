@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
-import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
+import { companyDeactivateMessage, confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { refusesUserDelete, sessionSuperuser, websiteOwnerLogin } from "../lib/access";
@@ -609,7 +609,10 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     if (!jobs.length && !blocked) return;
     const text = confirmCopy(t, "deactivate", Math.max(jobs.length, 1));
     const keep = t.usersKeepOwner || "A company must keep at least one owner.";
-    const actionMessage = jobs.length ? confirmCopy(t, "deactivate", jobs.length).message : "";
+    let actionMessage = jobs.length ? confirmCopy(t, "deactivate", jobs.length).message : "";
+    if (tab === "company" && jobs.length) {
+      actionMessage = companyDeactivateMessage(t, jobs.length);
+    }
     confirmGate.ask({
       ...text,
       message: blocked ? (actionMessage ? actionMessage + " " + keep : keep) : actionMessage,
