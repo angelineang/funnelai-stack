@@ -116,6 +116,7 @@ public class AdminDirectoryService {
             boolean holdsOwner = codes.contains("owner");
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("login", user.getEmail());
+            row.put("username", user.getUsername() == null ? "" : user.getUsername());
             row.put("name", user.getDisplayName());
             row.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
             row.put("companyName", user.getTenant() == null ? "" : user.getTenant().getName());
@@ -423,11 +424,15 @@ public class AdminDirectoryService {
             throw new IllegalArgumentException("User not found.");
         }
         requireCompany(actor, user.getTenant());
-        if (sameLogin(actor, user)) {
-            throw new IllegalArgumentException("You cannot delete the signed-in user.");
+        if (PortalAccessService.refusesUserDelete(platform(actor), siteOwner(user), sameLogin(actor, user), losesLastOwner(user))) {
+            if (sameLogin(actor, user)) {
+                throw new IllegalArgumentException("You cannot delete the signed-in user.");
+            }
+            if (siteOwner(user)) {
+                throw new PortalForbiddenException("The website owners stay superusers.");
+            }
+            throw new IllegalArgumentException("A company must keep at least one owner.");
         }
-        keepSiteOwner(user);
-        keepLastOwner(user, null, null);
         for (PortalUserRole link : userRoleRepository.findByUserId(user.getId())) {
             userRoleRepository.delete(link);
         }
@@ -520,6 +525,16 @@ public class AdminDirectoryService {
     private static boolean siteOwner(PortalUser user) {
         return user != null && (PortalAccessService.isSiteOwnerLogin(user.getEmail())
                 || PortalAccessService.isSiteOwnerLogin(user.getUsername()));
+    }
+
+    /** Delete would remove this company's only owner. A superuser is allowed to do that. */
+    private boolean losesLastOwner(PortalUser user) {
+        if (user == null || user.getTenant() == null) {
+            return false;
+        }
+        boolean holdsOwner = portalAccessService.roleCodes(user).contains("owner");
+        int[] tally = ownerTally(user.getTenant());
+        return PortalAccessService.blocksOwnerLoss(holdsOwner, user.isActive(), false, tally[1], tally[0]);
     }
 
     private void keepLastOwner(PortalUser user, Tenant nextTenant, String nextRole) {

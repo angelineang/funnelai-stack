@@ -15,6 +15,24 @@ export function isSiteSuperuser(roles: readonly string[] | null | undefined, ema
   return mail === "darryllim" || mail === "angelineang" || user === "darryllim" || user === "angelineang";
 }
 
+/** Darryl Lim and Angeline Ang. Whole value only. Case does not matter. */
+export function websiteOwnerLogin(login: string | null | undefined) {
+  const key = String(login || "").trim().toLowerCase();
+  return key === "darryllim" || key === "angelineang";
+}
+
+/**
+ * Matches PortalAccessService.refusesUserDelete.
+ * A superuser may delete every other user, including another company's only owner.
+ * The two website owners and the signed-in user stay.
+ * A company owner or admin may not delete their company's last owner.
+ */
+export function refusesUserDelete(superuser: boolean, websiteOwner: boolean, signedInUser: boolean, lastOwner: boolean) {
+  if (websiteOwner || signedInUser) return true;
+  if (superuser) return false;
+  return lastOwner;
+}
+
 /** Same rule from the signed-in session, until a directory payload says otherwise. */
 export function sessionSuperuser() {
   try {

@@ -348,6 +348,22 @@ public class PortalAccessService {
         return activeOwners <= 1;
     }
 
+    /**
+     * A superuser may delete every other user, including an owner of another company,
+     * even when that person is the company's only owner.
+     * Nobody may delete the two website owners or the signed-in user.
+     * A company owner or admin may not delete their company's last owner.
+     */
+    static boolean refusesUserDelete(boolean superuser, boolean websiteOwner, boolean signedInUser, boolean lastOwner) {
+        if (websiteOwner || signedInUser) {
+            return true;
+        }
+        if (superuser) {
+            return false;
+        }
+        return lastOwner;
+    }
+
     /** True when this change would leave the company with no owner. */
     static boolean dropsLastOwner(boolean holdsOwner, String nextRole, boolean sameCompany, int owners) {
         if (!holdsOwner || owners > 1) {

@@ -3,7 +3,7 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
-import { sessionSuperuser } from "../lib/access";
+import { refusesUserDelete, sessionSuperuser, websiteOwnerLogin } from "../lib/access";
 import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
 import { hoverSlate, hoverTeal, hoverTealChip } from "../lib/hover";
@@ -151,6 +151,25 @@ function shownRoles(row: any, t: Record<string, string>) {
 
 function lineClass(on: boolean) {
   return "border-t border-slate-800 " + (on ? "" : "bg-slate-950/70 text-slate-500");
+}
+
+function signedInEmail() {
+  try {
+    return (sessionStorage.getItem("email") || "").trim().toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function userDeleteRefused(row: any, superuser: boolean) {
+  const login = String(row.login || "").trim().toLowerCase();
+  const self = signedInEmail();
+  return refusesUserDelete(
+    superuser,
+    websiteOwnerLogin(row.login) || websiteOwnerLogin(row.username),
+    login !== "" && login === self,
+    !!row.lastOwner
+  );
 }
 
 function signedInCompany() {
@@ -496,7 +515,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: [] }) })));
       return;
     }
-    const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !row.lastOwner).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
+    const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !userDeleteRefused(row, superuser)).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));
     removeMany("user-delete", "user", deleteJobs(rows, (row) => "/api/admin/users?login=" + encodeURIComponent(row.login)));
   }
 
@@ -957,7 +976,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditUser({ login: row.login, name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner })}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={!!row.lastOwner || action.busy !== ""} onClick={() => { if (row.lastOwner) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
+                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={!superuser && row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
                       </td>
                     </tr>
                   );

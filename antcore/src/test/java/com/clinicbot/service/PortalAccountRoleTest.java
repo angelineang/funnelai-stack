@@ -82,6 +82,18 @@ class PortalAccountRoleTest {
     }
 
     @Test
+    void superuserMayDeleteAnotherCompanysOwner() {
+        assertFalse(PortalAccessService.refusesUserDelete(true, false, false, true));
+        assertFalse(PortalAccessService.refusesUserDelete(true, false, false, false));
+        assertTrue(PortalAccessService.refusesUserDelete(true, true, false, true));
+        assertTrue(PortalAccessService.refusesUserDelete(true, false, true, false));
+        assertTrue(PortalAccessService.refusesUserDelete(false, false, false, true));
+        assertFalse(PortalAccessService.refusesUserDelete(false, false, false, false));
+        assertTrue(PortalAccessService.refusesUserDelete(false, true, false, false));
+        assertTrue(PortalAccessService.refusesUserDelete(false, false, true, true));
+    }
+
+    @Test
     void onlyASuperuserMayOpenAnotherCompany() {
         assertTrue(PortalAccessService.canReachCompany(true, false));
         assertTrue(PortalAccessService.canReachCompany(true, true));
