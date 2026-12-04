@@ -2082,7 +2082,6 @@ export default function App() {
                   {!item.soon && !item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
                 </button>
               ))}
-              <LanguageSwitch lang={lang} setLang={setLang} />
             </div>
             <div className="mt-3 shrink-0">
               <AccountButton
@@ -2100,6 +2099,7 @@ export default function App() {
                 onColony={() => setColonyOpen(colony)}
                 onLeave={leave}
               />
+              <LanguageSwitch lang={lang} setLang={setLang} />
             </div>
           </>
         ) : (
@@ -2131,7 +2131,6 @@ export default function App() {
                   {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
                 </button>
               ))}
-              <LanguageSwitch lang={lang} setLang={setLang} stacked />
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
               <AccountButton
@@ -2152,6 +2151,7 @@ export default function App() {
               <button type="button" className="w-10 break-words rounded text-center text-[10px] leading-tight text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200" aria-label={t.logout} title={t.logout} onClick={leave}>
                 {t.logout}
               </button>
+              <LanguageSwitch lang={lang} setLang={setLang} stacked />
             </div>
           </>
         )}
