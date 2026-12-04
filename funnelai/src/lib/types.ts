@@ -11,7 +11,8 @@ export type Page =
   | "market"
   | "analytics"
   | "billing"
-  | "users";
+  | "users"
+  | "routing";
 
 export type Lang = "en" | "ms" | "zh";
 

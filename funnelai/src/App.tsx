@@ -18,6 +18,7 @@ import { Login } from "./pages/LoginPage";
 import { Marketplace } from "./pages/MarketplacePage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { Social } from "./pages/SocialPage";
+import { ModelRoute } from "./pages/ModelRoutePage";
 import { UserConfig } from "./pages/UserConfigPage";
 import { UserDetails } from "./pages/UserDetailsPage";
 
@@ -42,6 +43,7 @@ const copy: Record<Lang, Record<string, string>> = {
     analytics: "Analytics & Reports",
     billing: "Settings & Billing",
     users: "User config",
+    routing: "Model Route",
     later: "Later",
     leads: "Prospects",
     actions: "AI actions",
@@ -510,6 +512,7 @@ const copy: Record<Lang, Record<string, string>> = {
     analytics: "Analitik & laporan",
     billing: "Tetapan & bil",
     users: "Konfig pengguna",
+    routing: "Model Route",
     later: "Kemudian",
     leads: "Prospek",
     actions: "Tindakan AI",
@@ -965,6 +968,7 @@ const copy: Record<Lang, Record<string, string>> = {
     analytics: "分析与报表",
     billing: "设置与账单",
     users: "用户配置",
+    routing: "模型路由",
     later: "稍后",
     leads: "潜在客户",
     actions: "AI 操作",
@@ -1522,6 +1526,18 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M17 8h4M19 6v4" />
         </svg>
       );
+    case "routing":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="2" />
+          <path d="M4 6h4l2 3-2 3H4" />
+          <path d="M20 6h-4l-2 3 2 3h4" />
+          <path d="M4 18h6" />
+          <path d="M14 18h6" />
+          <circle cx="10" cy="18" r="1.5" />
+          <circle cx="14" cy="18" r="1.5" />
+        </svg>
+      );
   }
 }
 
@@ -1774,7 +1790,7 @@ export default function App() {
 
   useEffect(() => {
     if (siteSuperuser) {
-      if (page !== "users") setPage("users");
+      if (page !== "users" && page !== "routing") setPage("users");
       return;
     }
     if (pages.length > 0 && pages.indexOf(page) < 0) {
@@ -1816,9 +1832,9 @@ export default function App() {
   }
 
   const visibleNav = siteSuperuser
-    ? nav.filter((item) => item.id === "users")
+    ? nav.filter((item) => item.id === "users" || item.id === "routing")
     : nav.filter((item) => pages.indexOf(item.id) >= 0);
-  const screen: Page = siteSuperuser ? "users" : page;
+  const screen: Page = siteSuperuser ? (page === "routing" ? "routing" : "users") : page;
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.
@@ -2182,6 +2198,7 @@ export default function App() {
           />
         )}
         {screen === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
+        {screen === "routing" && <ModelRoute t={t} />}
       </main>
       {accountOpen && (
         <div

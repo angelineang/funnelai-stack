@@ -198,64 +198,12 @@ function signedInCompany() {
   }
 }
 
-const MODEL_LABELS: Record<string, string> = {
-  openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
-  deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama"
-};
-
-function RoutingRuleCard({
-  rule, index, totalRules, onMoveUp, onMoveDown, onMoveModelUp, onMoveModelDown
-}: {
-  rule: any; index: number; totalRules: number;
-  onMoveUp: () => void; onMoveDown: () => void;
-  onMoveModelUp: (i: number) => void; onMoveModelDown: (i: number) => void;
-}) {
-  const badge = index === 0 ? "bg-sky-900 text-sky-200" : index === 1 ? "bg-violet-900 text-violet-200" : "bg-slate-800 text-slate-300";
-  return (
-    <div className="rounded-xl border border-slate-700 bg-[#101626] p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`rounded px-2 py-0.5 text-xs font-mono font-semibold ${badge}`}>{rule.name}</span>
-            <span className="text-xs text-slate-500">Priority {rule.priority}</span>
-          </div>
-          <p className="mt-1 text-sm text-slate-300">{rule.description}</p>
-        </div>
-        <div className="flex shrink-0 flex-col gap-1">
-          <button type="button" disabled={index === 0} onClick={onMoveUp}
-            className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300 disabled:opacity-30 hover:bg-slate-700">↑ Rule</button>
-          <button type="button" disabled={index === totalRules - 1} onClick={onMoveDown}
-            className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300 disabled:opacity-30 hover:bg-slate-700">↓ Rule</button>
-        </div>
-      </div>
-      <div className="mt-3">
-        <p className="mb-1.5 text-xs text-slate-500 uppercase tracking-wide">Model preference (1st = best match)</p>
-        <div className="flex flex-wrap gap-1.5">
-          {(rule.preference as string[]).map((model: string, mi: number) => (
-            <div key={model} className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-900 pl-2 pr-1 py-1">
-              <span className="text-xs text-slate-200 font-mono">{mi + 1}. {MODEL_LABELS[model] || model}</span>
-              <div className="ml-1 flex flex-col">
-                <button type="button" disabled={mi === 0} onClick={() => onMoveModelUp(mi)}
-                  className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▲</button>
-                <button type="button" disabled={mi === (rule.preference as string[]).length - 1} onClick={() => onMoveModelDown(mi)}
-                  className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▼</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string, string>; lang: Lang; onAccount: () => void; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [tab, setTab] = useState<"company" | "role" | "permission" | "user" | "routing">(sessionSuperuser() ? "company" : "user");
-  const [routingRules, setRoutingRules] = useState<any[]>([]);
-  const [routingLoaded, setRoutingLoaded] = useState(false);
-  const [routingNote, setRoutingNote] = useState("");
+  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">(sessionSuperuser() ? "company" : "user");
   const tabPicked = useRef(false);
   const [companyOpen, setCompanyOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
@@ -328,14 +276,14 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     setData(await api("/api/admin/directory"));
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
-  function selectTab(next: "company" | "role" | "permission" | "user" | "routing") {
+  function selectTab(next: "company" | "role" | "permission" | "user") {
     tabPicked.current = true;
     setTab(next);
   }
   useEffect(() => {
     if (!data) return;
     if (data.superuser !== true) {
-      setTab((current) => current === "company" ? "user" : current === "routing" ? "user" : current);
+      setTab((current) => current === "company" ? "user" : current);
       const code = signedInCompany() || ((data.companies || []).filter((row: any) => isOn(row))[0]?.code || "");
       if (code) {
         setUserCompany(code);
@@ -547,8 +495,8 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     if (key === "roles") return shownRoles(row, t);
     return String(row[key] || "");
   });
-  const recordShown = tab === "company" ? companyRows.length : tab === "role" ? roleRows.length : tab === "permission" ? permRows.length : tab === "routing" ? 0 : userRows.length;
-  const recordTotal = tab === "company" ? companies.length : tab === "role" ? roles.length : tab === "permission" ? permissionRecords.length : tab === "routing" ? 0 : users.length;
+  const recordShown = tab === "company" ? companyRows.length : tab === "role" ? roleRows.length : tab === "permission" ? permRows.length : userRows.length;
+  const recordTotal = tab === "company" ? companies.length : tab === "role" ? roles.length : tab === "permission" ? permissionRecords.length : users.length;
 
   const companyPick = companyRows.map((row: any) => String(row.code));
   const rolePick = roleRows.filter((row: any) => !row.locked && !row.builtin).map((row: any) => String(row.id));
@@ -558,13 +506,7 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
   const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
   const newClass = tealButtonClass;
 
-  function saveRoutingRules(rules: any[]) {
-    api("/api/admin/routing-rules", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rules })
-    }).catch(() => { /* best-effort */ });
-  }
+
   const createLabel = t.usersCreateAction || "Create";
 
   function pickBox(name: string, id: string, disabled: boolean) {
@@ -719,10 +661,9 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
     return next + " selected";
   }
 
-  const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : tab === "routing" ? "routing" : "user";
+  const currentPickName = tab === "company" ? "company" : tab === "role" ? "role" : tab === "permission" ? "permission" : "user";
   const nonePicked = pickedIds(currentPickName).length === 0;
   const blockCompanyBulk = tab === "company" && !superuser;
-  const isRoutingTab = tab === "routing";
   function permissionLabel(code: string) {
     return t[code] || code;
   }
@@ -747,29 +688,23 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
           {data && <p className="mt-1 text-sm tabular-nums text-slate-300">{recordCountText(recordShown, recordTotal)}</p>}
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <button type="button" className={newClass} disabled={blockCompanyBulk || action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
-          <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
-            <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
-          </DisabledHint>
-          <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
-            <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
-          </DisabledHint>
-        </div>
+        {tab !== "permission" && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <button type="button" className={newClass} disabled={blockCompanyBulk || action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
+            <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
+              <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
+            </DisabledHint>
+            <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
+              <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
+            </DisabledHint>
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
         {superuser && <button type="button" className={tabClass("company")} onClick={() => selectTab("company")}>{t.usersCompany}</button>}
         <button type="button" className={tabClass("user")} onClick={() => selectTab("user")}>{t.usersCreate}</button>
         <button type="button" className={tabClass("role")} onClick={() => selectTab("role")}>{t.usersRole}</button>
         <button type="button" className={tabClass("permission")} onClick={() => selectTab("permission")}>{t.usersPermission}</button>
-        {superuser && <button type="button" className={tabClass("routing")} onClick={() => {
-          selectTab("routing");
-          if (!routingLoaded) {
-            api("/api/admin/routing-rules")
-              .then((body) => { setRoutingRules(body.rules || []); setRoutingNote(body.note || ""); setRoutingLoaded(true); })
-              .catch((err) => { setRoutingNote(String(err.message || err)); setRoutingLoaded(true); });
-          }
-        }}>{"Model Route"}</button>}
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {note && <p className="text-sm text-teal-300">{note}</p>}
@@ -1016,133 +951,28 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
       )}
 
       {tab === "permission" && (
-        <div>
-          {permMode === "create" && (
-            <FloatPanel title={t.usersNew || "+ New"} onClose={closePerm}>
-            <div className="space-y-3">
-              <label className={fieldLabel}>
-                {t.usersRole}
-                <select className={fieldInput} value={selectedRole === "" ? "" : String(selectedRole)} onChange={(e) => {
-                  if (e.target.value === "") {
-                    setSelectedRole("");
-                    setChecks([]);
-                    setPermSnap("");
-                    return;
-                  }
-                  const next = roles.find((row: any) => String(row.id) === e.target.value);
-                  if (next) openPerm(next, "create");
-                }}>
-                  <option value="">e.g. Staff</option>
-                  {permChoices.map((row: any) => <option key={row.id} value={row.id}>{superuser ? row.companyName + " — " + row.name : row.name}</option>)}
-                </select>
-              </label>
-              <div>
-                <div className={fieldLabel}>{t.usersPermission}</div>
-                {role && (
-                  <div className="mt-2 space-y-2">
-                    {permissions.map((item: any) => (
-                      <label key={item.code} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={checks.indexOf(item.code) >= 0}
-                          onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
-                        />
-                        {permissionLabel(item.code)}
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <button type="button" className={newClass} disabled={!role || !permDirty || action.busy !== ""} onClick={() => { if (!role || !permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", "PUT", { permissions: checks }, () => closePerm()); }}>
-                  {action.busy === "permissions" && <BusySpinner onDark />}
-                  {action.busy === "permissions" ? t.knowledgeSaving : createLabel}
-                  {action.busy === "permissions" && <SavingDots />}
-                </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={closePerm}>{t.usersCancel}</button>
-              </div>
-              {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
-            </div>
-            </FloatPanel>
-          )}
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  {pickHead("permission", permPick)}
-                  {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={permTable} placeholder={t.usersFilter} />}
-                  <ColumnHead label={t.usersRole} column="name" table={permTable} placeholder={t.usersFilter} />
-                  <ColumnHead label={t.usersStatus || "Status"} column="status" table={permTable} placeholder={t.usersFilter} />
-                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">#</th>
+                <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersPermission}</th>
+                <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">Code</th>
+              </tr>
+            </thead>
+            <tbody>
+              {permissions.map((item: any, idx: number) => (
+                <tr key={item.code} className="border-t border-slate-800">
+                  <td className="px-2 py-2 text-slate-500 tabular-nums">{idx + 1}</td>
+                  <td className="px-2 py-2 text-slate-100">{permissionLabel(item.code)}</td>
+                  <td className="px-2 py-2 font-mono text-xs text-slate-400">{item.code}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {permRows.map((row: any) => {
-                  const on = isOn(row, "permissionsActive");
-                  const protectedPerm = isSuperuserPermission(row.code);
-                  return (
-                    <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setPermDetailId(row.id)}>
-                      {pickBox("permission", String(row.id), false)}
-                      {superuser && <td className="px-2 py-2">{row.companyName}</td>}
-                      <td className="px-2 py-2">
-                        <button type="button" className="text-left text-teal-200 underline decoration-teal-800 underline-offset-2" onClick={() => setPermDetailId(row.id)}>{row.name}</button>
-                      </td>
-                      {statusCell(row, "permissionsActive")}
-                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
-                        {activateControl(on, () => turnOn("perm-active", "/api/admin/roles/" + row.id + "/permissions/active", { active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(row, "edit")}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={protectedPerm ? (t.superuserPermissionKept || SUPERUSER_PERMISSION_KEPT) : undefined} disabled={protectedPerm || action.busy !== ""} onClick={() => clearPermissions(row)}>{t.usersDelete}</button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {permRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 5 : 4}>{t.usersEmpty}</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          {permMode === "edit" && role && (
-            <FloatPanel title={t.usersEdit} onClose={closePerm}>
-            <div className="space-y-2">
-              {role.locked && <p className="text-sm text-slate-400">{t.usersLocked}</p>}
-              <div className="grid gap-2 sm:grid-cols-2">
-                {permissions.map((item: any) => (
-                  <label key={item.code} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={checks.indexOf(item.code) >= 0}
-                      disabled={role.locked}
-                      onChange={() => setChecks(checks.indexOf(item.code) >= 0 ? checks.filter((code) => code !== item.code) : checks.concat(item.code))}
-                    />
-                    {permissionLabel(item.code)}
-                  </label>
-                ))}
-              </div>
-              {!role.locked && (
-                <>
-                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + role.id + "/permissions", "PUT", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
-                    {action.busy === "permissions" && <BusySpinner onDark />}
-                    {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
-                    {action.busy === "permissions" && <SavingDots />}
-                  </button>
-                  {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
-                </>
+              ))}
+              {permissions.length === 0 && (
+                <tr><td className="px-2 py-3 text-slate-500" colSpan={3}>{t.usersEmpty}</td></tr>
               )}
-            </div>
-            </FloatPanel>
-          )}
-          {permDetail && (
-            <FloatPanel title={permDetail.name || t.usersRole} onClose={() => setPermDetailId("")}>
-              <ul className="space-y-1 text-sm text-slate-200">
-                {permissions.filter((item: any) => (permDetail.permissions || []).indexOf(item.code) >= 0).map((item: any) => (
-                  <li key={item.code}>{permissionLabel(item.code)}</li>
-                ))}
-                {(permDetail.permissions || []).filter((code: string) => !permissions.some((item: any) => item.code === code)).map((code: string) => (
-                  <li key={code}>{permissionLabel(code)}</li>
-                ))}
-                {!(permDetail.permissions || []).length && <li className="text-slate-500">{t.usersEmpty}</li>}
-              </ul>
-            </FloatPanel>
-          )}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -1279,77 +1109,41 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
           {action.busy === "user-edit" && <BusyLine label={t.knowledgeSaving} />}
         </div>
       )}
-      {superuser && tab === "routing" && (
-        <div className="mt-4 space-y-4">
-          <div>
-            <p className="text-sm font-medium text-white">Rule Engine — Model Routing</p>
-            {routingNote && <p className="mt-1 text-xs text-slate-400">{routingNote}</p>}
-          </div>
-          {!routingLoaded && <p className="text-sm text-slate-400">Loading…</p>}
-          {routingLoaded && routingRules.length === 0 && <p className="text-sm text-slate-400">No rules found.</p>}
-          {routingLoaded && routingRules.map((rule: any, index: number) => (
-            <RoutingRuleCard
-              key={rule.name}
-              rule={rule}
-              index={index}
-              totalRules={routingRules.length}
-              onMoveUp={() => {
-                if (index === 0) return;
-                const next = routingRules.slice();
-                [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                setRoutingRules(next);
-                saveRoutingRules(next);
-              }}
-              onMoveDown={() => {
-                if (index === routingRules.length - 1) return;
-                const next = routingRules.slice();
-                [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                setRoutingRules(next);
-                saveRoutingRules(next);
-              }}
-              onMoveModelUp={(modelIndex: number) => {
-                const pref: string[] = rule.preference.slice();
-                if (modelIndex === 0) return;
-                [pref[modelIndex - 1], pref[modelIndex]] = [pref[modelIndex], pref[modelIndex - 1]];
-                const next = routingRules.map((r: any, i: number) => i === index ? { ...r, preference: pref } : r);
-                setRoutingRules(next);
-                saveRoutingRules(next);
-              }}
-              onMoveModelDown={(modelIndex: number) => {
-                const pref: string[] = rule.preference.slice();
-                if (modelIndex === pref.length - 1) return;
-                [pref[modelIndex], pref[modelIndex + 1]] = [pref[modelIndex + 1], pref[modelIndex]];
-                const next = routingRules.map((r: any, i: number) => i === index ? { ...r, preference: pref } : r);
-                setRoutingRules(next);
-                saveRoutingRules(next);
-              }}
-            />
-          ))}
-          {routingLoaded && (
-            <button
-              type="button"
-              className={"rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 " + hoverSlate}
-              onClick={() => {
-                api("/api/admin/routing-rules/reset", { method: "PUT" })
-                  .then((body) => { setRoutingRules(body.rules || []); setRoutingNote("Reset to code defaults."); })
-                  .catch((err) => setRoutingNote(String(err.message || err)));
-              }}
-            >
-              Reset to defaults
-            </button>
-          )}
-        </div>
-      )}
-
       {userDetail && (
         <FloatPanel title={userDetail.name || userDetail.login} onClose={() => setUserDetailLogin("")}>
           <DetailFields rows={[
             { label: t.usersLogin, value: userDetail.login || "" },
             { label: t.usersName, value: userDetail.name || "" },
-            { label: t.usersRole, value: shownRoles(userDetail, t) },
             { label: t.usersCompany, value: userDetail.companyName || userDetail.company || "" },
             { label: t.usersStatus || "Status", value: statusLabel(userDetail, t) }
           ]} />
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t.usersRole}</p>
+            {(() => {
+              const roleCodes: string[] = Array.isArray(userDetail.roles) && userDetail.roles.length
+                ? userDetail.roles
+                : (userDetail.role ? [userDetail.role] : []);
+              if (roleCodes.length === 0) {
+                return <p className="text-sm text-slate-500">{t.usersEmpty}</p>;
+              }
+              return (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-700">
+                      <th className="pb-1 text-left text-xs font-medium text-slate-400">{t.usersRole}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {roleCodes.map((code: string) => (
+                      <tr key={code} className="border-t border-slate-800">
+                        <td className="py-1.5 text-slate-200">{accountRoleLabel(code, t)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              );
+            })()}
+          </div>
         </FloatPanel>
       )}
       {confirmGate.dialog}
