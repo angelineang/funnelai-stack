@@ -133,6 +133,11 @@ public class RoutingRuleService implements CommandLineRunner {
     /** Returns the current per-industry model preference map as the admin view. */
     public List<Map<String, Object>> industryView() {
         Map<String, Map<String, List<String>>> active = holder.get().getIndustryPreferences();
+        // Build a quick lookup of global rule defaults: ruleName → preference list
+        Map<String, List<String>> globalDefaults = new LinkedHashMap<String, List<String>>();
+        for (RoutingRule rule : holder.get().getRules()) {
+            globalDefaults.put(rule.getName(), new ArrayList<String>(rule.getPreference()));
+        }
         String[][] catalog = IndustryCatalog.all();
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         for (String[] row : catalog) {
@@ -142,8 +147,14 @@ public class RoutingRuleService implements CommandLineRunner {
             Map<String, Object> entry = new LinkedHashMap<String, Object>();
             entry.put("id", id);
             entry.put("label", label);
-            entry.put("TECHNICAL", pref != null ? pref.get("TECHNICAL") : defaultOrder());
-            entry.put("GENERAL",   pref != null ? pref.get("GENERAL")   : defaultOrder());
+            // When no industry-specific entry: show the global rule default and mark it
+            List<String> techPref = pref != null && pref.get("TECHNICAL") != null
+                    ? pref.get("TECHNICAL") : globalDefaults.get("TECHNICAL");
+            List<String> genPref  = pref != null && pref.get("GENERAL") != null
+                    ? pref.get("GENERAL")   : globalDefaults.get("GENERAL");
+            entry.put("TECHNICAL", techPref != null ? techPref : defaultOrder());
+            entry.put("GENERAL",   genPref  != null ? genPref  : defaultOrder());
+            entry.put("usesGlobalDefault", Boolean.valueOf(pref == null));
             out.add(entry);
         }
         return out;

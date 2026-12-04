@@ -97,6 +97,7 @@ function IndustrySectionInCard({
                   ) : (
                     <span className={`rounded px-1.5 py-0.5 font-medium ${modelBadge(lead)}`}>
                       {MODEL_LABELS[lead] || lead} first
+                      {row.usesGlobalDefault && <span className="ml-1 opacity-60">(global)</span>}
                     </span>
                   )}
                 </td>

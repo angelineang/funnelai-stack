@@ -200,6 +200,12 @@ public final class ModelRuleEngine {
         advertising.put("TECHNICAL", Arrays.asList("claude", "openai", "grok", "gemini", "deepseek", "qwen", "llama"));
         advertising.put("GENERAL",   Arrays.asList("openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("advertising", advertising);
+
+        // Other / unclassified — neutral fallback; Gemini leads (balanced cost + quality)
+        Map<String, List<String>> other = new HashMap<String, List<String>>();
+        other.put("TECHNICAL", Arrays.asList("gemini", "claude", "openai", "grok", "deepseek", "qwen", "llama"));
+        other.put("GENERAL",   Arrays.asList("gemini", "openai", "claude", "grok", "llama", "qwen", "deepseek"));
+        INDUSTRY_PREFERENCES.put("other", other);
     }
 
     private final List<RoutingRule> rules;
