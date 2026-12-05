@@ -8,6 +8,34 @@ import org.springframework.stereotype.Component;
 @Component
 public class LeadQualifier {
 
+    /**
+     * Appointment wording. Latin phrases are whole words, so "book" does not match
+     * "facebook" or "bookmark". Chinese has no spaces and matches inside the message.
+     */
+    private static final String[] BOOKING_PHRASES = {
+            "book", "booking", "appointment", "appt", "reserve", "slot",
+            "make an appointment", "make a booking", "want an appointment", "want to book",
+            "want to make an appointment", "schedule a visit", "schedule an appointment",
+            "schedule a consultation", "set up a time", "set up an appointment",
+            "arrange a time", "arrange an appointment",
+            "reserve a slot", "book a slot",
+            "see the doctor", "see doctor", "come in for a treatment",
+            "can i come",
+            "tempah", "tempahan", "temujanji",
+            "nak datang", "bila boleh datang", "jumpa doktor", "nak jumpa doktor",
+            "nak buat appointment", "nak booking", "boleh book",
+            "预约", "預約",
+            "挂号", "掛號", "挂个号", "掛個號", "排号", "排號",
+            "看诊", "看診", "看医生", "看醫生", "看病", "约医生", "約醫生",
+            "约诊", "約診", "约个诊", "約個診", "面诊", "面診", "复诊", "複診",
+            "约时间", "約時間", "约時間", "約时间",
+            "约个时间", "約個時間", "约個時間", "約个时间",
+            "想预约", "我要预约", "帮我预约",
+            "想預約", "我要預約", "幫我預約",
+            "订位", "訂位", "订个位", "訂個位",
+            "排队", "排隊", "排个队", "排個隊"
+    };
+
     public LeadType classify(String text, boolean medicalHandover) {
         if (medicalHandover) {
             return LeadType.URGENT;
@@ -25,10 +53,7 @@ public class LeadQualifier {
         if (text == null) {
             return false;
         }
-        String t = text.toLowerCase();
-        return Keywords.any(t, "book", "booking", "appointment", "appt", "reserve", "tempah", "tempahan",
-                "temujanji", "slot", "nak datang", "can i come", "bila boleh datang", "jumpa doktor",
-                "see the doctor", "see doctor");
+        return Keywords.any(text.toLowerCase(), BOOKING_PHRASES);
     }
 
     public boolean isInterested(String text) {

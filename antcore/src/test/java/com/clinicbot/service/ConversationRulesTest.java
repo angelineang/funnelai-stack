@@ -57,6 +57,51 @@ class ConversationRulesTest {
     }
 
     @Test
+    void bookingPhrasesMatchChineseAndAppointmentWording() {
+        LeadConversionService conversion = new LeadConversionService(null, null, null, qualifier);
+        String[] yes = {
+                "预约",
+                "我想预约明天",
+                "預約下週",
+                "帮我挂号",
+                "我想约个时间",
+                "看医生",
+                "I want to make an appointment",
+                "can I schedule a visit",
+                "can we set up a time",
+                "make a booking for Friday",
+                "reserve a slot",
+                "I want to come in for a treatment",
+                "nak buat appointment",
+                "nak booking",
+                "boleh book",
+                "nak jumpa doktor",
+                "boleh tempah temujanji",
+                "book"
+        };
+        for (String text : yes) {
+            assertTrue(qualifier.wantsBooking(text), text);
+            assertTrue(conversion.looksBooking(text), text);
+            assertEquals(LeadType.HOT, qualifier.classify(text, false), text);
+        }
+        String[] no = {
+                "bookmark this",
+                "facebook",
+                "I saw your facebook page",
+                "How much is the chemical peel?",
+                "berapa harga botox?",
+                "玻尿酸多少钱",
+                "is hydrafacial available today",
+                "bila boleh nampak result"
+        };
+        for (String text : no) {
+            assertFalse(qualifier.wantsBooking(text), text);
+            assertFalse(conversion.looksBooking(text), text);
+            assertNotEquals(LeadType.HOT, qualifier.classify(text, false), text);
+        }
+    }
+
+    @Test
     void tagsComeOnlyFromTheClientList() {
         Set<String> tags = tagger.tags("I have melasma and acne, my BNI friend referred me", tagger.resolve(null));
         assertTrue(tags.contains("Melasma"));

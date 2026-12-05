@@ -116,10 +116,8 @@ public class LeadConversionService {
                 "treatment", "berapa", "cost", "package", "pakej");
     }
 
-    private boolean looksBooking(String q) {
-        if (q == null) return false;
-        String t = q.toLowerCase();
-        return Keywords.any(t, "book", "tempah", "appointment", "slot", "available", "bila boleh");
+    boolean looksBooking(String q) {
+        return leadQualifier.wantsBooking(q);
     }
 
     private String guessTreatment(String q) {
