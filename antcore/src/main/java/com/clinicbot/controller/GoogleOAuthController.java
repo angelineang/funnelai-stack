@@ -83,6 +83,27 @@ public class GoogleOAuthController {
         return result;
     }
 
+    /** Disconnect Google from a tenant. */
+    @org.springframework.web.bind.annotation.PostMapping("/disconnect")
+    public Map<String, Object> disconnect(@RequestParam(value = "tenantId", required = false) Long tenantId,
+                                          @RequestParam(value = "company", required = false) String company) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        try {
+            Long id = resolveTenantId(tenantId, company);
+            Tenant tenant = tenantRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Tenant not found"));
+            tenant.setGoogleAccessToken(null);
+            tenant.setGoogleRefreshToken(null);
+            tenant.setGoogleTokenExpiry(null);
+            tenantRepository.save(tenant);
+            result.put("disconnected", true);
+        } catch (Exception e) {
+            result.put("disconnected", false);
+            result.put("error", e.getMessage());
+        }
+        return result;
+    }
+
     private Long resolveTenantId(Long tenantId, String company) {
         if (tenantId != null) return tenantId;
         if (company != null && !company.isEmpty()) {

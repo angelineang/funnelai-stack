@@ -5,6 +5,95 @@ import { api } from "../lib/api";
 import { colonyCode, colonyFromCheckout } from "../lib/colony";
 import type { Colony } from "../lib/types";
 
+function GoogleIntegration({ company }: { company: string }) {
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
+
+  const checkStatus = () =>
+    api("/api/oauth/google/status?company=" + company)
+      .then((res: any) => setConnected(res.connected === true))
+      .catch(() => setConnected(false));
+
+  useEffect(() => { checkStatus(); }, [company]);
+
+  const handleConnect = () => {
+    const popup = window.open(
+      "/api/oauth/google/initiate?company=" + company,
+      "google_oauth",
+      "width=600,height=700,left=200,top=100"
+    );
+    if (!popup) return;
+    const timer = setInterval(() => {
+      if (popup.closed) { clearInterval(timer); checkStatus(); }
+    }, 1000);
+  };
+
+  const handleDisconnect = async () => {
+    setDisconnecting(true);
+    try {
+      await api("/api/oauth/google/disconnect?company=" + company, { method: "POST" });
+      setConnected(false);
+    } catch {
+      // ignore
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  return (
+    <div className="mt-6 rounded-xl border border-slate-800 bg-[#101624] p-4">
+      <div className="flex items-center gap-3">
+        <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
+        </svg>
+        <h2 className="text-lg font-medium text-white">Google Integration</h2>
+        {connected === true && (
+          <span className="ml-auto rounded-full bg-emerald-900/50 px-2.5 py-0.5 text-xs font-medium text-emerald-400">Connected</span>
+        )}
+        {connected === false && (
+          <span className="ml-auto rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">Not connected</span>
+        )}
+      </div>
+      <p className="mt-1 text-sm text-slate-400">
+        Connect your Google account to enable Search Console keyword tracking in Analytics.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        {connected === false && (
+          <button
+            type="button"
+            onClick={handleConnect}
+            className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-teal-400"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
+            </svg>
+            Connect Google
+          </button>
+        )}
+        {connected === true && (
+          <button
+            type="button"
+            onClick={handleConnect}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-300 hover:border-slate-400"
+          >
+            Reconnect
+          </button>
+        )}
+        {connected === true && (
+          <button
+            type="button"
+            onClick={handleDisconnect}
+            disabled={disconnecting}
+            className="inline-flex items-center gap-2 rounded-lg border border-rose-800 px-4 py-2 text-sm text-rose-400 hover:border-rose-600 disabled:opacity-50"
+          >
+            {disconnecting ? "Disconnecting…" : "Disconnect"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const PLAN_IDS = ["free", "sprout", "grove", "canopy"] as const;
 
 /** Existing checkout prices. Free has none, so Default does not open Stripe. */
@@ -212,6 +301,7 @@ export function Billing({
       </div>
       {message && <p className="mt-4 text-sm text-emerald-300">{message}</p>}
       {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
+      <GoogleIntegration company={company} />
     </section>
   );
 }
