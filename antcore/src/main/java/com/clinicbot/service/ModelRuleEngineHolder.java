@@ -23,10 +23,12 @@ public class ModelRuleEngineHolder {
 
     private final AtomicReference<ModelRuleEngine> engine;
     private final AtomicReference<Map<String, Map<String, List<String>>>> industryOverrides;
+    private final AtomicReference<List<String>> stageOrder;
 
     public ModelRuleEngineHolder() {
         this.engine = new AtomicReference<ModelRuleEngine>(ModelRuleEngine.DEFAULT);
         this.industryOverrides = new AtomicReference<Map<String, Map<String, List<String>>>>(new LinkedHashMap<String, Map<String, List<String>>>());
+        this.stageOrder = new AtomicReference<List<String>>(ModelRuleEngine.normalizeStageOrder(null));
     }
 
     public ModelRuleEngine get() {
@@ -53,7 +55,16 @@ public class ModelRuleEngineHolder {
                 rebuilt.add(rule);
             }
         }
-        ModelRuleEngine next = new ModelRuleEngine(rebuilt, industryOverrides.get());
+        ModelRuleEngine next = new ModelRuleEngine(rebuilt, industryOverrides.get(), stageOrder.get());
+        engine.set(next);
+        return next;
+    }
+
+    /** Rebuild with a new Photo / Chinese / Industry order. Technical and general stay last. */
+    public ModelRuleEngine applyStageOrder(List<String> order) {
+        List<String> normalized = ModelRuleEngine.normalizeStageOrder(order);
+        stageOrder.set(normalized);
+        ModelRuleEngine next = new ModelRuleEngine(engine.get().getRules(), industryOverrides.get(), normalized);
         engine.set(next);
         return next;
     }
@@ -64,7 +75,7 @@ public class ModelRuleEngineHolder {
                 ? new LinkedHashMap<String, Map<String, List<String>>>()
                 : new LinkedHashMap<String, Map<String, List<String>>>(overrides);
         industryOverrides.set(copy);
-        ModelRuleEngine next = new ModelRuleEngine(engine.get().getRules(), copy);
+        ModelRuleEngine next = new ModelRuleEngine(engine.get().getRules(), copy, stageOrder.get());
         engine.set(next);
         return next;
     }

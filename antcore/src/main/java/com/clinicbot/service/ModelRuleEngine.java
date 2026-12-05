@@ -36,6 +36,14 @@ public final class ModelRuleEngine {
      */
     public static final List<String> PLATFORM_MODELS = Arrays.asList("gemini", "openai", "claude");
 
+    /**
+     * Stages are tried from top to bottom. Photo and Chinese sit above industry
+     * unless a superuser drags them. Technical and general stay last: they are
+     * the fallback after the draggable stages.
+     */
+    public static final List<String> DEFAULT_STAGE_ORDER = Arrays.asList(
+            "PHOTO", "CHINESE", "INDUSTRY", "TECHNICAL", "GENERAL");
+
     // -------------------------------------------------------------------------
     // Technical terms that classify a question as TECHNICAL even if it is short.
     // -------------------------------------------------------------------------
@@ -210,13 +218,20 @@ public final class ModelRuleEngine {
 
     private final List<RoutingRule> rules;
     private final Map<String, Map<String, List<String>>> activeIndustryPreferences;
+    private final List<String> stageOrder;
 
     public ModelRuleEngine(List<RoutingRule> rules) {
-        this(rules, null);
+        this(rules, null, null);
     }
 
     public ModelRuleEngine(List<RoutingRule> rules, Map<String, Map<String, List<String>>> industryOverrides) {
+        this(rules, industryOverrides, null);
+    }
+
+    public ModelRuleEngine(List<RoutingRule> rules, Map<String, Map<String, List<String>>> industryOverrides,
+                           List<String> stageOrder) {
         this.rules = rules;
+        this.stageOrder = normalizeStageOrder(stageOrder);
         if (industryOverrides == null || industryOverrides.isEmpty()) {
             this.activeIndustryPreferences = INDUSTRY_PREFERENCES;
         } else {
@@ -229,6 +244,44 @@ public final class ModelRuleEngine {
             }
             this.activeIndustryPreferences = merged;
         }
+    }
+
+    /**
+     * Keeps Photo, Chinese, and Industry in the requested order.
+     * Any of those three that was left out is appended in the default order.
+     * Technical and general are always last.
+     */
+    public static List<String> normalizeStageOrder(List<String> requested) {
+        List<String> head = new java.util.ArrayList<String>();
+        if (requested != null) {
+            for (int i = 0; i < requested.size(); i++) {
+                String raw = requested.get(i);
+                if (raw == null) {
+                    continue;
+                }
+                String name = raw.trim().toUpperCase();
+                if (("PHOTO".equals(name) || "CHINESE".equals(name) || "INDUSTRY".equals(name))
+                        && !head.contains(name)) {
+                    head.add(name);
+                }
+            }
+        }
+        if (!head.contains("PHOTO")) {
+            head.add("PHOTO");
+        }
+        if (!head.contains("CHINESE")) {
+            head.add("CHINESE");
+        }
+        if (!head.contains("INDUSTRY")) {
+            head.add("INDUSTRY");
+        }
+        head.add("TECHNICAL");
+        head.add("GENERAL");
+        return head;
+    }
+
+    public List<String> getStageOrder() {
+        return stageOrder;
     }
 
     public Map<String, Map<String, List<String>>> getIndustryPreferences() {
@@ -261,18 +314,56 @@ public final class ModelRuleEngine {
                 ? PLATFORM_MODELS
                 : enabledModels;
         RoutingFact fact = new RoutingFact(question, pool, industry);
-        Map<String, List<String>> industryOverrides = industry == null || industry.isEmpty()
+        String industryKey = industry == null ? "" : industry.trim().toLowerCase();
+        Map<String, List<String>> industryPref = industryKey.isEmpty()
                 ? null
-                : activeIndustryPreferences.get(industry.trim().toLowerCase());
-        for (RoutingRule rule : rules) {
-            if (rule.matches(fact)) {
-                // Apply industry preference if available for this rule
-                if (industryOverrides != null) {
-                    List<String> industryPref = industryOverrides.get(rule.getName());
-                    if (industryPref != null && !industryPref.isEmpty()) {
-                        return resolveFromList(industryPref, pool);
-                    }
+                : activeIndustryPreferences.get(industryKey);
+        for (int i = 0; i < stageOrder.size(); i++) {
+            String stage = stageOrder.get(i);
+            if ("PHOTO".equals(stage)) {
+                if (fact.startsWith("[image]") || fact.startsWith("[photo]")) {
+                    return resolveNamed("PHOTO", pool);
                 }
+            } else if ("CHINESE".equals(stage)) {
+                if (fact.hasChinese()) {
+                    return resolveNamed("CHINESE", pool);
+                }
+            } else if ("INDUSTRY".equals(stage)) {
+                String picked = industryChoice(fact, pool, industryPref);
+                if (picked != null) {
+                    return picked;
+                }
+            } else if ("TECHNICAL".equals(stage)) {
+                if (fact.wordsExceed(12) || containsTechnicalTerm(fact)) {
+                    return resolveNamed("TECHNICAL", pool);
+                }
+            } else if ("GENERAL".equals(stage)) {
+                return resolveNamed("GENERAL", pool);
+            }
+        }
+        return pool.get(0);
+    }
+
+    /** Industry stage: the company's own technical or general list, when one is saved. */
+    private String industryChoice(RoutingFact fact, List<String> pool, Map<String, List<String>> industryPref) {
+        if (industryPref == null || industryPref.isEmpty()) {
+            return null;
+        }
+        boolean technical = fact.wordsExceed(12) || containsTechnicalTerm(fact);
+        List<String> pref = industryPref.get(technical ? "TECHNICAL" : "GENERAL");
+        if (pref == null || pref.isEmpty()) {
+            pref = industryPref.get(technical ? "GENERAL" : "TECHNICAL");
+        }
+        if (pref == null || pref.isEmpty()) {
+            return null;
+        }
+        return resolveFromList(pref, pool);
+    }
+
+    private String resolveNamed(String name, List<String> pool) {
+        for (int i = 0; i < rules.size(); i++) {
+            RoutingRule rule = rules.get(i);
+            if (name.equals(rule.getName())) {
                 return rule.resolve(pool);
             }
         }

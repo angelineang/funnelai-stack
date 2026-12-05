@@ -62,6 +62,10 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "routing_industry_prefs", columnDefinition = "TEXT")
     private String routingIndustryPrefs;
 
+    /** JSON array of stage names. Null means Photo, Chinese, then Industry. */
+    @Column(name = "routing_stage_order", columnDefinition = "TEXT")
+    private String routingStageOrder;
+
     public String getRoutingRulePrefs() {
         return routingRulePrefs;
     }
@@ -76,5 +80,13 @@ public class PlatformSetting implements Persistable<Long> {
 
     public void setRoutingIndustryPrefs(String routingIndustryPrefs) {
         this.routingIndustryPrefs = routingIndustryPrefs;
+    }
+
+    public String getRoutingStageOrder() {
+        return routingStageOrder;
+    }
+
+    public void setRoutingStageOrder(String routingStageOrder) {
+        this.routingStageOrder = routingStageOrder;
     }
 }

@@ -67,6 +67,35 @@ public class RoutingRuleService implements CommandLineRunner {
                 log.warn("Could not parse saved industry routing preferences: {}", ex.getMessage());
             }
         }
+        if (row != null && row.getRoutingStageOrder() != null && !row.getRoutingStageOrder().trim().isEmpty()) {
+            try {
+                TypeReference<List<String>> type = new TypeReference<List<String>>() {};
+                holder.applyStageOrder(objectMapper.readValue(row.getRoutingStageOrder(), type));
+            } catch (Exception ex) {
+                log.warn("Could not parse saved routing stage order: {}", ex.getMessage());
+            }
+        }
+    }
+
+    /** Photo, Chinese, and Industry, in the order the engine checks them. */
+    public List<String> stageOrder() {
+        List<String> head = new ArrayList<String>();
+        List<String> full = holder.get().getStageOrder();
+        for (int i = 0; i < full.size(); i++) {
+            String name = full.get(i);
+            if ("PHOTO".equals(name) || "CHINESE".equals(name) || "INDUSTRY".equals(name)) {
+                head.add(name);
+            }
+        }
+        return head;
+    }
+
+    /** Saves the drag order. Technical and general stay after these three. */
+    @Transactional
+    public List<String> saveStageOrder(List<String> order) {
+        holder.applyStageOrder(order);
+        persistStageOrder(holder.get().getStageOrder());
+        return stageOrder();
     }
 
     /** Returns the current rule list as the admin view (name, description, preference, priority). */
@@ -122,8 +151,26 @@ public class RoutingRuleService implements CommandLineRunner {
     @Transactional
     public List<Map<String, Object>> resetToDefaults() {
         holder.applyOverrides(new LinkedHashMap<String, List<String>>());
+        holder.applyStageOrder(null);
         persist(new LinkedHashMap<String, List<String>>());
+        persistStageOrder(holder.get().getStageOrder());
         return rulesView();
+    }
+
+    private void persistStageOrder(List<String> order) {
+        try {
+            String json = objectMapper.writeValueAsString(order);
+            PlatformSetting row = repository.findById(Long.valueOf(PlatformSetting.ROW_ID)).orElse(null);
+            if (row == null) {
+                row = new PlatformSetting();
+                row.setId(Long.valueOf(PlatformSetting.ROW_ID));
+                row.setIdleMinutes(10);
+            }
+            row.setRoutingStageOrder(json);
+            repository.save(row);
+        } catch (Exception ex) {
+            log.error("Could not persist routing stage order: {}", ex.getMessage());
+        }
     }
 
     // -------------------------------------------------------------------------

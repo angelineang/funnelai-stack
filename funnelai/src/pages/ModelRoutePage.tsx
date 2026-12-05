@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { hoverSlate, hoverTeal } from "../lib/hover";
 
@@ -7,6 +7,7 @@ const MODEL_LABELS: Record<string, string> = {
   deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama",
 };
 const ALL_MODELS = ["claude", "openai", "gemini", "grok", "deepseek", "qwen", "llama"];
+const DEFAULT_ORDER = ["PHOTO", "CHINESE", "INDUSTRY"];
 
 // ─── reorderable model preference list ───────────────────────────────────────
 
@@ -39,29 +40,19 @@ function ModelOrderList({
 // ─── PHOTO / CHINESE global rule card ────────────────────────────────────────
 
 function GlobalRuleCard({
-  rule, index, totalRules, onMoveUp, onMoveDown, onMoveModelUp, onMoveModelDown,
+  rule, onMoveModelUp, onMoveModelDown,
 }: {
-  rule: any; index: number; totalRules: number;
-  onMoveUp: () => void; onMoveDown: () => void;
+  rule: any;
   onMoveModelUp: (i: number) => void; onMoveModelDown: (i: number) => void;
 }) {
   const badge = "bg-sky-900 text-sky-200";
   return (
     <div className="rounded-xl border border-slate-700 bg-[#101626] p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`rounded px-2 py-0.5 text-xs font-mono font-semibold ${badge}`}>{rule.name}</span>
-            <span className="text-xs text-slate-500">Priority {rule.priority}</span>
-          </div>
-          <p className="mt-1 text-sm text-slate-300">{rule.description}</p>
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <span className={`rounded px-2 py-0.5 text-xs font-mono font-semibold ${badge}`}>{rule.name}</span>
         </div>
-        <div className="flex shrink-0 flex-col gap-1">
-          <button type="button" disabled={index === 0} onClick={onMoveUp}
-            className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300 disabled:opacity-30 hover:bg-slate-700">↑</button>
-          <button type="button" disabled={index === totalRules - 1} onClick={onMoveDown}
-            className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300 disabled:opacity-30 hover:bg-slate-700">↓</button>
-        </div>
+        <p className="mt-1 text-sm text-slate-300">{rule.description}</p>
       </div>
       <div className="mt-3">
         <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-500">Model preference</p>
@@ -206,6 +197,42 @@ function DefaultFallbackCard({
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
+function StageFrame({
+  label, dragging, active, onHandleDragStart, onDragEnd, onDragOver, onDrop, children,
+}: {
+  label: string;
+  dragging: boolean;
+  active: boolean;
+  onHandleDragStart: (event: DragEvent) => void;
+  onDragEnd: () => void;
+  onDragOver: (event: DragEvent) => void;
+  onDrop: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      className={"rounded-xl " + (active ? "ring-2 ring-teal-500" : "") + (dragging ? " opacity-60" : "")}
+    >
+      <div className="mb-1 flex items-center gap-2 px-1">
+        <button
+          type="button"
+          draggable
+          onDragStart={onHandleDragStart}
+          onDragEnd={onDragEnd}
+          aria-label={"Drag " + label}
+          className="cursor-grab rounded px-1.5 py-1 text-sm tracking-tighter text-slate-400 hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
+        >
+          ::
+        </button>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function saveRules(rules: any[]) {
   api("/api/admin/routing-rules", {
     method: "PUT",
@@ -218,37 +245,59 @@ function saveRules(rules: any[]) {
 
 export function ModelRoute({ t }: { t: Record<string, string> }) {
   const [routingRules, setRoutingRules] = useState<any[]>([]);
+  const [order, setOrder] = useState<string[]>(DEFAULT_ORDER);
+  const [dragging, setDragging] = useState("");
+  const [dragOver, setDragOver] = useState("");
   const [routingLoaded, setRoutingLoaded] = useState(false);
   const [industries, setIndustries] = useState<any[]>([]);
   const [note, setNote] = useState("");
 
   useEffect(() => {
     api("/api/admin/routing-rules")
-      .then((b) => { setRoutingRules(b.rules || []); setRoutingLoaded(true); })
+      .then((b) => {
+        setRoutingRules(b.rules || []);
+        if (Array.isArray(b.order) && b.order.length > 0) setOrder(b.order);
+        setRoutingLoaded(true);
+      })
       .catch(() => setRoutingLoaded(true));
     api("/api/admin/routing-rules/industry")
       .then((b) => setIndustries(b.industries || []))
       .catch(() => {});
   }, []);
 
-  // Split rules: photo/chinese go on top; technical/general become the Default card
-  const globalRules = routingRules.filter((r: any) => r.name !== "TECHNICAL" && r.name !== "GENERAL");
   const techRule = routingRules.find((r: any) => r.name === "TECHNICAL");
   const genRule  = routingRules.find((r: any) => r.name === "GENERAL");
 
-  function moveGlobalRule(index: number, dir: 1 | -1) {
-    const idx = routingRules.indexOf(globalRules[index]);
-    const next = routingRules.slice();
-    [next[idx + dir], next[idx]] = [next[idx], next[idx + dir]];
-    setRoutingRules(next);
-    saveRules(next);
+  function saveOrder(next: string[]) {
+    setOrder(next);
+    api("/api/admin/routing-rules", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order: next }),
+    }).then(() => setNote(t.routingSaved || "Order saved."))
+      .catch(() => setNote(t.routingSaveFailed || "Could not save the order."));
   }
 
-  function moveGlobalModel(ruleIndex: number, modelIndex: number, dir: 1 | -1) {
-    const rule = globalRules[ruleIndex];
+  function dropOn(target: string) {
+    const from = dragging;
+    setDragging("");
+    setDragOver("");
+    if (!from || from === target) return;
+    const next = order.slice();
+    const fromIndex = next.indexOf(from);
+    const toIndex = next.indexOf(target);
+    if (fromIndex < 0 || toIndex < 0) return;
+    next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, from);
+    saveOrder(next);
+  }
+
+  function moveGlobalModel(ruleName: string, modelIndex: number, dir: 1 | -1) {
+    const rule = routingRules.find((r: any) => r.name === ruleName);
+    if (!rule) return;
     const pref: string[] = rule.preference.slice();
     [pref[modelIndex + dir], pref[modelIndex]] = [pref[modelIndex], pref[modelIndex + dir]];
-    const next = routingRules.map((r: any) => r.name === rule.name ? { ...r, preference: pref } : r);
+    const next = routingRules.map((r: any) => r.name === ruleName ? { ...r, preference: pref } : r);
     setRoutingRules(next);
     saveRules(next);
   }
@@ -279,42 +328,57 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
       <div>
         <p className="text-base font-semibold text-white">{t.routing || "Model Route"}</p>
         <p className="mt-1 text-xs text-slate-400">
-          PHOTO and CHINESE are global rules. Each industry has its own TECHNICAL and GENERAL model preference.
+          {t.routingHint || "Photo and Chinese are checked before the company industry. Drag a card to put industry first, or to place Photo or Chinese under industry. The order is saved. Technical and general questions stay last."}
         </p>
         {note && <p className="mt-1 text-xs text-amber-400">{note}</p>}
       </div>
 
       {!routingLoaded && <p className="text-sm text-slate-400">Loading…</p>}
 
-      {/* PHOTO and CHINESE global rule cards */}
-      {globalRules.map((rule: any, i: number) => (
-        <GlobalRuleCard
-          key={rule.name}
-          rule={rule}
-          index={i}
-          totalRules={globalRules.length}
-          onMoveUp={() => moveGlobalRule(i, -1)}
-          onMoveDown={() => moveGlobalRule(i, 1)}
-          onMoveModelUp={(mi) => moveGlobalModel(i, mi, -1)}
-          onMoveModelDown={(mi) => moveGlobalModel(i, mi, 1)}
-        />
-      ))}
-
-      {/* Per-industry cards */}
-      {industries.length > 0 && (
-        <div className="rounded-xl border border-slate-700 p-1">
-          <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Industry routing</p>
-          <div className="space-y-3 p-2">
-            {industries.map((row: any) => (
-              <IndustryCard
-                key={row.id}
-                row={row}
-                onSave={(prefs) => saveIndustry(row.id, prefs)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      {order.map((stage) => {
+        const frame = (label: string, body: ReactNode) => (
+          <StageFrame
+            key={stage}
+            label={label}
+            dragging={dragging === stage}
+            active={dragOver === stage && dragging !== stage}
+            onHandleDragStart={(event) => {
+              event.dataTransfer.setData("text/plain", stage);
+              event.dataTransfer.effectAllowed = "move";
+              setDragging(stage);
+            }}
+            onDragEnd={() => { setDragging(""); setDragOver(""); }}
+            onDragOver={(event) => { event.preventDefault(); setDragOver(stage); }}
+            onDrop={() => dropOn(stage)}
+          >
+            {body}
+          </StageFrame>
+        );
+        if (stage === "INDUSTRY") {
+          return frame(t.routingIndustry || "Industry", (
+            <div className="rounded-xl border border-slate-700 p-1">
+              <div className="space-y-3 p-2">
+                {industries.map((row: any) => (
+                  <IndustryCard
+                    key={row.id}
+                    row={row}
+                    onSave={(prefs) => saveIndustry(row.id, prefs)}
+                  />
+                ))}
+              </div>
+            </div>
+          ));
+        }
+        const rule = routingRules.find((r: any) => r.name === stage);
+        if (!rule) return null;
+        return frame(stage, (
+          <GlobalRuleCard
+            rule={rule}
+            onMoveModelUp={(mi) => moveGlobalModel(stage, mi, -1)}
+            onMoveModelDown={(mi) => moveGlobalModel(stage, mi, 1)}
+          />
+        ));
+      })}
 
       {/* Default fallback card */}
       {routingLoaded && (techRule || genRule) && (
@@ -333,7 +397,11 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
             className={"rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 " + hoverSlate}
             onClick={() =>
               api("/api/admin/routing-rules/reset", { method: "PUT" })
-                .then((b) => { setRoutingRules(b.rules || []); setNote("Rules reset to defaults."); })
+                .then((b) => {
+                  setRoutingRules(b.rules || []);
+                  setOrder(Array.isArray(b.order) && b.order.length > 0 ? b.order : DEFAULT_ORDER);
+                  setNote("Rules reset to defaults.");
+                })
                 .catch(() => {})
             }>
             Reset rules

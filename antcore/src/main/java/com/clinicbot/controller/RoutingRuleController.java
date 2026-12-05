@@ -56,8 +56,15 @@ public class RoutingRuleController {
     public Map<String, Object> saveRules(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @RequestBody Map<String, Object> body) {
         requireSuperuser(authorization);
+        List<String> order = parseOrder(body);
+        if (!order.isEmpty()) {
+            routingRuleService.saveStageOrder(order);
+        }
         Map<String, List<String>> updates = parseUpdates(body);
-        return wrap(routingRuleService.savePreferences(updates));
+        if (!updates.isEmpty()) {
+            return wrap(routingRuleService.savePreferences(updates));
+        }
+        return wrap(routingRuleService.rulesView());
     }
 
     @PutMapping("/reset")
@@ -100,8 +107,9 @@ public class RoutingRuleController {
     private Map<String, Object> wrap(List<Map<String, Object>> rules) {
         java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
         out.put("rules", rules);
+        out.put("order", routingRuleService.stageOrder());
         out.put("totalRules", Integer.valueOf(rules.size()));
-        out.put("note", "Conditions are defined in code. Only preference order can be changed here.");
+        out.put("note", "Drag Photo, Chinese, and Industry. Technical and general stay last.");
         return out;
     }
 
@@ -130,6 +138,20 @@ public class RoutingRuleController {
                 if (!pref.isEmpty()) rulePref.put(ruleName, pref);
             }
             if (!rulePref.isEmpty()) out.put(industryId, rulePref);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> parseOrder(Map<String, Object> body) {
+        List<String> out = new java.util.ArrayList<String>();
+        if (body == null || !(body.get("order") instanceof List)) {
+            return out;
+        }
+        for (Object item : (List<?>) body.get("order")) {
+            if (item instanceof String && ((String) item).trim().length() > 0) {
+                out.add(((String) item).trim());
+            }
         }
         return out;
     }
