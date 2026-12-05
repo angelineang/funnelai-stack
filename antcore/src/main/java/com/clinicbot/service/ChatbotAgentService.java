@@ -1,9 +1,13 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.ChatbotAgent;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.ChatbotAgentRepository;
+import com.clinicbot.repository.CompanyChannelRepository;
+import com.clinicbot.repository.KnowledgeChunkRepository;
+import com.clinicbot.repository.LeadRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,17 +45,26 @@ public class ChatbotAgentService {
     private final ChatbotAgentRepository chatbotAgentRepository;
     private final ChatLogRepository chatLogRepository;
     private final CompanyModelKeyService companyModelKeyService;
+    private final LeadRepository leadRepository;
+    private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final CompanyChannelRepository companyChannelRepository;
 
     public ChatbotAgentService(PortalAuthService portalAuthService,
                                TenantService tenantService,
                                ChatbotAgentRepository chatbotAgentRepository,
                                ChatLogRepository chatLogRepository,
-                               CompanyModelKeyService companyModelKeyService) {
+                               CompanyModelKeyService companyModelKeyService,
+                               LeadRepository leadRepository,
+                               KnowledgeChunkRepository knowledgeChunkRepository,
+                               CompanyChannelRepository companyChannelRepository) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.chatbotAgentRepository = chatbotAgentRepository;
         this.chatLogRepository = chatLogRepository;
         this.companyModelKeyService = companyModelKeyService;
+        this.leadRepository = leadRepository;
+        this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.companyChannelRepository = companyChannelRepository;
     }
 
     @Transactional(readOnly = true)
@@ -114,20 +127,86 @@ public class ChatbotAgentService {
         tenant.setBrandVoice(language);
         tenantService.save(tenant);
         Map<String, Object> out = listView(tenant);
-        out.put("agent", agentRow(agent));
+        out.put("agent", createdAgent(out, agent.getId()));
         return out;
     }
 
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> createdAgent(Map<String, Object> listed, Long agentId) {
+        Object rows = listed == null ? null : listed.get("agents");
+        if (rows instanceof List && agentId != null) {
+            List<?> agents = (List<?>) rows;
+            for (int i = 0; i < agents.size(); i++) {
+                Object row = agents.get(i);
+                if (!(row instanceof Map)) {
+                    continue;
+                }
+                Object id = ((Map<String, Object>) row).get("id");
+                if (agentId.equals(id) || agentId.toString().equals(String.valueOf(id))) {
+                    return (Map<String, Object>) row;
+                }
+            }
+        }
+        return new LinkedHashMap<String, Object>();
+    }
+
     private Map<String, Object> listView(Tenant tenant) {
+        List<ChatbotAgent> stored = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
+        Map<Long, AgentCardStats.Card> cards = AgentCardStats.summarize(
+                stored,
+                leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId()),
+                chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()),
+                knowledgeChunkRepository.countByTenantId(tenant.getId()),
+                tenant.getMetaPhoneNumberId(),
+                tenant.getWhatsappFrom(),
+                facebookLabel(tenant.getId()),
+                Instant.now());
         List<Map<String, Object>> agents = new ArrayList<Map<String, Object>>();
-        for (ChatbotAgent agent : chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId())) {
-            agents.add(agentRow(agent));
+        for (ChatbotAgent agent : stored) {
+            AgentCardStats.Card card = agent == null || agent.getId() == null ? null : cards.get(agent.getId());
+            agents.add(agentRow(agent, card));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("company", tenant.getCode());
         out.put("agents", agents);
         out.put("usage", monthUsage(tenant));
+        out.put("channelShared", Boolean.valueOf(cardsShareChannel(cards)));
         return out;
+    }
+
+    /** Facebook page name and page id for this company. Empty when Facebook is not connected. */
+    private String facebookLabel(Long tenantId) {
+        if (tenantId == null || companyChannelRepository == null) {
+            return "";
+        }
+        CompanyChannel row = companyChannelRepository.findByTenantIdAndPlatform(tenantId, "facebook").orElse(null);
+        if (row == null) {
+            return "";
+        }
+        String name = row.getAccountName() == null ? "" : row.getAccountName().trim();
+        String page = row.getPageId() == null ? "" : row.getPageId().trim();
+        if (!name.isEmpty() && !page.isEmpty()) {
+            return name + " " + page;
+        }
+        if (!page.isEmpty()) {
+            return page;
+        }
+        if (!name.isEmpty()) {
+            return name;
+        }
+        return row.getAccountId() == null ? "" : row.getAccountId().trim();
+    }
+
+    private static boolean cardsShareChannel(Map<Long, AgentCardStats.Card> cards) {
+        if (cards == null) {
+            return false;
+        }
+        for (AgentCardStats.Card card : cards.values()) {
+            if (card != null && card.isChannelShared()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Company totals for the UTC month. Chatbots do not store their own counters. */
@@ -143,7 +222,7 @@ public class ChatbotAgentService {
         return usage;
     }
 
-    private static Map<String, Object> agentRow(ChatbotAgent agent) {
+    private static Map<String, Object> agentRow(ChatbotAgent agent, AgentCardStats.Card card) {
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", agent.getId());
         row.put("name", agent.getName());
@@ -155,6 +234,27 @@ public class ChatbotAgentService {
         row.put("personalityLabel", PERSONALITIES.get(agent.getPersonality()));
         row.put("context", agent.getBusinessContext() == null ? "" : agent.getBusinessContext());
         row.put("createdAt", agent.getCreatedAt() == null ? "" : agent.getCreatedAt().toString());
+        long unanswered = card == null ? 0L : card.getUnanswered();
+        long messages = card == null ? 0L : card.getMessages();
+        long messages30d = card == null ? 0L : card.getMessages30d();
+        long cacheHits = card == null ? 0L : card.getCacheHits();
+        long cacheHits30d = card == null ? 0L : card.getCacheHits30d();
+        long knowledge = card == null ? 0L : card.getKnowledge();
+        int channelCount = card == null ? 0 : card.getChannelCount();
+        row.put("unanswered", Long.valueOf(unanswered));
+        row.put("messages", Long.valueOf(messages));
+        row.put("messages30d", Long.valueOf(messages30d));
+        row.put("cacheHits", Long.valueOf(cacheHits));
+        row.put("cacheHits30d", Long.valueOf(cacheHits30d));
+        row.put("cacheHitRate", Integer.valueOf(card == null ? 0 : card.getCacheHitRate()));
+        row.put("knowledge", Long.valueOf(knowledge));
+        row.put("knowledgeShared", Boolean.TRUE);
+        row.put("channelCount", Integer.valueOf(channelCount));
+        row.put("channels", Integer.valueOf(channelCount));
+        row.put("channelNumber", card == null ? "" : card.getChannelNumber());
+        row.put("channelLabel", card == null ? "" : card.getChannelLabel());
+        row.put("channelShared", Boolean.valueOf(card != null && card.isChannelShared()));
+        row.put("live", Boolean.valueOf(card != null && card.isLive()));
         return row;
     }
 

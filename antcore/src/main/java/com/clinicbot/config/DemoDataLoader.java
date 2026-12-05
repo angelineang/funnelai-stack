@@ -1,12 +1,18 @@
 package com.clinicbot.config;
 
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.ChatbotAgent;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.FunnelEvent;
+import com.clinicbot.domain.KnowledgeChunk;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.ChatbotAgentRepository;
+import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.FunnelEventRepository;
+import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PortalUserRepository;
 import com.clinicbot.repository.TenantRepository;
@@ -19,7 +25,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 @Component
@@ -47,6 +57,18 @@ public class DemoDataLoader implements CommandLineRunner {
 
     private static final String SAMPLE_WA = "60110001111";
 
+    /** Fake WhatsApp customer waiting on agent Aina. Not the clinic's own number. */
+    static final String SAMPLE_WAITING_USER = "60111000011";
+    /** Fake WhatsApp customer already answered by Aina, including one cache hit. */
+    static final String SAMPLE_ANSWERED_USER = "60111000022";
+    /** Fake Facebook customer answered by Mei. */
+    static final String SAMPLE_FACEBOOK_USER = "fb-user-mei-1001";
+    static final String SAMPLE_AGENT_WHATSAPP = "Aina";
+    static final String SAMPLE_AGENT_FACEBOOK = "Mei";
+    static final String SAMPLE_KNOWLEDGE_TITLE = "Sample opening hours";
+    static final String SAMPLE_FACEBOOK_PAGE = "100000000000001";
+    static final String SAMPLE_FACEBOOK_NAME = "Demo Clinic Page";
+
     private final TenantRepository tenantRepository;
     private final TenantService tenantService;
     private final RagService ragService;
@@ -56,6 +78,9 @@ public class DemoDataLoader implements CommandLineRunner {
     private final FunnelEventRepository funnelEventRepository;
     private final ChatbotAgentRepository chatbotAgentRepository;
     private final PortalUserRepository portalUserRepository;
+    private final ChatLogRepository chatLogRepository;
+    private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final CompanyChannelRepository companyChannelRepository;
 
     public DemoDataLoader(TenantRepository tenantRepository,
                           TenantService tenantService,
@@ -65,7 +90,10 @@ public class DemoDataLoader implements CommandLineRunner {
                           LeadRepository leadRepository,
                           FunnelEventRepository funnelEventRepository,
                           ChatbotAgentRepository chatbotAgentRepository,
-                          PortalUserRepository portalUserRepository) {
+                          PortalUserRepository portalUserRepository,
+                          ChatLogRepository chatLogRepository,
+                          KnowledgeChunkRepository knowledgeChunkRepository,
+                          CompanyChannelRepository companyChannelRepository) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.ragService = ragService;
@@ -75,6 +103,9 @@ public class DemoDataLoader implements CommandLineRunner {
         this.funnelEventRepository = funnelEventRepository;
         this.chatbotAgentRepository = chatbotAgentRepository;
         this.portalUserRepository = portalUserRepository;
+        this.chatLogRepository = chatLogRepository;
+        this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.companyChannelRepository = companyChannelRepository;
     }
 
     @Override
@@ -159,6 +190,7 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.backfillUsernames();
         ensureNuvoChatbot();
         retargetAzureOpenAi();
+        ensureAgentCardSample();
     }
 
     /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */
@@ -320,5 +352,152 @@ public class DemoDataLoader implements CommandLineRunner {
     private void applyDemoClinicPersona(Tenant tenant) {
         tenant.setPersonaPrompt(DEMO_CLINIC_PERSONA);
         tenantRepository.save(tenant);
+    }
+
+    /**
+     * Two demo agents and three conversations so the chatbot cards differ.
+     * Safe to run again: an existing agent name, chat, knowledge title, or Facebook row is left as it is.
+     * Does not change the clinic persona or any booking.
+     */
+    private void ensureAgentCardSample() {
+        Tenant tenant = nuvoTenant();
+        if (tenant == null || tenant.getId() == null) {
+            return;
+        }
+        ChatbotAgent aina = ensureNamedAgent(tenant, SAMPLE_AGENT_WHATSAPP, "chatty",
+                "Hi, I'm Aina from the demo clinic.",
+                "Sample WhatsApp desk. Not a real person.");
+        ChatbotAgent mei = ensureNamedAgent(tenant, SAMPLE_AGENT_FACEBOOK, "professional",
+                "Hi, I'm Mei. I reply on the demo Facebook page.",
+                "Sample Facebook desk. Not a real person.");
+        ensureSampleKnowledge(tenant);
+        ensureSampleFacebook(tenant);
+        Instant now = Instant.now();
+        Instant until = now.plus(30, ChronoUnit.DAYS);
+        List<ChatLog> waiting = new ArrayList<ChatLog>();
+        waiting.add(sampleLog("Can I book a hydrafacial tomorrow?", "", false, 0, now));
+        ensureSampleThread(tenant, aina, SAMPLE_WAITING_USER, "Aina Tan", SAMPLE_WAITING_USER,
+                "whatsapp", until, waiting);
+        List<ChatLog> answered = new ArrayList<ChatLog>();
+        answered.add(sampleLog("How long is a hydrafacial?",
+                "About 45 minutes, with no downtime. This is a sample reply.",
+                true, 0, now.minus(2, ChronoUnit.MINUTES)));
+        answered.add(sampleLog("Do you have a slot on Friday?",
+                "Friday at 2pm is open on the demo calendar.",
+                false, 18, now.minus(1, ChronoUnit.MINUTES)));
+        ensureSampleThread(tenant, aina, SAMPLE_ANSWERED_USER, "Farid Demo", SAMPLE_ANSWERED_USER,
+                "whatsapp", until, answered);
+        List<ChatLog> facebook = new ArrayList<ChatLog>();
+        facebook.add(sampleLog("Do you treat acne scars?",
+                "We can look at that in a consultation. This is a sample reply.",
+                false, 22, now.minus(30, ChronoUnit.SECONDS)));
+        ensureSampleThread(tenant, mei, SAMPLE_FACEBOOK_USER, "Mei Lim", null,
+                "facebook", until, facebook);
+        log.info("Sample agent cards checked for tenant id={}: {} on WhatsApp, {} on Facebook",
+                tenant.getId(), SAMPLE_AGENT_WHATSAPP, SAMPLE_AGENT_FACEBOOK);
+    }
+
+    private ChatbotAgent ensureNamedAgent(Tenant tenant, String name, String personality,
+                                          String greeting, String context) {
+        for (ChatbotAgent agent : chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId())) {
+            if (agent.getName() != null && name.equals(agent.getName().trim())) {
+                return agent;
+            }
+        }
+        ChatbotAgent agent = new ChatbotAgent();
+        agent.setTenantId(tenant.getId());
+        agent.setName(name);
+        agent.setIndustry(industryForNuvoClinic());
+        agent.setLanguage("en");
+        agent.setLlmProvider(providerForNuvoChatbot());
+        agent.setGreeting(greeting);
+        agent.setPersonality(personality);
+        agent.setBusinessContext(context);
+        agent = chatbotAgentRepository.save(agent);
+        log.info("Created sample chatbot {} id={} for tenant id={}", name, agent.getId(), tenant.getId());
+        return agent;
+    }
+
+    private void ensureSampleKnowledge(Tenant tenant) {
+        for (KnowledgeChunk chunk : knowledgeChunkRepository.findByTenantId(tenant.getId())) {
+            if (chunk.getTitle() != null && SAMPLE_KNOWLEDGE_TITLE.equals(chunk.getTitle().trim())) {
+                return;
+            }
+        }
+        KnowledgeChunk chunk = new KnowledgeChunk();
+        chunk.setTenantId(tenant.getId());
+        chunk.setTitle(SAMPLE_KNOWLEDGE_TITLE);
+        chunk.setDocumentTitle(SAMPLE_KNOWLEDGE_TITLE);
+        chunk.setSource("seed");
+        chunk.setContent("Demo Clinic sample knowledge: open Tuesday to Sunday, 10:00 to 19:00. Not a real clinic.");
+        knowledgeChunkRepository.save(chunk);
+        log.info("Stored sample knowledge '{}' for tenant id={}", SAMPLE_KNOWLEDGE_TITLE, tenant.getId());
+    }
+
+    /** A display-only Facebook page. No token, so a later refresh does not call Facebook. */
+    private void ensureSampleFacebook(Tenant tenant) {
+        if (companyChannelRepository.findByTenantIdAndPlatform(tenant.getId(), "facebook").isPresent()) {
+            return;
+        }
+        CompanyChannel channel = new CompanyChannel();
+        channel.setTenantId(tenant.getId());
+        channel.setPlatform("facebook");
+        channel.setPageId(SAMPLE_FACEBOOK_PAGE);
+        channel.setAccountName(SAMPLE_FACEBOOK_NAME);
+        channel.setSyncedAt(Instant.now());
+        companyChannelRepository.save(channel);
+        log.info("Stored sample Facebook page {} for tenant id={}", SAMPLE_FACEBOOK_PAGE, tenant.getId());
+    }
+
+    private void ensureSampleThread(Tenant tenant, ChatbotAgent agent, String waUser, String name, String phone,
+                                    String channel, Instant until, List<ChatLog> rows) {
+        if (agent == null || agent.getId() == null || rows == null || rows.isEmpty()) {
+            return;
+        }
+        if (!chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser).isEmpty()) {
+            return;
+        }
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        if (lead == null) {
+            lead = new Lead();
+            lead.setTenantId(tenant.getId());
+            lead.setWaUser(waUser);
+            lead.setStatus(LeadStatus.NEW);
+        }
+        lead.setName(name);
+        lead.setPhone(phone);
+        lead.setChannel(channel);
+        lead.setChatbotAgentId(agent.getId());
+        lead.setChatbotAgentUntil(until);
+        lead.setChatbotAgentIntroduced(Boolean.TRUE);
+        lead.setHandover(false);
+        Instant latest = rows.get(0).getCreatedAt();
+        for (int i = 0; i < rows.size(); i++) {
+            Instant at = rows.get(i).getCreatedAt();
+            if (at != null && (latest == null || at.isAfter(latest))) {
+                latest = at;
+            }
+        }
+        lead.setLastMessageAt(latest == null ? Instant.now() : latest);
+        leadRepository.save(lead);
+        for (int i = 0; i < rows.size(); i++) {
+            ChatLog row = rows.get(i);
+            row.setTenantId(tenant.getId());
+            row.setWaUser(waUser);
+            row.setChatbotAgentId(agent.getId());
+            row.setChatbotAgentName(agent.getName());
+            chatLogRepository.save(row);
+        }
+    }
+
+    private static ChatLog sampleLog(String question, String answer, boolean cacheHit, int tokens, Instant at) {
+        ChatLog logRow = new ChatLog();
+        logRow.setQuestion(question);
+        logRow.setAnswer(answer);
+        logRow.setEmotion("neutral");
+        logRow.setCacheHit(cacheHit);
+        logRow.setTokensUsed(tokens);
+        logRow.setCreatedAt(at);
+        return logRow;
     }
 }
