@@ -36,6 +36,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       APP_MOCK_AI: ${APP_MOCK_AI:-false}
+      RAG_MULTI_QUERY: ${RAG_MULTI_QUERY:-false}
       APP_MOCK_META: ${APP_MOCK_META:-false}
       APP_MOCK_PAYMENT: ${APP_MOCK_PAYMENT:-false}
       APP_MOCK_SOCIAL: ${APP_MOCK_SOCIAL:-false}

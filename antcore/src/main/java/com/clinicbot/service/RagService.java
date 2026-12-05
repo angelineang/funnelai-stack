@@ -256,9 +256,27 @@ public class RagService {
      */
     private List<String> topChunks(Long tenantId, float[] vector, String question) {
         int topK = appProperties.getRag().getTopK();
+        List<Candidate> primary = rankedCandidates(tenantId, vector, question);
+        if (!shouldExpand(primary)) {
+            return takeTop(primary, topK);
+        }
+        List<String> variants = rewriteQueries(question);
+        if (variants.isEmpty()) {
+            return takeTop(primary, topK);
+        }
+        List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
+        lists.add(primary);
+        for (int i = 0; i < variants.size(); i++) {
+            String variant = variants.get(i);
+            lists.add(rankedCandidates(tenantId, openAiClientService.embed(variant), variant));
+        }
+        return fuse(lists, topK);
+    }
+
+    private List<Candidate> rankedCandidates(Long tenantId, float[] vector, String text) {
         List<Candidate> candidates = loadCandidates(tenantId, vector);
         if (appProperties.getRag().isHybrid() && !candidates.isEmpty()) {
-            applyBm25(candidates, question);
+            applyBm25(candidates, text);
         }
         Collections.sort(candidates, new Comparator<Candidate>() {
             @Override
@@ -266,10 +284,93 @@ public class RagService {
                 return Double.compare(o2.score, o1.score);
             }
         });
+        return candidates;
+    }
+
+    private List<String> takeTop(List<Candidate> candidates, int topK) {
         List<String> out = new ArrayList<String>();
         for (int i = 0; i < candidates.size() && i < topK; i++) {
             if (candidates.get(i).cosine > MIN_COSINE) {
                 out.add(candidates.get(i).content);
+            }
+        }
+        return out;
+    }
+
+    /** Corrective trigger: nothing qualified, or even the best chunk is only a loose match. */
+    private boolean shouldExpand(List<Candidate> primary) {
+        AppProperties.Rag rag = appProperties.getRag();
+        if (!rag.isMultiQuery() || appProperties.getMockAi().isEnabled() || rag.getMultiQueryVariants() < 1) {
+            return false;
+        }
+        double best = 0.0d;
+        for (int i = 0; i < primary.size(); i++) {
+            if (primary.get(i).cosine > best) {
+                best = primary.get(i).cosine;
+            }
+        }
+        return best < rag.getMultiQueryWeakCosine();
+    }
+
+    /** Alternative wordings of the question. Empty when the rewrite fails, so retrieval stays as it was. */
+    private List<String> rewriteQueries(String question) {
+        int wanted = appProperties.getRag().getMultiQueryVariants();
+        List<String> out = new ArrayList<String>();
+        try {
+            OpenAiClientService.LlmResult result = openAiClientService.chat(
+                    "Rewrite the customer question into " + wanted + " short alternative search queries for a "
+                            + "company knowledge base. Keep the same language as the question and cover different "
+                            + "wording or likely synonyms. Output one query per line. No numbering, no explanation.",
+                    question);
+            if (result == null || result.isError() || result.getTokens() <= 0 || result.getContent() == null) {
+                return out;
+            }
+            String[] lines = result.getContent().split("\\r?\\n");
+            for (int i = 0; i < lines.length && out.size() < wanted; i++) {
+                String line = lines[i].replaceFirst("^[\\s\\-*\\d.)]+", "").trim();
+                if (line.isEmpty() || line.equalsIgnoreCase(question.trim()) || out.contains(line)) {
+                    continue;
+                }
+                out.add(line);
+            }
+        } catch (RuntimeException ex) {
+            return new ArrayList<String>();
+        }
+        return out;
+    }
+
+    /** Reciprocal Rank Fusion over the per-query ranked lists. Each chunk keeps its best cosine. */
+    private List<String> fuse(List<List<Candidate>> lists, int topK) {
+        final double rrfK = 60.0d;
+        final java.util.Map<String, double[]> fused = new java.util.LinkedHashMap<String, double[]>();
+        for (int l = 0; l < lists.size(); l++) {
+            List<Candidate> list = lists.get(l);
+            for (int rank = 0; rank < list.size(); rank++) {
+                Candidate c = list.get(rank);
+                String key = c.content == null ? "" : c.content;
+                double[] slot = fused.get(key);
+                if (slot == null) {
+                    slot = new double[] {0.0d, 0.0d};
+                    fused.put(key, slot);
+                }
+                slot[0] += 1.0d / (rrfK + rank + 1);
+                if (c.cosine > slot[1]) {
+                    slot[1] = c.cosine;
+                }
+            }
+        }
+        List<java.util.Map.Entry<String, double[]>> entries =
+                new ArrayList<java.util.Map.Entry<String, double[]>>(fused.entrySet());
+        Collections.sort(entries, new Comparator<java.util.Map.Entry<String, double[]>>() {
+            @Override
+            public int compare(java.util.Map.Entry<String, double[]> a, java.util.Map.Entry<String, double[]> b) {
+                return Double.compare(b.getValue()[0], a.getValue()[0]);
+            }
+        });
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < entries.size() && out.size() < topK; i++) {
+            if (entries.get(i).getValue()[1] > MIN_COSINE) {
+                out.add(entries.get(i).getKey());
             }
         }
         return out;

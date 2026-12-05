@@ -32,6 +32,15 @@ public class AppProperties {
         private int topK = 5;
         private double cacheMinScore = 0.92d;
         private boolean hybrid = true;
+        private boolean multiQuery = false;
+        private double multiQueryWeakCosine = 0.35d;
+        private int multiQueryVariants = 3;
+        public boolean isMultiQuery() { return multiQuery; }
+        public void setMultiQuery(boolean multiQuery) { this.multiQuery = multiQuery; }
+        public double getMultiQueryWeakCosine() { return multiQueryWeakCosine; }
+        public void setMultiQueryWeakCosine(double multiQueryWeakCosine) { this.multiQueryWeakCosine = multiQueryWeakCosine; }
+        public int getMultiQueryVariants() { return multiQueryVariants; }
+        public void setMultiQueryVariants(int multiQueryVariants) { this.multiQueryVariants = multiQueryVariants; }
         public int getTopK() { return topK; }
         public void setTopK(int topK) { this.topK = topK; }
         public double getCacheMinScore() { return cacheMinScore; }

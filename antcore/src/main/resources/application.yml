@@ -134,6 +134,13 @@ app:
     # 1536-d embeddings are also stored in embedding vector(1536) and read with the HNSW
     # index (nearest 20, still filtered by tenant_id). Local mock AI stays 32 floats and keeps embedding_json.
     hybrid: true
+    # Corrective multi-query: only when the best cosine of the first retrieval is below
+    # multi-query-weak-cosine (or nothing qualified), the platform model rewrites the question into
+    # multi-query-variants alternatives, each is retrieved, and all lists are merged by RRF.
+    # Off by default: it adds one platform LLM call plus one embedding per variant on weak questions.
+    multi-query: ${RAG_MULTI_QUERY:false}
+    multi-query-weak-cosine: 0.35
+    multi-query-variants: 3
   # All mocks ON by default = $0 local demo
   mock-ai:
     enabled: ${APP_MOCK_AI:true}
