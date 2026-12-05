@@ -178,6 +178,17 @@ public class Tenant {
     @Column(name = "logo_base64")
     private String logoBase64;
 
+    @Type(type = "text")
+    @Column(name = "google_access_token")
+    private String googleAccessToken;
+
+    @Type(type = "text")
+    @Column(name = "google_refresh_token")
+    private String googleRefreshToken;
+
+    @Column(name = "google_token_expiry")
+    private Instant googleTokenExpiry;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -303,6 +314,15 @@ public class Tenant {
     }
     public void setIdleMinutes(int idleMinutes) {
         this.idleMinutes = Integer.valueOf(TimeoutPolicy.requireIdleMinutes(idleMinutes));
+    }
+    public String getGoogleAccessToken() { return googleAccessToken; }
+    public void setGoogleAccessToken(String googleAccessToken) { this.googleAccessToken = googleAccessToken; }
+    public String getGoogleRefreshToken() { return googleRefreshToken; }
+    public void setGoogleRefreshToken(String googleRefreshToken) { this.googleRefreshToken = googleRefreshToken; }
+    public Instant getGoogleTokenExpiry() { return googleTokenExpiry; }
+    public void setGoogleTokenExpiry(Instant googleTokenExpiry) { this.googleTokenExpiry = googleTokenExpiry; }
+    public boolean isGoogleConnected() {
+        return googleRefreshToken != null && !googleRefreshToken.isEmpty();
     }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
