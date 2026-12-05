@@ -14,6 +14,7 @@ import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.FunnelTrackingService;
+import com.clinicbot.service.GoogleSearchConsoleService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.TenantService;
 import org.springframework.web.bind.annotation.*;
@@ -40,6 +41,7 @@ public class CompanyController {
     private final SocialPostRepository socialPostRepository;
     private final FunnelEventRepository funnelEventRepository;
     private final CompanyChannelRepository companyChannelRepository;
+    private final GoogleSearchConsoleService googleSearchConsoleService;
 
     public CompanyController(PortalAuthService portalAuthService,
                              TenantService tenantService,
@@ -49,7 +51,8 @@ public class CompanyController {
                              ConversationService conversationService,
                              SocialPostRepository socialPostRepository,
                              FunnelEventRepository funnelEventRepository,
-                             CompanyChannelRepository companyChannelRepository) {
+                             CompanyChannelRepository companyChannelRepository,
+                             GoogleSearchConsoleService googleSearchConsoleService) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
@@ -59,6 +62,7 @@ public class CompanyController {
         this.socialPostRepository = socialPostRepository;
         this.funnelEventRepository = funnelEventRepository;
         this.companyChannelRepository = companyChannelRepository;
+        this.googleSearchConsoleService = googleSearchConsoleService;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -118,10 +122,17 @@ public class CompanyController {
     @GetMapping("/analytics/{tenantCode}")
     public Map<String, Object> analytics(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = dashboard(authorization, tenantCode);
         out.put("impressions", 0);
         out.put("clicks", 0);
         out.put("note", "Ad impressions and clicks stay 0 until an ad account is connected.");
+        Map<String, Object> seo = googleSearchConsoleService.fetchSeoData(tenant);
+        out.put("searchConsoleConnected", Boolean.TRUE.equals(seo.get("connected")));
+        out.put("googleSearchConsole", seo);
+        if (seo.get("keywords") != null) {
+            out.put("keywords", seo.get("keywords"));
+        }
         return out;
     }
 

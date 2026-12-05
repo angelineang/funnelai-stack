@@ -184,12 +184,31 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
 
-  useEffect(() => {
-    api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+  const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
       .then((res: any) => setGoogleConnected(res.connected === true))
       .catch(() => setGoogleConnected(false));
+
+  useEffect(() => {
+    api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+    checkGoogleStatus();
   }, [company]);
+
+  const handleConnectGoogle = () => {
+    const popup = window.open(
+      "/api/oauth/google/initiate?company=" + company,
+      "google_oauth",
+      "width=600,height=700,left=200,top=100"
+    );
+    if (!popup) return;
+    const timer = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(timer);
+        checkGoogleStatus();
+        api("/api/analytics/" + company).then(setData).catch(() => {});
+      }
+    }, 1000);
+  };
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
 
@@ -295,7 +314,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                   {googleConnected === false && (
                     <button
                       type="button"
-                      onClick={() => window.open("/api/oauth/google/initiate?company=" + company, "_blank", "width=600,height=700")}
+                      onClick={handleConnectGoogle}
                       className="mt-1 inline-flex w-fit items-center gap-2 rounded-lg bg-teal-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-teal-400"
                     >
                       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
