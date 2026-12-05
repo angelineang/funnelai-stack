@@ -348,7 +348,7 @@ export function Child({
   const [creating, setCreating] = useState(false);
   const [assignCreated, setAssignCreated] = useState(false);
   const [error, setError] = useState("");
-  const [panel, setPanel] = useState<"chatbot" | "conversation">("chatbot");
+  const [panel, setPanel] = useState<"chatbot" | "conversation">("conversation");
   const [activity, setActivity] = useState<any>(null);
   const [sessionKey, setSessionKey] = useState("");
   const [replyText, setReplyText] = useState("");
@@ -807,7 +807,7 @@ export function Child({
             ? t.conversationHandBack
             : "";
   const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
-  const pageName = t.child || "Chatbot";
+  const pageName = t.child || "Chatbot Agent";
 
   const conversationLayout = panel === "conversation";
 
@@ -819,8 +819,8 @@ export function Child({
         <p className="mt-2 max-w-3xl text-sm text-slate-400">{t.chatIsolated}</p>
       </div>
       <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
-        <button type="button" role="tab" aria-selected={panel === "chatbot"} className={tabClass(panel === "chatbot")} onClick={() => setPanel("chatbot")}>{pageName}</button>
         <button type="button" role="tab" aria-selected={panel === "conversation"} className={tabClass(panel === "conversation")} onClick={() => setPanel("conversation")}>{conversationTabLabel(t)}</button>
+        <button type="button" role="tab" aria-selected={panel === "chatbot"} className={tabClass(panel === "chatbot")} onClick={() => setPanel("chatbot")}>{pageName}</button>
       </div>
       {panel === "chatbot" && (
       <div role="tabpanel" className="space-y-6">
