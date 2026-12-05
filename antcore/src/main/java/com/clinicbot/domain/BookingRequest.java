@@ -12,6 +12,8 @@ public class BookingRequest {
 
     public static final String COLLECTING = "COLLECTING";
     public static final String SENT_TO_RECEPTIONIST = "SENT_TO_RECEPTIONIST";
+    public static final String CUSTOMER_EXISTING = "existing";
+    public static final String CUSTOMER_NEW = "new";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,6 +54,14 @@ public class BookingRequest {
     @Column(name = "notified_via", length = 16)
     private String notifiedVia;
 
+    /** Customer record this booking belongs to. Null on bookings made before phone matching. */
+    @Column(name = "lead_id")
+    private Long leadId;
+
+    /** existing or new, as the system found it from stored records. Not what the customer said. */
+    @Column(name = "customer_type", length = 16)
+    private String customerType;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -81,6 +91,10 @@ public class BookingRequest {
     public void setStatus(String status) { this.status = status; }
     public String getNotifiedVia() { return notifiedVia; }
     public void setNotifiedVia(String notifiedVia) { this.notifiedVia = notifiedVia; }
+    public Long getLeadId() { return leadId; }
+    public void setLeadId(Long leadId) { this.leadId = leadId; }
+    public String getCustomerType() { return customerType; }
+    public void setCustomerType(String customerType) { this.customerType = customerType; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getSentAt() { return sentAt; }
     public void setSentAt(Instant sentAt) { this.sentAt = sentAt; }

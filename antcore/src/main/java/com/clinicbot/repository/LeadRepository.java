@@ -3,11 +3,16 @@ package com.clinicbot.repository;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 
 public interface LeadRepository extends JpaRepository<Lead, Long> {
+    /** id, waUser, phone and channel only, for matching a phone number without loading every profile. */
+    @Query("select l.id, l.waUser, l.phone, l.channel from Lead l where l.tenantId = :tenantId")
+    List<Object[]> findContactsByTenantId(@Param("tenantId") Long tenantId);
     Optional<Lead> findByTenantIdAndWaUser(Long tenantId, String waUser);
     List<Lead> findByWaUser(String waUser);
     List<Lead> findByTenantIdAndStatus(Long tenantId, LeadStatus status);

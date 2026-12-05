@@ -70,6 +70,8 @@ final class LeadViews {
         row.put("visitType", b.getVisitType());
         row.put("status", b.getStatus());
         row.put("notifiedVia", b.getNotifiedVia());
+        row.put("customerType", b.getCustomerType());
+        row.put("leadId", b.getLeadId());
         row.put("createdAt", b.getCreatedAt());
         row.put("sentAt", b.getSentAt());
         return row;

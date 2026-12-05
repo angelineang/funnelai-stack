@@ -4,6 +4,7 @@ import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.LeadType;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
@@ -14,6 +15,7 @@ import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.util.Keywords;
+import com.clinicbot.util.PhoneNumbers;
 import com.clinicbot.util.TimeoutPolicy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -394,13 +396,54 @@ public class ConversationService {
         if (b == null) {
             return new ArrayList<String>(BOOKING_FIELDS);
         }
-        if (blank(b.getName())) missing.add("name");
-        if (blank(b.getPhone())) missing.add("phone");
+        if (!validName(b.getName())) missing.add("name");
+        if (!PhoneNumbers.valid(b.getPhone())) missing.add("phone");
         if (blank(b.getTreatment())) missing.add("treatment");
         if (blank(b.getPreferredDate())) missing.add("preferredDate");
         if (blank(b.getPreferredTime())) missing.add("preferredTime");
         if (blank(b.getVisitType())) missing.add("visitType");
         return missing;
+    }
+
+    /** A name the receptionist can use: at least two letters, in any script. */
+    static boolean validName(String name) {
+        if (blank(name)) {
+            return false;
+        }
+        int letters = 0;
+        String trimmed = name.trim();
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isLetter(trimmed.charAt(i))) {
+                letters++;
+            }
+        }
+        return letters >= 2;
+    }
+
+    /**
+     * Phone for a booking: the number the customer gave, else the WhatsApp number they write from.
+     * A Facebook conversation id is not a phone number, so that customer has to give one.
+     */
+    static String bookingPhone(Lead lead) {
+        String stated = lead.getPhone();
+        if (stated != null && stated.equals(lead.getWaUser())) {
+            stated = null;
+        }
+        String phone = PhoneNumbers.canonical(stated);
+        if (phone == null && !facebook(lead)) {
+            phone = PhoneNumbers.canonical(lead.getWaUser());
+        }
+        return phone;
+    }
+
+    private static boolean facebook(Lead lead) {
+        return lead != null && lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim());
+    }
+
+    /** Staff marked this record as booked or converted. */
+    static boolean returning(Lead lead) {
+        return lead != null && (lead.isConverted()
+                || lead.getStatus() == LeadStatus.BOOKED || lead.getStatus() == LeadStatus.CONVERTED);
     }
 
     /** Merge profile fields, CRM tags, and lead type. Does not set handover (inbound does). */
@@ -648,11 +691,22 @@ public class ConversationService {
             booking.setWaUser(lead.getWaUser());
             booking.setStatus(BookingRequest.COLLECTING);
         }
-        if (blank(booking.getPhone())) {
-            booking.setPhone(lead.getPhone() != null ? lead.getPhone() : lead.getWaUser());
+        String previousPhone = booking.getPhone();
+        applyExtracted(booking, extracted);
+        String phone = extracted == null ? null : PhoneNumbers.canonical(extracted.get("phone"));
+        if (phone == null) {
+            phone = bookingPhone(lead);
         }
-        if (blank(booking.getName()) && !blank(lead.getName())) {
-            booking.setName(lead.getName());
+        boolean conversationId = facebook(lead) && previousPhone != null && previousPhone.equals(lead.getWaUser());
+        if (phone == null && !conversationId) {
+            phone = PhoneNumbers.canonical(previousPhone);
+        }
+        booking.setPhone(phone);
+        if (!validName(booking.getName()) && validName(lead.getName())) {
+            booking.setName(lead.getName().trim());
+        }
+        if (booking.getLeadId() == null || phone == null || !phone.equals(previousPhone)) {
+            linkCustomer(tenant, lead, booking);
         }
         if (blank(booking.getIc()) && !blank(lead.getIc())) {
             booking.setIc(IntakeSettingsService.clipIc(lead.getIc()));
@@ -669,14 +723,16 @@ public class ConversationService {
         if (blank(booking.getPreferredTime()) && !blank(lead.getPreferredTime())) {
             booking.setPreferredTime(lead.getPreferredTime());
         }
-        applyExtracted(booking, extracted);
         booking = bookingRequestRepository.save(booking);
 
         if (missingBookingFields(booking).isEmpty() && BookingRequest.COLLECTING.equals(booking.getStatus())) {
+            boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
             String body = "Booking request (not confirmed)\n"
                     + "Customer: " + lead.getWaUser() + "\n"
+                    + "Record: " + (BookingRequest.CUSTOMER_EXISTING.equals(booking.getCustomerType())
+                            ? "existing customer" : "new customer") + linkedRecordNote(lead, booking) + "\n"
                     + "Name: " + safe(booking.getName()) + "\n"
-                    + "Phone: " + safe(booking.getPhone()) + "\n"
+                    + "Phone: " + safe(booking.getPhone()) + (ownNumber ? "" : " (typed in chat, not verified)") + "\n"
                     + "Treatment: " + safe(booking.getTreatment()) + "\n"
                     + "Date: " + safe(booking.getPreferredDate()) + "\n"
                     + "Time: " + safe(booking.getPreferredTime()) + "\n"
@@ -691,6 +747,109 @@ public class ConversationService {
             booking = bookingRequestRepository.save(booking);
         }
         return booking;
+    }
+
+    /**
+     * Ties the booking to a customer record and notes whether the company already knows them.
+     * The phone decides: the sender's own WhatsApp number keeps this conversation's record,
+     * a number already stored on another record links to that record, and an unknown number
+     * stays on this conversation's record.
+     * "existing" means a matching record is marked booked or converted, or has an earlier
+     * booking request that reached the receptionist.
+     */
+    private void linkCustomer(Tenant tenant, Lead lead, BookingRequest booking) {
+        Long tenantId = tenant.getId();
+        String phone = booking.getPhone();
+        boolean ownNumber = phone != null && !facebook(lead) && phone.equals(PhoneNumbers.canonical(lead.getWaUser()));
+        List<Lead> others = phone == null
+                ? new ArrayList<Lead>()
+                : leadsWithPhone(tenantId, phone, lead.getId());
+
+        Lead linked = lead;
+        if (!ownNumber && !others.isEmpty()) {
+            linked = others.get(0);
+        }
+        booking.setLeadId(linked.getId());
+
+        List<Lead> proven = new ArrayList<Lead>();
+        proven.add(lead);
+        if (ownNumber) {
+            proven.addAll(others);
+        }
+        boolean provenHistory = hasHistory(tenantId, proven, ownNumber ? phone : null);
+        boolean existing = provenHistory || (!ownNumber && hasHistory(tenantId, others, phone));
+        booking.setCustomerType(existing ? BookingRequest.CUSTOMER_EXISTING : BookingRequest.CUSTOMER_NEW);
+
+        // Only history proven by the conversation itself may change what the bot says.
+        // A phone typed into the chat could be someone else's number.
+        if (provenHistory && blank(lead.getVisitType())) {
+            lead.setVisitType("existing");
+            leadRepository.save(lead);
+        }
+    }
+
+    /** Other records of this company that carry the phone, oldest first. */
+    private List<Lead> leadsWithPhone(Long tenantId, String phone, Long exceptLeadId) {
+        List<Long> ids = new ArrayList<Long>();
+        for (Object[] row : leadRepository.findContactsByTenantId(tenantId)) {
+            Long id = (Long) row[0];
+            if (id == null || id.equals(exceptLeadId)) {
+                continue;
+            }
+            String waUser = (String) row[1];
+            String stored = (String) row[2];
+            boolean viaFacebook = row[3] != null && "facebook".equalsIgnoreCase(String.valueOf(row[3]).trim());
+            boolean match = !viaFacebook && phone.equals(PhoneNumbers.canonical(waUser));
+            if (!match && stored != null && !stored.equals(waUser)) {
+                match = phone.equals(PhoneNumbers.canonical(stored));
+            }
+            if (match) {
+                ids.add(id);
+            }
+        }
+        List<Lead> out = new ArrayList<Lead>();
+        if (ids.isEmpty()) {
+            return out;
+        }
+        out.addAll(leadRepository.findAllById(ids));
+        Collections.sort(out, new java.util.Comparator<Lead>() {
+            @Override
+            public int compare(Lead a, Lead b) {
+                Instant left = a.getCreatedAt() == null ? Instant.MAX : a.getCreatedAt();
+                Instant right = b.getCreatedAt() == null ? Instant.MAX : b.getCreatedAt();
+                return left.compareTo(right);
+            }
+        });
+        return out;
+    }
+
+    private boolean hasHistory(Long tenantId, List<Lead> leads, String phone) {
+        List<String> waUsers = new ArrayList<String>();
+        for (int i = 0; i < leads.size(); i++) {
+            if (returning(leads.get(i))) {
+                return true;
+            }
+            if (!blank(leads.get(i).getWaUser())) {
+                waUsers.add(leads.get(i).getWaUser());
+            }
+        }
+        if (!waUsers.isEmpty() && bookingRequestRepository.countByTenantIdAndStatusAndWaUserIn(
+                tenantId, BookingRequest.SENT_TO_RECEPTIONIST, waUsers) > 0) {
+            return true;
+        }
+        return phone != null && bookingRequestRepository.countByTenantIdAndStatusAndPhoneIn(
+                tenantId, BookingRequest.SENT_TO_RECEPTIONIST, PhoneNumbers.storedForms(phone)) > 0;
+    }
+
+    private String linkedRecordNote(Lead lead, BookingRequest booking) {
+        if (booking.getLeadId() == null || booking.getLeadId().equals(lead.getId())) {
+            return "";
+        }
+        Lead linked = leadRepository.findById(booking.getLeadId()).orElse(null);
+        if (linked == null) {
+            return "";
+        }
+        return " (phone matches " + safe(linked.getName()) + ", " + safe(linked.getWaUser()) + ")";
     }
 
     public String buildExtraInstructions(Tenant tenant, Lead lead, BookingRequest booking,
@@ -731,6 +890,10 @@ public class ConversationService {
                 sb.append(bookingReceivedMessage(tenant, locale)).append("\n");
             } else {
                 sb.append("Still need: ").append(join(missing)).append(". Ask for at most two of these now.\n");
+                if (missing.contains("name") || missing.contains("phone")) {
+                    sb.append("The request cannot be sent without the customer's name and a working phone number. "
+                            + "Ask for those first. If a phone number they gave looks incomplete, ask them to send it again.\n");
+                }
             }
         } else if (booking != null && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
             sb.append("A booking request was sent to the receptionist. Remind them the appointment is not confirmed yet ")
@@ -739,6 +902,10 @@ public class ConversationService {
                 && "BOOKING_REQUESTED".equals(lead.getStatus().name())) {
             sb.append("Customer wants an appointment. Collect name, phone, treatment, preferred date, "
                     + "preferred time, and first/existing visit. Never confirm a slot yourself.\n");
+        }
+        if (booking != null && BookingRequest.CUSTOMER_EXISTING.equals(booking.getCustomerType())
+                && "existing".equalsIgnoreCase(lead.getVisitType())) {
+            sb.append("Our records show this is a returning customer. Do not ask whether it is their first visit.\n");
         }
         return sb.toString();
     }
@@ -765,7 +932,6 @@ public class ConversationService {
             return;
         }
         if (!blank(extracted.get("name"))) booking.setName(extracted.get("name"));
-        if (!blank(extracted.get("phone"))) booking.setPhone(extracted.get("phone"));
         if (!blank(extracted.get("ic"))) booking.setIc(IntakeSettingsService.clipIc(extracted.get("ic")));
         if (!blank(extracted.get("treatment"))) booking.setTreatment(extracted.get("treatment"));
         if (!blank(extracted.get("preferredDay"))) booking.setPreferredDate(extracted.get("preferredDay"));

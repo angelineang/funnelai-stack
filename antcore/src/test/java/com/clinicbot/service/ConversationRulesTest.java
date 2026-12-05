@@ -102,6 +102,42 @@ class ConversationRulesTest {
     }
 
     @Test
+    void bookingNeedsARealNameAndPhone() {
+        BookingRequest b = new BookingRequest();
+        b.setTreatment("Rejuran");
+        b.setPreferredDate("Saturday");
+        b.setPreferredTime("3pm");
+        b.setVisitType("first");
+        b.setName("7");
+        b.setPhone("12345");
+        assertEquals(java.util.Arrays.asList("name", "phone"), ConversationService.missingBookingFields(b));
+        b.setName("李明");
+        b.setPhone("012-345 6789");
+        assertTrue(ConversationService.missingBookingFields(b).isEmpty());
+    }
+
+    @Test
+    void bookingPhoneIsTheStatedNumberOrTheWhatsAppSender() {
+        com.clinicbot.domain.Lead whatsapp = new com.clinicbot.domain.Lead();
+        whatsapp.setWaUser("60123456789");
+        whatsapp.setPhone("60123456789");
+        assertEquals("60123456789", ConversationService.bookingPhone(whatsapp));
+        whatsapp.setPhone("019-888 7777");
+        assertEquals("60198887777", ConversationService.bookingPhone(whatsapp));
+        whatsapp.setPhone("later");
+        assertEquals("60123456789", ConversationService.bookingPhone(whatsapp));
+
+        com.clinicbot.domain.Lead facebook = new com.clinicbot.domain.Lead();
+        facebook.setChannel("facebook");
+        facebook.setWaUser("724810465123987");
+        assertNull(ConversationService.bookingPhone(facebook));
+        facebook.setPhone("724810465123987");
+        assertNull(ConversationService.bookingPhone(facebook));
+        facebook.setPhone("0123456789");
+        assertEquals("60123456789", ConversationService.bookingPhone(facebook));
+    }
+
+    @Test
     void keywordsMatchWholeWordsOnly() {
         assertTrue(Keywords.any("can i sue the clinic", "sue"));
         assertFalse(Keywords.any("I have an issue choosing filler", "sue"));
