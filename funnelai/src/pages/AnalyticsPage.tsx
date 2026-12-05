@@ -182,8 +182,13 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [grain, setGrain] = useState<RevenueGrain>("month");
+  const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
+
   useEffect(() => {
     api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+    api("/api/oauth/google/status?company=" + company)
+      .then((res: any) => setGoogleConnected(res.connected === true))
+      .catch(() => setGoogleConnected(false));
   }, [company]);
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
@@ -284,7 +289,26 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                 <span className="text-sm text-slate-300">{t.analyticsSeoKeywords}</span>
                 <span className="text-xl font-semibold tabular-nums text-white">0</span>
               </div>
-              {!seo.connected && <p className="mt-2 text-sm text-slate-500">{t.analyticsSeoOff}</p>}
+              {!seo.connected && (
+                <div className="mt-3 flex flex-col gap-2">
+                  <p className="text-sm text-slate-500">{t.analyticsSeoOff}</p>
+                  {googleConnected === false && (
+                    <button
+                      type="button"
+                      onClick={() => window.open("/api/oauth/google/initiate?company=" + company, "_blank", "width=600,height=700")}
+                      className="mt-1 inline-flex w-fit items-center gap-2 rounded-lg bg-teal-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-teal-400"
+                    >
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
+                      </svg>
+                      Connect Google
+                    </button>
+                  )}
+                  {googleConnected === true && (
+                    <span className="text-sm text-emerald-400">&#10003; Google connected — data will appear shortly</span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

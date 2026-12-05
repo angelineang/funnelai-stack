@@ -1,6 +1,7 @@
 package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.GoogleOAuthService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,15 +20,19 @@ import java.util.Map;
 public class GoogleOAuthController {
 
     private final GoogleOAuthService googleOAuthService;
+    private final TenantRepository tenantRepository;
 
-    public GoogleOAuthController(GoogleOAuthService googleOAuthService) {
+    public GoogleOAuthController(GoogleOAuthService googleOAuthService, TenantRepository tenantRepository) {
         this.googleOAuthService = googleOAuthService;
+        this.tenantRepository = tenantRepository;
     }
 
-    /** Redirect the browser to Google consent screen. */
+    /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
     @GetMapping("/initiate")
-    public RedirectView initiate(@RequestParam("tenantId") Long tenantId) {
-        String url = googleOAuthService.buildAuthUrl(tenantId);
+    public RedirectView initiate(@RequestParam(value = "tenantId", required = false) Long tenantId,
+                                 @RequestParam(value = "company", required = false) String company) {
+        Long id = resolveTenantId(tenantId, company);
+        String url = googleOAuthService.buildAuthUrl(id);
         return new RedirectView(url);
     }
 
@@ -61,18 +66,31 @@ public class GoogleOAuthController {
         }
     }
 
-    /** Returns connection status for a tenant. */
+    /** Returns connection status for a tenant by tenantId or company code. */
     @GetMapping("/status")
-    public Map<String, Object> status(@RequestParam("tenantId") Long tenantId) {
-        // just check the tenant's google fields via service
+    public Map<String, Object> status(@RequestParam(value = "tenantId", required = false) Long tenantId,
+                                      @RequestParam(value = "company", required = false) String company) {
         Map<String, Object> result = new LinkedHashMap<>();
         try {
-            // throws if not connected
-            result.put("connected", true);
+            Long id = resolveTenantId(tenantId, company);
+            Tenant tenant = tenantRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Tenant not found"));
+            result.put("connected", tenant.isGoogleConnected());
         } catch (Exception e) {
             result.put("connected", false);
+            result.put("error", e.getMessage());
         }
         return result;
+    }
+
+    private Long resolveTenantId(Long tenantId, String company) {
+        if (tenantId != null) return tenantId;
+        if (company != null && !company.isEmpty()) {
+            return tenantRepository.findByCode(company)
+                    .orElseThrow(() -> new RuntimeException("Company not found: " + company))
+                    .getId();
+        }
+        throw new RuntimeException("Either tenantId or company is required");
     }
 
     private String successPage(String companyName) {
