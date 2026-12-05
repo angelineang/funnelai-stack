@@ -40,6 +40,7 @@ public class RagService {
     private final UnansweredRepository unansweredRepository;
     private final AppProperties appProperties;
     private final PgVectorSql pgVectorSql;
+    private final RerankService rerankService;
 
     public RagService(OpenAiClientService openAiClientService,
                       LlmChatService llmChatService,
@@ -50,7 +51,9 @@ public class RagService {
                       ChatLogRepository chatLogRepository,
                       UnansweredRepository unansweredRepository,
                       AppProperties appProperties,
-                      PgVectorSql pgVectorSql) {
+                      PgVectorSql pgVectorSql,
+                      RerankService rerankService) {
+        this.rerankService = rerankService;
         this.openAiClientService = openAiClientService;
         this.llmChatService = llmChatService;
         this.emotionService = emotionService;
@@ -257,20 +260,42 @@ public class RagService {
     private List<String> topChunks(Long tenantId, float[] vector, String question) {
         int topK = appProperties.getRag().getTopK();
         List<Candidate> primary = rankedCandidates(tenantId, vector, question);
-        if (!shouldExpand(primary)) {
-            return takeTop(primary, topK);
+        List<Candidate> pool = primary;
+        if (shouldExpand(primary)) {
+            List<String> variants = rewriteQueries(question);
+            if (!variants.isEmpty()) {
+                List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
+                lists.add(primary);
+                for (int i = 0; i < variants.size(); i++) {
+                    String variant = variants.get(i);
+                    lists.add(rankedCandidates(tenantId, openAiClientService.embed(variant), variant));
+                }
+                pool = fuse(lists);
+            }
         }
-        List<String> variants = rewriteQueries(question);
-        if (variants.isEmpty()) {
-            return takeTop(primary, topK);
+        return rerankTop(question, pool, topK);
+    }
+
+    /** Cross-encoder pass over the whole candidate pool. Any failure keeps the incoming order. */
+    private List<String> rerankTop(String question, List<Candidate> pool, int topK) {
+        if (pool.size() > 1 && !appProperties.getMockAi().isEnabled() && rerankService.enabled()) {
+            List<String> texts = new ArrayList<String>();
+            for (int i = 0; i < pool.size(); i++) {
+                texts.add(pool.get(i).content == null ? "" : pool.get(i).content);
+            }
+            List<Integer> order = rerankService.rank(question, texts, topK);
+            if (order != null) {
+                List<String> out = new ArrayList<String>();
+                for (int i = 0; i < order.size() && out.size() < topK; i++) {
+                    Candidate c = pool.get(order.get(i).intValue());
+                    if (c.cosine > MIN_COSINE) {
+                        out.add(c.content);
+                    }
+                }
+                return out;
+            }
         }
-        List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
-        lists.add(primary);
-        for (int i = 0; i < variants.size(); i++) {
-            String variant = variants.get(i);
-            lists.add(rankedCandidates(tenantId, openAiClientService.embed(variant), variant));
-        }
-        return fuse(lists, topK);
+        return takeTop(pool, topK);
     }
 
     private List<Candidate> rankedCandidates(Long tenantId, float[] vector, String text) {
@@ -340,7 +365,7 @@ public class RagService {
     }
 
     /** Reciprocal Rank Fusion over the per-query ranked lists. Each chunk keeps its best cosine. */
-    private List<String> fuse(List<List<Candidate>> lists, int topK) {
+    private List<Candidate> fuse(List<List<Candidate>> lists) {
         final double rrfK = 60.0d;
         final java.util.Map<String, double[]> fused = new java.util.LinkedHashMap<String, double[]>();
         for (int l = 0; l < lists.size(); l++) {
@@ -367,10 +392,13 @@ public class RagService {
                 return Double.compare(b.getValue()[0], a.getValue()[0]);
             }
         });
-        List<String> out = new ArrayList<String>();
-        for (int i = 0; i < entries.size() && out.size() < topK; i++) {
-            if (entries.get(i).getValue()[1] > MIN_COSINE) {
-                out.add(entries.get(i).getKey());
+        List<Candidate> out = new ArrayList<Candidate>();
+        for (int i = 0; i < entries.size(); i++) {
+            double[] slot = entries.get(i).getValue();
+            if (slot[1] > MIN_COSINE) {
+                Candidate c = new Candidate(entries.get(i).getKey(), slot[1]);
+                c.score = slot[0];
+                out.add(c);
             }
         }
         return out;
