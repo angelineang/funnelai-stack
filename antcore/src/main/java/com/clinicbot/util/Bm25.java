@@ -92,7 +92,11 @@ public final class Bm25 {
         return new ArrayList<String>(new LinkedHashSet<String>(tokens));
     }
 
-    /** Lowercase letters and digits. Tokens shorter than 2 characters are dropped. */
+    /**
+     * Lowercase letters and digits; ASCII tokens shorter than 2 characters are dropped.
+     * Han characters have no spaces, so each run becomes overlapping two-character tokens
+     * (a lone character stays as it is).
+     */
     private static List<String> tokenize(String text) {
         List<String> tokens = new ArrayList<String>();
         if (text == null || text.isEmpty()) {
@@ -100,8 +104,15 @@ public final class Bm25 {
         }
         String lower = text.toLowerCase();
         StringBuilder current = new StringBuilder();
+        StringBuilder han = new StringBuilder();
         for (int i = 0; i < lower.length(); i++) {
             char ch = lower.charAt(i);
+            if (isHan(ch)) {
+                pushToken(tokens, current);
+                han.append(ch);
+                continue;
+            }
+            pushHan(tokens, han);
             if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
                 current.append(ch);
             } else {
@@ -109,7 +120,24 @@ public final class Bm25 {
             }
         }
         pushToken(tokens, current);
+        pushHan(tokens, han);
         return tokens;
+    }
+
+    private static boolean isHan(char ch) {
+        return (ch >= '\u4e00' && ch <= '\u9fff') || (ch >= '\u3400' && ch <= '\u4dbf');
+    }
+
+    private static void pushHan(List<String> tokens, StringBuilder han) {
+        int n = han.length();
+        if (n == 1) {
+            tokens.add(han.toString());
+        } else {
+            for (int i = 0; i + 1 < n; i++) {
+                tokens.add(han.substring(i, i + 2));
+            }
+        }
+        han.setLength(0);
     }
 
     private static void pushToken(List<String> tokens, StringBuilder current) {

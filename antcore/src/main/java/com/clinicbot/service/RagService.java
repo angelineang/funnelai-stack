@@ -29,6 +29,13 @@ public class RagService {
     private static final double BM25_WEIGHT = 0.25d;
     /** HNSW candidate pool. BM25 still re-ranks this set down to topK. */
     private static final int HNSW_LIMIT = 20;
+    /** Keyword retriever: skip companies with more chunks than this, so a message never scans a huge corpus. */
+    private static final int KEYWORD_MAX_CHUNKS = 3000;
+    private static final int KEYWORD_LIMIT = 10;
+    /** Best BM25 score needed before any keyword hit counts. Filters matches on common words only. */
+    private static final double KEYWORD_MIN_SCORE = 0.8d;
+    /** A keyword hit must score at least this share of the best hit. */
+    private static final double KEYWORD_RELATIVE_FLOOR = 0.4d;
 
     private final OpenAiClientService openAiClientService;
     private final LlmChatService llmChatService;
@@ -260,20 +267,68 @@ public class RagService {
     private List<String> topChunks(Long tenantId, float[] vector, String question) {
         int topK = appProperties.getRag().getTopK();
         List<Candidate> primary = rankedCandidates(tenantId, vector, question);
-        List<Candidate> pool = primary;
+        List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
+        lists.add(primary);
+        List<Candidate> keyword = keywordCandidates(tenantId, question);
+        if (!keyword.isEmpty()) {
+            lists.add(keyword);
+        }
         if (shouldExpand(primary)) {
             List<String> variants = rewriteQueries(question);
-            if (!variants.isEmpty()) {
-                List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
-                lists.add(primary);
-                for (int i = 0; i < variants.size(); i++) {
-                    String variant = variants.get(i);
-                    lists.add(rankedCandidates(tenantId, openAiClientService.embed(variant), variant));
-                }
-                pool = fuse(lists);
+            for (int i = 0; i < variants.size(); i++) {
+                String variant = variants.get(i);
+                lists.add(rankedCandidates(tenantId, openAiClientService.embed(variant), variant));
             }
         }
+        List<Candidate> pool = lists.size() > 1 ? fuse(lists) : primary;
         return rerankTop(question, pool, topK);
+    }
+
+    /**
+     * Independent keyword retriever over the whole company, not only the vector candidates.
+     * A hit needs real evidence: the best BM25 score must clear a floor, and only hits near the
+     * best score are kept. Hits skip the cosine gate on purpose, so a code or exact name that
+     * vector search missed can still reach the answer.
+     */
+    private List<Candidate> keywordCandidates(Long tenantId, String question) {
+        List<Candidate> out = new ArrayList<Candidate>();
+        if (!appProperties.getRag().isKeywordRetrieval()) {
+            return out;
+        }
+        final List<String> contents = knowledgeChunkRepository.findContentsByTenantId(tenantId);
+        if (contents.isEmpty() || contents.size() > KEYWORD_MAX_CHUNKS) {
+            return out;
+        }
+        final double[] scores = Bm25.scores(contents, question);
+        double max = 0.0d;
+        for (int i = 0; i < scores.length; i++) {
+            if (scores[i] > max) {
+                max = scores[i];
+            }
+        }
+        if (max < KEYWORD_MIN_SCORE) {
+            return out;
+        }
+        List<Integer> order = new ArrayList<Integer>();
+        for (int i = 0; i < scores.length; i++) {
+            if (scores[i] >= max * KEYWORD_RELATIVE_FLOOR) {
+                order.add(Integer.valueOf(i));
+            }
+        }
+        Collections.sort(order, new Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                return Double.compare(scores[b.intValue()], scores[a.intValue()]);
+            }
+        });
+        for (int i = 0; i < order.size() && i < KEYWORD_LIMIT; i++) {
+            int index = order.get(i).intValue();
+            Candidate c = new Candidate(contents.get(index), 0.0d);
+            c.keywordHit = true;
+            c.score = scores[index];
+            out.add(c);
+        }
+        return out;
     }
 
     /** Cross-encoder pass over the whole candidate pool. Any failure keeps the incoming order. */
@@ -288,7 +343,7 @@ public class RagService {
                 List<String> out = new ArrayList<String>();
                 for (int i = 0; i < order.size() && out.size() < topK; i++) {
                     Candidate c = pool.get(order.get(i).intValue());
-                    if (c.cosine > MIN_COSINE) {
+                    if (c.admitted()) {
                         out.add(c.content);
                     }
                 }
@@ -315,7 +370,7 @@ public class RagService {
     private List<String> takeTop(List<Candidate> candidates, int topK) {
         List<String> out = new ArrayList<String>();
         for (int i = 0; i < candidates.size() && i < topK; i++) {
-            if (candidates.get(i).cosine > MIN_COSINE) {
+            if (candidates.get(i).admitted()) {
                 out.add(candidates.get(i).content);
             }
         }
@@ -375,12 +430,15 @@ public class RagService {
                 String key = c.content == null ? "" : c.content;
                 double[] slot = fused.get(key);
                 if (slot == null) {
-                    slot = new double[] {0.0d, 0.0d};
+                    slot = new double[] {0.0d, 0.0d, 0.0d};
                     fused.put(key, slot);
                 }
                 slot[0] += 1.0d / (rrfK + rank + 1);
                 if (c.cosine > slot[1]) {
                     slot[1] = c.cosine;
+                }
+                if (c.keywordHit) {
+                    slot[2] = 1.0d;
                 }
             }
         }
@@ -395,9 +453,10 @@ public class RagService {
         List<Candidate> out = new ArrayList<Candidate>();
         for (int i = 0; i < entries.size(); i++) {
             double[] slot = entries.get(i).getValue();
-            if (slot[1] > MIN_COSINE) {
-                Candidate c = new Candidate(entries.get(i).getKey(), slot[1]);
-                c.score = slot[0];
+            Candidate c = new Candidate(entries.get(i).getKey(), slot[1]);
+            c.keywordHit = slot[2] > 0.0d;
+            c.score = slot[0];
+            if (c.admitted()) {
                 out.add(c);
             }
         }
@@ -593,11 +652,17 @@ public class RagService {
         private final String content;
         private final double cosine;
         private double score;
+        /** Found by the keyword retriever. Admitted without the cosine gate. */
+        private boolean keywordHit;
 
         private Candidate(String content, double cosine) {
             this.content = content;
             this.cosine = cosine;
             this.score = cosine;
+        }
+
+        private boolean admitted() {
+            return keywordHit || cosine > MIN_COSINE;
         }
     }
 

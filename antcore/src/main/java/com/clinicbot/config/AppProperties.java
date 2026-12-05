@@ -32,6 +32,9 @@ public class AppProperties {
         private int topK = 5;
         private double cacheMinScore = 0.92d;
         private boolean hybrid = true;
+        private boolean keywordRetrieval = true;
+        public boolean isKeywordRetrieval() { return keywordRetrieval; }
+        public void setKeywordRetrieval(boolean keywordRetrieval) { this.keywordRetrieval = keywordRetrieval; }
         private boolean multiQuery = false;
         private double multiQueryWeakCosine = 0.35d;
         private int multiQueryVariants = 3;

@@ -134,6 +134,10 @@ app:
     # 1536-d embeddings are also stored in embedding vector(1536) and read with the HNSW
     # index (nearest 20, still filtered by tenant_id). Local mock AI stays 32 floats and keeps embedding_json.
     hybrid: true
+    # Keyword retriever: BM25 over every chunk of the company, merged with the vector results by RRF.
+    # Unlike the re-rank above it can surface a chunk that vector search missed (codes, exact names).
+    # A keyword hit is admitted without the cosine gate. Set false to restore vector-only candidates.
+    keyword-retrieval: ${RAG_KEYWORD_RETRIEVAL:true}
     # Corrective multi-query: only when the best cosine of the first retrieval is below
     # multi-query-weak-cosine (or nothing qualified), the platform model rewrites the question into
     # multi-query-variants alternatives, each is retrieved, and all lists are merged by RRF.
