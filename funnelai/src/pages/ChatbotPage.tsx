@@ -3,6 +3,7 @@ import { SavingDots } from "../components/Busy";
 import { CreateChatbotDialog, modelType, personalityEmoji } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
+import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
 import { hoverActive, hoverEmerald, hoverSlate, hoverTealChip } from "../lib/hover";
 
 function fill(template: string, values: Record<string, string | number>) {
@@ -84,6 +85,7 @@ function sessionWaUser(session: any) {
 
 const NEW_AGENT = "__new_agent__";
 const HISTORY_PAGE = 30;
+const INBOX_POLL_MS = 5000;
 
 function messageId(row: any) {
   const id = Number(row && row.id);
@@ -372,10 +374,68 @@ export function Child({
   const seenData = useRef<any>(null);
   const companyRef = useRef(company);
   companyRef.current = company;
+  const dashboardSeq = useRef(0);
+  const inboxSeq = useRef(0);
   if (seenData.current !== activity) {
     seenData.current = activity;
     dataAt.current = Date.now();
   }
+  function pinThread() {
+    if (scrollMode.current === "anchor") return;
+    const el = threadScrollRef.current;
+    if (!el) return;
+    const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (fromBottom <= 80) scrollMode.current = "bottom";
+  }
+
+  function applyDashboard(body: any) {
+    pinThread();
+    setActivity((current: any) => {
+      const prev = current && Array.isArray(current.activity) ? current.activity : [];
+      const incoming = body && Array.isArray(body.activity) ? body.activity : [];
+      if (prev.length === 0) return body;
+      return { ...body, activity: mergeNewestFirst(prev, incoming, true) };
+    });
+    const key = firstSessionKey(body && body.activity);
+    if (key) setSessionKey((current) => current || key);
+  }
+
+  function applyInbox(rows: any[]) {
+    if (!rows || rows.length === 0) return;
+    pinThread();
+    setActivity((current: any) => {
+      if (!current) return current;
+      const prev = Array.isArray(current.activity) ? current.activity : [];
+      return { ...current, activity: mergeNewestFirst(prev, rows, false) };
+    });
+  }
+
+  async function loadDashboard(forCompany: string) {
+    const seq = ++dashboardSeq.current;
+    try {
+      const body = await api("/api/dashboard/" + forCompany);
+      if (companyRef.current !== forCompany || seq !== dashboardSeq.current) return null;
+      return body;
+    } catch (err) {
+      if (companyRef.current !== forCompany || seq !== dashboardSeq.current) return null;
+      dashboardSeq.current -= 1;
+      throw err;
+    }
+  }
+
+  async function loadOpenThread(forCompany: string, waUser: string) {
+    const seq = ++inboxSeq.current;
+    try {
+      const body = await api("/api/inbox/" + forCompany + "?waUser=" + encodeURIComponent(waUser));
+      if (companyRef.current !== forCompany || seq !== inboxSeq.current || activeWaRef.current !== waUser) return null;
+      return inboxMessages(body, waUser);
+    } catch (err) {
+      if (companyRef.current !== forCompany || seq !== inboxSeq.current) return null;
+      inboxSeq.current -= 1;
+      throw err;
+    }
+  }
+
   const name = firstName(displayName);
   const quota = tokenQuota(colony, company);
   const tokens = usage.tokensMonth;
@@ -425,10 +485,10 @@ export function Child({
     historyLock.current = false;
     scrollMode.current = "bottom";
     readyForHistory.current = false;
-    api("/api/dashboard/" + company)
+    loadDashboard(company)
       .then((body) => {
-        if (stopped || companyRef.current !== company) return;
-        setActivity(body);
+        if (stopped || !body || companyRef.current !== company) return;
+        applyDashboard(body);
       })
       .catch((err) => {
         if (stopped || companyRef.current !== company) return;
@@ -511,10 +571,10 @@ export function Child({
       const token = forCompany + ":" + keepKey + ":" + String(untilRaw);
       if (wait <= 0 && expireKey.current === token) return;
       if (wait <= 0) expireKey.current = token;
-      api("/api/dashboard/" + forCompany).then((next) => {
-        if (companyRef.current !== forCompany) return;
+      loadDashboard(forCompany).then((next) => {
+        if (!next || companyRef.current !== forCompany) return;
         setSessionKey(keepKey);
-        setActivity(next);
+        applyDashboard(next);
       }).catch(() => {});
     }
     if (wait <= 0) {
@@ -535,6 +595,80 @@ export function Child({
     scrollMode.current = "bottom";
     readyForHistory.current = false;
   }, [company, sessionKey, panel]);
+
+  useEffect(() => {
+    if (panel !== "conversation") return;
+    let stopped = false;
+    let timer = 0;
+
+    let busy = false;
+
+    async function refresh() {
+      if (stopped || document.visibilityState === "hidden" || busy) return;
+      busy = true;
+      const forCompany = company;
+      const waUser = activeWaRef.current;
+      try {
+        const dashboardPromise = loadDashboard(forCompany).catch(() => null);
+        const inboxPromise = waUser
+          ? loadOpenThread(forCompany, waUser).catch(() => null)
+          : Promise.resolve(null);
+        const dashboard = await dashboardPromise;
+        const thread = await inboxPromise;
+        if (stopped || companyRef.current !== forCompany) return;
+        if (dashboard) applyDashboard(dashboard);
+        if (thread && activeWaRef.current === waUser) applyInbox(thread);
+      } finally {
+        busy = false;
+      }
+    }
+
+    function arm() {
+      window.clearInterval(timer);
+      if (document.visibilityState === "hidden") return;
+      timer = window.setInterval(() => {
+        void refresh();
+      }, INBOX_POLL_MS);
+    }
+
+    void refresh();
+    arm();
+
+    function onVisibility() {
+      if (stopped) return;
+      if (document.visibilityState === "hidden") {
+        window.clearInterval(timer);
+        timer = 0;
+        return;
+      }
+      void refresh();
+      arm();
+    }
+
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [company, panel]);
+
+  useEffect(() => {
+    if (panel !== "conversation") return;
+    const waUser = activeWaRef.current;
+    if (!waUser) return;
+    let stopped = false;
+    const forCompany = company;
+    loadOpenThread(forCompany, waUser)
+      .then((rows) => {
+        if (stopped || !rows || companyRef.current !== forCompany || activeWaRef.current !== waUser) return;
+        applyInbox(rows);
+      })
+      .catch(() => {});
+    return () => {
+      stopped = true;
+    };
+  }, [company, panel, sessionKey]);
 
   useEffect(() => {
     if (floorId != null || !activity) return;
@@ -647,10 +781,10 @@ export function Child({
   }
 
   async function reloadConversation(keepKey: string, forCompany: string) {
-    const next = await api("/api/dashboard/" + forCompany);
-    if (companyRef.current !== forCompany) return;
+    const next = await loadDashboard(forCompany);
+    if (!next || companyRef.current !== forCompany) return;
     setSessionKey(keepKey);
-    setActivity(next);
+    applyDashboard(next);
   }
 
   async function sendStaffReply(event: FormEvent) {
@@ -853,6 +987,7 @@ export function Child({
         <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {(agents || []).map((agent) => {
             const channels = storedCount(agent.channelCount != null ? agent.channelCount : agent.channels);
+            const channelLabel = shown(agent.channelLabel);
             const unanswered = storedCount(agent.unanswered);
             const knowledge = storedCount(agent.knowledge);
             const cache30 = storedCount(agent.cacheHits30d);
@@ -867,9 +1002,12 @@ export function Child({
                 <div className="text-xs tracking-wide text-slate-500"><span className="uppercase">{language}</span>{provider ? " · " + provider : ""}</div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${live ? "border-emerald-600 text-emerald-300" : "border-slate-600 text-slate-400"}`}>{live ? t.chatLive : t.chatDraft}</span>
-                  <span className="rounded-full border border-amber-800 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-amber-200/90">{fill(t.chatChannelCount, { n: channels })}</span>
+                  <span className="rounded-full border border-amber-800 px-2 py-0.5 text-[11px] font-medium tracking-wide text-amber-200/90">{channelLabel !== "" ? channelLabel : fill(t.chatChannelCount, { n: channels })}</span>
                   <span className="rounded-full border border-amber-800 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-amber-200/90">{fill(t.chatUnanswered, { n: unanswered })}</span>
                 </div>
+                {agent.channelShared === true && (
+                  <p className="mt-2 text-[11px] text-slate-500">{t.chatChannelShared || "Shared company number"}</p>
+                )}
                 <div className="mt-4 grid grid-cols-3 gap-2 text-xs text-slate-500">
                   <div>
                     <div className="text-sm text-slate-200">{knowledge.toLocaleString("en-US")}</div>
