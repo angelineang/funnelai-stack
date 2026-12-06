@@ -63,6 +63,18 @@ public class ChannelController {
         }
     }
 
+    @DeleteMapping("/{tenantCode}/{platform}")
+    public ResponseEntity<Map<String, Object>> disconnect(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                          @PathVariable String tenantCode,
+                                                          @PathVariable String platform) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            return ResponseEntity.ok(channelConnectService.disconnect(tenant, platform));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
     @GetMapping("/callback/{platform}")
     public void callback(@PathVariable String platform,
                          @RequestParam(value = "code", required = false) String code,

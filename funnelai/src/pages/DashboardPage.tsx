@@ -133,6 +133,25 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     }
   }
 
+  async function disconnectPlatform(platform: string) {
+    if (channelBusy) return;
+    if (!window.confirm(t.disconnectAsk || "Disconnect this account?")) return;
+    const forCompany = company;
+    setChannelBusy(platform);
+    setChannelError("");
+    try {
+      await api("/api/channels/" + forCompany + "/" + platform, { method: "DELETE" });
+      const next = await api("/api/dashboard/" + forCompany);
+      if (companyRef.current !== forCompany) return;
+      setData(next);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      setChannelError(err instanceof Error ? err.message : "Cannot disconnect this channel");
+    } finally {
+      if (companyRef.current === forCompany) setChannelBusy("");
+    }
+  }
+
   const platforms = data.platforms || [];
   const allowConnect = canConnectAccounts();
   const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
@@ -277,9 +296,25 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             <div className="text-lg">{row.value}</div>
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
             {row.connected ? (
-              <p className="mt-1 text-xs text-teal-200">{row.accountName || t.connected || "Connected"}</p>
+              <div className="mt-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  {t.connected || "Connected"}
+                </span>
+                {row.accountName && <p className="mt-1 text-xs text-slate-300">{row.accountName}</p>}
+              </div>
             ) : (
               <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>
+            )}
+            {row.connectable && row.connected && allowConnect && (
+              <button
+                type="button"
+                className={"mt-2 rounded bg-slate-800 px-2 py-1 text-xs text-slate-200 disabled:opacity-60 " + hoverSlate}
+                disabled={channelBusy !== ""}
+                onClick={() => disconnectPlatform(row.id)}
+              >
+                {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+              </button>
             )}
             {row.connectable && !row.connected && allowConnect && (
               <button

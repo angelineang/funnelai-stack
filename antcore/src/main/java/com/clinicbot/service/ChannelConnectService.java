@@ -196,6 +196,28 @@ public class ChannelConnectService {
         return savedView(saved);
     }
 
+    /** Removes this company's saved login. The business account itself is left in place. */
+    @Transactional
+    public Map<String, Object> disconnect(Tenant tenant, String platform) {
+        String kind = platform == null ? "" : platform.trim().toLowerCase();
+        if ("whatsapp".equals(kind)) {
+            tenant.setMetaPhoneNumberId(null);
+            tenants.save(tenant);
+            return disconnected(kind);
+        }
+        if (!"telegram".equals(kind)) {
+            kind = normalize(kind);
+        }
+        CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), kind).orElse(null);
+        if (row != null) {
+            if ("telegram".equals(kind) && telegramInboundService != null) {
+                telegramInboundService.removeWebhook(row.getAccessToken());
+            }
+            channels.delete(row);
+        }
+        return disconnected(kind);
+    }
+
     @Transactional
     public List<CompanyChannel> fresh(Long tenantId) {
         List<CompanyChannel> rows = channels.findByTenantId(tenantId);
@@ -752,6 +774,13 @@ public class ChannelConnectService {
             return base.substring(0, base.length() - 1);
         }
         return base;
+    }
+
+    private static Map<String, Object> disconnected(String platform) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("platform", platform);
+        out.put("connected", Boolean.FALSE);
+        return out;
     }
 
     private Map<String, Object> savedView(CompanyChannel row) {

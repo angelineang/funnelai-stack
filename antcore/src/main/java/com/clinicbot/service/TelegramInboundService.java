@@ -56,6 +56,17 @@ public class TelegramInboundService {
         }
     }
 
+    public void removeWebhook(String botToken) {
+        if (botToken == null || botToken.trim().isEmpty()) {
+            return;
+        }
+        try {
+            post(botToken, "deleteWebhook", new LinkedHashMap<String, Object>());
+        } catch (RuntimeException ex) {
+            log.warn("Telegram webhook was not removed");
+        }
+    }
+
     public void handle(String tenantCode, String secret, String body) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), "telegram").orElse(null);

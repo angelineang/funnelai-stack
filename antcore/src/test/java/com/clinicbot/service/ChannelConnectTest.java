@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.ChannelProperties;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.TenantRepository;
@@ -120,6 +121,26 @@ class ChannelConnectTest {
         assertEquals(Boolean.TRUE, saved.get("connected"));
         assertEquals("12345678", saved.get("accountName"));
         verify(tenants).save(mine);
+    }
+
+    @Test
+    void disconnectClearsTheSavedAccount() {
+        TenantRepository tenants = mock(TenantRepository.class);
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        ChannelConnectService service = new ChannelConnectService(new ChannelProperties(), channels, tenants, new ObjectMapper());
+        Tenant mine = tenant(1L, "acme");
+        mine.setMetaPhoneNumberId("12345678");
+        when(tenants.save(any(Tenant.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Map<String, Object> cleared = service.disconnect(mine, "whatsapp");
+        assertEquals(Boolean.FALSE, cleared.get("connected"));
+        assertEquals(null, mine.getMetaPhoneNumberId());
+        verify(tenants).save(mine);
+
+        CompanyChannel youtube = new CompanyChannel();
+        when(channels.findByTenantIdAndPlatform(1L, "youtube-shorts")).thenReturn(Optional.of(youtube));
+        service.disconnect(mine, "youtube-shorts");
+        verify(channels).delete(youtube);
     }
 
     @Test
