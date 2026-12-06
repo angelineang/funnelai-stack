@@ -387,8 +387,15 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                 ×
               </button>
             </div>
+            {connectForm === "telegram" && (
+              <div className="mt-3 space-y-2 text-sm text-slate-300">
+                <p>{t.telegramWhy}</p>
+                <p>{t.telegramHow}</p>
+                <p>{t.telegramAfter}</p>
+              </div>
+            )}
             <label className="mt-4 block text-xs text-slate-400" htmlFor="channel-account">
-              {connectForm === "whatsapp" ? "Phone number ID" : "Bot token"}
+              {connectForm === "whatsapp" ? "Phone number ID" : (t.telegramToken || "Bot token")}
             </label>
             <input
               id="channel-account"
