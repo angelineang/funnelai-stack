@@ -104,6 +104,7 @@ export function UserDetails({
             </button>
             <input ref={input} className="hidden" type="file" accept={LOGO_ACCEPT} onChange={onFile} />
             <p className="mt-2 text-xs text-slate-400">{t.editPhotoHint || "PNG, JPG, WEBP, or GIF. 3MB or smaller."}</p>
+            <p className="mt-1 text-xs text-slate-400">{t.editPhotoCompany || "This is the company photo. Every person in this company sees it."}</p>
             {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
           </>
         ) : null}

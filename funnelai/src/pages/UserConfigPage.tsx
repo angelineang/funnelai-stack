@@ -199,7 +199,7 @@ function signedInCompany() {
 }
 
 
-export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string, string>; lang: Lang; onAccount: () => void; onColony: (code: string) => void }) {
+export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; lang: Lang; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -712,9 +712,6 @@ export function UserConfig({ t, lang, onAccount, onColony }: { t: Record<string,
 
       {superuser && tab === "company" && (
         <div>
-          {superuser && <p className="mb-3 text-sm">
-            <button type="button" className="text-teal-300 underline decoration-teal-700 underline-offset-2" onClick={onAccount}>{t.editPhoto || "Edit photo"}</button>
-          </p>}
           {superuser && companyOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setCompanyOpen(false)}>
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!companyDirty) return; save("company", "/api/admin/companies", "POST", { code: companyCode, name: companyName, industry: companyIndustry }, () => { setCompanyCode(""); setCompanyName(""); setCompanyIndustry(""); setCompanyOpen(false); }); }}>

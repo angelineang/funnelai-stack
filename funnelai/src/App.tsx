@@ -364,6 +364,7 @@ const copy: Record<Lang, Record<string, string>> = {
     accountRole: "Role",
     editPhoto: "Edit photo",
     editPhotoHint: "PNG, JPG, WEBP, or GIF. 3MB or smaller.",
+    editPhotoCompany: "This is the company photo. Every person in this company sees it.",
     usersColony: "Colony",
     usersIndustry: "Industry",
     usersIndustryChoose: "Choose industry",
@@ -833,6 +834,7 @@ const copy: Record<Lang, Record<string, string>> = {
     accountRole: "Peranan",
     editPhoto: "Sunting foto",
     editPhotoHint: "PNG, JPG, WEBP, atau GIF. 3MB atau lebih kecil.",
+    editPhotoCompany: "Ini foto syarikat. Setiap orang dalam syarikat ini akan melihatnya.",
     usersColony: "Koloni",
     usersIndustry: "Industri",
     usersIndustryChoose: "Pilih industri",
@@ -1315,6 +1317,7 @@ const copy: Record<Lang, Record<string, string>> = {
     accountRole: "角色",
     editPhoto: "编辑照片",
     editPhotoHint: "PNG、JPG、WEBP 或 GIF。不超过 3MB。",
+    editPhotoCompany: "这是公司照片。本公司的每个人都会看到它。",
     usersColony: "群落",
     usersIndustry: "行业",
     usersIndustryChoose: "选择行业",
@@ -1728,7 +1731,7 @@ function storedRoles(): string[] {
 }
 
 function canChangePhoto(roles: string[]) {
-  return roles.indexOf("owner") >= 0;
+  return roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0;
 }
 
 function langButtonClass(code: Lang, current: Lang) {
@@ -2046,6 +2049,19 @@ export default function App() {
             sessionStorage.setItem("industry", body.industry);
             setIndustry(body.industry);
           }
+          if (typeof body.logo === "string") {
+            if (body.logo) {
+              sessionStorage.setItem("logo", body.logo);
+              sessionStorage.setItem("logoCustom", "1");
+              setLogo(body.logo);
+              setLogoCustom(true);
+            } else {
+              sessionStorage.removeItem("logo");
+              sessionStorage.removeItem("logoCustom");
+              setLogo("");
+              setLogoCustom(false);
+            }
+          }
           const expired = body.subscriptionExpired === true;
           sessionStorage.setItem("subscriptionExpired", expired ? "1" : "0");
           setSubscriptionExpired(expired);
@@ -2236,7 +2252,7 @@ export default function App() {
             }}
           />
         )}
-        {screen === "users" && <UserConfig t={t} lang={lang} onAccount={openAccount} onColony={(code) => setColonyOpen(colonyCode(code))} />}
+        {screen === "users" && <UserConfig t={t} lang={lang} onColony={(code) => setColonyOpen(colonyCode(code))} />}
         {screen === "routing" && <ModelRoute t={t} />}
       </main>
       {accountOpen && (

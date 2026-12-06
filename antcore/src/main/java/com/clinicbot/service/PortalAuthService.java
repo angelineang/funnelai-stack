@@ -299,6 +299,7 @@ public class PortalAuthService {
         out.put("username", user.getUsername() == null ? "" : user.getUsername());
         out.put("displayName", user.getDisplayName() == null ? "" : user.getDisplayName());
         out.put("roles", portalAccessService.roleCodes(user));
+        out.put("logo", sidebarLogo(user.getTenant()));
         out.put("company", user.getTenant() == null ? "" : user.getTenant().getCode());
         out.put("companyName", user.getTenant() == null || user.getTenant().getName() == null ? "" : user.getTenant().getName());
         out.put("tier", user.getTenant() == null ? "REGULAR" : user.getTenant().getKnowledgePlan());
@@ -533,16 +534,22 @@ public class PortalAuthService {
     }
 
     /**
-     * Stores a logo for the signed-in company.
-     * Only that company's owner may change it.
+     * Stores one photo on the company. Every user of that company sees it.
+     * Only an owner or admin of that same company may change it.
      */
     @Transactional
     public String saveLogo(String authorization, byte[] bytes, String companyCode) {
-        PortalUser user = requireOwner(authorization);
+        if (!keepAlive(authorization)) {
+            throw new PortalForbiddenException("Sign in again.");
+        }
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null || !PortalAccessService.roleCanManageUsers(portalAccessService.roleCodes(user))) {
+            throw new PortalForbiddenException("Only an owner or admin can change the company photo.");
+        }
         Tenant own = user.getTenant();
         String requested = companyCode == null ? "" : companyCode.trim();
         if (own == null || (!requested.isEmpty() && !requested.equals(own.getCode()))) {
-            throw new PortalForbiddenException("Only the company owner can change the photo.");
+            throw new PortalForbiddenException("Only an owner or admin can change the company photo.");
         }
         Tenant tenant = own;
         checkLogo(bytes);
