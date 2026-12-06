@@ -74,9 +74,35 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
   async function load() {
-    const body = await api("/api/social/" + company);
-    setPosts(body.posts || []);
-    if (body.platforms && body.platforms.some((row: any) => row.code)) setPlatforms(body.platforms);
+    let social: any = null;
+    let dash: any = null;
+    let socialError = "";
+    try {
+      social = await api("/api/social/" + company);
+    } catch (err) {
+      socialError = err instanceof Error ? err.message : String(err);
+    }
+    try {
+      dash = await api("/api/dashboard/" + company);
+    } catch {
+      dash = null;
+    }
+    if (social) setPosts(social.posts || []);
+    const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
+      ? social.platforms
+      : fallbackPlatforms;
+    const byId = new Map<string, any>((dash && dash.platforms ? dash.platforms : []).map((row: any) => [row.id, row]));
+    setPlatforms(catalog.map((row: any) => {
+      const live = byId.get(row.id);
+      const linked = live ? live.connected === true : row.connected === true;
+      return {
+        ...row,
+        connected: linked,
+        accountName: linked ? String((live && live.accountName) || row.accountName || "") : "",
+        state: linked ? "connected" : "not-connected"
+      };
+    }));
+    setError(socialError && !dash ? socialError : "");
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
 
@@ -250,13 +276,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <div className="min-w-0">
                     <div>{platformLabel[row.id] || row.id}</div>
                     {linked && row.accountName && <div className="truncate text-xs text-slate-400">{row.accountName}</div>}
-                    {linked && row.recordOnly && <div className="text-xs text-amber-200">{t.notSent}</div>}
                   </div>
                   <div className="flex items-center gap-2">
-                    {row.state === "r1-schedule" ? (
-                      <span className="text-xs text-teal-300">{t.r1schedule}</span>
-                    ) : linked ? (
-                      <span className="text-xs text-emerald-300">{t.connected || "Connected"}</span>
+                    {linked ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                        {t.connected || "Connected"}
+                      </span>
                     ) : (
                       <span className="text-xs text-slate-500">{t.notConnected}</span>
                     )}

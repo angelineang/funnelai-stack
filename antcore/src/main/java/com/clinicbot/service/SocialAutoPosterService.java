@@ -242,12 +242,7 @@ public class SocialAutoPosterService {
         CompanyChannel match = findChannel(linked, id);
         boolean connected = match != null && match.hasLogin();
         String name = connected && match.getAccountName() != null ? match.getAccountName().trim() : "";
-        String state = "not-connected";
-        if (connected && ("facebook".equals(id) || "instagram".equals(id))) {
-            state = "r1-schedule";
-        } else if (connected) {
-            state = "connected";
-        }
+        String state = connected ? "connected" : "not-connected";
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", id);
         row.put("code", code);
