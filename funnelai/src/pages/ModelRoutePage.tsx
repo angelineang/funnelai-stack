@@ -1,6 +1,6 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { hoverSlate, hoverTeal } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 const MODEL_LABELS: Record<string, string> = {
   openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
@@ -108,52 +108,24 @@ function IndustryCard({
   row: any;
   onSave: (updated: { TECHNICAL: string[]; GENERAL: string[] }) => void;
 }) {
-  const [technical, setTechnical] = useState<string[]>(row.TECHNICAL || ALL_MODELS.slice());
-  const [general, setGeneral] = useState<string[]>(row.GENERAL || ALL_MODELS.slice());
-  const [dirty, setDirty] = useState(false);
-
-  useEffect(() => {
-    setTechnical(row.TECHNICAL || ALL_MODELS.slice());
-    setGeneral(row.GENERAL || ALL_MODELS.slice());
-    setDirty(false);
-  }, [row]);
-
-  function save() {
-    onSave({ TECHNICAL: technical, GENERAL: general });
-    setDirty(false);
-  }
-
-  function reset() {
-    setTechnical(row.TECHNICAL || ALL_MODELS.slice());
-    setGeneral(row.GENERAL || ALL_MODELS.slice());
-    setDirty(false);
-  }
+  const technical: string[] = row.TECHNICAL || ALL_MODELS.slice();
+  const general: string[] = row.GENERAL || ALL_MODELS.slice();
 
   return (
     <div className="rounded-xl border border-slate-700 bg-[#101626] p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="rounded bg-teal-900 px-2 py-0.5 text-xs font-semibold text-teal-200">{row.label}</span>
-          {row.usesGlobalDefault && <span className="text-xs text-slate-500">inherits global default</span>}
-        </div>
-        {dirty && (
-          <div className="flex gap-1.5">
-            <button type="button" onClick={save}
-              className={"rounded bg-teal-700 px-2 py-1 text-xs text-white " + hoverTeal}>Save</button>
-            <button type="button" onClick={reset}
-              className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 " + hoverSlate}>Cancel</button>
-          </div>
-        )}
+      <div className="mb-3 flex items-center gap-2">
+        <span className="rounded bg-teal-900 px-2 py-0.5 text-xs font-semibold text-teal-200">{row.label}</span>
+        {row.usesGlobalDefault && <span className="text-xs text-slate-500">inherits global default</span>}
       </div>
 
       <div className="space-y-3">
         <div>
           <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-500">Technical questions</p>
-          <ModelOrderList models={technical} onChange={(n) => { setTechnical(n); setDirty(true); }} />
+          <ModelOrderList models={technical} onChange={(next) => onSave({ TECHNICAL: next, GENERAL: general })} />
         </div>
         <div>
           <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-500">General questions</p>
-          <ModelOrderList models={general} onChange={(n) => { setGeneral(n); setDirty(true); }} />
+          <ModelOrderList models={general} onChange={(next) => onSave({ TECHNICAL: technical, GENERAL: next })} />
         </div>
       </div>
     </div>
@@ -304,7 +276,8 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }).catch(() => {});
+    }).then(() => setNote(t.routingSaved || "Order saved."))
+      .catch(() => setNote(t.routingSaveFailed || "Could not save the order."));
   }
 
   return (
