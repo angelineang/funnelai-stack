@@ -241,8 +241,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     <section>
       <h1 className="text-2xl font-semibold">{t.social}</h1>
       <p className="mt-1 text-sm text-slate-400">{t.socialIntro}</p>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <form onSubmit={schedule} className="space-y-2">
+      <div className="mt-4 grid gap-6">
+        <form onSubmit={schedule} className="max-w-xl space-y-2">
           <select className="w-full rounded bg-slate-900 p-2" value={platform} onChange={(e) => setPlatform(e.target.value)}>
             {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
               <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
@@ -267,49 +267,26 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           {action.busy === "schedule" && <BusyLine label={t.actionWorking} />}
         </form>
         <div>
-          <h2 className="text-sm text-slate-300">Platforms</h2>
-          <ul className="mt-2 rounded-xl border border-slate-800 bg-[#101624]">
+          <h2 className="text-lg">Platforms</h2>
+          <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {platforms.map((row) => {
               const linked = row.connected === true;
-              const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
               return (
-                <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_8.75rem_2rem] items-center gap-x-3 border-b border-slate-800 px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
-                    <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
-                  </div>
-                  <div>
-                    {linked ? (
-                      <span className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-emerald-950 text-xs font-medium text-emerald-300">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
-                        {t.connected || "Connected"}
-                      </span>
-                    ) : allowConnect ? (
-                      <button
-                        type="button"
-                        className={"inline-flex h-8 w-full items-center justify-center rounded-md bg-teal-700 px-2 text-xs text-white disabled:opacity-60 " + hoverTeal}
-                        disabled={channelBusy !== ""}
-                        onClick={() => connectPlatform(row.id)}
-                      >
-                        {channelBusy === row.id ? t.actionWorking : t.connect}
-                      </button>
-                    ) : (
-                      <span className="inline-flex h-8 w-full items-center justify-center text-xs text-slate-500">{t.notConnected}</span>
-                    )}
-                  </div>
-                  <div className="relative flex justify-center" data-channel-menu>
+                <li key={row.id} className={"relative min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3" + (openMenu === row.id ? " z-20" : "")}>
+                  <div className="absolute right-2 top-2" data-channel-menu>
                     <button
                       type="button"
-                      className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
+                      className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
                       aria-label={platformLabel[row.id] || row.id}
                       aria-haspopup="menu"
                       aria-expanded={openMenu === row.id}
+                      disabled={channelBusy !== ""}
                       onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
                     >
                       ⋮
                     </button>
                     {openMenu === row.id && (
-                      <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                      <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
                         <button
                           type="button"
                           role="menuitem"
@@ -326,6 +303,28 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                       </div>
                     )}
                   </div>
+                  <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
+                  {linked ? (
+                    <div className="mt-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                        {t.connected || "Connected"}
+                      </span>
+                      {row.accountName && <p className="mt-1 text-xs text-slate-300">{row.accountName}</p>}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>
+                  )}
+                  {!linked && allowConnect && (
+                    <button
+                      type="button"
+                      className={"mt-2 rounded bg-teal-700 px-2 py-1 text-xs text-white disabled:opacity-60 " + hoverSlate}
+                      disabled={channelBusy !== ""}
+                      onClick={() => connectPlatform(row.id)}
+                    >
+                      {channelBusy === row.id ? t.actionWorking : t.connect}
+                    </button>
+                  )}
                 </li>
               );
             })}
