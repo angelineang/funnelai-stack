@@ -45,6 +45,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   const [stage, setStage] = useState("TOFU");
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");
+  const [channelError, setChannelError] = useState("");
   const action = useActionLock();
 
   useEffect(() => {
@@ -65,16 +66,30 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
 
   async function connectChannel(platform: string) {
     if (!action.start("channel:" + platform)) return;
-    setError("");
+    setChannelError("");
     try {
       const started = await api("/api/channels/" + company + "/" + platform + "/start");
       if (started.url) {
         window.location.href = started.url;
         return;
       }
-      setError("Cannot open the business login.");
+      setChannelError("Cannot open the business login.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Cannot connect this channel");
+      setChannelError(err instanceof Error ? err.message : "Cannot connect this channel");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function disconnectChannel(platform: string) {
+    if (!window.confirm(t.disconnectAsk || "Disconnect this account?")) return;
+    if (!action.start("channel:" + platform)) return;
+    setChannelError("");
+    try {
+      await api("/api/channels/" + company + "/" + platform, { method: "DELETE" });
+      setData(await api("/api/funnel/" + company + "/builder"));
+    } catch (err) {
+      setChannelError(err instanceof Error ? err.message : "Cannot disconnect this channel");
     } finally {
       action.finish();
     }
@@ -180,16 +195,32 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 const live = row?.active === true;
                 const connectable = row?.connectable === true && allowConnect;
                 const label = live && row?.accountName ? pill.label + " · " + row.accountName : pill.label;
+                if (connectable && live) {
+                  return (
+                    <span key={pill.id} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-200">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                      {label}
+                      <button
+                        type="button"
+                        className="rounded px-1 text-emerald-100 disabled:opacity-70"
+                        disabled={action.busy !== ""}
+                        onClick={() => disconnectChannel(pill.id)}
+                      >
+                        {action.busy === "channel:" + pill.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+                      </button>
+                    </span>
+                  );
+                }
                 if (connectable) {
                   return (
                     <button
                       key={pill.id}
                       type="button"
-                      className={`rounded-full border px-3 py-1 text-xs disabled:opacity-70 ${live ? "border-sky-500/50 bg-sky-500/10 text-sky-200 " + hoverActive : "border-slate-800 bg-[#101828] text-slate-300 " + hoverSlate}`}
+                      className={"rounded-full border border-slate-800 bg-[#101828] px-3 py-1 text-xs text-slate-300 disabled:opacity-70 " + hoverSlate}
                       disabled={action.busy !== ""}
                       onClick={() => connectChannel(pill.id)}
                     >
-                      {action.busy === "channel:" + pill.id ? t.actionWorking : live ? label : "Connect " + pill.label}
+                      {action.busy === "channel:" + pill.id ? t.actionWorking : "Connect " + pill.label}
                     </button>
                   );
                 }
@@ -203,6 +234,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 );
               })}
             </div>
+            {channelError && <p className="mt-3 text-sm text-red-300">{channelError}</p>}
           </div>
         </div>
       </div>
