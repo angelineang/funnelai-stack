@@ -11,6 +11,8 @@ const DEFAULT_ORDER = ["PHOTO", "CHINESE", "INDUSTRY"];
 
 // ─── reorderable model preference list ───────────────────────────────────────
 
+const MODEL_DRAG = "application/x-model-order";
+
 function ModelOrderList({
   models,
   onChange,
@@ -18,19 +20,54 @@ function ModelOrderList({
   models: string[];
   onChange: (next: string[]) => void;
 }) {
+  const [dragging, setDragging] = useState("");
+  const [over, setOver] = useState("");
+
+  function dropOn(target: string) {
+    const from = dragging;
+    setDragging("");
+    setOver("");
+    if (!from || from === target) return;
+    const next = models.slice();
+    const fromIndex = next.indexOf(from);
+    const toIndex = next.indexOf(target);
+    if (fromIndex < 0 || toIndex < 0) return;
+    next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, from);
+    onChange(next);
+  }
+
   return (
     <div className="flex flex-wrap gap-1.5">
       {models.map((model, mi) => (
-        <div key={model} className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-900 pl-2 pr-1 py-1">
-          <span className="text-xs font-mono text-slate-200">{mi + 1}. {MODEL_LABELS[model] || model}</span>
-          <div className="ml-1 flex flex-col">
-            <button type="button" disabled={mi === 0}
-              onClick={() => { const n = models.slice(); [n[mi - 1], n[mi]] = [n[mi], n[mi - 1]]; onChange(n); }}
-              className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▲</button>
-            <button type="button" disabled={mi === models.length - 1}
-              onClick={() => { const n = models.slice(); [n[mi], n[mi + 1]] = [n[mi + 1], n[mi]]; onChange(n); }}
-              className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▼</button>
-          </div>
+        <div
+          key={model}
+          draggable
+          title="Drag to change the order"
+          onDragStart={(event) => {
+            event.stopPropagation();
+            event.dataTransfer.setData(MODEL_DRAG, model);
+            event.dataTransfer.effectAllowed = "move";
+            setDragging(model);
+          }}
+          onDragEnd={() => { setDragging(""); setOver(""); }}
+          onDragOver={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setOver(model);
+          }}
+          onDrop={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            dropOn(model);
+          }}
+          className={"cursor-grab rounded border bg-slate-900 px-2 py-1 text-xs font-mono text-slate-200 active:cursor-grabbing "
+            + (dragging === model ? "opacity-50 " : "")
+            + (over === model && dragging !== model ? "border-teal-400" : "border-slate-700")}
+        >
+          {mi + 1}. {MODEL_LABELS[model] || model}
         </div>
       ))}
     </div>
@@ -40,10 +77,10 @@ function ModelOrderList({
 // ─── PHOTO / CHINESE global rule card ────────────────────────────────────────
 
 function GlobalRuleCard({
-  rule, onMoveModelUp, onMoveModelDown,
+  rule, onChange,
 }: {
   rule: any;
-  onMoveModelUp: (i: number) => void; onMoveModelDown: (i: number) => void;
+  onChange: (next: string[]) => void;
 }) {
   const badge = "bg-sky-900 text-sky-200";
   return (
@@ -56,19 +93,7 @@ function GlobalRuleCard({
       </div>
       <div className="mt-3">
         <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-500">Model preference</p>
-        <div className="flex flex-wrap gap-1.5">
-          {(rule.preference as string[]).map((model: string, mi: number) => (
-            <div key={model} className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-900 pl-2 pr-1 py-1">
-              <span className="text-xs font-mono text-slate-200">{mi + 1}. {MODEL_LABELS[model] || model}</span>
-              <div className="ml-1 flex flex-col">
-                <button type="button" disabled={mi === 0} onClick={() => onMoveModelUp(mi)}
-                  className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▲</button>
-                <button type="button" disabled={mi === (rule.preference as string[]).length - 1} onClick={() => onMoveModelDown(mi)}
-                  className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▼</button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <ModelOrderList models={rule.preference || []} onChange={onChange} />
       </div>
     </div>
   );
@@ -140,13 +165,11 @@ function IndustryCard({
 function DefaultFallbackCard({
   techRule,
   genRule,
-  onMoveModelUp,
-  onMoveModelDown,
+  onChange,
 }: {
   techRule: any;
   genRule: any;
-  onMoveModelUp: (ruleName: string, i: number) => void;
-  onMoveModelDown: (ruleName: string, i: number) => void;
+  onChange: (ruleName: string, next: string[]) => void;
 }) {
   if (!techRule && !genRule) return null;
   return (
@@ -158,37 +181,13 @@ function DefaultFallbackCard({
       {techRule && (
         <div className="mb-3">
           <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-500">Technical questions</p>
-          <div className="flex flex-wrap gap-1.5">
-            {(techRule.preference as string[]).map((model: string, mi: number) => (
-              <div key={model} className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-900 pl-2 pr-1 py-1">
-                <span className="text-xs font-mono text-slate-200">{mi + 1}. {MODEL_LABELS[model] || model}</span>
-                <div className="ml-1 flex flex-col">
-                  <button type="button" disabled={mi === 0} onClick={() => onMoveModelUp("TECHNICAL", mi)}
-                    className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▲</button>
-                  <button type="button" disabled={mi === (techRule.preference as string[]).length - 1} onClick={() => onMoveModelDown("TECHNICAL", mi)}
-                    className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▼</button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <ModelOrderList models={techRule.preference || []} onChange={(next) => onChange("TECHNICAL", next)} />
         </div>
       )}
       {genRule && (
         <div>
           <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-500">General questions</p>
-          <div className="flex flex-wrap gap-1.5">
-            {(genRule.preference as string[]).map((model: string, mi: number) => (
-              <div key={model} className="flex items-center gap-0.5 rounded border border-slate-700 bg-slate-900 pl-2 pr-1 py-1">
-                <span className="text-xs font-mono text-slate-200">{mi + 1}. {MODEL_LABELS[model] || model}</span>
-                <div className="ml-1 flex flex-col">
-                  <button type="button" disabled={mi === 0} onClick={() => onMoveModelUp("GENERAL", mi)}
-                    className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▲</button>
-                  <button type="button" disabled={mi === (genRule.preference as string[]).length - 1} onClick={() => onMoveModelDown("GENERAL", mi)}
-                    className="text-[9px] leading-none text-slate-400 hover:text-teal-200 disabled:opacity-20">▼</button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <ModelOrderList models={genRule.preference || []} onChange={(next) => onChange("GENERAL", next)} />
         </div>
       )}
     </div>
@@ -206,7 +205,7 @@ function StageFrame({
   onHandleDragStart: (event: DragEvent) => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent) => void;
-  onDrop: () => void;
+  onDrop: (event: DragEvent) => void;
   children: ReactNode;
 }) {
   return (
@@ -292,23 +291,8 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
     saveOrder(next);
   }
 
-  function moveGlobalModel(ruleName: string, modelIndex: number, dir: 1 | -1) {
-    const rule = routingRules.find((r: any) => r.name === ruleName);
-    if (!rule) return;
-    const pref: string[] = rule.preference.slice();
-    [pref[modelIndex + dir], pref[modelIndex]] = [pref[modelIndex], pref[modelIndex + dir]];
-    const next = routingRules.map((r: any) => r.name === ruleName ? { ...r, preference: pref } : r);
-    setRoutingRules(next);
-    saveRules(next);
-  }
-
-  function moveDefaultModel(ruleName: string, modelIndex: number, dir: 1 | -1) {
-    const next = routingRules.map((r: any) => {
-      if (r.name !== ruleName) return r;
-      const pref: string[] = r.preference.slice();
-      [pref[modelIndex + dir], pref[modelIndex]] = [pref[modelIndex], pref[modelIndex + dir]];
-      return { ...r, preference: pref };
-    });
+  function setRulePreference(ruleName: string, preference: string[]) {
+    const next = routingRules.map((r: any) => r.name === ruleName ? { ...r, preference } : r);
     setRoutingRules(next);
     saveRules(next);
   }
@@ -328,7 +312,7 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
       <div>
         <p className="text-base font-semibold text-white">{t.routing || "Model Route"}</p>
         <p className="mt-1 text-xs text-slate-400">
-          {t.routingHint || "Photo and Chinese are checked before the company industry. Drag a card to put industry first, or to place Photo or Chinese under industry. The order is saved. Technical and general questions stay last."}
+          {t.routingHint || "Drag a model chip to change which model is tried first. Drag a card to put industry first, or to place Photo or Chinese under industry. The order is saved."}
         </p>
         {note && <p className="mt-1 text-xs text-amber-400">{note}</p>}
       </div>
@@ -348,8 +332,15 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
               setDragging(stage);
             }}
             onDragEnd={() => { setDragging(""); setDragOver(""); }}
-            onDragOver={(event) => { event.preventDefault(); setDragOver(stage); }}
-            onDrop={() => dropOn(stage)}
+            onDragOver={(event) => {
+              if (Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
+              event.preventDefault();
+              setDragOver(stage);
+            }}
+            onDrop={(event) => {
+              if (Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
+              dropOn(stage);
+            }}
           >
             {body}
           </StageFrame>
@@ -374,8 +365,7 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
         return frame(stage, (
           <GlobalRuleCard
             rule={rule}
-            onMoveModelUp={(mi) => moveGlobalModel(stage, mi, -1)}
-            onMoveModelDown={(mi) => moveGlobalModel(stage, mi, 1)}
+            onChange={(next) => setRulePreference(stage, next)}
           />
         ));
       })}
@@ -385,8 +375,7 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
         <DefaultFallbackCard
           techRule={techRule}
           genRule={genRule}
-          onMoveModelUp={(name, mi) => moveDefaultModel(name, mi, -1)}
-          onMoveModelDown={(name, mi) => moveDefaultModel(name, mi, 1)}
+          onChange={setRulePreference}
         />
       )}
 
