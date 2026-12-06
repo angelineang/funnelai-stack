@@ -305,37 +305,36 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (
           <li key={row.id} className={"relative min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3" + (openMenu === row.id ? " z-20" : "")}>
-            {row.connectable && row.connected && allowConnect && (
-              <div className="absolute right-2 top-2" data-channel-menu>
-                <button
-                  type="button"
-                  className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
-                  aria-label={platformLabel[row.id] || row.id}
-                  aria-haspopup="menu"
-                  aria-expanded={openMenu === row.id}
-                  disabled={channelBusy !== ""}
-                  onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
-                >
-                  ⋮
-                </button>
-                {openMenu === row.id && (
-                  <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="block w-full px-3 py-1.5 text-left text-xs text-red-300 hover:bg-slate-800 disabled:opacity-60"
-                      disabled={channelBusy !== ""}
-                      onClick={() => {
-                        setOpenMenu("");
-                        disconnectPlatform(row.id);
-                      }}
-                    >
-                      {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+            <div className="absolute right-2 top-2" data-channel-menu>
+              <button
+                type="button"
+                className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
+                aria-label={platformLabel[row.id] || row.id}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === row.id}
+                disabled={channelBusy !== ""}
+                onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
+              >
+                ⋮
+              </button>
+              {openMenu === row.id && (
+                <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={"block w-full px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (row.connected && row.connectable && allowConnect ? "text-red-300 hover:bg-slate-800" : "")}
+                    disabled={!row.connected || !row.connectable || !allowConnect || channelBusy !== ""}
+                    onClick={() => {
+                      if (!row.connected || !row.connectable || !allowConnect) return;
+                      setOpenMenu("");
+                      disconnectPlatform(row.id);
+                    }}
+                  >
+                    {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
             <div className="text-lg">{row.value}</div>
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
