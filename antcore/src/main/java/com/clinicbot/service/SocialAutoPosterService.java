@@ -2,10 +2,12 @@ package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.config.MetaProperties;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.SocialPostStatus;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.SocialPostRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,6 +34,7 @@ public class SocialAutoPosterService {
     private static final Logger log = LoggerFactory.getLogger(SocialAutoPosterService.class);
 
     private final SocialPostRepository socialPostRepository;
+    private final CompanyChannelRepository companyChannelRepository;
     private final MetaProperties metaProperties;
     private final AppProperties appProperties;
     private final LocaleService localeService;
@@ -40,12 +43,14 @@ public class SocialAutoPosterService {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SocialAutoPosterService(SocialPostRepository socialPostRepository,
+                                   CompanyChannelRepository companyChannelRepository,
                                    MetaProperties metaProperties,
                                    AppProperties appProperties,
                                    LocaleService localeService,
                                    FunnelTrackingService funnelTrackingService,
                                    RestTemplate restTemplate) {
         this.socialPostRepository = socialPostRepository;
+        this.companyChannelRepository = companyChannelRepository;
         this.metaProperties = metaProperties;
         this.appProperties = appProperties;
         this.localeService = localeService;
@@ -193,25 +198,35 @@ public class SocialAutoPosterService {
     public Map<String, Object> listForTenant(Long tenantId) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("posts", socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
-        out.put("platforms", platformCatalog());
+        out.put("platforms", platformCatalog(tenantId));
         out.put("autoPostLive", Boolean.FALSE);
         out.put("autoReply", "not-connected");
         return out;
     }
 
-    private static List<Map<String, Object>> platformCatalog() {
+    private List<Map<String, Object>> platformCatalog(Long tenantId) {
+        List<CompanyChannel> linked = companyChannelRepository.findByTenantId(tenantId);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        rows.add(platformRow("facebook", "FACEBOOK", "r1-schedule", true, false));
-        rows.add(platformRow("instagram", "INSTAGRAM", "r1-schedule", true, false));
-        rows.add(platformRow("tiktok", "TIKTOK", "not-connected", true, true));
-        rows.add(platformRow("xhs", "XHS", "not-connected", true, true));
-        rows.add(platformRow("telegram", "TELEGRAM", "not-connected", true, true));
-        rows.add(platformRow("facebook-groups", "FACEBOOK_GROUPS", "not-connected", false, false));
-        rows.add(platformRow("linkedin", "LINKEDIN", "not-connected", true, true));
-        rows.add(platformRow("x", "X", "not-connected", false, false));
-        rows.add(platformRow("youtube-shorts", "YOUTUBE_SHORTS", "not-connected", true, true));
-        rows.add(platformRow("google-business", "GOOGLE_BUSINESS", "not-connected", true, true));
+        rows.add(platformRow("facebook", "FACEBOOK", linked, true, false));
+        rows.add(platformRow("instagram", "INSTAGRAM", linked, true, false));
+        rows.add(platformRow("tiktok", "TIKTOK", linked, true, true));
+        rows.add(platformRow("xhs", "XHS", linked, true, true));
+        rows.add(platformRow("telegram", "TELEGRAM", linked, true, true));
+        rows.add(platformRow("facebook-groups", "FACEBOOK_GROUPS", linked, false, false));
+        rows.add(platformRow("linkedin", "LINKEDIN", linked, true, true));
+        rows.add(platformRow("x", "X", linked, false, false));
+        rows.add(platformRow("youtube-shorts", "YOUTUBE_SHORTS", linked, true, true));
+        rows.add(platformRow("google-business", "GOOGLE_BUSINESS", linked, true, true));
         return rows;
+    }
+
+    private static CompanyChannel findChannel(List<CompanyChannel> linked, String id) {
+        for (CompanyChannel row : linked) {
+            if (id.equals(row.getPlatform())) {
+                return row;
+            }
+        }
+        return null;
     }
 
     private static boolean isRecordOnly(SocialPlatform platform) {
@@ -223,11 +238,22 @@ public class SocialAutoPosterService {
                 || platform == SocialPlatform.TELEGRAM;
     }
 
-    private static Map<String, Object> platformRow(String id, String code, String state, boolean schedulable, boolean recordOnly) {
+    private static Map<String, Object> platformRow(String id, String code, List<CompanyChannel> linked, boolean schedulable, boolean recordOnly) {
+        CompanyChannel match = findChannel(linked, id);
+        boolean connected = match != null && match.hasLogin();
+        String name = connected && match.getAccountName() != null ? match.getAccountName().trim() : "";
+        String state = "not-connected";
+        if (connected && ("facebook".equals(id) || "instagram".equals(id))) {
+            state = "r1-schedule";
+        } else if (connected) {
+            state = "connected";
+        }
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", id);
         row.put("code", code);
         row.put("state", state);
+        row.put("connected", Boolean.valueOf(connected));
+        row.put("accountName", name);
         row.put("schedulable", Boolean.valueOf(schedulable));
         row.put("recordOnly", Boolean.valueOf(recordOnly));
         return row;

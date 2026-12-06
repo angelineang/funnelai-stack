@@ -8,17 +8,28 @@ import { platformLabel } from "../lib/platforms";
 import type { Lang } from "../lib/types";
 
 const fallbackPlatforms = [
-  { id: "facebook", code: "FACEBOOK", state: "r1-schedule", schedulable: true, recordOnly: false },
-  { id: "instagram", code: "INSTAGRAM", state: "r1-schedule", schedulable: true, recordOnly: false },
-  { id: "tiktok", code: "TIKTOK", state: "not-connected", schedulable: true, recordOnly: true },
-  { id: "xhs", code: "XHS", state: "not-connected", schedulable: true, recordOnly: true },
-  { id: "telegram", code: "TELEGRAM", state: "not-connected", schedulable: true, recordOnly: true },
-  { id: "facebook-groups", code: "FACEBOOK_GROUPS", state: "not-connected", schedulable: false, recordOnly: false },
-  { id: "linkedin", code: "LINKEDIN", state: "not-connected", schedulable: true, recordOnly: true },
-  { id: "x", code: "X", state: "not-connected", schedulable: false, recordOnly: false },
-  { id: "youtube-shorts", code: "YOUTUBE_SHORTS", state: "not-connected", schedulable: true, recordOnly: true },
-  { id: "google-business", code: "GOOGLE_BUSINESS", state: "not-connected", schedulable: true, recordOnly: true }
+  { id: "facebook", code: "FACEBOOK", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: false },
+  { id: "instagram", code: "INSTAGRAM", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: false },
+  { id: "tiktok", code: "TIKTOK", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true },
+  { id: "xhs", code: "XHS", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true },
+  { id: "telegram", code: "TELEGRAM", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true },
+  { id: "facebook-groups", code: "FACEBOOK_GROUPS", state: "not-connected", connected: false, accountName: "", schedulable: false, recordOnly: false },
+  { id: "linkedin", code: "LINKEDIN", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true },
+  { id: "x", code: "X", state: "not-connected", connected: false, accountName: "", schedulable: false, recordOnly: false },
+  { id: "youtube-shorts", code: "YOUTUBE_SHORTS", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true },
+  { id: "google-business", code: "GOOGLE_BUSINESS", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true }
 ];
+
+function canConnectAccounts() {
+  try {
+    const raw = sessionStorage.getItem("roles");
+    const roles = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(roles)) return false;
+    return roles.indexOf("owner") >= 0 || roles.indexOf("admin") >= 0 || roles.indexOf("superuser") >= 0;
+  } catch {
+    return false;
+  }
+}
 
 export function Social({ company, t, lang }: { company: string; t: Record<string, string>; lang: Lang }) {
   const [caption, setCaption] = useState("");
@@ -33,6 +44,11 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [reply, setReply] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [openMenu, setOpenMenu] = useState("");
+  const [channelBusy, setChannelBusy] = useState("");
+  const [connectForm, setConnectForm] = useState("");
+  const [connectValue, setConnectValue] = useState("");
+  const allowConnect = canConnectAccounts();
   const action = useActionLock();
   const scheduleInitial = useRef({
     platform: "FACEBOOK",
@@ -63,6 +79,78 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     if (body.platforms && body.platforms.some((row: any) => row.code)) setPlatforms(body.platforms);
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    function close(event: MouseEvent) {
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-channel-menu]")) return;
+      setOpenMenu("");
+    }
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [openMenu]);
+
+  async function connectPlatform(id: string) {
+    if (channelBusy) return;
+    setError("");
+    setNote("");
+    if (id === "telegram") {
+      setConnectValue("");
+      setConnectForm("telegram");
+      return;
+    }
+    setChannelBusy(id);
+    try {
+      const started = await api("/api/channels/" + company + "/" + id + "/start");
+      if (started.url) {
+        window.location.href = started.url;
+        return;
+      }
+      setError("Cannot open the business login.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot connect this channel");
+    } finally {
+      setChannelBusy("");
+    }
+  }
+
+  async function submitTelegram(event: FormEvent) {
+    event.preventDefault();
+    const value = connectValue.trim();
+    if (!value || channelBusy) return;
+    setChannelBusy("telegram");
+    setError("");
+    try {
+      await api("/api/channels/" + company + "/telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: value })
+      });
+      setConnectForm("");
+      setConnectValue("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot connect this channel");
+    } finally {
+      setChannelBusy("");
+    }
+  }
+
+  async function disconnectPlatform(id: string) {
+    if (channelBusy) return;
+    if (!window.confirm(t.disconnectAsk || "Disconnect this account?")) return;
+    setChannelBusy(id);
+    setError("");
+    try {
+      await api("/api/channels/" + company + "/" + id, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot disconnect this channel");
+    } finally {
+      setChannelBusy("");
+    }
+  }
 
   async function schedule(event: FormEvent) {
     event.preventDefault();
@@ -155,20 +243,66 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         <div>
           <h2 className="text-sm text-slate-300">Platforms</h2>
           <ul className="mt-2 space-y-2 text-sm">
-            {platforms.map((row) => (
-              <li key={row.id} className="flex items-center justify-between rounded bg-slate-900 px-3 py-2">
-                <span>{platformLabel[row.id] || row.id}</span>
-                {row.state === "r1-schedule" ? (
-                  <span className="text-xs text-teal-300">{t.r1schedule}</span>
-                ) : row.recordOnly ? (
-                  <span className="text-xs text-amber-200">{t.notSent}</span>
-                ) : (
-                  <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setNote((platformLabel[row.id] || row.id) + " — " + t.notConnected)}>
-                    {t.connect}
-                  </button>
-                )}
-              </li>
-            ))}
+            {platforms.map((row) => {
+              const linked = row.connected === true;
+              return (
+                <li key={row.id} className={"relative flex items-center justify-between gap-2 rounded bg-slate-900 px-3 py-2" + (openMenu === row.id ? " z-20" : "")}>
+                  <div className="min-w-0">
+                    <div>{platformLabel[row.id] || row.id}</div>
+                    {linked && row.accountName && <div className="truncate text-xs text-slate-400">{row.accountName}</div>}
+                    {linked && row.recordOnly && <div className="text-xs text-amber-200">{t.notSent}</div>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {row.state === "r1-schedule" ? (
+                      <span className="text-xs text-teal-300">{t.r1schedule}</span>
+                    ) : linked ? (
+                      <span className="text-xs text-emerald-300">{t.connected || "Connected"}</span>
+                    ) : (
+                      <span className="text-xs text-slate-500">{t.notConnected}</span>
+                    )}
+                    {!linked && allowConnect && (
+                      <button
+                        type="button"
+                        className={"rounded bg-teal-700 px-2 py-1 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                        disabled={channelBusy !== ""}
+                        onClick={() => connectPlatform(row.id)}
+                      >
+                        {channelBusy === row.id ? t.actionWorking : t.connect}
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative" data-channel-menu>
+                    <button
+                      type="button"
+                      className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
+                      aria-label={platformLabel[row.id] || row.id}
+                      aria-haspopup="menu"
+                      aria-expanded={openMenu === row.id}
+                      onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
+                    >
+                      ⋮
+                    </button>
+                    {openMenu === row.id && (
+                      <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={"block w-full px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (linked && allowConnect ? "text-red-300 hover:bg-slate-800" : "")}
+                          disabled={!linked || !allowConnect || channelBusy !== ""}
+                          onClick={() => {
+                            if (!linked || !allowConnect) return;
+                            setOpenMenu("");
+                            disconnectPlatform(row.id);
+                          }}
+                        >
+                          {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {note && <p className="mt-2 text-sm text-slate-300">{note}</p>}
         </div>
@@ -206,6 +340,39 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
         {reply && <p className="rounded bg-slate-900 p-3">{reply}</p>}
       </form>
+      {connectForm === "telegram" && (
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => { if (channelBusy === "") setConnectForm(""); }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            className="mt-16 w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={submitTelegram}
+          >
+            <h3 className="text-lg text-slate-100">{platformLabel.telegram || "Telegram"}</h3>
+            <div className="mt-3 space-y-2 text-sm text-slate-300">
+              <p>{t.telegramWhy}</p>
+              <p>{t.telegramHow}</p>
+              <p>{t.telegramAfter}</p>
+            </div>
+            <label className="mt-4 block text-xs text-slate-400" htmlFor="social-telegram-token">{t.telegramToken || "Bot token"}</label>
+            <input
+              id="social-telegram-token"
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+              type="password"
+              autoComplete="off"
+              value={connectValue}
+              onChange={(event) => setConnectValue(event.target.value)}
+            />
+            <button className={"mt-3 rounded bg-teal-700 px-3 py-1.5 text-sm text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={channelBusy !== "" || connectValue.trim() === ""}>
+              {channelBusy !== "" ? t.actionWorking : t.save}
+            </button>
+          </form>
+        </div>
+      )}
     </section>
   );
 }
