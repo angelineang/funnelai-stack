@@ -281,6 +281,7 @@ public class RagService {
             }
         }
         List<Candidate> pool = lists.size() > 1 ? fuse(lists) : primary;
+        pool = expandGraph(tenantId, pool);
         return rerankTop(question, pool, topK);
     }
 
@@ -329,6 +330,87 @@ public class RagService {
             out.add(c);
         }
         return out;
+    }
+
+    /** One hop to the previous and next chunk of the same uploaded document. */
+    private List<Candidate> expandGraph(Long tenantId, List<Candidate> pool) {
+        if (pool.isEmpty()) {
+            return pool;
+        }
+        List<String> seedTexts = new ArrayList<String>();
+        for (int i = 0; i < pool.size() && seedTexts.size() < 3; i++) {
+            String content = pool.get(i).content;
+            if (content != null && !content.isEmpty() && !seedTexts.contains(content)) {
+                seedTexts.add(content);
+            }
+        }
+        if (seedTexts.isEmpty()) {
+            return pool;
+        }
+        List<KnowledgeChunk> matched = knowledgeChunkRepository.findByTenantIdAndContentIn(tenantId, seedTexts);
+        java.util.Map<String, KnowledgeChunk> byContent = new java.util.LinkedHashMap<String, KnowledgeChunk>();
+        for (int i = 0; i < matched.size(); i++) {
+            KnowledgeChunk chunk = matched.get(i);
+            if (chunk.getContent() != null && !byContent.containsKey(chunk.getContent())) {
+                byContent.put(chunk.getContent(), chunk);
+            }
+        }
+        java.util.Set<String> seen = new java.util.LinkedHashSet<String>();
+        for (int i = 0; i < pool.size(); i++) {
+            if (pool.get(i).content != null) {
+                seen.add(pool.get(i).content);
+            }
+        }
+        List<Candidate> expanded = new ArrayList<Candidate>();
+        int seedsUsed = 0;
+        int added = 0;
+        for (int i = 0; i < pool.size(); i++) {
+            Candidate seed = pool.get(i);
+            expanded.add(seed);
+            if (seedsUsed >= 3 || added >= 6) {
+                continue;
+            }
+            KnowledgeChunk hit = byContent.get(seed.content);
+            if (hit == null || hit.getDocumentKey() == null || hit.getDocumentKey().trim().isEmpty() || hit.getId() == null) {
+                continue;
+            }
+            seedsUsed++;
+            List<KnowledgeChunk> document = knowledgeChunkRepository.findByTenantIdAndDocumentKey(tenantId, hit.getDocumentKey());
+            Collections.sort(document, new Comparator<KnowledgeChunk>() {
+                @Override
+                public int compare(KnowledgeChunk a, KnowledgeChunk b) {
+                    long left = a.getId() == null ? 0L : a.getId().longValue();
+                    long right = b.getId() == null ? 0L : b.getId().longValue();
+                    return Long.compare(left, right);
+                }
+            });
+            List<Long> ids = new ArrayList<Long>();
+            for (int n = 0; n < document.size(); n++) {
+                ids.add(document.get(n).getId());
+            }
+            List<Long> neighbors = GraphNeighbors.adjacent(ids, hit.getId());
+            for (int n = 0; n < neighbors.size() && added < 6; n++) {
+                KnowledgeChunk neighbor = findChunk(document, neighbors.get(n));
+                if (neighbor == null || neighbor.getContent() == null || !seen.add(neighbor.getContent())) {
+                    continue;
+                }
+                Candidate extra = new Candidate(neighbor.getContent(), 0.0d);
+                extra.graphHop = true;
+                extra.score = seed.score;
+                expanded.add(extra);
+                added++;
+            }
+        }
+        return expanded;
+    }
+
+    private static KnowledgeChunk findChunk(List<KnowledgeChunk> document, Long id) {
+        for (int i = 0; i < document.size(); i++) {
+            if (id != null && id.equals(document.get(i).getId())) {
+                return document.get(i);
+            }
+        }
+        return null;
     }
 
     /** Cross-encoder pass over the whole candidate pool. Any failure keeps the incoming order. */
@@ -654,6 +736,8 @@ public class RagService {
         private double score;
         /** Found by the keyword retriever. Admitted without the cosine gate. */
         private boolean keywordHit;
+        /** Previous or next chunk of a retrieved passage in the same document. */
+        private boolean graphHop;
 
         private Candidate(String content, double cosine) {
             this.content = content;
@@ -662,7 +746,7 @@ public class RagService {
         }
 
         private boolean admitted() {
-            return keywordHit || cosine > MIN_COSINE;
+            return keywordHit || graphHop || cosine > MIN_COSINE;
         }
     }
 

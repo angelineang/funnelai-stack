@@ -15,6 +15,7 @@ public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk, 
     List<KnowledgeChunk> findByTenantId(Long tenantId);
     List<KnowledgeChunk> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<KnowledgeChunk> findByTenantIdAndDocumentKey(Long tenantId, String documentKey);
+    List<KnowledgeChunk> findByTenantIdAndContentIn(Long tenantId, List<String> contents);
     long countByTenantId(Long tenantId);
     Optional<KnowledgeChunk> findByIdAndTenantId(Long id, Long tenantId);
 }
