@@ -7,6 +7,7 @@ import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -43,6 +44,7 @@ public class ChannelConnectService {
     private final CompanyChannelRepository channels;
     private final TenantRepository tenants;
     private final ObjectMapper objectMapper;
+    private final TelegramInboundService telegramInboundService;
     private final RestTemplate http;
     private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
 
@@ -50,10 +52,20 @@ public class ChannelConnectService {
                                  CompanyChannelRepository channels,
                                  TenantRepository tenants,
                                  ObjectMapper objectMapper) {
+        this(properties, channels, tenants, objectMapper, null);
+    }
+
+    @Autowired
+    public ChannelConnectService(ChannelProperties properties,
+                                 CompanyChannelRepository channels,
+                                 TenantRepository tenants,
+                                 ObjectMapper objectMapper,
+                                 TelegramInboundService telegramInboundService) {
         this.properties = properties;
         this.channels = channels;
         this.tenants = tenants;
         this.objectMapper = objectMapper;
+        this.telegramInboundService = telegramInboundService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(8000);
         factory.setReadTimeout(12000);
@@ -69,6 +81,19 @@ public class ChannelConnectService {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("url", authorizeUrl(kind, state, verifier));
         return out;
+    }
+
+    /**
+     * Google sends YouTube and Google Business back to the one redirect already
+     * registered on the Google client. The pending state says which channel it was.
+     */
+    @Transactional
+    public String finishFromState(String code, String state) {
+        Pending row = pending.get(state == null ? "" : state);
+        if (row == null) {
+            return portalRedirect("google", "failed");
+        }
+        return finish(row.platform, code, state);
     }
 
     /** Browser redirect from the business login. Returns the portal URL to open next. */
@@ -134,7 +159,7 @@ public class ChannelConnectService {
         return out;
     }
 
-    /** Checks the bot with Telegram getMe, then stores it on this company only. */
+    /** Checks the bot, points its webhook at this company, then stores the token. */
     @Transactional
     public Map<String, Object> connectTelegram(Tenant tenant, String botToken) {
         String token = botToken == null ? "" : botToken.trim();
@@ -164,6 +189,9 @@ public class ChannelConnectService {
         saved.setAccountId(id);
         saved.setAccountName(username.isEmpty() ? name : "@" + username);
         saved.setSyncedAt(Instant.now());
+        if (telegramInboundService != null) {
+            telegramInboundService.registerWebhook(token, base() + "/webhooks/telegram/" + tenant.getCode());
+        }
         channels.save(saved);
         return savedView(saved);
     }
@@ -435,7 +463,7 @@ public class ChannelConnectService {
         body.put("code", code);
         body.put("client_id", properties.getGoogleClientId());
         body.put("client_secret", properties.getGoogleClientSecret());
-        body.put("redirect_uri", redirect(platform));
+        body.put("redirect_uri", googleRedirect());
         body.put("grant_type", "authorization_code");
         String access = text(postForm("https://oauth2.googleapis.com/token", body, null), "access_token");
         if (access.isEmpty()) {
@@ -660,9 +688,14 @@ public class ChannelConnectService {
 
     private String googleDialog(String platform, String state, String scope) {
         return "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + enc(properties.getGoogleClientId())
-                + "&redirect_uri=" + enc(redirect(platform))
+                + "&redirect_uri=" + enc(googleRedirect())
                 + "&response_type=code&access_type=offline&prompt=select_account&state=" + enc(state)
                 + "&scope=" + enc(scope);
+    }
+
+    /** Same URI already allowed on the Google client used for Search Console. */
+    private String googleRedirect() {
+        return base() + "/api/oauth/google/callback";
     }
 
     private void requireApp(String platform) {

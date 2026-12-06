@@ -82,7 +82,7 @@ class ChannelConnectTest {
         String shorts = url(service, tenant, "youtube-shorts");
         assertTrue(shorts.startsWith("https://accounts.google.com/o/oauth2/v2/auth?"));
         assertTrue(shorts.contains("youtube.upload"));
-        assertTrue(shorts.contains("callback%2Fyoutube-shorts") || shorts.contains("callback/youtube-shorts"));
+        assertTrue(shorts.contains("oauth%2Fgoogle%2Fcallback") || shorts.contains("oauth/google/callback"));
         assertFalse(shorts.contains("g-secret"));
 
         String facebook = url(service, tenant, "facebook");
@@ -93,7 +93,7 @@ class ChannelConnectTest {
 
         String business = url(service, tenant, "google-business");
         assertTrue(business.contains("business.manage"));
-        assertTrue(business.contains("callback%2Fgoogle-business") || business.contains("callback/google-business"));
+        assertTrue(business.contains("oauth%2Fgoogle%2Fcallback") || business.contains("oauth/google/callback"));
         assertFalse(shorts.equals(business));
     }
 

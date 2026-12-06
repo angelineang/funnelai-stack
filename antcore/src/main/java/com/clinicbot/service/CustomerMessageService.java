@@ -160,8 +160,8 @@ public class CustomerMessageService {
         if (lead == null) {
             return;
         }
-        if ("facebook".equals(channel)) {
-            lead.setChannel("facebook");
+        if ("facebook".equals(channel) || "telegram".equals(channel)) {
+            lead.setChannel(channel);
             if (userId != null && userId.equals(lead.getPhone())) {
                 lead.setPhone(null);
             }

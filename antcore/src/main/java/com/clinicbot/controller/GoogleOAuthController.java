@@ -2,6 +2,7 @@ package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.service.ChannelConnectService;
 import com.clinicbot.service.GoogleOAuthService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,10 +22,14 @@ public class GoogleOAuthController {
 
     private final GoogleOAuthService googleOAuthService;
     private final TenantRepository tenantRepository;
+    private final ChannelConnectService channelConnectService;
 
-    public GoogleOAuthController(GoogleOAuthService googleOAuthService, TenantRepository tenantRepository) {
+    public GoogleOAuthController(GoogleOAuthService googleOAuthService,
+                                 TenantRepository tenantRepository,
+                                 ChannelConnectService channelConnectService) {
         this.googleOAuthService = googleOAuthService;
         this.tenantRepository = tenantRepository;
+        this.channelConnectService = channelConnectService;
     }
 
     /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
@@ -51,6 +56,11 @@ public class GoogleOAuthController {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             response.setContentType("text/html");
             response.getWriter().write(errorPage("Missing code or state parameter"));
+            return;
+        }
+
+        if (state != null && !state.matches("\\d+")) {
+            response.sendRedirect(channelConnectService.finishFromState(code, state));
             return;
         }
 
