@@ -131,7 +131,9 @@ public class GoogleOAuthController {
                 + "h2{color:#16a34a}p{color:#555}</style></head>"
                 + "<body><div class='card'><h2>&#10003; Google Connected</h2>"
                 + "<p><strong>" + escapeHtml(companyName) + "</strong> is now connected to Google.</p>"
-                + "<p>You can close this window.</p></div></body></html>";
+                + "<p>This window will close.</p></div>"
+                + "<script>setTimeout(function(){window.close();},900);</script>"
+                + "</body></html>";
     }
 
     private String errorPage(String message) {
