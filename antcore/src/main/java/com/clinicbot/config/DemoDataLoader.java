@@ -356,7 +356,7 @@ public class DemoDataLoader implements CommandLineRunner {
 
     /**
      * Two demo agents and three conversations so the chatbot cards differ.
-     * Safe to run again: an existing agent name, chat, knowledge title, or Facebook row is left as it is.
+     * Safe to run again: an existing agent name, chat, or knowledge title is left as it is.
      * Does not change the clinic persona or any booking.
      */
     private void ensureAgentCardSample() {
@@ -371,7 +371,7 @@ public class DemoDataLoader implements CommandLineRunner {
                 "Hi, I'm Mei. I reply on the demo Facebook page.",
                 "Sample Facebook desk. Not a real person.");
         ensureSampleKnowledge(tenant);
-        ensureSampleFacebook(tenant);
+        removeSampleFacebook(tenant);
         Instant now = Instant.now();
         Instant until = now.plus(30, ChronoUnit.DAYS);
         List<ChatLog> waiting = new ArrayList<ChatLog>();
@@ -434,19 +434,17 @@ public class DemoDataLoader implements CommandLineRunner {
         log.info("Stored sample knowledge '{}' for tenant id={}", SAMPLE_KNOWLEDGE_TITLE, tenant.getId());
     }
 
-    /** A display-only Facebook page. No token, so a later refresh does not call Facebook. */
-    private void ensureSampleFacebook(Tenant tenant) {
-        if (companyChannelRepository.findByTenantIdAndPlatform(tenant.getId(), "facebook").isPresent()) {
+    /** The old sample page had a name and no token. It is not a Meta login. */
+    private void removeSampleFacebook(Tenant tenant) {
+        CompanyChannel row = companyChannelRepository.findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
+        if (row == null || row.hasLogin()) {
             return;
         }
-        CompanyChannel channel = new CompanyChannel();
-        channel.setTenantId(tenant.getId());
-        channel.setPlatform("facebook");
-        channel.setPageId(SAMPLE_FACEBOOK_PAGE);
-        channel.setAccountName(SAMPLE_FACEBOOK_NAME);
-        channel.setSyncedAt(Instant.now());
-        companyChannelRepository.save(channel);
-        log.info("Stored sample Facebook page {} for tenant id={}", SAMPLE_FACEBOOK_PAGE, tenant.getId());
+        if (!SAMPLE_FACEBOOK_PAGE.equals(row.getPageId()) && !SAMPLE_FACEBOOK_NAME.equals(row.getAccountName())) {
+            return;
+        }
+        companyChannelRepository.delete(row);
+        log.info("Removed sample Facebook page for tenant id={}", tenant.getId());
     }
 
     private void ensureSampleThread(Tenant tenant, ChatbotAgent agent, String waUser, String name, String phone,

@@ -78,5 +78,19 @@ public class CompanyChannel {
     public Double getSpendAmount() { return spendAmount; }
     public void setSpendAmount(Double spendAmount) { this.spendAmount = spendAmount; }
     public Instant getSyncedAt() { return syncedAt; }
+
+    /** A saved display name is not a login. Connect stores a token. */
+    public boolean hasLogin() {
+        return present(accessToken) || present(pageAccessToken);
+    }
+
+    private static boolean present(String value) {
+        if (value == null) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return trimmed.length() > 0 && !"changeme".equalsIgnoreCase(trimmed);
+    }
+
     public void setSyncedAt(Instant syncedAt) { this.syncedAt = syncedAt; }
 }

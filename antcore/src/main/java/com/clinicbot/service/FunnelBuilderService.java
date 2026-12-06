@@ -73,7 +73,7 @@ public class FunnelBuilderService {
             if (channel.getSpendAmount() != null) {
                 spend += channel.getSpendAmount().doubleValue();
             }
-            if (channel.getAccountName() != null && channel.getAccountName().length() > 0) {
+            if (channel.hasLogin() && channel.getAccountName() != null && channel.getAccountName().length() > 0) {
                 if (sources.length() > 0) {
                     sources.append(", ");
                 }
@@ -236,7 +236,12 @@ public class FunnelBuilderService {
     }
 
     private static boolean connected(List<CompanyChannel> linked, String platform) {
-        return accountName(linked, platform).length() > 0;
+        for (CompanyChannel row : linked) {
+            if (platform.equals(row.getPlatform()) && row.hasLogin()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String accountName(List<CompanyChannel> linked, String platform) {

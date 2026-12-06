@@ -180,7 +180,7 @@ public class ChatbotAgentService {
             return "";
         }
         CompanyChannel row = companyChannelRepository.findByTenantIdAndPlatform(tenantId, "facebook").orElse(null);
-        if (row == null) {
+        if (row == null || !row.hasLogin()) {
             return "";
         }
         String name = row.getAccountName() == null ? "" : row.getAccountName().trim();

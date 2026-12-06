@@ -238,8 +238,19 @@ public class CompanyController {
     }
 
     private static Map<String, Object> channelRow(String id, String metric, Long stored, List<CompanyChannel> linked) {
-        String name = accountName(linked, id);
-        return platform(id, metric, stored, name.length() > 0, true, name);
+        CompanyChannel match = findChannel(linked, id);
+        boolean connected = match != null && match.hasLogin();
+        String name = connected ? accountName(linked, id) : "";
+        return platform(id, metric, stored, connected, true, name);
+    }
+
+    private static CompanyChannel findChannel(List<CompanyChannel> linked, String platform) {
+        for (CompanyChannel row : linked) {
+            if (platform.equals(row.getPlatform())) {
+                return row;
+            }
+        }
+        return null;
     }
 
     private static String accountName(List<CompanyChannel> linked, String platform) {
