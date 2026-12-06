@@ -37,6 +37,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
   const [channelError, setChannelError] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
+  const [openMenu, setOpenMenu] = useState("");
   const companyRef = useRef(company);
   companyRef.current = company;
 
@@ -44,6 +45,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     setConnectForm("");
     setConnectValue("");
     setChannelError("");
+    setOpenMenu("");
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
@@ -61,6 +63,17 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     const rest = params.toString();
     window.history.replaceState({}, "", window.location.pathname + (rest ? "?" + rest : ""));
   }, [company]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    function close(event: MouseEvent) {
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-channel-menu]")) return;
+      setOpenMenu("");
+    }
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [openMenu]);
 
   useEffect(() => {
     if (!step) return;
@@ -291,8 +304,39 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       {channelError && connectForm === "" && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (
-          <li key={row.id} className="min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3">
-            <div className="text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
+          <li key={row.id} className={"relative min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3" + (openMenu === row.id ? " z-20" : "")}>
+            {row.connectable && row.connected && allowConnect && (
+              <div className="absolute right-2 top-2" data-channel-menu>
+                <button
+                  type="button"
+                  className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
+                  aria-label={platformLabel[row.id] || row.id}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu === row.id}
+                  disabled={channelBusy !== ""}
+                  onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
+                >
+                  ⋮
+                </button>
+                {openMenu === row.id && (
+                  <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="block w-full px-3 py-1.5 text-left text-xs text-red-300 hover:bg-slate-800 disabled:opacity-60"
+                      disabled={channelBusy !== ""}
+                      onClick={() => {
+                        setOpenMenu("");
+                        disconnectPlatform(row.id);
+                      }}
+                    >
+                      {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
             <div className="text-lg">{row.value}</div>
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
             {row.connected ? (
@@ -305,16 +349,6 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
               </div>
             ) : (
               <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>
-            )}
-            {row.connectable && row.connected && allowConnect && (
-              <button
-                type="button"
-                className={"mt-2 rounded bg-slate-800 px-2 py-1 text-xs text-slate-200 disabled:opacity-60 " + hoverSlate}
-                disabled={channelBusy !== ""}
-                onClick={() => disconnectPlatform(row.id)}
-              >
-                {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
-              </button>
             )}
             {row.connectable && !row.connected && allowConnect && (
               <button
