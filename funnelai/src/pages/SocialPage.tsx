@@ -67,6 +67,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     scheduleInitial.current.caption
   ]);
   const replyDirty = replyText.trim() !== "";
+  const fieldClass = "w-full rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-teal-700";
+  const labelClass = "mb-1.5 block text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500";
   const days = lang === "ms"
     ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"]
     : lang === "zh"
@@ -237,56 +239,116 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
   }
 
+  function platformName(code: string) {
+    const match = platforms.find((row) => row.code === code);
+    return match ? (platformLabel[match.id] || match.id) : code;
+  }
+
+  function postWhen(value: unknown) {
+    if (value == null || String(value).trim() === "") return "—";
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+      + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+  }
+
   return (
-    <section>
-      <h1 className="text-2xl font-semibold">{t.social}</h1>
-      <p className="mt-1 text-sm text-slate-400">{t.socialIntro}</p>
-      <div className="mt-4 grid gap-6">
-        <form onSubmit={schedule} className="max-w-xl space-y-2">
-          <select className="w-full rounded bg-slate-900 p-2" value={platform} onChange={(e) => setPlatform(e.target.value)}>
-            {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
-              <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
-            ))}
-          </select>
-          <label className="block text-sm">{t.when}</label>
-          <input className="w-full rounded bg-slate-900 p-2" type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
-          <label className="block text-sm">{t.media}{platform === "INSTAGRAM" ? " *" : ""}</label>
-          <input className="w-full rounded bg-slate-900 p-2" placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
-          <select className="w-full rounded bg-slate-900 p-2" value={locale} onChange={(e) => setLocale(e.target.value)}>
-            <option value="en">EN</option>
-            <option value="ms">BM</option>
-            <option value="zh">ZH</option>
-          </select>
-          <input className="w-full rounded bg-slate-900 p-2" placeholder={t.campaign} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
-          <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.caption} value={caption} onChange={(e) => setCaption(e.target.value)} />
-          <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
-            {action.busy === "schedule" && <BusySpinner onDark />}
-            {action.busy === "schedule" ? t.actionWorking : t.schedule}
-            {action.busy === "schedule" && <SavingDots />}
-          </button>
+    <section className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
+      </header>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(22rem,0.95fr)]">
+        <form onSubmit={schedule} className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+          <h2 className="text-base font-medium text-slate-100">{t.schedule}</h2>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className={labelClass}>Platforms</span>
+              <select className={fieldClass} value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
+                  <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className={labelClass}>EN / BM / ZH</span>
+              <select className={fieldClass} value={locale} onChange={(e) => setLocale(e.target.value)}>
+                <option value="en">EN</option>
+                <option value="ms">BM</option>
+                <option value="zh">ZH</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className={labelClass}>{t.when}</span>
+              <input className={fieldClass} type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className={labelClass}>{t.media}{platform === "INSTAGRAM" ? " *" : ""}</span>
+              <input className={fieldClass} placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={labelClass}>{t.campaign}</span>
+              <input className={fieldClass} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={labelClass}>{t.caption}</span>
+              <textarea className={fieldClass + " min-h-[7.5rem] resize-y"} value={caption} onChange={(e) => setCaption(e.target.value)} />
+            </label>
+          </div>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 pt-4">
+            <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
+              {action.busy === "schedule" && <BusySpinner onDark />}
+              {action.busy === "schedule" ? t.actionWorking : t.schedule}
+              {action.busy === "schedule" && <SavingDots />}
+            </button>
+          </div>
           {action.busy === "schedule" && <BusyLine label={t.actionWorking} />}
         </form>
-        <div>
-          <h2 className="text-lg">Platforms</h2>
-          <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+          <h2 className="text-base font-medium text-slate-100">Platforms</h2>
+          <ul className="mt-4 rounded-xl border border-slate-800">
             {platforms.map((row) => {
               const linked = row.connected === true;
+              const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
               return (
-                <li key={row.id} className={"relative min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3" + (openMenu === row.id ? " z-20" : "")}>
-                  <div className="absolute right-2 top-2" data-channel-menu>
+                <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_8.75rem_2rem] items-center gap-x-3 border-b border-slate-800 bg-[#0c1220] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
+                    <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
+                  </div>
+                  <div>
+                    {linked ? (
+                      <span className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-emerald-950 text-xs font-medium text-emerald-300">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                        {t.connected || "Connected"}
+                      </span>
+                    ) : allowConnect ? (
+                      <button
+                        type="button"
+                        className={"inline-flex h-8 w-full items-center justify-center rounded-md bg-teal-700 px-2 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                        disabled={channelBusy !== ""}
+                        onClick={() => connectPlatform(row.id)}
+                      >
+                        {channelBusy === row.id ? t.actionWorking : t.connect}
+                      </button>
+                    ) : (
+                      <span className="inline-flex h-8 w-full items-center justify-center text-xs text-slate-500">{t.notConnected}</span>
+                    )}
+                  </div>
+                  <div className="relative flex justify-center" data-channel-menu>
                     <button
                       type="button"
-                      className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
+                      className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
                       aria-label={platformLabel[row.id] || row.id}
                       aria-haspopup="menu"
                       aria-expanded={openMenu === row.id}
-                      disabled={channelBusy !== ""}
                       onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
                     >
                       ⋮
                     </button>
                     {openMenu === row.id && (
-                      <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                      <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
                         <button
                           type="button"
                           role="menuitem"
@@ -303,68 +365,86 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                       </div>
                     )}
                   </div>
-                  <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
-                  {linked ? (
-                    <div className="mt-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                        {t.connected || "Connected"}
-                      </span>
-                      {row.accountName && <p className="mt-1 text-xs text-slate-300">{row.accountName}</p>}
-                    </div>
-                  ) : (
-                    <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>
-                  )}
-                  {!linked && allowConnect && (
-                    <button
-                      type="button"
-                      className={"mt-2 rounded bg-teal-700 px-2 py-1 text-xs text-white disabled:opacity-60 " + hoverSlate}
-                      disabled={channelBusy !== ""}
-                      onClick={() => connectPlatform(row.id)}
-                    >
-                      {channelBusy === row.id ? t.actionWorking : t.connect}
-                    </button>
-                  )}
                 </li>
               );
             })}
           </ul>
-          {note && <p className="mt-2 text-sm text-slate-300">{note}</p>}
+          {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
         </div>
       </div>
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
-      <h2 className="mt-6 text-lg">{t.posts}</h2>
-      <ul className="mt-2 space-y-2 text-sm">
-        {posts.map((post) => (
-          <li key={post.id} className="rounded bg-slate-900 p-3">
-            <div>{post.platform} · {post.status === "NOT_SENT" ? t.notSent : (post.status || "").toLowerCase()} · {post.scheduledAt || "—"} · {post.utmCampaign || "—"}</div>
-            {post.mediaUrl && <div className="text-slate-400">{post.mediaUrl}</div>}
-            {post.status === "NOT_SENT" && <div className="text-amber-200">{t.notSentDetail}</div>}
-            {post.status !== "NOT_SENT" && post.errorMessage && <div className="text-red-300">{post.errorMessage}</div>}
-          </li>
-        ))}
-        {posts.length === 0 && <li className="text-slate-500">0</li>}
-      </ul>
-      <h2 className="mt-6 text-lg">{t.autoPost}</h2>
-      <p className="text-sm text-slate-400">{t.autoPostOff}</p>
-      <div className="mt-2 grid grid-cols-7 gap-2 text-center text-xs text-slate-500">
-        {days.map((day) => (
-          <div key={day} className="rounded bg-slate-900 p-2">{day}<div>{t.inactive}</div></div>
-        ))}
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
+        </div>
+        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+          {posts.map((post) => {
+            const status = String(post.status || "");
+            const tone = status === "NOT_SENT"
+              ? "bg-amber-950/70 text-amber-200"
+              : status === "FAILED"
+                ? "bg-red-950/70 text-red-200"
+                : status === "POSTED"
+                  ? "bg-emerald-950 text-emerald-200"
+                  : "bg-teal-950/70 text-teal-200";
+            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
+            return (
+              <li key={post.id} className="bg-[#0c1220] px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
+                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
+                  <span className="text-xs text-slate-500">{postWhen(post.scheduledAt)}</span>
+                  <span className="text-xs text-slate-500">{post.utmCampaign || "—"}</span>
+                </div>
+                {post.mediaUrl && <div className="mt-1 truncate text-xs text-slate-500">{post.mediaUrl}</div>}
+                {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
+                {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
+              </li>
+            );
+          })}
+          {posts.length === 0 && <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">0</li>}
+        </ul>
+      </section>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
+            <span className="shrink-0 rounded-full border border-slate-700 px-2.5 py-0.5 text-[11px] text-slate-400">{t.inactive}</span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-slate-400">{t.autoPostOff}</p>
+          <div className="mt-4 grid grid-cols-7 overflow-hidden rounded-xl border border-slate-800">
+            {days.map((day) => (
+              <div key={day} className="border-r border-slate-800 bg-[#0c1220] px-1 py-3 text-center last:border-r-0">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-300">{day}</div>
+                <div className="mx-auto mt-2 h-1.5 w-1.5 rounded-full bg-slate-600" />
+                <div className="mt-2 text-[10px] text-slate-500">{t.inactive}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+        <form className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]" onSubmit={sendOneReply}>
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-base font-medium text-slate-100">{t.autoReply}</h2>
+            <span className="shrink-0 rounded-full border border-slate-700 px-2.5 py-0.5 text-[11px] text-slate-400">{t.notConnected}</span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-slate-400">{t.autoReplyOff}</p>
+          <p className="mt-1 text-sm text-slate-500">{t.oneReply}</p>
+          <label className="mt-4 block">
+            <span className={labelClass}>Comment or DM</span>
+            <textarea className={fieldClass + " min-h-[7.5rem] resize-y"} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+          </label>
+          <div className="mt-4 flex justify-end">
+            <button className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-slate-100 disabled:opacity-60 " + hoverSlateMid} type="submit" disabled={!replyDirty || action.busy !== ""}>
+              {action.busy === "reply" && <BusySpinner onDark />}
+              {action.busy === "reply" ? t.actionWorking : t.send}
+              {action.busy === "reply" && <SavingDots />}
+            </button>
+          </div>
+          {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
+          {reply && <p className="mt-4 rounded-xl border border-slate-800 bg-[#0c1220] px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
+        </form>
       </div>
-      <h2 className="mt-6 text-lg">{t.autoReply}</h2>
-      <p className="text-sm text-slate-400">{t.autoReplyOff}</p>
-      <form className="mt-4 max-w-xl space-y-2" onSubmit={sendOneReply}>
-        <p className="text-sm text-slate-400">{t.oneReply}</p>
-        <textarea className="w-full rounded bg-slate-900 p-2" placeholder="Comment or DM" value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-        <button className={"inline-flex items-center gap-2 rounded bg-slate-700 px-4 py-2 disabled:opacity-70 " + hoverSlateMid} type="submit" disabled={!replyDirty || action.busy !== ""}>
-          {action.busy === "reply" && <BusySpinner onDark />}
-          {action.busy === "reply" ? t.actionWorking : t.send}
-          {action.busy === "reply" && <SavingDots />}
-        </button>
-        {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
-        {reply && <p className="rounded bg-slate-900 p-3">{reply}</p>}
-      </form>
       {connectForm === "telegram" && (
         <div
           className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
