@@ -120,7 +120,8 @@ public class RagService {
                                boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce) {
         float[] vector = openAiClientService.embed(question);
         String emotion = emotionOf(tenant, question);
-        boolean useCache = persist && allowCache && agent == null;
+        boolean followUp = FollowUpSearch.needsPlanner(question);
+        boolean useCache = persist && allowCache && agent == null && !followUp;
 
         CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), vector) : null;
         if (cacheHit != null) {
@@ -131,9 +132,19 @@ public class RagService {
         }
 
         List<String> chunks = topChunks(tenant.getId(), vector, question);
+        int plannedTokens = 0;
+        if (followUp) {
+            FollowUpResult followed = followUpSearches(tenant, question, extraInstructions, chunks);
+            chunks = followed.chunks;
+            plannedTokens = followed.tokens;
+        }
         String detected = localeService.replyLocale(question, tenant.getLocale());
         String locale = agent == null ? detected : ChatbotAgentService.agentLocale(agent, detected);
         String system = buildSystemPrompt(tenant, emotion, locale, agent);
+        if (followUp) {
+            system = system + "\nFor a suggestion or comparison, use only treatments and prices that appear in CONTEXT. "
+                    + "If a price is missing, say it is not in the menu. Do not invent a price.";
+        }
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
         }
@@ -159,9 +170,83 @@ public class RagService {
             } else if (useCache && !llm.isError()) {
                 saveQaCache(tenant.getId(), question, llm.getContent(), vector);
             }
-            saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens(), agent);
+            saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens() + plannedTokens, agent);
         }
-        return new AskResult(spoken, emotion, false, llm.getTokens(), lowConfidence);
+        return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence);
+    }
+
+    /**
+     * After the first chunks are known, ask for at most two more menu searches.
+     * A failed plan keeps the first chunks.
+     */
+    private FollowUpResult followUpSearches(Tenant tenant, String question, String extra, List<String> chunks) {
+        if (appProperties.getMockAi().isEnabled()) {
+            return new FollowUpResult(chunks, 0);
+        }
+        OpenAiClientService.LlmResult plan;
+        try {
+            plan = openAiClientService.chat(
+                    "You plan at most 2 company-menu searches. The first search already ran. "
+                            + "If those chunks already name the treatments and their prices, output NONE. "
+                            + "If a suggestion or comparison still lacks a treatment or its price, output one short "
+                            + "search query per line, at most 2. Use a treatment name from the question or the chunks, "
+                            + "plus the word price when the price is missing. Do not invent a treatment that neither "
+                            + "the question nor the chunks mention. No numbering.",
+                    followUpRequest(question, extra, chunks));
+        } catch (RuntimeException ex) {
+            return new FollowUpResult(chunks, 0);
+        }
+        if (plan == null || plan.isError() || plan.getTokens() <= 0) {
+            return new FollowUpResult(chunks, 0);
+        }
+        List<String> queries = FollowUpSearch.queries(plan.getContent(), question);
+        List<String> merged = new ArrayList<String>();
+        if (chunks != null) {
+            merged.addAll(chunks);
+        }
+        for (int i = 0; i < queries.size(); i++) {
+            String query = queries.get(i);
+            List<String> more = topChunks(tenant.getId(), openAiClientService.embed(query), query);
+            for (int n = 0; n < more.size() && merged.size() < 8; n++) {
+                String content = more.get(n);
+                if (content != null && !content.isEmpty() && !merged.contains(content)) {
+                    merged.add(content);
+                }
+            }
+        }
+        return new FollowUpResult(merged, plan.getTokens());
+    }
+
+    private static String followUpRequest(String question, String extra, List<String> chunks) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Question: ").append(question == null ? "" : question).append("\n");
+        if (extra != null && !extra.trim().isEmpty()) {
+            String known = extra.trim();
+            sb.append("Notes: ").append(known.length() > 500 ? known.substring(0, 500) : known).append("\n");
+        }
+        sb.append("First chunks:\n");
+        if (chunks == null || chunks.isEmpty()) {
+            sb.append("(none)\n");
+        } else {
+            for (int i = 0; i < chunks.size() && i < 5; i++) {
+                String content = chunks.get(i) == null ? "" : chunks.get(i).trim();
+                if (content.length() > 400) {
+                    content = content.substring(0, 400);
+                }
+                sb.append("- ").append(content).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    private static final class FollowUpResult {
+        private final List<String> chunks;
+        private final int tokens;
+
+        private FollowUpResult(List<String> chunks, int tokens) {
+            this.chunks = chunks;
+            this.tokens = tokens;
+        }
     }
 
     public String emotionOf(Tenant tenant, String question) {
