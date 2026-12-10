@@ -236,6 +236,8 @@ type ThreadBubble = {
   dayLabel: string;
   id: number | null;
   rating: string;
+  ratingReason: string;
+  lowConfidence: boolean;
   rateable: boolean;
 };
 
@@ -246,7 +248,7 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const hover = instant ? hoverStamp(instant) : "";
   const day = instant ? dayKey(instant) : "";
   const label = instant ? dayLabel(instant) : "";
-  const emptyMeta = { id: null as number | null, rating: "", rateable: false };
+  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false };
   const question = shown(row.question);
   if (question && question !== "[staff]") {
     bubbles.push({ side: "user", text: question, agentName: "", cacheHit: false, tokens: 0, time, hover, day, dayLabel: label, ...emptyMeta });
@@ -267,6 +269,8 @@ function conversationBubbles(row: any): ThreadBubble[] {
       dayLabel: label,
       id: bot && Number.isFinite(idNum) && idNum > 0 ? idNum : null,
       rating: bot && (row.rating === "up" || row.rating === "down") ? row.rating : "",
+      ratingReason: bot && (row.ratingReason === "model" || row.ratingReason === "knowledge") ? row.ratingReason : "",
+      lowConfidence: bot && row.lowConfidence === true,
       rateable: bot && row.rateable === true
     });
   }
@@ -384,6 +388,7 @@ export function Child({
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest" | "agent">("");
   const [threadError, setThreadError] = useState("");
+  const [downReasonFor, setDownReasonFor] = useState<number | null>(null);
   const [agentId, setAgentId] = useState("");
   const [olderMessages, setOlderMessages] = useState<any[]>([]);
   const [floorId, setFloorId] = useState<number | null>(null);
@@ -829,8 +834,10 @@ export function Child({
     applyDashboard(next);
   }
 
-  function patchMessageRating(messageId: number, rating: string | null) {
-    const touch = (row: any) => (Number(row.id) === messageId ? { ...row, rating } : row);
+  function patchMessageRating(messageId: number, rating: string | null, ratingReason: string | null = null) {
+    const touch = (row: any) => (Number(row.id) === messageId
+      ? { ...row, rating, ratingReason: rating ? ratingReason : null }
+      : row);
     setOlderMessages((rows) => rows.map(touch));
     setActivity((current: any) => {
       if (!current || !Array.isArray(current.activity)) return current;
@@ -838,24 +845,40 @@ export function Child({
     });
   }
 
-  async function rateBotReply(messageId: number, next: "up" | "down" | "") {
+  async function rateBotReply(messageId: number, next: "up" | "down" | "", reason?: "model" | "knowledge") {
     const forCompany = company;
     setThreadError("");
-    patchMessageRating(messageId, next === "" ? null : next);
+    setDownReasonFor(null);
+    const sendReason = next === "up" ? "model" : next === "down" ? (reason || "model") : "";
+    patchMessageRating(messageId, next === "" ? null : next, next === "" ? null : sendReason);
     try {
+      const payload: { id: number; rating: string; reason?: string } = { id: messageId, rating: next };
+      if (next !== "") payload.reason = sendReason;
       const body = await api("/api/inbox/" + forCompany + "/rate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: messageId, rating: next })
+        body: JSON.stringify(payload)
       });
       if (companyRef.current !== forCompany) return;
       const saved = body && (body.rating === "up" || body.rating === "down") ? body.rating : null;
-      patchMessageRating(messageId, saved);
+      const savedReason = body && (body.ratingReason === "model" || body.ratingReason === "knowledge")
+        ? body.ratingReason
+        : null;
+      patchMessageRating(messageId, saved, savedReason);
     } catch (err) {
       if (companyRef.current !== forCompany) return;
       await reloadConversation(sessionKey, forCompany);
       setThreadError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  function onThumbDown(bubble: ThreadBubble) {
+    if (bubble.id == null) return;
+    if (bubble.rating === "down") {
+      rateBotReply(bubble.id, "");
+      return;
+    }
+    setDownReasonFor(bubble.id);
   }
 
   async function sendStaffReply(event: FormEvent) {
@@ -1177,27 +1200,53 @@ export function Child({
                       <div className="whitespace-pre-wrap">{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
                       {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
-                        <div className="mt-2 flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "up" ? "border-emerald-600 bg-emerald-950 text-emerald-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
-                            title={t.rateGood || "Good reply"}
-                            aria-label={t.rateGood || "Good reply"}
-                            aria-pressed={piece.bubble.rating === "up"}
-                            onClick={() => rateBotReply(piece.bubble.id!, piece.bubble.rating === "up" ? "" : "up")}
-                          >
-                            <ThumbIcon kind="up" />
-                          </button>
-                          <button
-                            type="button"
-                            className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "down" ? "border-rose-600 bg-rose-950 text-rose-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
-                            title={t.rateBad || "Bad reply"}
-                            aria-label={t.rateBad || "Bad reply"}
-                            aria-pressed={piece.bubble.rating === "down"}
-                            onClick={() => rateBotReply(piece.bubble.id!, piece.bubble.rating === "down" ? "" : "down")}
-                          >
-                            <ThumbIcon kind="down" />
-                          </button>
+                        <div className="mt-2 space-y-1">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "up" ? "border-emerald-600 bg-emerald-950 text-emerald-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                              title={t.rateGood || "Good reply"}
+                              aria-label={t.rateGood || "Good reply"}
+                              aria-pressed={piece.bubble.rating === "up"}
+                              onClick={() => rateBotReply(piece.bubble.id!, piece.bubble.rating === "up" ? "" : "up")}
+                            >
+                              <ThumbIcon kind="up" />
+                            </button>
+                            <button
+                              type="button"
+                              className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "down" ? "border-rose-600 bg-rose-950 text-rose-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                              title={t.rateBad || "Bad reply"}
+                              aria-label={t.rateBad || "Bad reply"}
+                              aria-pressed={piece.bubble.rating === "down"}
+                              onClick={() => onThumbDown(piece.bubble)}
+                            >
+                              <ThumbIcon kind="down" />
+                            </button>
+                          </div>
+                          {downReasonFor === piece.bubble.id && (
+                            <div className="flex flex-wrap justify-end gap-1">
+                              <button
+                                type="button"
+                                className="rounded border border-slate-600 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 hover:border-slate-400"
+                                onClick={() => rateBotReply(piece.bubble.id!, "down", "model")}
+                              >
+                                {t.rateReasonModel || "Model issue"}
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded border border-slate-600 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 hover:border-slate-400"
+                                onClick={() => rateBotReply(piece.bubble.id!, "down", "knowledge")}
+                              >
+                                {t.rateReasonKnowledge || "Knowledge / RAG"}
+                              </button>
+                            </div>
+                          )}
+                          {piece.bubble.rating === "down" && piece.bubble.ratingReason === "knowledge" && (
+                            <p className="text-right text-[10px] text-amber-300/90">{t.rateKnowledgeOnly || "Saved as knowledge issue — model route not changed"}</p>
+                          )}
+                          {piece.bubble.rating === "down" && piece.bubble.ratingReason === "model" && (
+                            <p className="text-right text-[10px] text-slate-500">{t.rateModelScored || "Counts toward model route"}</p>
+                          )}
                         </div>
                       )}
                       {piece.bubble.time !== "" && (

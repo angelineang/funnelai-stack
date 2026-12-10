@@ -149,6 +149,8 @@ final class LeadViews {
     static void ratingFields(Map<String, Object> row, ChatLog chat) {
         row.put("replyModel", chat.getReplyModel());
         row.put("rating", chat.getRating());
+        row.put("ratingReason", chat.getRatingReason());
+        row.put("lowConfidence", Boolean.valueOf(chat.isLowConfidence()));
         row.put("rateable", Boolean.valueOf(RouteScoreService.scorable(chat)));
     }
 

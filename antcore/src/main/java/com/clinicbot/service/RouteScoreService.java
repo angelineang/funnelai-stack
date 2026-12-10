@@ -34,6 +34,10 @@ public class RouteScoreService implements CommandLineRunner {
 
     public static final String UP = "up";
     public static final String DOWN = "down";
+    /** Thumb fault is the model — moves industry win-rate and similar-question scores. */
+    public static final String REASON_MODEL = "model";
+    /** Thumb fault is knowledge/RAG — kept on the message, does not move model route scores. */
+    public static final String REASON_KNOWLEDGE = "knowledge";
 
     private static final int LOAD_PAGE = 200;
 
@@ -159,6 +163,19 @@ public class RouteScoreService implements CommandLineRunner {
      */
     @Transactional
     public ChatLog rate(Tenant tenant, Long chatLogId, String rating) {
+        return rate(tenant, chatLogId, rating, null);
+    }
+
+    /**
+     * Same as rate(tenant, id, rating), with an optional reason.
+     *
+     * @param ratingReason model (affects route scores), knowledge (message only), or empty.
+     *                     Thumbs up always count as model. Thumbs down with knowledge do not
+     *                     move route scores. Blank down reason defaults to knowledge when the
+     *                     reply was low-confidence, otherwise model.
+     */
+    @Transactional
+    public ChatLog rate(Tenant tenant, Long chatLogId, String rating, String ratingReason) {
         String wanted = rating == null ? "" : rating.trim().toLowerCase();
         if (!wanted.isEmpty() && !UP.equals(wanted) && !DOWN.equals(wanted)) {
             throw new IllegalArgumentException("Rating must be up or down.");
@@ -171,19 +188,31 @@ public class RouteScoreService implements CommandLineRunner {
             throw new IllegalArgumentException("Only a reply written by a model can be rated.");
         }
         String before = reply.getRating() == null ? "" : reply.getRating().trim().toLowerCase();
-        if (before.equals(wanted)) {
+        String beforeReason = normalizeReason(reply.getRatingReason(), before, reply.isLowConfidence());
+        String wantedReason = wanted.isEmpty() ? "" : normalizeReason(ratingReason, wanted, reply.isLowConfidence());
+        if (before.equals(wanted) && beforeReason.equals(wantedReason)) {
             return reply;
         }
         String industry = RouteScoreBook.industryKey(tenant.getIndustryTemplate());
         String model = reply.getReplyModel().trim().toLowerCase();
         reply.setRating(wanted.isEmpty() ? null : wanted);
+        reply.setRatingReason(wantedReason.isEmpty() ? null : wantedReason);
         ChatLog saved = chatLogRepository.save(reply);
-        int good = (UP.equals(wanted) ? 1 : 0) - (UP.equals(before) ? 1 : 0);
-        int bad = (DOWN.equals(wanted) ? 1 : 0) - (DOWN.equals(before) ? 1 : 0);
-        routeScoreRepository.add(industry, reply.getRouteStage().trim().toUpperCase(), model, good, bad);
-        float[] vector = wanted.isEmpty()
-                ? dropExample(saved.getId())
-                : storeExample(saved, industry, model, UP.equals(wanted));
+
+        boolean scoredBefore = scoresRoute(before, beforeReason);
+        boolean scoredWanted = scoresRoute(wanted, wantedReason);
+        int good = (scoredWanted && UP.equals(wanted) ? 1 : 0) - (scoredBefore && UP.equals(before) ? 1 : 0);
+        int bad = (scoredWanted && DOWN.equals(wanted) ? 1 : 0) - (scoredBefore && DOWN.equals(before) ? 1 : 0);
+        if (good != 0 || bad != 0) {
+            routeScoreRepository.add(industry, reply.getRouteStage().trim().toUpperCase(), model, good, bad);
+        }
+
+        float[] vector;
+        if (!scoredWanted) {
+            vector = dropExample(saved.getId());
+        } else {
+            vector = storeExample(saved, industry, model, UP.equals(wanted));
+        }
         // Memory is updated only after every database write of this rating went through.
         reload();
         if (saved.getId() != null) {
@@ -194,6 +223,35 @@ public class RouteScoreService implements CommandLineRunner {
             }
         }
         return saved;
+    }
+
+    /** True when this thumb should change industry win-rate / similar-question routing. */
+    static boolean scoresRoute(String rating, String reason) {
+        if (UP.equals(rating)) {
+            return true;
+        }
+        return DOWN.equals(rating) && REASON_MODEL.equals(reason);
+    }
+
+    /**
+     * Normalizes the staff reason. Ups are always model. Downs must be model or knowledge;
+     * blank down reason becomes knowledge when the reply had low confidence, else model.
+     */
+    static String normalizeReason(String reason, String rating, boolean lowConfidence) {
+        if (rating == null || rating.isEmpty()) {
+            return "";
+        }
+        if (UP.equals(rating)) {
+            return REASON_MODEL;
+        }
+        String raw = reason == null ? "" : reason.trim().toLowerCase();
+        if (REASON_MODEL.equals(raw) || REASON_KNOWLEDGE.equals(raw)) {
+            return raw;
+        }
+        if (DOWN.equals(rating)) {
+            return lowConfidence ? REASON_KNOWLEDGE : REASON_MODEL;
+        }
+        return "";
     }
 
     /** Removes the example of a reply whose thumb was cleared. Always returns null. */

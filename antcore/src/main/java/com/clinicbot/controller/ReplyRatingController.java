@@ -27,17 +27,20 @@ public class ReplyRatingController {
         this.routeScoreService = routeScoreService;
     }
 
-    /** Body: id (chat row), rating ("up", "down", or "" to clear). */
+    /** Body: id, rating ("up", "down", or "" to clear), optional reason ("model" or "knowledge"). */
     @PostMapping("/inbox/{tenantCode}/rate")
     public Map<String, Object> rate(@RequestHeader(value = "Authorization", required = false) String authorization,
                                     @PathVariable String tenantCode, @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Object rawRating = body == null ? null : body.get("rating");
+        Object rawReason = body == null ? null : body.get("reason");
         ChatLog saved = routeScoreService.rate(tenant, chatId(body == null ? null : body.get("id")),
-                rawRating == null ? "" : String.valueOf(rawRating));
+                rawRating == null ? "" : String.valueOf(rawRating),
+                rawReason == null ? null : String.valueOf(rawReason));
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("id", saved.getId());
         out.put("rating", saved.getRating());
+        out.put("ratingReason", saved.getRatingReason());
         return out;
     }
 

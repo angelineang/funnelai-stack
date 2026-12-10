@@ -127,7 +127,7 @@ public class RagService {
         if (cacheHit != null) {
             cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
             qaCacheEntryRepository.save(cacheHit.entry);
-            saveLog(tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion, true, 0);
+            saveLog(tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion, true, 0, null, "", "", false);
             return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false);
         }
 
@@ -172,7 +172,7 @@ public class RagService {
             }
             // A failed call is not the model's answer, so it gets no rule and cannot be scored.
             saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens() + plannedTokens, agent,
-                    llm.getProvider(), llm.isError() ? "" : llm.getRouteStage());
+                    llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence);
         }
         return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence);
     }
@@ -772,11 +772,11 @@ public class RagService {
     }
 
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens) {
-        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, null, "", "");
+        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, null, "", "", false);
     }
 
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
-                         ChatbotAgent agent, String model, String routeStage) {
+                         ChatbotAgent agent, String model, String routeStage, boolean lowConfidence) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenantId);
         log.setWaUser(waUser);
@@ -785,6 +785,7 @@ public class RagService {
         log.setEmotion(emotion);
         log.setCacheHit(cacheHit);
         log.setTokensUsed(tokens);
+        log.setLowConfidence(lowConfidence);
         if (model != null && !model.trim().isEmpty()) {
             String name = model.trim();
             log.setReplyModel(name.length() > 32 ? name.substring(0, 32) : name);

@@ -36,9 +36,20 @@ public class ChatLog {
     @Column(name = "tokens_used", nullable = false)
     private int tokensUsed;
 
-    /** Staff thumbs on this reply: up, down, or null when not rated. Counted once in the route score. */
+    /** Staff thumbs on this reply: up, down, or null when not rated. */
     @Column(length = 16)
     private String rating;
+
+    /**
+     * Why the thumb was given: model (affects route score) or knowledge (RAG / knowledge base;
+     * stored on the message but does not move model route scores). Null when not rated.
+     */
+    @Column(name = "rating_reason", length = 16)
+    private String ratingReason;
+
+    /** True when this reply had little or no retrieved knowledge (or the LLM call failed). */
+    @Column(name = "low_confidence", nullable = false)
+    private boolean lowConfidence;
 
     /** Agent that wrote this answer. Null for staff notes and replies with no agent. */
     @Column(name = "chatbot_agent_id")
@@ -76,6 +87,10 @@ public class ChatLog {
     public void setTokensUsed(int tokensUsed) { this.tokensUsed = tokensUsed; }
     public String getRating() { return rating; }
     public void setRating(String rating) { this.rating = rating; }
+    public String getRatingReason() { return ratingReason; }
+    public void setRatingReason(String ratingReason) { this.ratingReason = ratingReason; }
+    public boolean isLowConfidence() { return lowConfidence; }
+    public void setLowConfidence(boolean lowConfidence) { this.lowConfidence = lowConfidence; }
     public Long getChatbotAgentId() { return chatbotAgentId; }
     public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
     public String getChatbotAgentName() { return chatbotAgentName; }

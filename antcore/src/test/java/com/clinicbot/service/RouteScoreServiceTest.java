@@ -51,20 +51,47 @@ class RouteScoreServiceTest {
         when(h.examples.findById(9L)).thenReturn(Optional.of(kept));
         when(h.examples.save(any(RouteExample.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        h.service.rate(tenant(3L, "healthcare"), 9L, "down");
+        h.service.rate(tenant(3L, "healthcare"), 9L, "down", RouteScoreService.REASON_MODEL);
 
         verify(h.scores).add("healthcare", "GENERAL", "openai", -1, 1);
         verify(h.openAi, never()).embed(anyString());
     }
 
     @Test
+    void aKnowledgeDownDoesNotMoveRouteScores() {
+        Harness h = harness(reply(9L, 3L, "openai", "GENERAL", null));
+
+        ChatLog saved = h.service.rate(tenant(3L, "healthcare"), 9L, "down", RouteScoreService.REASON_KNOWLEDGE);
+
+        assertEquals("down", saved.getRating());
+        assertEquals(RouteScoreService.REASON_KNOWLEDGE, saved.getRatingReason());
+        verify(h.scores, never()).add(anyString(), anyString(), anyString(), anyInt(), anyInt());
+        verify(h.examples, never()).save(any(RouteExample.class));
+    }
+
+    @Test
+    void lowConfidenceDownDefaultsToKnowledgeAndDoesNotScore() {
+        ChatLog bot = reply(9L, 3L, "openai", "GENERAL", null);
+        bot.setLowConfidence(true);
+        Harness h = harness(bot);
+
+        ChatLog saved = h.service.rate(tenant(3L, "healthcare"), 9L, "down", null);
+
+        assertEquals(RouteScoreService.REASON_KNOWLEDGE, saved.getRatingReason());
+        verify(h.scores, never()).add(anyString(), anyString(), anyString(), anyInt(), anyInt());
+    }
+
+    @Test
     void clearingAThumbRemovesTheCountAndTheExample() {
-        Harness h = harness(reply(9L, 3L, "openai", "GENERAL", "down"));
+        ChatLog bot = reply(9L, 3L, "openai", "GENERAL", "down");
+        bot.setRatingReason(RouteScoreService.REASON_MODEL);
+        Harness h = harness(bot);
         when(h.examples.existsById(9L)).thenReturn(true);
 
         ChatLog saved = h.service.rate(tenant(3L, "healthcare"), 9L, "");
 
         assertNull(saved.getRating());
+        assertNull(saved.getRatingReason());
         verify(h.scores).add("healthcare", "GENERAL", "openai", 0, -1);
         verify(h.examples).deleteById(9L);
         verify(h.openAi, never()).embed(anyString());
