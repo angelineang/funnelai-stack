@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -28,16 +29,22 @@ public final class RouteScoreBook {
     public static final String NO_INDUSTRY = "none";
 
     public static final RouteScoreBook EMPTY = new RouteScoreBook(
-            Collections.<String, int[]>emptyMap(), Collections.<String, int[]>emptyMap());
+            Collections.<String, int[]>emptyMap(),
+            Collections.<String, Instant>emptyMap(),
+            Collections.<String, int[]>emptyMap());
 
     /** Industry, rule, and model to good and bad counts. */
     private final Map<String, int[]> counts;
 
+    /** Industry and rule to the latest score update time. */
+    private final Map<String, Instant> stageUpdated;
+
     /** For one question only: model to good and bad counts among similar past questions. */
     private final Map<String, int[]> similar;
 
-    private RouteScoreBook(Map<String, int[]> counts, Map<String, int[]> similar) {
+    private RouteScoreBook(Map<String, int[]> counts, Map<String, Instant> stageUpdated, Map<String, int[]> similar) {
         this.counts = counts;
+        this.stageUpdated = stageUpdated;
         this.similar = similar;
     }
 
@@ -57,7 +64,7 @@ public final class RouteScoreBook {
                 copy.put(entry.getKey().trim().toLowerCase(), entry.getValue());
             }
         }
-        return new RouteScoreBook(counts, copy);
+        return new RouteScoreBook(counts, stageUpdated, copy);
     }
 
     public static Builder builder() {
@@ -66,14 +73,29 @@ public final class RouteScoreBook {
 
     public static final class Builder {
         private final Map<String, int[]> counts = new HashMap<String, int[]>();
+        private final Map<String, Instant> stageUpdated = new HashMap<String, Instant>();
 
         public Builder put(String industry, String stage, String model, int good, int bad) {
+            return put(industry, stage, model, good, bad, null);
+        }
+
+        public Builder put(String industry, String stage, String model, int good, int bad, Instant updatedAt) {
             counts.put(key(industry, stage, model), new int[] {Math.max(0, good), Math.max(0, bad)});
+            if (updatedAt != null) {
+                String stageKey = stageKey(industry, stage);
+                Instant prior = stageUpdated.get(stageKey);
+                if (prior == null || updatedAt.isAfter(prior)) {
+                    stageUpdated.put(stageKey, updatedAt);
+                }
+            }
             return this;
         }
 
         public RouteScoreBook build() {
-            return new RouteScoreBook(new HashMap<String, int[]>(counts), Collections.<String, int[]>emptyMap());
+            return new RouteScoreBook(
+                    new HashMap<String, int[]>(counts),
+                    new HashMap<String, Instant>(stageUpdated),
+                    Collections.<String, int[]>emptyMap());
         }
     }
 
@@ -85,6 +107,10 @@ public final class RouteScoreBook {
     private static String key(String industry, String stage, String model) {
         return industryKey(industry) + "|" + (stage == null ? "" : stage.trim().toUpperCase())
                 + "|" + (model == null ? "" : model.trim().toLowerCase());
+    }
+
+    private static String stageKey(String industry, String stage) {
+        return industryKey(industry) + "|" + (stage == null ? "" : stage.trim().toUpperCase());
     }
 
     public boolean isEmpty() {
@@ -99,6 +125,28 @@ public final class RouteScoreBook {
     public int bad(String industry, String stage, String model) {
         int[] row = counts.get(key(industry, stage, model));
         return row == null ? 0 : row[1];
+    }
+
+    /** Latest score update for one industry and rule, or null when none. */
+    public Instant lastUpdated(String industry, String stage) {
+        return stageUpdated.get(stageKey(industry, stage));
+    }
+
+    /**
+     * True when at least one listed model has enough judged replies for this industry and rule
+     * that win-rate can move the order.
+     */
+    public boolean learningActive(String industry, String stage, List<String> models) {
+        if (models == null) {
+            return false;
+        }
+        for (String model : models) {
+            int[] row = counts.get(key(industry, stage, model));
+            if (row != null && row[0] + row[1] >= MIN_SCORED) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

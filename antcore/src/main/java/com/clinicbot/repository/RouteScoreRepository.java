@@ -9,8 +9,8 @@ import java.util.List;
 
 public interface RouteScoreRepository extends JpaRepository<RouteScore, Long> {
 
-    /** industry, stage, model, good, bad for every row. Plain values, so a re-read is never stale. */
-    @Query("select r.industry, r.stage, r.model, r.good, r.bad from RouteScore r")
+    /** industry, stage, model, good, bad, updatedAt for every row. Plain values, so a re-read is never stale. */
+    @Query("select r.industry, r.stage, r.model, r.good, r.bad, r.updatedAt from RouteScore r")
     List<Object[]> counts();
 
     /**

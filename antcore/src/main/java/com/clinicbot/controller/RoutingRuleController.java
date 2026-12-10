@@ -4,6 +4,8 @@ import com.clinicbot.domain.PortalUser;
 import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.PortalForbiddenException;
+import com.clinicbot.service.RouteScoreBook;
+import com.clinicbot.service.RouteScoreService;
 import com.clinicbot.service.RoutingRuleService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -12,6 +14,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -34,16 +40,21 @@ import java.util.LinkedHashMap;
 @RequestMapping("/api/admin/routing-rules")
 public class RoutingRuleController {
 
+    private static final List<String> LEARNING_STAGES = Arrays.asList("PHOTO", "CHINESE", "TECHNICAL", "GENERAL");
+
     private final PortalAuthService portalAuthService;
     private final PortalAccessService portalAccessService;
     private final RoutingRuleService routingRuleService;
+    private final RouteScoreService routeScoreService;
 
     public RoutingRuleController(PortalAuthService portalAuthService,
                                  PortalAccessService portalAccessService,
-                                 RoutingRuleService routingRuleService) {
+                                 RoutingRuleService routingRuleService,
+                                 RouteScoreService routeScoreService) {
         this.portalAuthService = portalAuthService;
         this.portalAccessService = portalAccessService;
         this.routingRuleService = routingRuleService;
+        this.routeScoreService = routeScoreService;
     }
 
     @GetMapping
@@ -114,9 +125,87 @@ public class RoutingRuleController {
     }
 
     private Map<String, Object> wrapIndustry(List<Map<String, Object>> industries) {
+        Map<String, List<String>> shared = sharedPreferences();
+        List<Map<String, Object>> enriched = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> row : industries) {
+            enriched.add(enrichIndustry(row, shared));
+        }
+        Map<String, Object> none = new LinkedHashMap<String, Object>();
+        none.put("id", RouteScoreBook.NO_INDUSTRY);
+        none.put("label", "Default (no industry)");
+        none.put("TECHNICAL", shared.get("TECHNICAL"));
+        none.put("GENERAL", shared.get("GENERAL"));
+        none.put("usesGlobalDefault", Boolean.TRUE);
+        enriched.add(0, enrichIndustry(none, shared));
+
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("industries", industries);
+        out.put("industries", enriched);
         return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> enrichIndustry(Map<String, Object> row, Map<String, List<String>> shared) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>(row);
+        String industryId = row.get("id") instanceof String ? (String) row.get("id") : RouteScoreBook.NO_INDUSTRY;
+        Map<String, Object> stages = new LinkedHashMap<String, Object>();
+        boolean anyLearning = false;
+        Instant latest = null;
+        for (String stage : LEARNING_STAGES) {
+            List<String> written;
+            if ("PHOTO".equals(stage) || "CHINESE".equals(stage)) {
+                written = shared.get(stage);
+            } else if (row.get(stage) instanceof List) {
+                written = (List<String>) row.get(stage);
+            } else {
+                written = shared.get(stage);
+            }
+            if (written == null) {
+                written = Collections.emptyList();
+            }
+            Map<String, Object> view = routeScoreService.stageView(industryId, stage, written);
+            stages.put(stage, view);
+            if (Boolean.TRUE.equals(view.get("learningActive"))) {
+                anyLearning = true;
+            }
+            Instant at = parseInstant(view.get("lastRearranged"));
+            if (at != null && (latest == null || at.isAfter(latest))) {
+                latest = at;
+            }
+        }
+        out.put("stages", stages);
+        out.put("learningActive", Boolean.valueOf(anyLearning));
+        out.put("botUses", anyLearning ? "learned" : "default");
+        out.put("lastRearranged", latest == null ? null : latest.toString());
+        return out;
+    }
+
+    private Map<String, List<String>> sharedPreferences() {
+        Map<String, List<String>> out = new LinkedHashMap<String, List<String>>();
+        for (Map<String, Object> rule : routingRuleService.rulesView()) {
+            String name = rule.get("name") instanceof String ? (String) rule.get("name") : null;
+            if (name == null || !(rule.get("preference") instanceof List)) {
+                continue;
+            }
+            List<String> pref = new ArrayList<String>();
+            for (Object item : (List<?>) rule.get("preference")) {
+                if (item instanceof String) {
+                    pref.add((String) item);
+                }
+            }
+            out.put(name, pref);
+        }
+        return out;
+    }
+
+    private static Instant parseInstant(Object value) {
+        if (!(value instanceof String) || ((String) value).isEmpty()) {
+            return null;
+        }
+        try {
+            return Instant.parse((String) value);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")

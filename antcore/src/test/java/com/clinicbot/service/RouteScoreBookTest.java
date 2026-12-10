@@ -2,12 +2,16 @@ package com.clinicbot.service;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RouteScoreBookTest {
 
@@ -98,5 +102,23 @@ class RouteScoreBookTest {
         similar.put("gemini", new int[] {6, 0});
         RouteScoreBook forQuestion = RouteScoreBook.EMPTY.withSimilar(similar);
         assertEquals(Arrays.asList("gemini", "claude", "openai"), forQuestion.order("healthcare", "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void learningActiveNeedsAModelAtTheMinimum() {
+        Instant newer = Instant.parse("2026-04-10T04:00:00Z");
+        Instant older = Instant.parse("2026-04-09T04:00:00Z");
+        RouteScoreBook book = RouteScoreBook.builder()
+                .put("healthcare", "GENERAL", "claude", 10, 5, older)
+                .put("healthcare", "GENERAL", "openai", 12, 2, newer)
+                .build();
+        assertFalse(book.learningActive("healthcare", "GENERAL", WRITTEN));
+        assertEquals(newer, book.lastUpdated("healthcare", "GENERAL"));
+
+        RouteScoreBook ready = RouteScoreBook.builder()
+                .put("healthcare", "GENERAL", "openai", 18, 2, newer)
+                .build();
+        assertTrue(ready.learningActive("healthcare", "GENERAL", WRITTEN));
+        assertNull(RouteScoreBook.EMPTY.lastUpdated("healthcare", "GENERAL"));
     }
 }

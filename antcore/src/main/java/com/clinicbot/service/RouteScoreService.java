@@ -16,9 +16,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -323,13 +326,44 @@ public class RouteScoreService implements CommandLineRunner {
         return mock || vector.length == PgVectorSql.DIMENSIONS ? vector : null;
     }
 
+    /**
+     * Admin view of one industry and rule: written default, learned order, whether learning
+     * is active, which order the bot uses, and when scores last changed.
+     */
+    public Map<String, Object> stageView(String industry, String stage, List<String> written) {
+        List<String> defaultOrder = written == null ? Collections.<String>emptyList() : new ArrayList<String>(written);
+        RouteScoreBook current = book.get();
+        List<String> learnedOrder = current.order(industry, stage, defaultOrder);
+        boolean learning = current.learningActive(industry, stage, defaultOrder);
+        Instant last = current.lastUpdated(industry, stage);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("defaultOrder", defaultOrder);
+        out.put("learnedOrder", learnedOrder);
+        out.put("learningActive", Boolean.valueOf(learning));
+        out.put("botUses", learning ? "learned" : "default");
+        out.put("lastRearranged", last == null ? null : last.toString());
+        out.put("minScored", Integer.valueOf(RouteScoreBook.MIN_SCORED));
+        return out;
+    }
+
     private void reload() {
         RouteScoreBook.Builder next = RouteScoreBook.builder();
         for (Object[] row : routeScoreRepository.counts()) {
+            Instant updated = asInstant(row.length > 5 ? row[5] : null);
             next.put(String.valueOf(row[0]), String.valueOf(row[1]), String.valueOf(row[2]),
-                    ((Number) row[3]).intValue(), ((Number) row[4]).intValue());
+                    ((Number) row[3]).intValue(), ((Number) row[4]).intValue(), updated);
         }
         book.set(next.build());
+    }
+
+    private static Instant asInstant(Object value) {
+        if (value instanceof Instant) {
+            return (Instant) value;
+        }
+        if (value instanceof java.util.Date) {
+            return ((java.util.Date) value).toInstant();
+        }
+        return null;
     }
 
     /**
