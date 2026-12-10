@@ -355,46 +355,11 @@ public class DemoDataLoader implements CommandLineRunner {
     }
 
     /**
-     * Two demo agents and three conversations so the chatbot cards differ.
-     * Safe to run again: an existing agent name, chat, or knowledge title is left as it is.
-     * Does not change the clinic persona or any booking.
+     * Nuvo keeps the one clinic chatbot from ensureNuvoChatbot.
+     * Extra sample agents are not created. More than one agent stops a new WhatsApp chat from getting a reply.
      */
     private void ensureAgentCardSample() {
-        Tenant tenant = nuvoTenant();
-        if (tenant == null || tenant.getId() == null) {
-            return;
-        }
-        ChatbotAgent aina = ensureNamedAgent(tenant, SAMPLE_AGENT_WHATSAPP, "chatty",
-                "Hi, I'm Aina from the demo clinic.",
-                "Sample WhatsApp desk. Not a real person.");
-        ChatbotAgent mei = ensureNamedAgent(tenant, SAMPLE_AGENT_FACEBOOK, "professional",
-                "Hi, I'm Mei. I reply on the demo Facebook page.",
-                "Sample Facebook desk. Not a real person.");
-        ensureSampleKnowledge(tenant);
-        removeSampleFacebook(tenant);
-        Instant now = Instant.now();
-        Instant until = now.plus(30, ChronoUnit.DAYS);
-        List<ChatLog> waiting = new ArrayList<ChatLog>();
-        waiting.add(sampleLog("Can I book a hydrafacial tomorrow?", "", false, 0, now));
-        ensureSampleThread(tenant, aina, SAMPLE_WAITING_USER, "Aina Tan", SAMPLE_WAITING_USER,
-                "whatsapp", until, waiting);
-        List<ChatLog> answered = new ArrayList<ChatLog>();
-        answered.add(sampleLog("How long is a hydrafacial?",
-                "About 45 minutes, with no downtime. This is a sample reply.",
-                true, 0, now.minus(2, ChronoUnit.MINUTES)));
-        answered.add(sampleLog("Do you have a slot on Friday?",
-                "Friday at 2pm is open on the demo calendar.",
-                false, 18, now.minus(1, ChronoUnit.MINUTES)));
-        ensureSampleThread(tenant, aina, SAMPLE_ANSWERED_USER, "Farid Demo", SAMPLE_ANSWERED_USER,
-                "whatsapp", until, answered);
-        List<ChatLog> facebook = new ArrayList<ChatLog>();
-        facebook.add(sampleLog("Do you treat acne scars?",
-                "We can look at that in a consultation. This is a sample reply.",
-                false, 22, now.minus(30, ChronoUnit.SECONDS)));
-        ensureSampleThread(tenant, mei, SAMPLE_FACEBOOK_USER, "Mei Lim", null,
-                "facebook", until, facebook);
-        log.info("Sample agent cards checked for tenant id={}: {} on WhatsApp, {} on Facebook",
-                tenant.getId(), SAMPLE_AGENT_WHATSAPP, SAMPLE_AGENT_FACEBOOK);
+        log.info("Sample chatbot agents are not created. Nuvo uses one clinic chatbot.");
     }
 
     private ChatbotAgent ensureNamedAgent(Tenant tenant, String name, String personality,
