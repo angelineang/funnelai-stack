@@ -305,14 +305,6 @@ function IndustryDetail({
       setSharedPreference(stage, next);
       return;
     }
-    if (industry.id === "none") {
-      const ruleName = stage;
-      const nextRules = routingRules.map((r: any) => r.name === ruleName ? { ...r, preference: next } : r);
-      onRulesSaved(nextRules);
-      saveRules(nextRules);
-      onNote(t.routingSaved || "Order saved.");
-      return;
-    }
     const technical = stage === "TECHNICAL" ? next : (industry.TECHNICAL || ALL_MODELS.slice());
     const general = stage === "GENERAL" ? next : (industry.GENERAL || ALL_MODELS.slice());
     saveIndustryPrefs({ TECHNICAL: technical, GENERAL: general });
@@ -348,9 +340,6 @@ function IndustryDetail({
         // Prefer live rule preference for shared stages after local edit
         const patched: StageLearning = { ...(learning || {}) };
         if (stage === "PHOTO" || stage === "CHINESE") {
-          const rule = routingRules.find((r: any) => r.name === stage);
-          if (rule?.preference) patched.defaultOrder = rule.preference;
-        } else if (industry.id === "none") {
           const rule = routingRules.find((r: any) => r.name === stage);
           if (rule?.preference) patched.defaultOrder = rule.preference;
         } else if (stage === "TECHNICAL" && industry.TECHNICAL) {
@@ -453,7 +442,7 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
               >
                 <td className="px-3 py-2.5 text-slate-200">
                   {row.label}
-                  {row.usesGlobalDefault && row.id !== "none" && (
+                  {row.usesGlobalDefault && (
                     <span className="ml-2 text-xs text-slate-500">inherits default</span>
                   )}
                 </td>

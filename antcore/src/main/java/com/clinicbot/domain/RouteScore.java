@@ -23,7 +23,7 @@ public class RouteScore {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** Industry template id, or "none" for a company without one. */
+    /** Industry template id (required). Blank legacy values use other. */
     @Column(nullable = false, length = 32)
     private String industry;
 

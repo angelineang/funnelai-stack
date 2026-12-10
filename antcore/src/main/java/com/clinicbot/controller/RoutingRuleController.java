@@ -130,14 +130,6 @@ public class RoutingRuleController {
         for (Map<String, Object> row : industries) {
             enriched.add(enrichIndustry(row, shared));
         }
-        Map<String, Object> none = new LinkedHashMap<String, Object>();
-        none.put("id", RouteScoreBook.NO_INDUSTRY);
-        none.put("label", "Default (no industry)");
-        none.put("TECHNICAL", shared.get("TECHNICAL"));
-        none.put("GENERAL", shared.get("GENERAL"));
-        none.put("usesGlobalDefault", Boolean.TRUE);
-        enriched.add(0, enrichIndustry(none, shared));
-
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("industries", enriched);
         return out;
@@ -146,7 +138,8 @@ public class RoutingRuleController {
     @SuppressWarnings("unchecked")
     private Map<String, Object> enrichIndustry(Map<String, Object> row, Map<String, List<String>> shared) {
         Map<String, Object> out = new LinkedHashMap<String, Object>(row);
-        String industryId = row.get("id") instanceof String ? (String) row.get("id") : RouteScoreBook.NO_INDUSTRY;
+        String industryId = RouteScoreBook.industryKey(
+                row.get("id") instanceof String ? (String) row.get("id") : null);
         Map<String, Object> stages = new LinkedHashMap<String, Object>();
         boolean anyLearning = false;
         Instant latest = null;

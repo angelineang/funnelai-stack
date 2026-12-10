@@ -25,8 +25,11 @@ public final class RouteScoreBook {
     /** Share of good replies assumed for a model without a record yet. */
     public static final double NEUTRAL = 0.5d;
 
-    /** Industry key for a company with no industry template. */
-    public static final String NO_INDUSTRY = "none";
+    /**
+     * Fallback score key if industry were missing. Industry is required on companies;
+     * blank legacy values share the catalog Other row.
+     */
+    public static final String NO_INDUSTRY = "other";
 
     public static final RouteScoreBook EMPTY = new RouteScoreBook(
             Collections.<String, int[]>emptyMap(),
@@ -101,7 +104,10 @@ public final class RouteScoreBook {
 
     public static String industryKey(String industry) {
         String id = industry == null ? "" : industry.trim().toLowerCase();
-        return id.isEmpty() ? NO_INDUSTRY : id;
+        if (id.isEmpty() || "none".equals(id)) {
+            return NO_INDUSTRY;
+        }
+        return id;
     }
 
     private static String key(String industry, String stage, String model) {

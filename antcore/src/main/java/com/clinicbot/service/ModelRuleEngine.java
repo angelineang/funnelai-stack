@@ -351,10 +351,8 @@ public final class ModelRuleEngine {
                 : enabledModels;
         RouteScoreBook book = scores == null ? RouteScoreBook.EMPTY : scores;
         RoutingFact fact = new RoutingFact(question, pool, industry);
-        String industryKey = industry == null ? "" : industry.trim().toLowerCase();
-        Map<String, List<String>> industryPref = industryKey.isEmpty()
-                ? null
-                : activeIndustryPreferences.get(industryKey);
+        String industryKey = RouteScoreBook.industryKey(industry);
+        Map<String, List<String>> industryPref = activeIndustryPreferences.get(industryKey);
         boolean technical = fact.wordsExceed(12) || containsTechnicalTerm(fact);
         for (int i = 0; i < stageOrder.size(); i++) {
             String stage = stageOrder.get(i);
@@ -421,7 +419,7 @@ public final class ModelRuleEngine {
                 candidates.add(model);
             }
         }
-        return new Choice(stage, book.order(industry, stage, candidates).get(0));
+        return new Choice(stage, book.order(RouteScoreBook.industryKey(industry), stage, candidates).get(0));
     }
 
     public List<RoutingRule> getRules() {

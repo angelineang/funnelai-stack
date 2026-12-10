@@ -68,10 +68,13 @@ class RouteScoreBookTest {
     }
 
     @Test
-    void aCompanyWithNoIndustrySharesOneKey() {
+    void blankLegacyIndustrySharesTheOtherKey() {
         RouteScoreBook book = RouteScoreBook.builder().put(null, "GENERAL", "claude", 1, 29).build();
         assertEquals(Arrays.asList("openai", "gemini", "claude"), book.order("  ", "GENERAL", WRITTEN));
-        assertEquals("none", RouteScoreBook.industryKey(null));
+        assertEquals(Arrays.asList("openai", "gemini", "claude"), book.order("other", "GENERAL", WRITTEN));
+        assertEquals("other", RouteScoreBook.industryKey(null));
+        assertEquals("other", RouteScoreBook.industryKey("none"));
+        assertEquals("healthcare", RouteScoreBook.industryKey("Healthcare"));
     }
 
     @Test
