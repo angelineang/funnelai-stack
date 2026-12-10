@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
@@ -7,7 +7,6 @@ const MODEL_LABELS: Record<string, string> = {
   deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama",
 };
 const ALL_MODELS = ["claude", "openai", "gemini", "grok", "deepseek", "qwen", "llama"];
-const DEFAULT_ORDER = ["PHOTO", "CHINESE", "INDUSTRY"];
 const DETAIL_STAGES = ["PHOTO", "CHINESE", "TECHNICAL", "GENERAL"] as const;
 
 type StageName = (typeof DETAIL_STAGES)[number];
@@ -255,44 +254,6 @@ function StageDetail({
   );
 }
 
-// ─── stage-order frame on the list page ──────────────────────────────────────
-
-function StageFrame({
-  label, dragging, active, onHandleDragStart, onDragEnd, onDragOver, onDrop, children,
-}: {
-  label: string;
-  dragging: boolean;
-  active: boolean;
-  onHandleDragStart: (event: DragEvent) => void;
-  onDragEnd: () => void;
-  onDragOver: (event: DragEvent) => void;
-  onDrop: (event: DragEvent) => void;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      className={"rounded-xl " + (active ? "ring-2 ring-teal-500" : "") + (dragging ? " opacity-60" : "")}
-    >
-      <div className="mb-1 flex items-center gap-2 px-1">
-        <button
-          type="button"
-          draggable
-          onDragStart={onHandleDragStart}
-          onDragEnd={onDragEnd}
-          aria-label={"Drag " + label}
-          className="cursor-grab rounded px-1.5 py-1 text-sm tracking-tighter text-slate-400 hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
-        >
-          ::
-        </button>
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
-      </div>
-      {children}
-    </div>
-  );
-}
-
 function saveRules(rules: any[]) {
   api("/api/admin/routing-rules", {
     method: "PUT",
@@ -416,9 +377,6 @@ function IndustryDetail({
 
 export function ModelRoute({ t }: { t: Record<string, string> }) {
   const [routingRules, setRoutingRules] = useState<any[]>([]);
-  const [order, setOrder] = useState<string[]>(DEFAULT_ORDER);
-  const [dragging, setDragging] = useState("");
-  const [dragOver, setDragOver] = useState("");
   const [routingLoaded, setRoutingLoaded] = useState(false);
   const [industries, setIndustries] = useState<IndustryRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -434,7 +392,6 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
     api("/api/admin/routing-rules")
       .then((b) => {
         setRoutingRules(b.rules || []);
-        if (Array.isArray(b.order) && b.order.length > 0) setOrder(b.order);
         setRoutingLoaded(true);
       })
       .catch(() => setRoutingLoaded(true));
@@ -442,30 +399,6 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
   }, []);
 
   const selected = selectedId ? industries.find((row) => row.id === selectedId) || null : null;
-
-  function saveOrder(next: string[]) {
-    setOrder(next);
-    api("/api/admin/routing-rules", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ order: next }),
-    }).then(() => setNote(t.routingSaved || "Order saved."))
-      .catch(() => setNote(t.routingSaveFailed || "Could not save the order."));
-  }
-
-  function dropOn(target: string) {
-    const from = dragging;
-    setDragging("");
-    setDragOver("");
-    if (!from || from === target) return;
-    const next = order.slice();
-    const fromIndex = next.indexOf(from);
-    const toIndex = next.indexOf(target);
-    if (fromIndex < 0 || toIndex < 0) return;
-    next.splice(fromIndex, 1);
-    next.splice(toIndex, 0, from);
-    saveOrder(next);
-  }
 
   if (selected) {
     return (
@@ -494,114 +427,54 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
       <div>
         <p className="text-base font-semibold text-white">{t.routing || "Model Route"}</p>
         <p className="mt-1 text-xs text-slate-400">
-          {t.routingHint || "Open an industry to see your default order and the learned order. Drag Photo, Chinese, and Industry cards to change which rule runs first."}
+          {t.routingHint || "Open an industry to edit Photo, Chinese, technical, and general model order — default and learned."}
         </p>
         {note && <p className="mt-1 text-xs text-amber-400">{note}</p>}
       </div>
 
       {!routingLoaded && <p className="text-sm text-slate-400">Loading…</p>}
 
-      {order.map((stage) => {
-        if (stage === "INDUSTRY") {
-          return (
-            <StageFrame
-              key={stage}
-              label={t.routingIndustry || "Industry"}
-              dragging={dragging === stage}
-              active={dragOver === stage && dragging !== stage}
-              onHandleDragStart={(event) => {
-                event.dataTransfer.setData("text/plain", stage);
-                event.dataTransfer.effectAllowed = "move";
-                setDragging(stage);
-              }}
-              onDragEnd={() => { setDragging(""); setDragOver(""); }}
-              onDragOver={(event) => {
-                if (Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
-                event.preventDefault();
-                setDragOver(stage);
-              }}
-              onDrop={(event) => {
-                if (Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
-                dropOn(stage);
-              }}
-            >
-              <div className="overflow-hidden rounded-xl border border-slate-700">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-[#0d1220] text-xs uppercase tracking-wide text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">{t.routingIndustry || "Industry"}</th>
-                      <th className="px-3 py-2 font-medium">{t.routingStatus || "Status"}</th>
-                      <th className="px-3 py-2 font-medium">{t.routingLastRearranged || "Last rearranged"}</th>
-                      <th className="px-3 py-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {industries.map((row) => (
-                      <tr
-                        key={row.id}
-                        className="cursor-pointer border-t border-slate-800 hover:bg-slate-900/60"
-                        onClick={() => setSelectedId(row.id)}
-                      >
-                        <td className="px-3 py-2.5 text-slate-200">
-                          {row.label}
-                          {row.usesGlobalDefault && row.id !== "none" && (
-                            <span className="ml-2 text-xs text-slate-500">inherits default</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          {row.learningActive ? (
-                            <span className="rounded bg-teal-900/80 px-1.5 py-0.5 text-xs text-teal-200">
-                              {t.routingLearning || "Learning"}
-                            </span>
-                          ) : (
-                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
-                              {t.routingDefault || "Default"}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-slate-400">{formatWhen(row.lastRearranged)}</td>
-                        <td className="px-3 py-2.5 text-right text-slate-500">›</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </StageFrame>
-          );
-        }
-        const rule = routingRules.find((r: any) => r.name === stage);
-        if (!rule) return null;
-        return (
-          <StageFrame
-            key={stage}
-            label={stageTitle(stage as StageName, t)}
-            dragging={dragging === stage}
-            active={dragOver === stage && dragging !== stage}
-            onHandleDragStart={(event) => {
-              event.dataTransfer.setData("text/plain", stage);
-              event.dataTransfer.effectAllowed = "move";
-              setDragging(stage);
-            }}
-            onDragEnd={() => { setDragging(""); setDragOver(""); }}
-            onDragOver={(event) => {
-              if (Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
-              event.preventDefault();
-              setDragOver(stage);
-            }}
-            onDrop={(event) => {
-              if (Array.from(event.dataTransfer.types).includes(MODEL_DRAG)) return;
-              dropOn(stage);
-            }}
-          >
-            <div className="rounded-xl border border-slate-700 bg-[#101626] px-4 py-3">
-              <p className="text-sm text-slate-300">{rule.description}</p>
-              <p className="mt-2 text-xs text-slate-500">
-                {t.routingOpenIndustry || "Open an industry below to edit default vs learned order."}
-              </p>
-            </div>
-          </StageFrame>
-        );
-      })}
+      <div className="overflow-hidden rounded-xl border border-slate-700">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-[#0d1220] text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-3 py-2 font-medium">{t.routingIndustry || "Industry"}</th>
+              <th className="px-3 py-2 font-medium">{t.routingStatus || "Status"}</th>
+              <th className="px-3 py-2 font-medium">{t.routingLastRearranged || "Last rearranged"}</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {industries.map((row) => (
+              <tr
+                key={row.id}
+                className="cursor-pointer border-t border-slate-800 hover:bg-slate-900/60"
+                onClick={() => setSelectedId(row.id)}
+              >
+                <td className="px-3 py-2.5 text-slate-200">
+                  {row.label}
+                  {row.usesGlobalDefault && row.id !== "none" && (
+                    <span className="ml-2 text-xs text-slate-500">inherits default</span>
+                  )}
+                </td>
+                <td className="px-3 py-2.5">
+                  {row.learningActive ? (
+                    <span className="rounded bg-teal-900/80 px-1.5 py-0.5 text-xs text-teal-200">
+                      {t.routingLearning || "Learning"}
+                    </span>
+                  ) : (
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
+                      {t.routingDefault || "Default"}
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2.5 text-xs text-slate-400">{formatWhen(row.lastRearranged)}</td>
+                <td className="px-3 py-2.5 text-right text-slate-500">›</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       {routingLoaded && (
         <div className="flex gap-2">
@@ -611,7 +484,6 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
               api("/api/admin/routing-rules/reset", { method: "PUT" })
                 .then((b) => {
                   setRoutingRules(b.rules || []);
-                  setOrder(Array.isArray(b.order) && b.order.length > 0 ? b.order : DEFAULT_ORDER);
                   setNote("Rules reset to defaults.");
                   return loadIndustries();
                 })
