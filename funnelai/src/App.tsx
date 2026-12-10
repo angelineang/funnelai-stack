@@ -1788,6 +1788,12 @@ function storedPages(): Page[] {
   return nav.map((item) => item.id);
 }
 
+function storedPage(): Page {
+  const raw = sessionStorage.getItem("page");
+  if (raw && nav.some((item) => item.id === raw)) return raw as Page;
+  return "dashboard";
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
@@ -1803,7 +1809,7 @@ export default function App() {
   const [pages, setPages] = useState<Page[]>(storedPages);
   const [colony, setColony] = useState(() => colonyCode(sessionStorage.getItem("colony"), sessionStorage.getItem("company")));
   const [colonyOpen, setColonyOpen] = useState("");
-  const [page, setPage] = useState<Page>("dashboard");
+  const [page, setPage] = useState<Page>(storedPage);
   const [accountOpen, setAccountOpen] = useState(false);
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
@@ -1812,6 +1818,7 @@ export default function App() {
   function choosePage(id: Page) {
     setAccountOpen(false);
     setPage(id);
+    sessionStorage.setItem("page", id);
     if (window.innerWidth < 768) setNavOpen(false);
   }
 
@@ -1829,6 +1836,10 @@ export default function App() {
     window.addEventListener("funnelai-subscription", syncSubscription);
     return () => window.removeEventListener("funnelai-subscription", syncSubscription);
   }, []);
+
+  useEffect(() => {
+    sessionStorage.setItem("page", page);
+  }, [page]);
 
   useEffect(() => {
     if (siteSuperuser) {
@@ -1856,6 +1867,7 @@ export default function App() {
     sessionStorage.removeItem("tier");
     sessionStorage.removeItem("colony");
     sessionStorage.removeItem("subscriptionExpired");
+    sessionStorage.removeItem("page");
     setSubscriptionExpired(false);
     setCompany("");
     setColony("sprout");

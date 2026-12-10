@@ -334,6 +334,14 @@ function CapturedFacts({ session, t }: { session: any; t: Record<string, string>
   );
 }
 
+function storedChatbotPanel(): "chatbot" | "conversation" {
+  return sessionStorage.getItem("chatbotPanel") === "chatbot" ? "chatbot" : "conversation";
+}
+
+function storedChatbotSession(company: string): string {
+  return sessionStorage.getItem("chatbotSession:" + company) || "";
+}
+
 export function Child({
   company,
   colony,
@@ -350,9 +358,9 @@ export function Child({
   const [creating, setCreating] = useState(false);
   const [assignCreated, setAssignCreated] = useState(false);
   const [error, setError] = useState("");
-  const [panel, setPanel] = useState<"chatbot" | "conversation">("conversation");
+  const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
-  const [sessionKey, setSessionKey] = useState("");
+  const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest" | "agent">("");
   const [threadError, setThreadError] = useState("");
@@ -469,7 +477,7 @@ export function Child({
   useEffect(() => {
     let stopped = false;
     setActivity(null);
-    setSessionKey("");
+    setSessionKey(storedChatbotSession(company));
     setReplyText("");
     setThreadError("");
     setThreadBusy("");
@@ -498,6 +506,20 @@ export function Child({
       stopped = true;
     };
   }, [company]);
+
+  useEffect(() => {
+    sessionStorage.setItem("chatbotPanel", panel);
+  }, [panel]);
+
+  useEffect(() => {
+    if (sessionKey) sessionStorage.setItem("chatbotSession:" + company, sessionKey);
+  }, [sessionKey, company]);
+
+  useEffect(() => {
+    const sessions = conversationSessions((activity && activity.activity) || []);
+    if (sessions.length === 0 || sessions.some((row) => row.key === sessionKey)) return;
+    setSessionKey(sessions[0].key);
+  }, [activity, sessionKey]);
 
   useEffect(() => {
     const sessions = conversationSessions((activity && activity.activity) || []);
