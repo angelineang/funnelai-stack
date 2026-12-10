@@ -57,6 +57,7 @@ public class ConversationService {
     private final ChatbotAgentRepository chatbotAgentRepository;
     private final RagService ragService;
     private final TenantRepository tenantRepository;
+    private final RouteScoreService routeScoreService;
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -72,7 +73,8 @@ public class ConversationService {
                                IntakeSettingsService intakeSettings,
                                ChatbotAgentRepository chatbotAgentRepository,
                                RagService ragService,
-                               TenantRepository tenantRepository) {
+                               TenantRepository tenantRepository,
+                               RouteScoreService routeScoreService) {
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
@@ -88,6 +90,7 @@ public class ConversationService {
         this.chatbotAgentRepository = chatbotAgentRepository;
         this.ragService = ragService;
         this.tenantRepository = tenantRepository;
+        this.routeScoreService = routeScoreService;
     }
 
     /**
@@ -569,7 +572,11 @@ public class ConversationService {
         log.setCacheHit(false);
         log.setTokensUsed(0);
         chatLogRepository.save(log);
-        if (!lead.isHandover()) {
+        // Keyword/medical handover already set lead.handover — that is not a model loss.
+        // Only a voluntary staff step-in while the bot was still handling the chat counts.
+        boolean voluntaryTakeover = !lead.isHandover();
+        if (voluntaryTakeover) {
+            routeScoreService.recordStaffTakeover(tenant, waUser);
             return markHandover(tenant, lead, HandoverRules.COMPLAINT);
         }
         lead.setLastMessageAt(Instant.now());
@@ -745,6 +752,7 @@ public class ConversationService {
             booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
             booking.setSentAt(Instant.now());
             booking = bookingRequestRepository.save(booking);
+            routeScoreService.recordBookingWin(tenant, lead.getWaUser());
         }
         return booking;
     }

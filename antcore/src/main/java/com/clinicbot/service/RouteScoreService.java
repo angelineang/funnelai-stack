@@ -96,7 +96,59 @@ public class RouteScoreService implements CommandLineRunner {
 
     /** True for a reply a model wrote under a known routing rule. Staff rows, cache hits, and failed calls are not. */
     public static boolean scorable(ChatLog reply) {
-        return reply != null && !blank(reply.getReplyModel()) && !blank(reply.getRouteStage());
+        return reply != null
+                && !reply.isCacheHit()
+                && !blank(reply.getReplyModel())
+                && !blank(reply.getRouteStage());
+    }
+
+    /**
+     * Staff stepped into a bot chat without handover already on — counts as a loss
+     * against the latest score-eligible bot reply in that thread.
+     */
+    @Transactional
+    public void recordStaffTakeover(Tenant tenant, String waUser) {
+        recordAuto(tenant, waUser, false);
+    }
+
+    /**
+     * Booking request reached the receptionist — counts as a win for the latest
+     * score-eligible bot reply in that thread.
+     */
+    @Transactional
+    public void recordBookingWin(Tenant tenant, String waUser) {
+        recordAuto(tenant, waUser, true);
+    }
+
+    private void recordAuto(Tenant tenant, String waUser, boolean good) {
+        if (tenant == null || tenant.getId() == null || blank(waUser)) {
+            return;
+        }
+        ChatLog reply = latestScorable(tenant.getId(), waUser);
+        if (reply == null) {
+            return;
+        }
+        String industry = RouteScoreBook.industryKey(tenant.getIndustryTemplate());
+        String model = reply.getReplyModel().trim().toLowerCase();
+        String stage = reply.getRouteStage().trim().toUpperCase();
+        routeScoreRepository.add(industry, stage, model, good ? 1 : 0, good ? 0 : 1);
+        float[] vector = storeExample(reply, industry, model, good);
+        reload();
+        if (reply.getId() != null && vector != null) {
+            examples.put(reply.getId().longValue(), industry, model, good, vector);
+        }
+    }
+
+    private ChatLog latestScorable(Long tenantId, String waUser) {
+        List<ChatLog> rows = chatLogRepository
+                .findByTenantIdAndWaUserAndReplyModelIsNotNullAndCacheHitFalseOrderByIdDesc(
+                        tenantId, waUser, PageRequest.of(0, 12));
+        for (ChatLog row : rows) {
+            if (scorable(row)) {
+                return row;
+            }
+        }
+        return null;
     }
 
     /**

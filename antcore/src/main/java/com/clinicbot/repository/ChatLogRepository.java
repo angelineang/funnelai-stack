@@ -12,6 +12,9 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     List<ChatLog> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<ChatLog> findByTenantIdAndWaUserOrderByCreatedAtAsc(Long tenantId, String waUser);
     List<ChatLog> findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(Long tenantId, String waUser, Long id, Pageable pageable);
+    /** Newest bot replies that recorded a model, for route-score auto wins/losses. */
+    List<ChatLog> findByTenantIdAndWaUserAndReplyModelIsNotNullAndCacheHitFalseOrderByIdDesc(
+            Long tenantId, String waUser, Pageable pageable);
     long countByTenantIdAndCreatedAtGreaterThanEqual(Long tenantId, Instant createdAt);
     long countByTenantIdAndCreatedAtGreaterThanEqualAndCacheHit(Long tenantId, Instant createdAt, boolean cacheHit);
 
