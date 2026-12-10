@@ -4,6 +4,7 @@ import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
+import com.clinicbot.service.RouteScoreService;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -140,7 +141,15 @@ final class LeadViews {
         row.put("text", chat.getAnswer());
         row.put("channel", facebook(lead) ? "facebook" : "whatsapp");
         row.put("agentName", chat.getChatbotAgentName());
+        ratingFields(row, chat);
         return row;
+    }
+
+    /** Which model wrote the reply, the staff thumb on it, and whether staff may rate it. */
+    static void ratingFields(Map<String, Object> row, ChatLog chat) {
+        row.put("replyModel", chat.getReplyModel());
+        row.put("rating", chat.getRating());
+        row.put("rateable", Boolean.valueOf(RouteScoreService.scorable(chat)));
     }
 
     private static boolean facebook(Lead lead) {

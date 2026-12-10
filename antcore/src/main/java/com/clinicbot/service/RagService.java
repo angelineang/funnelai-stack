@@ -150,7 +150,7 @@ public class RagService {
         }
         String userPrompt = buildUserPrompt(chunks, question);
         String pinned = agent == null ? "" : agent.getLlmProvider();
-        OpenAiClientService.LlmResult llm = llmChatService.chatRouted(tenant, system, userPrompt, pinned);
+        OpenAiClientService.LlmResult llm = llmChatService.chatRouted(tenant, system, userPrompt, pinned, question, vector);
         if (!persist && llm.isError()) {
             throw new IllegalStateException(llm.getContent() == null || llm.getContent().trim().isEmpty()
                     ? "No reply was generated." : llm.getContent());
@@ -170,7 +170,9 @@ public class RagService {
             } else if (useCache && !llm.isError()) {
                 saveQaCache(tenant.getId(), question, llm.getContent(), vector);
             }
-            saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens() + plannedTokens, agent);
+            // A failed call is not the model's answer, so it gets no rule and cannot be scored.
+            saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens() + plannedTokens, agent,
+                    llm.getProvider(), llm.isError() ? "" : llm.getRouteStage());
         }
         return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence);
     }
@@ -770,11 +772,11 @@ public class RagService {
     }
 
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens) {
-        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, null);
+        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, null, "", "");
     }
 
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
-                         ChatbotAgent agent) {
+                         ChatbotAgent agent, String model, String routeStage) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenantId);
         log.setWaUser(waUser);
@@ -783,6 +785,13 @@ public class RagService {
         log.setEmotion(emotion);
         log.setCacheHit(cacheHit);
         log.setTokensUsed(tokens);
+        if (model != null && !model.trim().isEmpty()) {
+            String name = model.trim();
+            log.setReplyModel(name.length() > 32 ? name.substring(0, 32) : name);
+        }
+        if (routeStage != null && !routeStage.trim().isEmpty()) {
+            log.setRouteStage(routeStage.trim());
+        }
         if (agent != null && agent.getId() != null) {
             log.setChatbotAgentId(agent.getId());
             if (agent.getName() != null && !agent.getName().trim().isEmpty()) {

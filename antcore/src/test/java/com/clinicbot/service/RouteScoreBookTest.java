@@ -1,0 +1,102 @@
+package com.clinicbot.service;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class RouteScoreBookTest {
+
+    private static final List<String> WRITTEN = Arrays.asList("claude", "openai", "gemini");
+
+    @Test
+    void noScoresKeepTheWrittenOrder() {
+        assertEquals(WRITTEN, RouteScoreBook.EMPTY.order("healthcare", "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void aModelBelowTheMinimumIsNotMoved() {
+        RouteScoreBook book = RouteScoreBook.builder()
+                .put("healthcare", "GENERAL", "claude", 0, RouteScoreBook.MIN_SCORED - 1)
+                .build();
+        assertEquals(WRITTEN, book.order("healthcare", "GENERAL", WRITTEN));
+        assertEquals(RouteScoreBook.NEUTRAL, book.rate("healthcare", "GENERAL", "claude"), 0.0001d);
+    }
+
+    @Test
+    void aPoorRecordDropsBelowModelsWithNoRecord() {
+        RouteScoreBook book = RouteScoreBook.builder().put("healthcare", "GENERAL", "claude", 5, 15).build();
+        assertEquals(Arrays.asList("openai", "gemini", "claude"), book.order("healthcare", "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void aGoodRecordRisesAboveModelsWithNoRecord() {
+        RouteScoreBook book = RouteScoreBook.builder().put("healthcare", "GENERAL", "gemini", 18, 2).build();
+        assertEquals(Arrays.asList("gemini", "claude", "openai"), book.order("healthcare", "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void twoRecordsAreComparedAndEqualOnesKeepTheWrittenOrder() {
+        RouteScoreBook better = RouteScoreBook.builder()
+                .put("healthcare", "GENERAL", "claude", 12, 8)
+                .put("healthcare", "GENERAL", "openai", 27, 3)
+                .build();
+        assertEquals(Arrays.asList("openai", "claude", "gemini"), better.order("healthcare", "GENERAL", WRITTEN));
+
+        RouteScoreBook equal = RouteScoreBook.builder()
+                .put("healthcare", "GENERAL", "claude", 16, 4)
+                .put("healthcare", "GENERAL", "openai", 32, 8)
+                .build();
+        assertEquals(WRITTEN, equal.order("healthcare", "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void anotherIndustryOrRuleIsNotAffected() {
+        RouteScoreBook book = RouteScoreBook.builder().put("Healthcare", "general", "Claude", 2, 30).build();
+        assertEquals(Arrays.asList("openai", "gemini", "claude"), book.order("healthcare", "GENERAL", WRITTEN));
+        assertEquals(WRITTEN, book.order("fnb", "GENERAL", WRITTEN));
+        assertEquals(WRITTEN, book.order("healthcare", "TECHNICAL", WRITTEN));
+        assertEquals(WRITTEN, book.order(null, "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void aCompanyWithNoIndustrySharesOneKey() {
+        RouteScoreBook book = RouteScoreBook.builder().put(null, "GENERAL", "claude", 1, 29).build();
+        assertEquals(Arrays.asList("openai", "gemini", "claude"), book.order("  ", "GENERAL", WRITTEN));
+        assertEquals("none", RouteScoreBook.industryKey(null));
+    }
+
+    @Test
+    void similarPastQuestionsReplaceTheGeneralRecordForThatQuestion() {
+        RouteScoreBook general = RouteScoreBook.builder().put("healthcare", "GENERAL", "claude", 30, 0).build();
+        assertEquals(WRITTEN, general.order("healthcare", "GENERAL", WRITTEN));
+
+        Map<String, int[]> similar = new HashMap<String, int[]>();
+        similar.put("claude", new int[] {1, 5});
+        RouteScoreBook forQuestion = general.withSimilar(similar);
+        assertEquals(Arrays.asList("openai", "gemini", "claude"), forQuestion.order("healthcare", "GENERAL", WRITTEN));
+        assertEquals(WRITTEN, general.order("healthcare", "GENERAL", WRITTEN));
+    }
+
+    @Test
+    void tooFewSimilarPastQuestionsFallBackToTheGeneralRecord() {
+        RouteScoreBook general = RouteScoreBook.builder().put("healthcare", "GENERAL", "claude", 30, 0).build();
+        Map<String, int[]> similar = new HashMap<String, int[]>();
+        similar.put("claude", new int[] {0, RouteExamples.MIN_SIMILAR - 1});
+        RouteScoreBook forQuestion = general.withSimilar(similar);
+        assertEquals(WRITTEN, forQuestion.order("healthcare", "GENERAL", WRITTEN));
+        assertEquals(1.0d, forQuestion.rate("healthcare", "GENERAL", "claude"), 0.0001d);
+    }
+
+    @Test
+    void similarPastQuestionsWorkWithNoGeneralRecordAtAll() {
+        Map<String, int[]> similar = new HashMap<String, int[]>();
+        similar.put("gemini", new int[] {6, 0});
+        RouteScoreBook forQuestion = RouteScoreBook.EMPTY.withSimilar(similar);
+        assertEquals(Arrays.asList("gemini", "claude", "openai"), forQuestion.order("healthcare", "GENERAL", WRITTEN));
+    }
+}

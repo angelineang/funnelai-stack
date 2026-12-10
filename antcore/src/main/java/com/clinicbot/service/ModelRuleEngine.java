@@ -126,9 +126,6 @@ public final class ModelRuleEngine {
             "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek")
     );
 
-    /** Shared singleton that every chat call uses unless overridden via RoutingRuleService. */
-    public static final ModelRuleEngine DEFAULT = new ModelRuleEngine(DEFAULT_RULES);
-
     // -------------------------------------------------------------------------
     // Per-industry preference overrides: industryId → (ruleName → preference list).
     // Only rules that differ from the global default need an entry.
@@ -139,6 +136,12 @@ public final class ModelRuleEngine {
     //              → ChatGPT leads for casual/service industries (fnb, ecommerce, realestate, beauty, automotive)
     // -------------------------------------------------------------------------
     public static final Map<String, Map<String, List<String>>> INDUSTRY_PREFERENCES;
+
+    /**
+     * Shared singleton that every chat call uses unless overridden via RoutingRuleService.
+     * Built after INDUSTRY_PREFERENCES so the default engine actually has the industry lists.
+     */
+    public static final ModelRuleEngine DEFAULT;
 
     static {
         INDUSTRY_PREFERENCES = new HashMap<String, Map<String, List<String>>>();
@@ -214,6 +217,8 @@ public final class ModelRuleEngine {
         other.put("TECHNICAL", Arrays.asList("gemini", "claude", "openai", "grok", "deepseek", "qwen", "llama"));
         other.put("GENERAL",   Arrays.asList("gemini", "openai", "claude", "grok", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("other", other);
+
+        DEFAULT = new ModelRuleEngine(DEFAULT_RULES);
     }
 
     private final List<RoutingRule> rules;
@@ -310,72 +315,113 @@ public final class ModelRuleEngine {
      * @return The provider id to use.
      */
     public String decide(String question, List<String> enabledModels, String industry) {
+        return choose(question, enabledModels, industry, RouteScoreBook.EMPTY).getModel();
+    }
+
+    /** The rule one message fell under and the model picked for it. */
+    public static final class Choice {
+        private final String stage;
+        private final String model;
+
+        Choice(String stage, String model) {
+            this.stage = stage;
+            this.model = model;
+        }
+
+        /** PHOTO, CHINESE, TECHNICAL, or GENERAL. The industry stage reports TECHNICAL or GENERAL. */
+        public String getStage() {
+            return stage;
+        }
+
+        public String getModel() {
+            return model;
+        }
+    }
+
+    /**
+     * Same rules as decide. The learned scores only reorder the models that the
+     * matching rule lists and the pool allows, so a company is never given a model
+     * it has no key for. An empty score book gives exactly the written order.
+     *
+     * @param scores Learned scores per industry and rule. Null means none.
+     */
+    public Choice choose(String question, List<String> enabledModels, String industry, RouteScoreBook scores) {
         List<String> pool = (enabledModels == null || enabledModels.isEmpty())
                 ? PLATFORM_MODELS
                 : enabledModels;
+        RouteScoreBook book = scores == null ? RouteScoreBook.EMPTY : scores;
         RoutingFact fact = new RoutingFact(question, pool, industry);
         String industryKey = industry == null ? "" : industry.trim().toLowerCase();
         Map<String, List<String>> industryPref = industryKey.isEmpty()
                 ? null
                 : activeIndustryPreferences.get(industryKey);
+        boolean technical = fact.wordsExceed(12) || containsTechnicalTerm(fact);
         for (int i = 0; i < stageOrder.size(); i++) {
             String stage = stageOrder.get(i);
             if ("PHOTO".equals(stage)) {
                 if (fact.startsWith("[image]") || fact.startsWith("[photo]")) {
-                    return resolveNamed("PHOTO", pool);
+                    return pick("PHOTO", preferenceOf("PHOTO"), pool, industry, book);
                 }
             } else if ("CHINESE".equals(stage)) {
                 if (fact.hasChinese()) {
-                    return resolveNamed("CHINESE", pool);
+                    return pick("CHINESE", preferenceOf("CHINESE"), pool, industry, book);
                 }
             } else if ("INDUSTRY".equals(stage)) {
-                String picked = industryChoice(fact, pool, industryPref);
-                if (picked != null) {
-                    return picked;
+                List<String> pref = industryPreference(technical, industryPref);
+                if (pref != null) {
+                    return pick(technical ? "TECHNICAL" : "GENERAL", pref, pool, industry, book);
                 }
             } else if ("TECHNICAL".equals(stage)) {
-                if (fact.wordsExceed(12) || containsTechnicalTerm(fact)) {
-                    return resolveNamed("TECHNICAL", pool);
+                if (technical) {
+                    return pick("TECHNICAL", preferenceOf("TECHNICAL"), pool, industry, book);
                 }
             } else if ("GENERAL".equals(stage)) {
-                return resolveNamed("GENERAL", pool);
+                return pick("GENERAL", preferenceOf("GENERAL"), pool, industry, book);
             }
         }
-        return pool.get(0);
+        return new Choice("GENERAL", pool.get(0));
     }
 
-    /** Industry stage: the company's own technical or general list, when one is saved. */
-    private String industryChoice(RoutingFact fact, List<String> pool, Map<String, List<String>> industryPref) {
+    /** Industry stage: the industry's own technical or general list, when one is saved. */
+    private static List<String> industryPreference(boolean technical, Map<String, List<String>> industryPref) {
         if (industryPref == null || industryPref.isEmpty()) {
             return null;
         }
-        boolean technical = fact.wordsExceed(12) || containsTechnicalTerm(fact);
         List<String> pref = industryPref.get(technical ? "TECHNICAL" : "GENERAL");
         if (pref == null || pref.isEmpty()) {
             pref = industryPref.get(technical ? "GENERAL" : "TECHNICAL");
         }
-        if (pref == null || pref.isEmpty()) {
-            return null;
-        }
-        return resolveFromList(pref, pool);
+        return pref == null || pref.isEmpty() ? null : pref;
     }
 
-    private String resolveNamed(String name, List<String> pool) {
+    private List<String> preferenceOf(String name) {
         for (int i = 0; i < rules.size(); i++) {
             RoutingRule rule = rules.get(i);
             if (name.equals(rule.getName())) {
-                return rule.resolve(pool);
+                return rule.getPreference();
             }
         }
-        return pool.get(0);
+        return java.util.Collections.<String>emptyList();
     }
 
-    /** Walk a preference list and return the first entry that is in the pool. */
-    private static String resolveFromList(List<String> preference, List<String> pool) {
+    /**
+     * Preference order limited to the pool, then any pool model the list left out.
+     * The scores reorder that list and the first entry wins.
+     */
+    private static Choice pick(String stage, List<String> preference, List<String> pool, String industry,
+                               RouteScoreBook book) {
+        List<String> candidates = new java.util.ArrayList<String>();
         for (String model : preference) {
-            if (pool.contains(model)) return model;
+            if (pool.contains(model) && !candidates.contains(model)) {
+                candidates.add(model);
+            }
         }
-        return pool.get(0);
+        for (String model : pool) {
+            if (!candidates.contains(model)) {
+                candidates.add(model);
+            }
+        }
+        return new Choice(stage, book.order(industry, stage, candidates).get(0));
     }
 
     public List<RoutingRule> getRules() {
