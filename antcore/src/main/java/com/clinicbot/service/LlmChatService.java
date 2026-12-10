@@ -25,6 +25,7 @@ public class LlmChatService {
     private final GrokClientService grokClientService;
     private final CompanyModelKeyService companyModelKeyService;
     private final RoutingRuleService routingRuleService;
+    private final RouteScoreService routeScoreService;
 
     public LlmChatService(EngineStackService engineStackService,
                           OpenAiClientService openAiClientService,
@@ -34,7 +35,7 @@ public class LlmChatService {
                           LlamaClientService llamaClientService,
                           QwenClientService qwenClientService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null, null, null);
+                deepSeekClientService, llamaClientService, qwenClientService, null, null, null, null);
     }
 
     public LlmChatService(EngineStackService engineStackService,
@@ -46,7 +47,7 @@ public class LlmChatService {
                           QwenClientService qwenClientService,
                           CompanyModelKeyService companyModelKeyService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService, null);
+                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService, null, null);
     }
 
     public LlmChatService(EngineStackService engineStackService,
@@ -60,7 +61,7 @@ public class LlmChatService {
                           CompanyModelKeyService companyModelKeyService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
                 deepSeekClientService, llamaClientService, qwenClientService, grokClientService,
-                companyModelKeyService, null);
+                companyModelKeyService, null, null);
     }
 
     @Autowired
@@ -73,7 +74,9 @@ public class LlmChatService {
                           QwenClientService qwenClientService,
                           GrokClientService grokClientService,
                           CompanyModelKeyService companyModelKeyService,
-                          RoutingRuleService routingRuleService) {
+                          RoutingRuleService routingRuleService,
+                          RouteScoreService routeScoreService) {
+        this.routeScoreService = routeScoreService;
         this.engineStackService = engineStackService;
         this.openAiClientService = openAiClientService;
         this.anthropicClientService = anthropicClientService;
@@ -95,21 +98,32 @@ public class LlmChatService {
      * Company has own keys → only those models are in the pool; the pinned agent
      * provider is used if it is in the pool, otherwise the rule engine picks
      * the best available model from the pool for this message type.
+     *
+     * @param question The customer's own message. The rules read this and not userPrompt,
+     *                 because userPrompt also carries the retrieved knowledge text, which
+     *                 would hide an [image] prefix and make every message look long.
+     * @param questionVector Embedding of that message, used to find similar rated past questions.
+     *                       Null skips that step.
      */
-    public OpenAiClientService.LlmResult chatRouted(Tenant tenant, String systemPrompt, String userPrompt, String pinned) {
+    public OpenAiClientService.LlmResult chatRouted(Tenant tenant, String systemPrompt, String userPrompt,
+                                                    String pinned, String question, float[] questionVector) {
         List<String> enabled = companyModelKeyService == null || tenant == null
                 ? java.util.Collections.<String>emptyList()
                 : companyModelKeyService.enabled(tenant.getId());
-        String engine;
         String industry = tenant != null ? tenant.getIndustryTemplate() : null;
         ModelRuleEngine ruleEngine = routingRuleService != null ? routingRuleService.engine() : ModelRuleEngine.DEFAULT;
-        if (enabled.isEmpty()) {
-            engine = ruleEngine.decide(userPrompt, null, industry);
-        } else {
+        RouteScoreBook scores = routeScoreService != null
+                ? routeScoreService.bookFor(industry, questionVector)
+                : RouteScoreBook.EMPTY;
+        ModelRuleEngine.Choice choice = ruleEngine.choose(question, enabled, industry, scores);
+        String engine = choice.getModel();
+        if (!enabled.isEmpty()) {
             String named = providerEngine(pinned);
-            engine = enabled.contains(named) ? named : ruleEngine.decide(userPrompt, enabled, industry);
+            if (enabled.contains(named)) {
+                engine = named;
+            }
         }
-        return chat(tenant, systemPrompt, userPrompt, engine);
+        return chat(tenant, systemPrompt, userPrompt, engine).withRoute(engine, choice.getStage());
     }
 
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt) {

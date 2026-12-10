@@ -36,6 +36,7 @@ public class ChatLog {
     @Column(name = "tokens_used", nullable = false)
     private int tokensUsed;
 
+    /** Staff thumbs on this reply: up, down, or null when not rated. Counted once in the route score. */
     @Column(length = 16)
     private String rating;
 
@@ -45,6 +46,14 @@ public class ChatLog {
 
     @Column(name = "chatbot_agent_name", length = 128)
     private String chatbotAgentName;
+
+    /** Provider id that wrote this reply, such as openai or gemini. Null when no model wrote it. */
+    @Column(name = "reply_model", length = 32)
+    private String replyModel;
+
+    /** Routing rule the customer's message fell under. Null when the reply cannot be scored. */
+    @Column(name = "route_stage", length = 16)
+    private String routeStage;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -71,6 +80,10 @@ public class ChatLog {
     public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
     public String getChatbotAgentName() { return chatbotAgentName; }
     public void setChatbotAgentName(String chatbotAgentName) { this.chatbotAgentName = chatbotAgentName; }
+    public String getReplyModel() { return replyModel; }
+    public void setReplyModel(String replyModel) { this.replyModel = replyModel; }
+    public String getRouteStage() { return routeStage; }
+    public void setRouteStage(String routeStage) { this.routeStage = routeStage; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

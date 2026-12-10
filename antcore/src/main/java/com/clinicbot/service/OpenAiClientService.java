@@ -246,19 +246,36 @@ public class OpenAiClientService {
         private final String content;
         private final int tokens;
         private final boolean error;
+        private final String provider;
+        private final String routeStage;
 
         public LlmResult(String content, int tokens) {
             this(content, tokens, false);
         }
 
         public LlmResult(String content, int tokens, boolean error) {
+            this(content, tokens, error, "", "");
+        }
+
+        private LlmResult(String content, int tokens, boolean error, String provider, String routeStage) {
             this.content = content;
             this.tokens = tokens;
             this.error = error;
+            this.provider = provider == null ? "" : provider;
+            this.routeStage = routeStage == null ? "" : routeStage;
+        }
+
+        /** Same reply, tagged with the model that wrote it and the routing rule the message fell under. */
+        public LlmResult withRoute(String provider, String routeStage) {
+            return new LlmResult(content, tokens, error, provider, routeStage);
         }
 
         public String getContent() { return content; }
         public int getTokens() { return tokens; }
         public boolean isError() { return error; }
+        /** Provider id that wrote this reply. Empty when the call was not routed. */
+        public String getProvider() { return provider; }
+        /** PHOTO, CHINESE, TECHNICAL, or GENERAL. Empty when the call was not routed. */
+        public String getRouteStage() { return routeStage; }
     }
 }

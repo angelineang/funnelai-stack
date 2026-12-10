@@ -528,6 +528,7 @@ public class ConversationController {
         row.put("time", createdAt);
         row.put("at", createdAt);
         row.put("agentName", log.getChatbotAgentName());
+        LeadViews.ratingFields(row, log);
         return row;
     }
 

@@ -234,6 +234,9 @@ type ThreadBubble = {
   hover: string;
   day: string;
   dayLabel: string;
+  id: number | null;
+  rating: string;
+  rateable: boolean;
 };
 
 function conversationBubbles(row: any): ThreadBubble[] {
@@ -243,13 +246,15 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const hover = instant ? hoverStamp(instant) : "";
   const day = instant ? dayKey(instant) : "";
   const label = instant ? dayLabel(instant) : "";
+  const emptyMeta = { id: null as number | null, rating: "", rateable: false };
   const question = shown(row.question);
   if (question && question !== "[staff]") {
-    bubbles.push({ side: "user", text: question, agentName: "", cacheHit: false, tokens: 0, time, hover, day, dayLabel: label });
+    bubbles.push({ side: "user", text: question, agentName: "", cacheHit: false, tokens: 0, time, hover, day, dayLabel: label, ...emptyMeta });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
   if (answer) {
     const bot = row.staff !== true;
+    const idNum = Number(row.id);
     bubbles.push({
       side: bot ? "bot" : "staff",
       text: answer,
@@ -259,10 +264,25 @@ function conversationBubbles(row: any): ThreadBubble[] {
       time,
       hover,
       day,
-      dayLabel: label
+      dayLabel: label,
+      id: bot && Number.isFinite(idNum) && idNum > 0 ? idNum : null,
+      rating: bot && (row.rating === "up" || row.rating === "down") ? row.rating : "",
+      rateable: bot && row.rateable === true
     });
   }
   return bubbles;
+}
+
+function ThumbIcon({ kind }: { kind: "up" | "down" }) {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" aria-hidden="true" fill="currentColor">
+      {kind === "up" ? (
+        <path d="M11.5 2.5c-.6 0-1.1.4-1.3.9L9 7H4.8c-1 0-1.8.9-1.7 1.9l.7 6c.1.9.9 1.6 1.7 1.6H13c.8 0 1.5-.5 1.7-1.3l1.2-4.2c.3-1-.5-1.9-1.5-1.9h-3.2l.7-2.8c.2-.9-.5-1.8-1.4-1.8zm-8 6.5h1.5v7H4.5c-.3 0-.5-.2-.5-.5l-.7-6c0-.3.2-.5.5-.5z" />
+      ) : (
+        <path d="M8.5 17.5c.6 0 1.1-.4 1.3-.9L11 13h4.2c1 0 1.8-.9 1.7-1.9l-.7-6c-.1-.9-.9-1.6-1.7-1.6H7c-.8 0-1.5.5-1.7 1.3L4.1 9c-.3 1 .5 1.9 1.5 1.9h3.2l-.7 2.8c-.2.9.5 1.8 1.4 1.8zm8-6.5h-1.5v-7H15.5c.3 0 .5.2.5.5l.7 6c0 .3-.2.5-.5.5z" />
+      )}
+    </svg>
+  );
 }
 
 function threadPieces(messages: any[]) {
@@ -809,6 +829,35 @@ export function Child({
     applyDashboard(next);
   }
 
+  function patchMessageRating(messageId: number, rating: string | null) {
+    const touch = (row: any) => (Number(row.id) === messageId ? { ...row, rating } : row);
+    setOlderMessages((rows) => rows.map(touch));
+    setActivity((current: any) => {
+      if (!current || !Array.isArray(current.activity)) return current;
+      return { ...current, activity: current.activity.map(touch) };
+    });
+  }
+
+  async function rateBotReply(messageId: number, next: "up" | "down" | "") {
+    const forCompany = company;
+    setThreadError("");
+    patchMessageRating(messageId, next === "" ? null : next);
+    try {
+      const body = await api("/api/inbox/" + forCompany + "/rate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: messageId, rating: next })
+      });
+      if (companyRef.current !== forCompany) return;
+      const saved = body && (body.rating === "up" || body.rating === "down") ? body.rating : null;
+      patchMessageRating(messageId, saved);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      await reloadConversation(sessionKey, forCompany);
+      setThreadError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function sendStaffReply(event: FormEvent) {
     event.preventDefault();
     if (!selected || threadBusy) return;
@@ -1127,6 +1176,30 @@ export function Child({
                       {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")}>{piece.bubble.agentName}</div>}
                       <div className="whitespace-pre-wrap">{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
+                      {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
+                        <div className="mt-2 flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "up" ? "border-emerald-600 bg-emerald-950 text-emerald-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                            title={t.rateGood || "Good reply"}
+                            aria-label={t.rateGood || "Good reply"}
+                            aria-pressed={piece.bubble.rating === "up"}
+                            onClick={() => rateBotReply(piece.bubble.id!, piece.bubble.rating === "up" ? "" : "up")}
+                          >
+                            <ThumbIcon kind="up" />
+                          </button>
+                          <button
+                            type="button"
+                            className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "down" ? "border-rose-600 bg-rose-950 text-rose-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                            title={t.rateBad || "Bad reply"}
+                            aria-label={t.rateBad || "Bad reply"}
+                            aria-pressed={piece.bubble.rating === "down"}
+                            onClick={() => rateBotReply(piece.bubble.id!, piece.bubble.rating === "down" ? "" : "down")}
+                          >
+                            <ThumbIcon kind="down" />
+                          </button>
+                        </div>
+                      )}
                       {piece.bubble.time !== "" && (
                         <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
                       )}
