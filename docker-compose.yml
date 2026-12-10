@@ -11,6 +11,13 @@ services:
       - pgdata:/var/lib/postgresql/data
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    restart: unless-stopped
+
   antcore:
     build: ./antcore
     environment:
@@ -61,6 +68,8 @@ services:
       X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
       META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-}
       META_PAGE_ACCESS_TOKEN: ${META_PAGE_ACCESS_TOKEN:-}
       META_PAGE_ID: ${META_PAGE_ID:-}
@@ -74,6 +83,7 @@ services:
       STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-https://antcore.ai/login?billing=cancel}
     depends_on:
       - postgres
+      - redis
     restart: unless-stopped
 
   funnelai:
@@ -89,3 +99,4 @@ services:
 
 volumes:
   pgdata:
+  redisdata:

@@ -29,6 +29,10 @@ spring:
     multipart:
       max-file-size: 15MB
       max-request-size: 15MB
+  redis:
+    host: ${SPRING_REDIS_HOST:localhost}
+    port: ${SPRING_REDIS_PORT:6379}
+    timeout: 10s
 
 # --- Cheap AI path: OpenAI API directly (gpt-4o-mini / ChatGPT) ---
 openai:

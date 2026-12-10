@@ -1,9 +1,7 @@
 package com.clinicbot.controller;
 
-import com.clinicbot.service.FacebookMessengerInboundService;
-import com.clinicbot.service.FacebookMessengerPayload;
+import com.clinicbot.service.InboundQueue;
 import com.clinicbot.service.MetaWhatsAppService;
-import com.clinicbot.service.WhatsAppInboundService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,15 +10,12 @@ import org.springframework.web.bind.annotation.*;
 public class MetaWebhookController {
 
     private final MetaWhatsAppService metaWhatsAppService;
-    private final WhatsAppInboundService whatsAppInboundService;
-    private final FacebookMessengerInboundService facebookMessengerInboundService;
+    private final InboundQueue inboundQueue;
 
     public MetaWebhookController(MetaWhatsAppService metaWhatsAppService,
-                                 WhatsAppInboundService whatsAppInboundService,
-                                 FacebookMessengerInboundService facebookMessengerInboundService) {
+                                 InboundQueue inboundQueue) {
         this.metaWhatsAppService = metaWhatsAppService;
-        this.whatsAppInboundService = whatsAppInboundService;
-        this.facebookMessengerInboundService = facebookMessengerInboundService;
+        this.inboundQueue = inboundQueue;
     }
 
     /** WhatsApp and Facebook Messenger share this callback. Verify token is META_VERIFY_TOKEN. */
@@ -36,10 +31,8 @@ public class MetaWebhookController {
 
     @PostMapping({"/whatsapp", "/messenger"})
     public ResponseEntity<String> inbound(@RequestBody String payload) {
-        if (FacebookMessengerPayload.isMessenger(payload)) {
-            facebookMessengerInboundService.handleWebhookPayload(payload);
-        } else {
-            whatsAppInboundService.handleWebhookPayload(payload);
+        if (!inboundQueue.offer(payload)) {
+            inboundQueue.handleNow(payload);
         }
         return ResponseEntity.ok("EVENT_RECEIVED");
     }
