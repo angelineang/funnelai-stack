@@ -1096,17 +1096,17 @@ export function Child({
                     <span className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-slate-200">{piece.label}</span>
                   </div>
                 ) : (
-                  <div key={piece.key} className={piece.bubble.side === "user" ? "flex justify-end" : "flex justify-start"}>
+                  <div key={piece.key} className={piece.bubble.side === "user" ? "flex justify-start" : "flex justify-end"}>
                     <div
-                      className={piece.bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}
+                      className={piece.bubble.side === "user" ? "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100" : "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white"}
                       title={piece.bubble.hover || undefined}
                     >
-                      {piece.bubble.cacheHit && <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-emerald-300">{t.cacheHit}</div>}
-                      {piece.bubble.agentName !== "" && <div className="mb-1 text-[11px] text-slate-400">{piece.bubble.agentName}</div>}
+                      {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-medium uppercase tracking-wide " + (piece.bubble.side === "user" ? "text-emerald-300" : "text-orange-100")}>{t.cacheHit}</div>}
+                      {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] " + (piece.bubble.side === "user" ? "text-slate-400" : "text-orange-100")}>{piece.bubble.agentName}</div>}
                       <div className="whitespace-pre-wrap">{piece.bubble.text}</div>
-                      {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
+                      {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-orange-100">{piece.bubble.tokens} tok</div>}
                       {piece.bubble.time !== "" && (
-                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
+                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-slate-400" : "text-orange-100")} title={piece.bubble.hover}>{piece.bubble.time}</div>
                       )}
                     </div>
                   </div>
