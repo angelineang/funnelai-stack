@@ -1,5 +1,8 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.AccessLevel;
 import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.EnumType;
@@ -17,6 +20,8 @@ import java.time.LocalDate;
 @Table(name = "promo_schedule", indexes = {
         @Index(name = "idx_promo_schedule_tenant", columnList = "tenant_id")
 })
+@Getter
+@Setter
 public class PromoSchedule {
 
     @Id
@@ -44,6 +49,7 @@ public class PromoSchedule {
     private LocalDate runOn;
 
     @Column(name = "enabled", nullable = false)
+    @Getter(AccessLevel.NONE)
     private Boolean enabled = Boolean.TRUE;
 
     @Column(name = "last_run_at")
@@ -55,25 +61,5 @@ public class PromoSchedule {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
-    public Long getId() { return id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public Long getPromotionId() { return promotionId; }
-    public void setPromotionId(Long promotionId) { this.promotionId = promotionId; }
-    public PromoScheduleMode getMode() { return mode; }
-    public void setMode(PromoScheduleMode mode) { this.mode = mode; }
-    public Integer getDayOfMonth() { return dayOfMonth; }
-    public void setDayOfMonth(Integer dayOfMonth) { this.dayOfMonth = dayOfMonth; }
-    public Integer getIntervalDays() { return intervalDays; }
-    public void setIntervalDays(Integer intervalDays) { this.intervalDays = intervalDays; }
-    public LocalDate getRunOn() { return runOn; }
-    public void setRunOn(LocalDate runOn) { this.runOn = runOn; }
     public boolean isEnabled() { return Boolean.TRUE.equals(enabled); }
-    public void setEnabled(boolean enabled) { this.enabled = enabled; }
-    public Instant getLastRunAt() { return lastRunAt; }
-    public void setLastRunAt(Instant lastRunAt) { this.lastRunAt = lastRunAt; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

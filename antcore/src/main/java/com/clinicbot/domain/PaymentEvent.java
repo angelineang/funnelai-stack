@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -7,6 +9,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "payment_event")
+@Getter
+@Setter
 public class PaymentEvent {
 
     @Id
@@ -33,18 +37,4 @@ public class PaymentEvent {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public PaymentProvider getProvider() { return provider; }
-    public void setProvider(PaymentProvider provider) { this.provider = provider; }
-    public String getExternalEventId() { return externalEventId; }
-    public void setExternalEventId(String externalEventId) { this.externalEventId = externalEventId; }
-    public String getEventType() { return eventType; }
-    public void setEventType(String eventType) { this.eventType = eventType; }
-    public String getPayloadJson() { return payloadJson; }
-    public void setPayloadJson(String payloadJson) { this.payloadJson = payloadJson; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

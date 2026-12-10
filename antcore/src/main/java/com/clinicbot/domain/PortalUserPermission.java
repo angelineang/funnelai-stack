@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import javax.persistence.*;
 
 /**
@@ -10,6 +12,8 @@ import javax.persistence.*;
 @Table(name = "portal_user_permission", uniqueConstraints = {
         @UniqueConstraint(name = "uk_user_permission", columnNames = {"user_id", "permission_id"})
 })
+@Getter
+@Setter
 public class PortalUserPermission {
 
     @Id
@@ -25,12 +29,4 @@ public class PortalUserPermission {
     @Column(nullable = false)
     private boolean allowed = true;
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getUserId() { return userId; }
-    public void setUserId(Long userId) { this.userId = userId; }
-    public Long getPermissionId() { return permissionId; }
-    public void setPermissionId(Long permissionId) { this.permissionId = permissionId; }
-    public boolean isAllowed() { return allowed; }
-    public void setAllowed(boolean allowed) { this.allowed = allowed; }
 }

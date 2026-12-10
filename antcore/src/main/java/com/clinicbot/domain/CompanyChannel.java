@@ -1,5 +1,8 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.AccessLevel;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -8,6 +11,8 @@ import java.time.Instant;
 /** One company's own business login. The token never leaves the server. */
 @Entity
 @Table(name = "company_channel", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "platform"}))
+@Getter
+@Setter
 public class CompanyChannel {
 
     @Id
@@ -54,31 +59,6 @@ public class CompanyChannel {
     @Column(name = "synced_at")
     private Instant syncedAt;
 
-    public Long getId() { return id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getPlatform() { return platform; }
-    public void setPlatform(String platform) { this.platform = platform; }
-    public String getAccountId() { return accountId; }
-    public void setAccountId(String accountId) { this.accountId = accountId; }
-    public String getAccountName() { return accountName; }
-    public void setAccountName(String accountName) { this.accountName = accountName; }
-    public String getAccessToken() { return accessToken; }
-    public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
-    public String getPageId() { return pageId; }
-    public void setPageId(String pageId) { this.pageId = pageId; }
-    public String getPageAccessToken() { return pageAccessToken; }
-    public void setPageAccessToken(String pageAccessToken) { this.pageAccessToken = pageAccessToken; }
-    public Long getReachCount() { return reachCount; }
-    public void setReachCount(Long reachCount) { this.reachCount = reachCount; }
-    public Long getClickCount() { return clickCount; }
-    public void setClickCount(Long clickCount) { this.clickCount = clickCount; }
-    public Long getImpressionCount() { return impressionCount; }
-    public void setImpressionCount(Long impressionCount) { this.impressionCount = impressionCount; }
-    public Double getSpendAmount() { return spendAmount; }
-    public void setSpendAmount(Double spendAmount) { this.spendAmount = spendAmount; }
-    public Instant getSyncedAt() { return syncedAt; }
-
     /** A saved display name is not a login. Connect stores a token. */
     public boolean hasLogin() {
         return present(accessToken) || present(pageAccessToken);
@@ -92,5 +72,4 @@ public class CompanyChannel {
         return trimmed.length() > 0 && !"changeme".equalsIgnoreCase(trimmed);
     }
 
-    public void setSyncedAt(Instant syncedAt) { this.syncedAt = syncedAt; }
 }

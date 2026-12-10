@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -7,6 +9,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "unanswered")
+@Getter
+@Setter
 public class Unanswered {
 
     @Id
@@ -26,14 +30,4 @@ public class Unanswered {
     @Column(name = "last_asked_at", nullable = false)
     private Instant lastAskedAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getQuestion() { return question; }
-    public void setQuestion(String question) { this.question = question; }
-    public int getHitCount() { return hitCount; }
-    public void setHitCount(int hitCount) { this.hitCount = hitCount; }
-    public Instant getLastAskedAt() { return lastAskedAt; }
-    public void setLastAskedAt(Instant lastAskedAt) { this.lastAskedAt = lastAskedAt; }
 }

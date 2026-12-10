@@ -1,5 +1,8 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.AccessLevel;
 import javax.persistence.*;
 import java.time.Instant;
 
@@ -7,6 +10,8 @@ import java.time.Instant;
 @Table(name = "lead", indexes = {
         @Index(name = "idx_lead_tenant_wa", columnList = "tenant_id,wa_user")
 })
+@Getter
+@Setter
 public class Lead {
 
     @Id
@@ -88,6 +93,7 @@ public class Lead {
     private String crmTags;
 
     @Column(name = "handover")
+    @Getter(AccessLevel.NONE)
     private Boolean handover = Boolean.FALSE;
 
     @Column(name = "handover_reason", length = 64)
@@ -132,74 +138,5 @@ public class Lead {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getWaUser() { return waUser; }
-    public void setWaUser(String waUser) { this.waUser = waUser; }
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
-    public String getPhone() { return phone; }
-    public void setPhone(String phone) { this.phone = phone; }
-    public String getIc() { return ic; }
-    public void setIc(String ic) { this.ic = ic; }
-    public LeadStatus getStatus() { return status; }
-    public void setStatus(LeadStatus status) { this.status = status; }
-    public String getInterestTreatment() { return interestTreatment; }
-    public void setInterestTreatment(String interestTreatment) { this.interestTreatment = interestTreatment; }
-    public String getCampaign() { return campaign; }
-    public void setCampaign(String campaign) { this.campaign = campaign; }
-    public String getPreferredSlot() { return preferredSlot; }
-    public void setPreferredSlot(String preferredSlot) { this.preferredSlot = preferredSlot; }
-    public boolean isConverted() { return converted; }
-    public void setConverted(boolean converted) { this.converted = converted; }
-    public String getAge() { return age; }
-    public void setAge(String age) { this.age = age; }
-    public String getGender() { return gender; }
-    public void setGender(String gender) { this.gender = gender; }
-    public String getLocation() { return location; }
-    public void setLocation(String location) { this.location = location; }
-    public String getOccupation() { return occupation; }
-    public void setOccupation(String occupation) { this.occupation = occupation; }
-    public String getMainConcern() { return mainConcern; }
-    public void setMainConcern(String mainConcern) { this.mainConcern = mainConcern; }
-    public String getBudget() { return budget; }
-    public void setBudget(String budget) { this.budget = budget; }
-    public String getPreferredDay() { return preferredDay; }
-    public void setPreferredDay(String preferredDay) { this.preferredDay = preferredDay; }
-    public String getPreferredTime() { return preferredTime; }
-    public void setPreferredTime(String preferredTime) { this.preferredTime = preferredTime; }
-    public String getReferralSource() { return referralSource; }
-    public void setReferralSource(String referralSource) { this.referralSource = referralSource; }
-    public String getVisitType() { return visitType; }
-    public void setVisitType(String visitType) { this.visitType = visitType; }
-    public String getPreviousTreatments() { return previousTreatments; }
-    public void setPreviousTreatments(String previousTreatments) { this.previousTreatments = previousTreatments; }
-    public LeadType getLeadType() { return leadType; }
-    public void setLeadType(LeadType leadType) { this.leadType = leadType; }
-    public String getCrmTags() { return crmTags; }
-    public void setCrmTags(String crmTags) { this.crmTags = crmTags; }
     public boolean isHandover() { return Boolean.TRUE.equals(handover); }
-    public void setHandover(boolean handover) { this.handover = handover; }
-    public String getHandoverReason() { return handoverReason; }
-    public void setHandoverReason(String handoverReason) { this.handoverReason = handoverReason; }
-    public String getCustomAnswers() { return customAnswers; }
-    public void setCustomAnswers(String customAnswers) { this.customAnswers = customAnswers; }
-    public String getIntakePending() { return intakePending; }
-    public void setIntakePending(String intakePending) { this.intakePending = intakePending; }
-    public String getChannel() { return channel; }
-    public void setChannel(String channel) { this.channel = channel; }
-    public Instant getHandoverAt() { return handoverAt; }
-    public void setHandoverAt(Instant handoverAt) { this.handoverAt = handoverAt; }
-    public Long getChatbotAgentId() { return chatbotAgentId; }
-    public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
-    public Instant getChatbotAgentUntil() { return chatbotAgentUntil; }
-    public void setChatbotAgentUntil(Instant chatbotAgentUntil) { this.chatbotAgentUntil = chatbotAgentUntil; }
-    public Boolean getChatbotAgentIntroduced() { return chatbotAgentIntroduced; }
-    public void setChatbotAgentIntroduced(Boolean chatbotAgentIntroduced) { this.chatbotAgentIntroduced = chatbotAgentIntroduced; }
-    public Instant getLastMessageAt() { return lastMessageAt; }
-    public void setLastMessageAt(Instant lastMessageAt) { this.lastMessageAt = lastMessageAt; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

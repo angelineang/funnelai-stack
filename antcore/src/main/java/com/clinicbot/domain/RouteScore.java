@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.GeneratedValue;
@@ -17,6 +19,8 @@ import java.time.Instant;
 @Table(name = "route_score", uniqueConstraints = {
         @UniqueConstraint(name = "uk_route_score", columnNames = {"industry", "stage", "model"})
 })
+@Getter
+@Setter
 public class RouteScore {
 
     @Id
@@ -44,17 +48,4 @@ public class RouteScore {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
-    public Long getId() { return id; }
-    public String getIndustry() { return industry; }
-    public void setIndustry(String industry) { this.industry = industry; }
-    public String getStage() { return stage; }
-    public void setStage(String stage) { this.stage = stage; }
-    public String getModel() { return model; }
-    public void setModel(String model) { this.model = model; }
-    public int getGood() { return good; }
-    public void setGood(int good) { this.good = good; }
-    public int getBad() { return bad; }
-    public void setBad(int bad) { this.bad = bad; }
-    public Instant getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

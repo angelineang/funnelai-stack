@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -7,6 +9,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "chat_log")
+@Getter
+@Setter
 public class ChatLog {
 
     @Id
@@ -69,36 +73,4 @@ public class ChatLog {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getWaUser() { return waUser; }
-    public void setWaUser(String waUser) { this.waUser = waUser; }
-    public String getQuestion() { return question; }
-    public void setQuestion(String question) { this.question = question; }
-    public String getAnswer() { return answer; }
-    public void setAnswer(String answer) { this.answer = answer; }
-    public String getEmotion() { return emotion; }
-    public void setEmotion(String emotion) { this.emotion = emotion; }
-    public boolean isCacheHit() { return cacheHit; }
-    public void setCacheHit(boolean cacheHit) { this.cacheHit = cacheHit; }
-    public int getTokensUsed() { return tokensUsed; }
-    public void setTokensUsed(int tokensUsed) { this.tokensUsed = tokensUsed; }
-    public String getRating() { return rating; }
-    public void setRating(String rating) { this.rating = rating; }
-    public String getRatingReason() { return ratingReason; }
-    public void setRatingReason(String ratingReason) { this.ratingReason = ratingReason; }
-    public boolean isLowConfidence() { return lowConfidence; }
-    public void setLowConfidence(boolean lowConfidence) { this.lowConfidence = lowConfidence; }
-    public Long getChatbotAgentId() { return chatbotAgentId; }
-    public void setChatbotAgentId(Long chatbotAgentId) { this.chatbotAgentId = chatbotAgentId; }
-    public String getChatbotAgentName() { return chatbotAgentName; }
-    public void setChatbotAgentName(String chatbotAgentName) { this.chatbotAgentName = chatbotAgentName; }
-    public String getReplyModel() { return replyModel; }
-    public void setReplyModel(String replyModel) { this.replyModel = replyModel; }
-    public String getRouteStage() { return routeStage; }
-    public void setRouteStage(String routeStage) { this.routeStage = routeStage; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

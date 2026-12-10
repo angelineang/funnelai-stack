@@ -1,10 +1,14 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import javax.persistence.*;
 
 /** One portal page. The same list is shared by every company. */
 @Entity
 @Table(name = "portal_permission")
+@Getter
+@Setter
 public class PortalPermission {
 
     @Id
@@ -14,8 +18,4 @@ public class PortalPermission {
     @Column(nullable = false, unique = true, length = 64)
     private String code;
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public String getCode() { return code; }
-    public void setCode(String code) { this.code = code; }
 }

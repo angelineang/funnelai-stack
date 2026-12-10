@@ -1,5 +1,8 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.AccessLevel;
 import javax.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -9,6 +12,8 @@ import java.time.LocalDate;
 @Table(name = "promotion", indexes = {
         @Index(name = "idx_promotion_tenant", columnList = "tenant_id")
 })
+@Getter
+@Setter
 public class Promotion {
 
     @Id
@@ -31,6 +36,7 @@ public class Promotion {
     private LocalDate endsOn;
 
     @Column(name = "active")
+    @Getter(AccessLevel.NONE)
     private Boolean active = Boolean.TRUE;
 
     @Column(name = "created_at", nullable = false)
@@ -46,18 +52,5 @@ public class Promotion {
         return endsOn == null || !day.isAfter(endsOn);
     }
 
-    public Long getId() { return id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getTitle() { return title; }
-    public void setTitle(String title) { this.title = title; }
-    public String getDetails() { return details; }
-    public void setDetails(String details) { this.details = details; }
-    public LocalDate getStartsOn() { return startsOn; }
-    public void setStartsOn(LocalDate startsOn) { this.startsOn = startsOn; }
-    public LocalDate getEndsOn() { return endsOn; }
-    public void setEndsOn(LocalDate endsOn) { this.endsOn = endsOn; }
     public boolean isActive() { return Boolean.TRUE.equals(active); }
-    public void setActive(boolean active) { this.active = active; }
-    public Instant getCreatedAt() { return createdAt; }
 }

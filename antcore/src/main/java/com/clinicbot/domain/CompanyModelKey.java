@@ -1,6 +1,8 @@
 package com.clinicbot.domain;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.Column;
@@ -19,6 +21,8 @@ import javax.persistence.UniqueConstraint;
 @Table(name = "company_model_key", uniqueConstraints = {
         @UniqueConstraint(columnNames = {"tenant_id", "provider"})
 })
+@Getter
+@Setter
 public class CompanyModelKey {
 
     @Id
@@ -32,21 +36,9 @@ public class CompanyModelKey {
     private String provider;
 
     /** Company model key. Do not log this value. */
-    @JsonIgnore
+    @Getter(onMethod_ = {@JsonIgnore})
+    @Setter(onMethod_ = {@JsonIgnore})
     @Type(type = "text")
     @Column(name = "api_key", nullable = false)
     private String apiKey;
-
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getProvider() { return provider; }
-    public void setProvider(String provider) { this.provider = provider; }
-
-    @JsonIgnore
-    public String getApiKey() { return apiKey; }
-
-    @JsonIgnore
-    public void setApiKey(String apiKey) { this.apiKey = apiKey; }
 }

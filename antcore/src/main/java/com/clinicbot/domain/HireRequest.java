@@ -1,10 +1,14 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import javax.persistence.*;
 import java.time.Instant;
 
 @Entity
 @Table(name = "hire_request")
+@Getter
+@Setter
 public class HireRequest {
 
     @Id
@@ -34,20 +38,4 @@ public class HireRequest {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public Long getListingId() { return listingId; }
-    public void setListingId(Long listingId) { this.listingId = listingId; }
-    public String getListingCode() { return listingCode; }
-    public void setListingCode(String listingCode) { this.listingCode = listingCode; }
-    public String getPersonName() { return personName; }
-    public void setPersonName(String personName) { this.personName = personName; }
-    public HireStatus getStatus() { return status; }
-    public void setStatus(HireStatus status) { this.status = status; }
-    public boolean isPaymentTaken() { return paymentTaken; }
-    public void setPaymentTaken(boolean paymentTaken) { this.paymentTaken = paymentTaken; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

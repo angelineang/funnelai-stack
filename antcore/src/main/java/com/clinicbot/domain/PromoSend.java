@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.GeneratedValue;
@@ -15,6 +17,8 @@ import java.time.Instant;
 @Table(name = "promo_send",
         uniqueConstraints = @UniqueConstraint(name = "uk_promo_send_sched_lead", columnNames = {"schedule_id", "lead_id"}),
         indexes = @Index(name = "idx_promo_send_promo_lead", columnList = "tenant_id,promotion_id,lead_id"))
+@Getter
+@Setter
 public class PromoSend {
 
     @Id
@@ -36,15 +40,4 @@ public class PromoSend {
     @Column(name = "last_sent_at", nullable = false)
     private Instant lastSentAt = Instant.now();
 
-    public Long getId() { return id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public Long getScheduleId() { return scheduleId; }
-    public void setScheduleId(Long scheduleId) { this.scheduleId = scheduleId; }
-    public Long getPromotionId() { return promotionId; }
-    public void setPromotionId(Long promotionId) { this.promotionId = promotionId; }
-    public Long getLeadId() { return leadId; }
-    public void setLeadId(Long leadId) { this.leadId = leadId; }
-    public Instant getLastSentAt() { return lastSentAt; }
-    public void setLastSentAt(Instant lastSentAt) { this.lastSentAt = lastSentAt; }
 }

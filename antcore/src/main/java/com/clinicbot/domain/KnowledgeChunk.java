@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -16,6 +18,8 @@ import java.time.Instant;
         @Index(name = "idx_kb_tenant", columnList = "tenant_id"),
         @Index(name = "idx_kb_document", columnList = "tenant_id,document_key")
 })
+@Getter
+@Setter
 public class KnowledgeChunk {
 
     @Id
@@ -50,22 +54,4 @@ public class KnowledgeChunk {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getTitle() { return title; }
-    public void setTitle(String title) { this.title = title; }
-    public String getContent() { return content; }
-    public void setContent(String content) { this.content = content; }
-    public String getEmbeddingJson() { return embeddingJson; }
-    public void setEmbeddingJson(String embeddingJson) { this.embeddingJson = embeddingJson; }
-    public String getSource() { return source; }
-    public void setSource(String source) { this.source = source; }
-    public String getDocumentKey() { return documentKey; }
-    public void setDocumentKey(String documentKey) { this.documentKey = documentKey; }
-    public String getDocumentTitle() { return documentTitle; }
-    public void setDocumentTitle(String documentTitle) { this.documentTitle = documentTitle; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

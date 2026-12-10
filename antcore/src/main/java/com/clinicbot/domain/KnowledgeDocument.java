@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -14,6 +16,8 @@ import java.time.Instant;
         @Index(name = "idx_kb_doc_tenant", columnList = "tenant_id"),
         @Index(name = "idx_kb_doc_key", columnList = "tenant_id,document_key")
 })
+@Getter
+@Setter
 public class KnowledgeDocument {
 
     public static final String EXTRACTING = "EXTRACTING";
@@ -53,24 +57,4 @@ public class KnowledgeDocument {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getDocumentKey() { return documentKey; }
-    public void setDocumentKey(String documentKey) { this.documentKey = documentKey; }
-    public String getTitle() { return title; }
-    public void setTitle(String title) { this.title = title; }
-    public String getSource() { return source; }
-    public void setSource(String source) { this.source = source; }
-    public String getFileName() { return fileName; }
-    public void setFileName(String fileName) { this.fileName = fileName; }
-    public Long getFileSize() { return fileSize; }
-    public void setFileSize(Long fileSize) { this.fileSize = fileSize; }
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
-    public String getError() { return error; }
-    public void setError(String error) { this.error = error; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

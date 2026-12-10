@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.*;
@@ -14,6 +16,8 @@ import java.time.Instant;
 @Table(name = "qa_cache", indexes = {
         @Index(name = "idx_qa_tenant", columnList = "tenant_id")
 })
+@Getter
+@Setter
 public class QaCacheEntry {
 
     @Id
@@ -44,20 +48,4 @@ public class QaCacheEntry {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getQuestion() { return question; }
-    public void setQuestion(String question) { this.question = question; }
-    public String getAnswer() { return answer; }
-    public void setAnswer(String answer) { this.answer = answer; }
-    public String getEmbeddingJson() { return embeddingJson; }
-    public void setEmbeddingJson(String embeddingJson) { this.embeddingJson = embeddingJson; }
-    public int getHitCount() { return hitCount; }
-    public void setHitCount(int hitCount) { this.hitCount = hitCount; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
-    public Instant getExpiresAt() { return expiresAt; }
-    public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }
 }

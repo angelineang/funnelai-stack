@@ -1,5 +1,7 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 import javax.persistence.Column;
@@ -18,6 +20,8 @@ import java.time.Instant;
 @Table(name = "route_example", indexes = {
         @Index(name = "idx_route_example_created", columnList = "created_at")
 })
+@Getter
+@Setter
 public class RouteExample {
 
     /** Same id as the rated chat_log row, so one reply has at most one example. */
@@ -41,16 +45,4 @@ public class RouteExample {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public Long getChatLogId() { return chatLogId; }
-    public void setChatLogId(Long chatLogId) { this.chatLogId = chatLogId; }
-    public String getIndustry() { return industry; }
-    public void setIndustry(String industry) { this.industry = industry; }
-    public String getModel() { return model; }
-    public void setModel(String model) { this.model = model; }
-    public boolean isGood() { return good; }
-    public void setGood(boolean good) { this.good = good; }
-    public String getEmbeddingJson() { return embeddingJson; }
-    public void setEmbeddingJson(String embeddingJson) { this.embeddingJson = embeddingJson; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

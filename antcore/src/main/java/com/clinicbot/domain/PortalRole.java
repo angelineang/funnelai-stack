@@ -1,5 +1,8 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.AccessLevel;
 import javax.persistence.*;
 
 /** A named set of pages for one company. Owner always keeps every page. */
@@ -7,6 +10,8 @@ import javax.persistence.*;
 @Table(name = "portal_role", uniqueConstraints = {
         @UniqueConstraint(name = "uk_portal_role_tenant_code", columnNames = {"tenant_id", "code"})
 })
+@Getter
+@Setter
 public class PortalRole {
 
     @Id
@@ -24,20 +29,16 @@ public class PortalRole {
 
     /** Null on rows created before this column means the role still grants its pages. */
     @Column(name = "active")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean active;
 
     /** Null on rows created before this column means the permission set still grants its pages. */
     @Column(name = "permissions_active")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean permissionsActive;
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getTenantId() { return tenantId; }
-    public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
-    public String getCode() { return code; }
-    public void setCode(String code) { this.code = code; }
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
     public boolean isActive() { return active == null || active.booleanValue(); }
     public void setActive(boolean active) { this.active = Boolean.valueOf(active); }
     public boolean isPermissionsActive() { return permissionsActive == null || permissionsActive.booleanValue(); }

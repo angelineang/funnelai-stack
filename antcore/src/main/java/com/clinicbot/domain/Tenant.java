@@ -1,5 +1,8 @@
 package com.clinicbot.domain;
 
+import lombok.Getter;
+import lombok.Setter;
+import lombok.AccessLevel;
 import com.clinicbot.util.TimeoutPolicy;
 import org.hibernate.annotations.Type;
 
@@ -8,6 +11,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "tenant")
+@Getter
+@Setter
 public class Tenant {
 
     @Id
@@ -25,6 +30,8 @@ public class Tenant {
 
     /** Hidden from user config after delete. Null means the company is still listed. */
     @Column(name = "removed")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean removed;
 
     /** Clinic WhatsApp business number / Meta phone number id mapping key */
@@ -79,10 +86,13 @@ public class Tenant {
 
     /** REGULAR is 10 stored items, PREMIUM is 20, VIP is unlimited. */
     @Column(name = "knowledge_plan", length = 16)
+    @Getter(AccessLevel.NONE)
     private String knowledgePlan;
 
     /** Colony size: sprout, grove, or canopy. */
     @Column(name = "colony", length = 16)
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private String colony;
 
     @Column(name = "billing_email", length = 255)
@@ -95,6 +105,7 @@ public class Tenant {
 
     /** Industry template id. Null means the loaded Beauty and wellness demo. */
     @Column(name = "industry_template", length = 32)
+    @Getter(AccessLevel.NONE)
     private String industryTemplate;
 
     /** JSON array of staff strategy prompts for this company. */
@@ -104,25 +115,39 @@ public class Tenant {
 
     /** Null on rows created before these columns means the skill default (qualify and book on). */
     @Column(name = "skill_qualify")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean skillQualify = Boolean.TRUE;
 
     @Column(name = "skill_book")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean skillBook = Boolean.TRUE;
 
     @Column(name = "skill_follow_up")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean skillFollowUp = Boolean.FALSE;
 
     @Column(name = "skill_handoff")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean skillHandoff = Boolean.FALSE;
 
     /** Which stored follow-ups would be spoken. A call is not placed from these flags. */
     @Column(name = "voice_cold")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean voiceCold = Boolean.FALSE;
 
     @Column(name = "voice_post_treatment")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean voicePostTreatment = Boolean.FALSE;
 
     @Column(name = "voice_win_back")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean voiceWinBack = Boolean.FALSE;
 
     /**
@@ -134,10 +159,14 @@ public class Tenant {
 
     /** Product and service answers. Null on older rows means on. */
     @Column(name = "skill_faq")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean skillFaq = Boolean.TRUE;
 
     /** Preference only. Null on older rows means on. This flag does not charge a card. */
     @Column(name = "skill_payment")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Boolean skillPayment = Boolean.TRUE;
 
     /** WhatsApp number that receives booking requests and handover alerts. Empty means dashboard only. */
@@ -161,6 +190,8 @@ public class Tenant {
      * Null on rows created before this column means 5 minutes.
      */
     @Column(name = "chat_session_minutes")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Integer chatSessionMinutes;
 
     /**
@@ -168,6 +199,8 @@ public class Tenant {
      * Null on rows created before this column means 10 minutes.
      */
     @Column(name = "idle_minutes")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
     private Integer idleMinutes;
 
     /** Sidebar mark for this company. Empty until they upload a PNG, JPG, WEBP, or GIF. */
@@ -192,26 +225,6 @@ public class Tenant {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    public String getReceptionistWhatsapp() { return receptionistWhatsapp; }
-    public void setReceptionistWhatsapp(String receptionistWhatsapp) { this.receptionistWhatsapp = receptionistWhatsapp; }
-    public String getIntakeQuestions() { return intakeQuestions; }
-    public void setIntakeQuestions(String intakeQuestions) { this.intakeQuestions = intakeQuestions; }
-    public String getHandoverRules() { return handoverRules; }
-    public void setHandoverRules(String handoverRules) { this.handoverRules = handoverRules; }
-    public String getCrmTagList() { return crmTagList; }
-    public void setCrmTagList(String crmTagList) { this.crmTagList = crmTagList; }
-    public String getLogoMime() { return logoMime; }
-    public void setLogoMime(String logoMime) { this.logoMime = logoMime; }
-    public String getLogoBase64() { return logoBase64; }
-    public void setLogoBase64(String logoBase64) { this.logoBase64 = logoBase64; }
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public String getCode() { return code; }
-    public void setCode(String code) { this.code = code; }
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
-    public boolean isActive() { return active; }
-    public void setActive(boolean active) { this.active = active; }
     /** A null flag on an inactive row is the older soft delete, so that company stays off the list. */
     public boolean isRemoved() {
         if (removed != null) {
@@ -220,33 +233,12 @@ public class Tenant {
         return !active;
     }
     public void setRemoved(boolean removed) { this.removed = Boolean.valueOf(removed); }
-    public String getWhatsappFrom() { return whatsappFrom; }
-    public void setWhatsappFrom(String whatsappFrom) { this.whatsappFrom = whatsappFrom; }
-    public String getMetaPhoneNumberId() { return metaPhoneNumberId; }
-    public void setMetaPhoneNumberId(String metaPhoneNumberId) { this.metaPhoneNumberId = metaPhoneNumberId; }
-    public String getLocale() { return locale; }
-    public void setLocale(String locale) { this.locale = locale; }
-    public String getPersonaPrompt() { return personaPrompt; }
-    public void setPersonaPrompt(String personaPrompt) { this.personaPrompt = personaPrompt; }
-    public boolean isEmotionEnabled() { return emotionEnabled; }
-    public void setEmotionEnabled(boolean emotionEnabled) { this.emotionEnabled = emotionEnabled; }
-    public LlmMode getLlmMode() { return llmMode; }
-    public void setLlmMode(LlmMode llmMode) { this.llmMode = llmMode; }
-    public String getLlmModel() { return llmModel; }
-    public void setLlmModel(String llmModel) { this.llmModel = llmModel; }
-    public int getTokenQuotaMonth() { return tokenQuotaMonth; }
-    public void setTokenQuotaMonth(int tokenQuotaMonth) { this.tokenQuotaMonth = tokenQuotaMonth; }
-    public String getKbIndex() { return kbIndex; }
-    public void setKbIndex(String kbIndex) { this.kbIndex = kbIndex; }
-    public String getQaIndex() { return qaIndex; }
-    public void setQaIndex(String qaIndex) { this.qaIndex = qaIndex; }
     public String getKnowledgePlan() {
         if (knowledgePlan == null || knowledgePlan.trim().isEmpty()) {
             return "REGULAR";
         }
         return knowledgePlan.trim().toUpperCase();
     }
-    public void setKnowledgePlan(String knowledgePlan) { this.knowledgePlan = knowledgePlan; }
 
     /** sprout, grove, or canopy. A blank or unknown value is sprout. */
     public static String colonyOrDefault(String value) {
@@ -262,26 +254,9 @@ public class Tenant {
 
     public String getColony() { return colonyOrDefault(colony); }
     public void setColony(String colony) { this.colony = colonyOrDefault(colony); }
-    public SubscriptionPlan getSubscriptionPlan() { return subscriptionPlan; }
-    public void setSubscriptionPlan(SubscriptionPlan subscriptionPlan) { this.subscriptionPlan = subscriptionPlan; }
-    public SubscriptionStatus getSubscriptionStatus() { return subscriptionStatus; }
-    public void setSubscriptionStatus(SubscriptionStatus subscriptionStatus) { this.subscriptionStatus = subscriptionStatus; }
-    public String getStripeCustomerId() { return stripeCustomerId; }
-    public void setStripeCustomerId(String stripeCustomerId) { this.stripeCustomerId = stripeCustomerId; }
-    public String getStripeSubscriptionId() { return stripeSubscriptionId; }
-    public void setStripeSubscriptionId(String stripeSubscriptionId) { this.stripeSubscriptionId = stripeSubscriptionId; }
-    public Instant getSubscriptionEndsAt() { return subscriptionEndsAt; }
-    public void setSubscriptionEndsAt(Instant subscriptionEndsAt) { this.subscriptionEndsAt = subscriptionEndsAt; }
-    public String getBillingEmail() { return billingEmail; }
-    public void setBillingEmail(String billingEmail) { this.billingEmail = billingEmail; }
-    public String getEngineStack() { return engineStack; }
-    public void setEngineStack(String engineStack) { this.engineStack = engineStack; }
     public String getIndustryTemplate() {
         return industryTemplate == null || industryTemplate.trim().isEmpty() ? "beauty" : industryTemplate;
     }
-    public void setIndustryTemplate(String industryTemplate) { this.industryTemplate = industryTemplate; }
-    public String getFunnelStrategies() { return funnelStrategies; }
-    public void setFunnelStrategies(String funnelStrategies) { this.funnelStrategies = funnelStrategies; }
     public boolean isSkillQualify() { return skillQualify == null || skillQualify.booleanValue(); }
     public void setSkillQualify(boolean skillQualify) { this.skillQualify = Boolean.valueOf(skillQualify); }
     public boolean isSkillBook() { return skillBook == null || skillBook.booleanValue(); }
@@ -296,8 +271,6 @@ public class Tenant {
     public void setVoicePostTreatment(boolean voicePostTreatment) { this.voicePostTreatment = Boolean.valueOf(voicePostTreatment); }
     public boolean isVoiceWinBack() { return voiceWinBack != null && voiceWinBack.booleanValue(); }
     public void setVoiceWinBack(boolean voiceWinBack) { this.voiceWinBack = Boolean.valueOf(voiceWinBack); }
-    public String getBrandVoice() { return brandVoice; }
-    public void setBrandVoice(String brandVoice) { this.brandVoice = brandVoice; }
     public boolean isSkillFaq() { return skillFaq == null || skillFaq.booleanValue(); }
     public void setSkillFaq(boolean skillFaq) { this.skillFaq = Boolean.valueOf(skillFaq); }
     public boolean isSkillPayment() { return skillPayment == null || skillPayment.booleanValue(); }
@@ -315,17 +288,9 @@ public class Tenant {
     public void setIdleMinutes(int idleMinutes) {
         this.idleMinutes = Integer.valueOf(TimeoutPolicy.requireIdleMinutes(idleMinutes));
     }
-    public String getGoogleAccessToken() { return googleAccessToken; }
-    public void setGoogleAccessToken(String googleAccessToken) { this.googleAccessToken = googleAccessToken; }
-    public String getGoogleRefreshToken() { return googleRefreshToken; }
-    public void setGoogleRefreshToken(String googleRefreshToken) { this.googleRefreshToken = googleRefreshToken; }
-    public Instant getGoogleTokenExpiry() { return googleTokenExpiry; }
-    public void setGoogleTokenExpiry(Instant googleTokenExpiry) { this.googleTokenExpiry = googleTokenExpiry; }
     public boolean isGoogleConnected() {
         return googleRefreshToken != null && !googleRefreshToken.isEmpty();
     }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
     public boolean hasActiveSubscription() {
         if (subscriptionStatus != SubscriptionStatus.TRIALING && subscriptionStatus != SubscriptionStatus.ACTIVE) {
