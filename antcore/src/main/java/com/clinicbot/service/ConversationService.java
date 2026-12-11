@@ -561,14 +561,31 @@ public class ConversationService {
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
                 .orElseThrow(() -> new IllegalArgumentException("Lead not found"));
         if (active) {
-            return markHandover(tenant, lead,
+            lead = markHandover(tenant, lead,
                     lead.getHandoverReason() != null ? lead.getHandoverReason() : HandoverRules.COMPLAINT);
+            // Park any open customer line so the thread stays unanswered for staff.
+            holdOpenCustomerTurn(tenant, waUser);
+            return lead;
         }
         lead.setHandover(false);
         lead.setHandoverReason(null);
         lead.setHandoverAt(null);
         lead.setLastMessageAt(Instant.now());
         return leadRepository.save(lead);
+    }
+
+    /** Empty bot-thinking answers become [held] so handover chats stay visually unanswered. */
+    void holdOpenCustomerTurn(Tenant tenant, String waUser) {
+        ChatLog open = findHeldCustomerTurn(tenant, waUser);
+        if (open == null) {
+            return;
+        }
+        String answer = open.getAnswer() == null ? "" : open.getAnswer().trim();
+        if (!answer.isEmpty()) {
+            return;
+        }
+        open.setAnswer(CustomerMessageService.HELD_ANSWER);
+        chatLogRepository.save(open);
     }
 
     public List<ChatLog> chatHistory(Tenant tenant, String waUser) {

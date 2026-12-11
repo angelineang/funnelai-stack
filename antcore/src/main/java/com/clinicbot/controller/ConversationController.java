@@ -14,6 +14,7 @@ import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.service.ConversationService;
+import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.KnowledgeQuota;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
@@ -539,8 +540,11 @@ public class ConversationController {
         row.put("question", log.getQuestion());
         row.put("answer", log.getAnswer());
         row.put("emotion", log.getEmotion());
-        boolean pending = log.getAnswer() == null || log.getAnswer().trim().isEmpty();
+        String answerText = log.getAnswer() == null ? "" : log.getAnswer().trim();
+        boolean pending = answerText.isEmpty();
         row.put("pending", Boolean.valueOf(pending));
+        row.put("unanswered", Boolean.valueOf(
+                pending || CustomerMessageService.HELD_ANSWER.equals(answerText)));
         boolean staff = (log.getAnswer() != null && log.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(log.getQuestion())
                 || "staff".equals(log.getEmotion());

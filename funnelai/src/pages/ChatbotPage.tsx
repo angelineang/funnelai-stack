@@ -82,6 +82,25 @@ function sessionWaUser(session: any) {
   return String(fromFacts || (session && session.key) || "").trim();
 }
 
+/** Handover thread still waiting on staff — keep it bold until a staff reply lands. */
+function sessionAwaitingStaff(session: any) {
+  if (!session || session.handover !== true) return false;
+  const messages = Array.isArray(session.messages) ? session.messages : [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const row = messages[i];
+    const question = shown(row && row.question).trim();
+    const answer = shown(row && row.answer).trim();
+    const staff = row && row.staff === true
+      || question === "[staff]"
+      || answer.indexOf("[staff]") === 0;
+    if (staff) return false;
+    if (!question || question === "[promo]") continue;
+    if (row && row.unanswered === true) return true;
+    return answer === "" || answer === "[held]";
+  }
+  return false;
+}
+
 const HISTORY_PAGE = 30;
 /** Keep Conversation snappy so an open (empty-answer) turn shows typing dots before the bot finishes. */
 const INBOX_POLL_MS = 1000;
@@ -226,6 +245,7 @@ type ThreadBubble = {
   ratingReason: string;
   lowConfidence: boolean;
   rateable: boolean;
+  unanswered: boolean;
 };
 
 function conversationBubbles(row: any): ThreadBubble[] {
@@ -235,10 +255,26 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const hover = instant ? hoverStamp(instant) : "";
   const day = instant ? dayKey(instant) : "";
   const label = instant ? dayLabel(instant) : "";
-  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false };
+  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false, unanswered: false };
   const question = shown(row.question);
+  const rawAnswer = shown(row.answer).trim();
+  const questionUnanswered = !!question && question !== "[staff]" && (
+    row.unanswered === true || rawAnswer === "" || rawAnswer === "[held]"
+  );
   if (question && question !== "[staff]") {
-    bubbles.push({ side: "user", text: question, agentName: "", cacheHit: false, tokens: 0, time, hover, day, dayLabel: label, ...emptyMeta });
+    bubbles.push({
+      side: "user",
+      text: question,
+      agentName: "",
+      cacheHit: false,
+      tokens: 0,
+      time,
+      hover,
+      day,
+      dayLabel: label,
+      ...emptyMeta,
+      unanswered: questionUnanswered
+    });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
   if (answer && answer !== "[held]") {
@@ -258,7 +294,8 @@ function conversationBubbles(row: any): ThreadBubble[] {
       rating: bot && (row.rating === "up" || row.rating === "down") ? row.rating : "",
       ratingReason: bot && (row.ratingReason === "model" || row.ratingReason === "knowledge") ? row.ratingReason : "",
       lowConfidence: bot && row.lowConfidence === true,
-      rateable: bot && row.rateable === true
+      rateable: bot && row.rateable === true,
+      unanswered: false
     });
   }
   return bubbles;
@@ -959,7 +996,9 @@ export function Child({
           <div className="min-h-0 overflow-y-auto rounded-xl border border-slate-800 bg-[#101624] p-3">
             <div className="text-sm text-slate-300">{t.recentSessions}</div>
             <div className="mt-2 space-y-2">
-              {sessions.map((row) => (
+              {sessions.map((row) => {
+                const awaitingStaff = sessionAwaitingStaff(row);
+                return (
                 <button
                   key={row.key}
                   type="button"
@@ -972,13 +1011,18 @@ export function Child({
                     setSessionKey(row.key);
                   }}
                 >
-                  <div className="font-medium text-slate-100">{shown(row.name) || shown(row.contact) || shown(row.key)}</div>
-                  <div className="mt-1 text-xs text-slate-400">{sessionChannel(row)} · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
+                  <div className={awaitingStaff ? "font-bold text-white" : "font-medium text-slate-100"}>
+                    {shown(row.name) || shown(row.contact) || shown(row.key)}
+                  </div>
+                  <div className={"mt-1 text-xs " + (awaitingStaff ? "font-bold text-amber-200" : "text-slate-400")}>
+                    {sessionChannel(row)} · {sessionStatus(row, t)} · {activityTime(row.time)}
+                  </div>
                   {row.handover && row.facts?.handoverReason && (
                     <div className="mt-1 truncate rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">{row.facts.handoverReason}</div>
                   )}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
           <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
@@ -1011,7 +1055,7 @@ export function Child({
                     >
                       {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-medium uppercase tracking-wide " + (piece.bubble.side === "user" ? "text-orange-100" : "text-emerald-300")}>{t.cacheHit}</div>}
                       {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")}>{piece.bubble.agentName}</div>}
-                      <div className="whitespace-pre-wrap">{piece.bubble.text}</div>
+                      <div className={"whitespace-pre-wrap" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
                       {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
                         <div className="mt-2 space-y-1">

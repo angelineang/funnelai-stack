@@ -4,6 +4,7 @@ import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
+import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.RouteScoreService;
 import com.clinicbot.util.LeadFieldGuard;
 import com.clinicbot.util.PhoneNumbers;
@@ -120,6 +121,10 @@ final class LeadViews {
         // Empty = bot still thinking. [held] was parked for staff — not a typing spinner.
         boolean pending = answer.isEmpty();
         row.put("pending", Boolean.valueOf(pending));
+        // Staff must still answer this customer line (handover park or empty while handed over).
+        boolean unanswered = CustomerMessageService.HELD_ANSWER.equals(answer)
+                || (pending && lead != null && lead.isHandover());
+        row.put("unanswered", Boolean.valueOf(unanswered));
         boolean staff = (chat.getAnswer() != null && chat.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(chat.getQuestion())
                 || "staff".equals(chat.getEmotion());
