@@ -99,6 +99,30 @@ public class OpenAiClientService {
     }
 
     /**
+     * Short creative reply on the cheap platform chat model (higher temperature).
+     * Used for greetings so each hello is freshly written — never a cached / canned line.
+     */
+    public LlmResult chatCreative(String systemPrompt, String userPrompt) {
+        if ("MOCK".equals(provider())) {
+            return new LlmResult("Hey! Good to hear from you — what's on your mind?", 12);
+        }
+        if (!hasText(openAiProperties.getApiKey())) {
+            return new LlmResult("", 0, true);
+        }
+        try {
+            ObjectNode body = chatBody(systemPrompt, userPrompt);
+            body.put("model", openAiProperties.getChatModel());
+            body.put("max_tokens", 120);
+            body.put("temperature", 0.9);
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+            return readChat(url, body, openAiHeaders());
+        } catch (Exception e) {
+            log.warn("chatCreative failed via {}: {}", provider(), e.getMessage());
+            return new LlmResult("", 0, true);
+        }
+    }
+
+    /**
      * companyKey sends this chat to the public OpenAI API with that key.
      * A blank value keeps mock, or the platform OpenAI key.
      * Embeddings stay on the platform path.

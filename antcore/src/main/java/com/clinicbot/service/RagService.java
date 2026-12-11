@@ -787,30 +787,32 @@ public class RagService {
     }
 
     /**
-     * Short warm hello from the company voice. No knowledge context — avoids Halo laser answers.
-     * Null / empty content means the caller should use the i18n fallback.
+     * Fresh LLM hello only — no knowledge retrieval, no QA cache, no saved greeting template.
+     * Null / empty content means the caller may use a last-resort i18n line.
      */
     private OpenAiClientService.LlmResult warmGreetingLlm(Tenant tenant, String question, String emotion,
                                                           String locale, ChatbotAgent agent) {
         if (tenant == null) {
             return null;
         }
-        String persona = agent == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(agent);
-        if (persona == null) {
-            persona = "";
-        }
+        String clinic = tenant.getName() == null || tenant.getName().trim().isEmpty()
+                ? "our clinic" : tenant.getName().trim();
         String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
-        String system = persona
-                + "\nEmotion=" + emotion
-                + toneInstruction(emotion)
+        String system = "You are the WhatsApp receptionist for " + clinic + "."
                 + "\n" + languageLine
-                + "\nThe customer only sent a greeting. Reply with a short, warm WhatsApp hello (1-2 lines)."
-                + " Match their language and energy. Vary the wording — do not sound like a fixed template."
-                + " Do not name, explain, or sell any treatment, laser, product, or price."
+                + "\nEmotion=" + (emotion == null ? "neutral" : emotion)
+                + "\nThe customer only sent a greeting. Write a short, warm WhatsApp hello (1-2 lines)."
+                + " Invent fresh wording every time — never reuse a fixed template, saved greeting, or canned FAQ line."
+                + " Do not look up or quote knowledge-base text. Do not name treatments, lasers, products, or prices."
                 + " Do not ask for name, phone, IC, occupation, location, or booking details."
                 + " If the greeting word is also a treatment name (for example Halo), still treat it only as hello.";
         try {
-            OpenAiClientService.LlmResult result = llmChatService.chat(tenant, system, question);
+            // Cheap creative model first so greetings are not answered from QA cache / canned copy.
+            OpenAiClientService.LlmResult result = openAiClientService.chatCreative(system, question);
+            if (result != null && !result.isError() && !blank(result.getContent())) {
+                return result;
+            }
+            result = llmChatService.chat(tenant, system, question);
             if (result == null || result.isError() || blank(result.getContent())) {
                 return null;
             }
