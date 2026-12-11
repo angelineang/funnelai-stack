@@ -183,6 +183,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const [error, setError] = useState("");
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
+  const [telemetry, setTelemetry] = useState<any[]>([]);
 
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
@@ -191,6 +192,9 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
 
   useEffect(() => {
     api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+    api("/api/telemetry/" + company + "?limit=50")
+      .then((body: any) => setTelemetry(Array.isArray(body?.entries) ? body.entries : []))
+      .catch(() => setTelemetry([]));
     checkGoogleStatus();
   }, [company]);
 
@@ -329,6 +333,30 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                 </div>
               )}
             </div>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4 md:col-span-2">
+          <h2 className="text-base font-medium text-white">{t.telemetryTitle || "Telemetry log"}</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {t.telemetryIntro || "Settings, configuration, and portal event changes on antcore."}
+          </p>
+          {telemetry.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">{t.telemetryEmpty || "No telemetry entries yet."}</p>
+          ) : (
+            <ul className="mt-4 max-h-80 space-y-2 overflow-y-auto">
+              {telemetry.map((row: any) => (
+                <li key={row.id} className="rounded-xl bg-[#0b1020] px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-teal-200">{row.category}</span>
+                    <span className="text-xs text-slate-500">{row.createdAt || ""}</span>
+                  </div>
+                  <div className="mt-1 text-slate-200">{row.action}</div>
+                  <div className="mt-1 text-xs text-slate-500">
+                    {(row.actor || "system") + (row.resource ? " · " + row.resource : "")}
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>

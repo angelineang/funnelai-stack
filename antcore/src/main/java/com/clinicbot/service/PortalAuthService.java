@@ -747,6 +747,16 @@ public class PortalAuthService {
         return out.toByteArray();
     }
 
+    /** Live session user for telemetry, or null when unsigned. Does not throw. */
+    @Transactional(readOnly = true)
+    public PortalUser findSessionUser(String authorization) {
+        String token = bearerToken(authorization);
+        if (token.isEmpty()) {
+            return null;
+        }
+        return portalUserRepository.findBySessionToken(token).orElse(null);
+    }
+
     static String bearerToken(String authorization) {
         if (authorization == null) {
             return "";

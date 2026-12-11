@@ -1147,6 +1147,16 @@ public class ConversationService {
         }
     }
 
+    /** Persist cleaned captured fields so Conversation stops showing interest text as contact/occupation. */
+    @Transactional
+    public Lead sanitizeAndSaveLead(Lead lead) {
+        if (lead == null) {
+            return null;
+        }
+        sanitizeCapturedFields(lead);
+        return leadRepository.save(lead);
+    }
+
     private static String mergeTags(String existingCsv, Set<String> add) {
         Set<String> all = new LinkedHashSet<String>();
         if (existingCsv != null && !existingCsv.trim().isEmpty()) {

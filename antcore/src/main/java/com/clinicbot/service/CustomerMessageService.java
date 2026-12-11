@@ -147,12 +147,28 @@ public class CustomerMessageService {
         String replyLocale = localeService.replyLocale(text, tenant.getLocale());
         Lead lead = leadConversionService.touchLead(tenant, userId, text);
         markChannel(lead, userId, channel);
+        conversationService.sanitizeAndSaveLead(lead);
         String emotion = ragService.emotionOf(tenant, text);
         LeadQualifier qualifier = leadConversionService.qualifier();
         boolean greeting = semanticGreeting.isGreeting(text);
-        lead = conversationService.enrichLead(tenant, lead, text, emotion);
-        return continueBotReply(tenant, userId, text, sender, channel, replyLocale, lead, emotion, greeting,
-                qualifier, held);
+        try {
+            lead = conversationService.enrichLead(tenant, lead, text, emotion);
+            return continueBotReply(tenant, userId, text, sender, channel, replyLocale, lead, emotion, greeting,
+                    qualifier, held);
+        } catch (RuntimeException ex) {
+            log.warn("Handback resume failed for {}: {}", userId, ex.getMessage());
+            String fallback = localeService.msg("bot.fallback", replyLocale);
+            if (fallback == null || fallback.equals("bot.fallback") || fallback.trim().isEmpty()) {
+                fallback = "I'm not sure about that yet. Would you like me to connect you with our clinic team?";
+            }
+            ragService.closeTurn(held, fallback, emotion, false, 0);
+            try {
+                sender.send(fallback);
+            } catch (RuntimeException sendEx) {
+                log.warn("Handback fallback send failed for {}: {}", userId, sendEx.getMessage());
+            }
+            return AskResult.fromLead(fallback, emotion, false, 0, true, lead);
+        }
     }
 
     private AskResult continueBotReply(Tenant tenant, String userId, String text, ReplySender sender,

@@ -5,6 +5,8 @@ import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.service.RouteScoreService;
+import com.clinicbot.util.LeadFieldGuard;
+import com.clinicbot.util.PhoneNumbers;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -104,8 +106,8 @@ final class LeadViews {
     /** One dashboard activity row: chat answer joined to that tenant's lead. */
     static Map<String, Object> chatActivity(ChatLog chat, Lead lead) {
         // Name is WhatsApp profile / stated name only — never fall back to the phone number.
-        String name = lead != null && !blank(lead.getName()) ? lead.getName().trim() : null;
-        String contact = lead != null && !blank(lead.getPhone()) ? lead.getPhone().trim() : chat.getWaUser();
+        String name = lead != null && LeadFieldGuard.validPersonName(lead.getName()) ? lead.getName().trim() : null;
+        String contact = displayContact(lead, chat.getWaUser());
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("type", "chat");
         row.put("id", chat.getId());
@@ -114,7 +116,9 @@ final class LeadViews {
         row.put("waUser", chat.getWaUser());
         row.put("answer", chat.getAnswer());
         row.put("question", chat.getQuestion());
-        boolean pending = chat.getAnswer() == null || chat.getAnswer().trim().isEmpty();
+        String answer = chat.getAnswer() == null ? "" : chat.getAnswer().trim();
+        // Empty = bot still thinking. [held] was parked for staff — not a typing spinner.
+        boolean pending = answer.isEmpty();
         row.put("pending", Boolean.valueOf(pending));
         boolean staff = (chat.getAnswer() != null && chat.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(chat.getQuestion())
@@ -124,14 +128,17 @@ final class LeadViews {
         row.put("tokens", Integer.valueOf(chat.getTokensUsed()));
         row.put("status", lead == null || lead.getStatus() == null ? "NEW" : lead.getStatus().name());
         row.put("handover", Boolean.valueOf(lead != null && lead.isHandover()));
+        row.put("handoverReason", lead == null ? null : emptyToNull(lead.getHandoverReason()));
         row.put("chatbotAgentId", lead == null ? null : lead.getChatbotAgentId());
         row.put("chatbotAgentUntil", lead == null ? null : instant(lead.getChatbotAgentUntil()));
         row.put("interest", lead == null ? null : emptyToNull(lead.getInterestTreatment()));
         row.put("preferredTime", lead == null ? null : emptyToNull(lead.getPreferredTime()));
         row.put("preferredDate", lead == null ? null : emptyToNull(lead.getPreferredDay()));
         row.put("ic", lead == null ? null : emptyToNull(lead.getIc()));
-        row.put("mainConcern", lead == null ? null : emptyToNull(lead.getMainConcern()));
-        row.put("occupation", lead == null ? null : emptyToNull(lead.getOccupation()));
+        row.put("mainConcern", lead == null ? null : (
+                LeadFieldGuard.validMainConcern(lead.getMainConcern()) ? emptyToNull(lead.getMainConcern()) : null));
+        row.put("occupation", lead == null ? null : (
+                LeadFieldGuard.validOccupation(lead.getOccupation()) ? emptyToNull(lead.getOccupation()) : null));
         row.put("budget", lead == null ? null : emptyToNull(lead.getBudget()));
         row.put("referralSource", lead == null ? null : emptyToNull(lead.getReferralSource()));
         row.put("visitType", lead == null ? null : emptyToNull(lead.getVisitType()));
@@ -146,6 +153,19 @@ final class LeadViews {
         row.put("agentName", chat.getChatbotAgentName());
         ratingFields(row, chat);
         return row;
+    }
+
+    /** Real phone only — never an interest sentence stored by a bad extractor. */
+    static String displayContact(Lead lead, String waUser) {
+        if (lead != null && LeadFieldGuard.validContactPhone(lead.getPhone())) {
+            String canonical = PhoneNumbers.canonical(lead.getPhone());
+            return canonical != null ? canonical : lead.getPhone().trim();
+        }
+        if (waUser != null && PhoneNumbers.valid(waUser)) {
+            String canonical = PhoneNumbers.canonical(waUser);
+            return canonical != null ? canonical : waUser.trim();
+        }
+        return waUser;
     }
 
     /** Which model wrote the reply, the staff thumb on it, and whether staff may rate it. */

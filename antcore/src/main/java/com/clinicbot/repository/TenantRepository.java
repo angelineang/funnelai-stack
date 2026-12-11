@@ -9,5 +9,7 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     Optional<Tenant> findByWhatsappFrom(String whatsappFrom);
     Optional<Tenant> findByMetaPhoneNumberId(String metaPhoneNumberId);
     Optional<Tenant> findByCode(String code);
+
+    Optional<Tenant> findByCodeIgnoreCase(String code);
     Optional<Tenant> findByStripeCustomerId(String stripeCustomerId);
 }

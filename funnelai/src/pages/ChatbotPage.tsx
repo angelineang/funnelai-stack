@@ -972,7 +972,7 @@ export function Child({
                     setSessionKey(row.key);
                   }}
                 >
-                  <div className="font-medium text-slate-100">{shown(row.name)}</div>
+                  <div className="font-medium text-slate-100">{shown(row.name) || shown(row.contact) || shown(row.key)}</div>
                   <div className="mt-1 text-xs text-slate-400">{sessionChannel(row)} · {sessionStatus(row, t)} · {activityTime(row.time)}</div>
                   {row.handover && row.facts?.handoverReason && (
                     <div className="mt-1 truncate rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">{row.facts.handoverReason}</div>

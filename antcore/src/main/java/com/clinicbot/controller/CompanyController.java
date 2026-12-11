@@ -13,10 +13,14 @@ import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.service.ConversationService;
+import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.FunnelTrackingService;
 import com.clinicbot.service.GoogleSearchConsoleService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.TenantService;
+import com.clinicbot.service.WhatsAppInboundService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -24,13 +28,17 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api")
 public class CompanyController {
+
+    private static final Logger log = LoggerFactory.getLogger(CompanyController.class);
 
     private final PortalAuthService portalAuthService;
     private final TenantService tenantService;
@@ -42,6 +50,7 @@ public class CompanyController {
     private final FunnelEventRepository funnelEventRepository;
     private final CompanyChannelRepository companyChannelRepository;
     private final GoogleSearchConsoleService googleSearchConsoleService;
+    private final WhatsAppInboundService whatsAppInboundService;
 
     public CompanyController(PortalAuthService portalAuthService,
                              TenantService tenantService,
@@ -52,7 +61,8 @@ public class CompanyController {
                              SocialPostRepository socialPostRepository,
                              FunnelEventRepository funnelEventRepository,
                              CompanyChannelRepository companyChannelRepository,
-                             GoogleSearchConsoleService googleSearchConsoleService) {
+                             GoogleSearchConsoleService googleSearchConsoleService,
+                             WhatsAppInboundService whatsAppInboundService) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
@@ -63,6 +73,7 @@ public class CompanyController {
         this.funnelEventRepository = funnelEventRepository;
         this.companyChannelRepository = companyChannelRepository;
         this.googleSearchConsoleService = googleSearchConsoleService;
+        this.whatsAppInboundService = whatsAppInboundService;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -114,7 +125,7 @@ public class CompanyController {
         out.put("funnel", funnel);
         out.put("platforms", platforms(tenant, chats.size()));
         out.put("serverNow", serverNow.toString());
-        out.put("activity", activity(chats, leads));
+        out.put("activity", activity(tenant, chats, leads));
         out.put("funnelPeople", funnelPeople(tenant, leads));
         return out;
     }
@@ -351,17 +362,50 @@ public class CompanyController {
         return row;
     }
 
-    private List<Map<String, Object>> activity(List<ChatLog> chats, List<Lead> leads) {
+    private List<Map<String, Object>> activity(Tenant tenant, List<ChatLog> chats, List<Lead> leads) {
         Map<String, Lead> byWa = new HashMap<String, Lead>();
         for (Lead lead : leads) {
             if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
-                byWa.put(lead.getWaUser(), lead);
+                // Clear polluted contact/occupation so Conversation chips and sidebar stay correct.
+                byWa.put(lead.getWaUser(), conversationService.sanitizeAndSaveLead(lead));
             }
         }
+        // Bot owns the chat again but an empty/[held] turn was left after handover — answer it now.
+        resumeStuckBotTurns(tenant, chats, byWa);
+        List<ChatLog> fresh = chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        for (ChatLog chat : chats) {
+        for (ChatLog chat : fresh) {
             rows.add(LeadViews.chatActivity(chat, byWa.get(chat.getWaUser())));
         }
         return rows;
+    }
+
+    private void resumeStuckBotTurns(Tenant tenant, List<ChatLog> chats, Map<String, Lead> byWa) {
+        Instant stuckBefore = Instant.now().minusSeconds(45);
+        Set<String> pending = new HashSet<String>();
+        for (int i = 0; i < chats.size(); i++) {
+            ChatLog chat = chats.get(i);
+            if (chat == null || chat.getWaUser() == null) {
+                continue;
+            }
+            String answer = chat.getAnswer() == null ? "" : chat.getAnswer().trim();
+            // [held] = parked for staff. Empty = only resume if older than 45s (stuck after handback).
+            if (CustomerMessageService.HELD_ANSWER.equals(answer)) {
+                pending.add(chat.getWaUser());
+            } else if (answer.isEmpty() && chat.getCreatedAt() != null && chat.getCreatedAt().isBefore(stuckBefore)) {
+                pending.add(chat.getWaUser());
+            }
+        }
+        for (String waUser : pending) {
+            Lead lead = byWa.get(waUser);
+            if (lead == null || lead.isHandover()) {
+                continue;
+            }
+            try {
+                whatsAppInboundService.answerHeldAfterHandback(tenant, waUser);
+            } catch (RuntimeException ex) {
+                log.warn("Stuck-turn resume failed for {}: {}", waUser, ex.getMessage());
+            }
+        }
     }
 }
