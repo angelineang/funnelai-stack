@@ -49,6 +49,12 @@ class ConversationRulesTest {
     }
 
     @Test
+    void semanticReasonIsNotAMedicalKeywordRule() {
+        assertFalse(handover.isMedical(HandoverRules.SEMANTIC));
+        assertNull(handover.detect("Please let me speak with someone from your team", "neutral"));
+    }
+
+    @Test
     void customerTypeFollowsReadiness() {
         assertEquals(LeadType.COLD, qualifier.classify("What is Profhilo?", false));
         assertEquals(LeadType.WARM, qualifier.classify("How much is the chemical peel?", false));

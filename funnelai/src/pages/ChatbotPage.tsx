@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SavingDots } from "../components/Busy";
-import { CreateChatbotDialog, modelType, personalityEmoji } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
@@ -83,7 +82,6 @@ function sessionWaUser(session: any) {
   return String(fromFacts || (session && session.key) || "").trim();
 }
 
-const NEW_AGENT = "__new_agent__";
 const HISTORY_PAGE = 30;
 const INBOX_POLL_MS = 5000;
 
@@ -129,40 +127,12 @@ function visibleThread(all: any[], floorId: number | null, olderRows: any[]) {
   return merged;
 }
 
-function savedAgentId(session: any) {
-  const raw = session && session.facts ? session.facts.chatbotAgentId : null;
-  if (raw == null || String(raw).trim() === "") return "";
-  return String(raw);
-}
-
-function stampActivityAgent(current: any, waUser: string, agentId: string, until?: string | null) {
-  if (!current || !Array.isArray(current.activity)) return current;
-  const id = Number(agentId);
-  return {
-    ...current,
-    activity: current.activity.map((row: any) => {
-      if (String(row.waUser || "") !== waUser) return row;
-      const next = { ...row, chatbotAgentId: id };
-      if (until != null && until !== "") next.chatbotAgentUntil = until;
-      return next;
-    })
-  };
-}
-
 function serverDelay(untilIso: string, serverNowIso: unknown, nowMs: number, receivedAt: number) {
   const until = Date.parse(untilIso);
   if (!Number.isFinite(until)) return null;
   const serverNow = Date.parse(String(serverNowIso || ""));
   if (!Number.isFinite(serverNow)) return until - nowMs;
   return until - (nowMs + (serverNow - receivedAt));
-}
-
-function sessionChoiceRequired(session: any, serverNow: unknown, receivedAt: number) {
-  const untilRaw = session && session.facts ? session.facts.chatbotAgentUntil : null;
-  if (untilRaw == null || String(untilRaw).trim() === "") return false;
-  if (!savedAgentId(session)) return true;
-  const delay = serverDelay(String(untilRaw), serverNow, Date.now(), receivedAt);
-  return delay != null && delay <= 0;
 }
 
 function storedInstant(value: unknown): Date | null {
@@ -310,8 +280,6 @@ function conversationTabLabel(t: Record<string, string>) {
   return "Conversation";
 }
 
-const emojiStyle = { fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", emoji, sans-serif' };
-
 function planColony(colony: string, company: string) {
   const raw = colony.trim().toLowerCase();
   if (raw === "free" || raw === "sprout" || raw === "grove" || raw === "canopy") return raw;
@@ -377,24 +345,19 @@ export function Child({
   displayName: string;
   t: Record<string, string>;
 }) {
-  const [agents, setAgents] = useState<any[] | null>(null);
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
-  const [creating, setCreating] = useState(false);
-  const [assignCreated, setAssignCreated] = useState(false);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
   const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
   const [replyText, setReplyText] = useState("");
-  const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest" | "agent">("");
+  const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
   const [threadError, setThreadError] = useState("");
   const [downReasonFor, setDownReasonFor] = useState<number | null>(null);
-  const [agentId, setAgentId] = useState("");
   const [olderMessages, setOlderMessages] = useState<any[]>([]);
   const [floorId, setFloorId] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyDone, setHistoryDone] = useState(false);
-  const autoAgentKey = useRef("");
   const historyLock = useRef(false);
   const scrollMode = useRef<"bottom" | "anchor" | "hold">("bottom");
   const pendingAnchor = useRef<{ height: number; top: number } | null>(null);
@@ -479,11 +442,9 @@ export function Child({
 
   useEffect(() => {
     let stopped = false;
-    setAgents(null);
     api("/api/child/" + company + "/agents")
       .then((body) => {
         if (stopped || companyRef.current !== company) return;
-        setAgents(body.agents || []);
         const month = body.usage || {};
         setUsage({
           tokensMonth: storedCount(month.tokensMonth),
@@ -506,10 +467,6 @@ export function Child({
     setReplyText("");
     setThreadError("");
     setThreadBusy("");
-    setAgentId("");
-    setAssignCreated(false);
-    setCreating(false);
-    autoAgentKey.current = "";
     expireKey.current = "";
     setOlderMessages([]);
     setFloorId(null);
@@ -547,68 +504,12 @@ export function Child({
   }, [activity, sessionKey]);
 
   useEffect(() => {
-    const sessions = conversationSessions((activity && activity.activity) || []);
-    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
-    if (!agents || !selected) {
-      if (!agents || agents.length === 0) setAgentId("");
-      return;
-    }
-    if (sessionChoiceRequired(selected, activity && activity.serverNow, dataAt.current)) {
-      setAgentId("");
-      return;
-    }
-    const saved = savedAgentId(selected);
-    const known = agents.some((agent) => String(agent.id) === saved);
-    if (known) {
-      setAgentId(saved);
-      return;
-    }
-    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
-    const neverStarted = untilRaw == null || String(untilRaw).trim() === "";
-    if (neverStarted && agents.length === 1) {
-      setAgentId(String(agents[0].id));
-      return;
-    }
-    setAgentId("");
-  }, [agents, activity, sessionKey]);
-
-  useEffect(() => {
-    if (!agents || agents.length !== 1 || !activity) return;
-    const sessions = conversationSessions(activity.activity || []);
-    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
-    if (!selected) return;
-    const only = String(agents[0].id);
-    if (savedAgentId(selected) === only) return;
-    const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
-    if (untilRaw != null && String(untilRaw).trim() !== "") return;
-    if (sessionChoiceRequired(selected, activity.serverNow, dataAt.current)) return;
-    const waUser = sessionWaUser(selected);
-    if (!waUser) return;
-    const token = company + ":" + waUser + ":" + only;
-    if (autoAgentKey.current === token) return;
-    autoAgentKey.current = token;
-    const forCompany = company;
-    api("/api/inbox/" + forCompany + "/agent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ waUser, agentId: Number(only) })
-    }).then((saved) => {
-      if (companyRef.current !== forCompany) return;
-      const until = saved && saved.chatbotAgentUntil ? String(saved.chatbotAgentUntil) : "";
-      setActivity((current: any) => stampActivityAgent(current, waUser, only, until));
-    }).catch(() => {
-      if (autoAgentKey.current === token) autoAgentKey.current = "";
-    });
-  }, [agents, activity, sessionKey, company]);
-
-  useEffect(() => {
     if (!activity) return;
     const sessions = conversationSessions(activity.activity || []);
     const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
     if (!selected) return;
     const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
-    const saved = savedAgentId(selected);
-    if (untilRaw == null || String(untilRaw).trim() === "" || saved === "") return;
+    if (untilRaw == null || String(untilRaw).trim() === "") return;
     const delay = serverDelay(String(untilRaw), activity.serverNow, Date.now(), dataAt.current);
     if (delay == null) return;
     const wait = delay;
@@ -736,8 +637,6 @@ export function Child({
 
   const sessions = conversationSessions((activity && activity.activity) || []);
   const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
-  const needsAgent = selected && activity ? sessionChoiceRequired(selected, activity.serverNow, dataAt.current) : false;
-  const shownAgentId = needsAgent ? "" : agentId;
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
 
@@ -813,19 +712,6 @@ export function Child({
     }
     adjustingScroll.current = false;
   });
-
-  function applySaved(saved: any) {
-    setAgents(saved.agents || []);
-    const month = saved.usage || {};
-    setUsage({
-      tokensMonth: storedCount(month.tokensMonth),
-      messagesMonth: storedCount(month.messagesMonth),
-      cacheHitsMonth: storedCount(month.cacheHitsMonth)
-    });
-    setError("");
-    setCreating(false);
-    setAssignCreated(false);
-  }
 
   async function reloadConversation(keepKey: string, forCompany: string) {
     const next = await loadDashboard(forCompany);
@@ -960,37 +846,8 @@ export function Child({
     }
   }
 
-  async function chooseAgent(value: string) {
-    if (!selected || threadBusy || !value || value === shownAgentId) return;
-    const waUser = sessionWaUser(selected);
-    if (!waUser) return;
-    const previous = agentId;
-    const keepKey = selected.key;
-    const forCompany = company;
-    setAgentId(value);
-    setThreadError("");
-    setThreadBusy("agent");
-    setSessionKey(keepKey);
-    try {
-      const saved = await api("/api/inbox/" + forCompany + "/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ waUser, agentId: Number(value) })
-      });
-      if (companyRef.current !== forCompany) return;
-      const until = saved && saved.chatbotAgentUntil ? String(saved.chatbotAgentUntil) : "";
-      setActivity((current: any) => stampActivityAgent(current, waUser, value, until));
-    } catch (err) {
-      if (companyRef.current !== forCompany) return;
-      setAgentId(previous);
-      setThreadError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (companyRef.current === forCompany) setThreadBusy("");
-    }
-  }
-
   async function generateReply() {
-    if (!selected || threadBusy || !agentId) return;
+    if (!selected || threadBusy) return;
     const waUser = sessionWaUser(selected);
     if (!waUser) return;
     const keepKey = selected.key;
@@ -1002,7 +859,7 @@ export function Child({
       const body = await api("/api/inbox/" + forCompany + "/suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ waUser, agentId: Number(agentId) })
+        body: JSON.stringify({ waUser })
       });
       if (companyRef.current !== forCompany) return;
       const text = shown(body.text).trim();
@@ -1011,10 +868,6 @@ export function Child({
         return;
       }
       setReplyText(text);
-      if (body.agentId != null) {
-        const until = body.chatbotAgentUntil ? String(body.chatbotAgentUntil) : "";
-        setActivity((current: any) => stampActivityAgent(current, waUser, String(body.agentId), until));
-      }
     } catch (err) {
       if (companyRef.current !== forCompany) return;
       setThreadError(err instanceof Error ? err.message : String(err));
@@ -1027,15 +880,13 @@ export function Child({
     ? t.conversationReplying
     : threadBusy === "suggest"
       ? (t.conversationGenerating || "Generating")
-      : threadBusy === "agent"
-        ? (t.conversationAgent || "Agent")
-        : threadBusy === "handover"
-          ? t.conversationHandOver
-          : threadBusy === "handback"
-            ? t.conversationHandBack
-            : "";
+      : threadBusy === "handover"
+        ? t.conversationHandOver
+        : threadBusy === "handback"
+          ? t.conversationHandBack
+          : "";
   const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
-  const pageName = t.child || "Chatbot Agent";
+  const pageName = t.child || "Chatbot";
 
   const conversationLayout = panel === "conversation";
 
@@ -1052,7 +903,7 @@ export function Child({
       </div>
       {panel === "chatbot" && (
       <div role="tabpanel" className="space-y-6">
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem]">
+        {error && <p className="text-sm text-red-300">{error}</p>}
         <article className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-[#101624] p-4 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-500">{t.chatThisMonth} · {t.chatTokensUsed}</div>
@@ -1071,68 +922,7 @@ export function Child({
             <p className="mt-1 text-xs text-slate-500">{fill(t.chatServed, { n: cacheHits.toLocaleString("en-US") })}</p>
           </div>
         </article>
-        <article className="rounded-xl border border-slate-800 bg-[#101624] p-4">
-          <div className="text-xs text-slate-500">{t.chatbotCount}</div>
-          <div className="mt-2 text-3xl font-semibold text-white">{agents ? agents.length : 0}</div>
-        </article>
-      </div>
-      <div>
-        {error && !creating && <p className="mt-2 text-sm text-red-300">{error}</p>}
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {(agents || []).map((agent) => {
-            const channels = storedCount(agent.channelCount != null ? agent.channelCount : agent.channels);
-            const channelLabel = shown(agent.channelLabel);
-            const unanswered = storedCount(agent.unanswered);
-            const knowledge = storedCount(agent.knowledge);
-            const cache30 = storedCount(agent.cacheHits30d);
-            const messages30 = storedCount(agent.messages30d);
-            const live = String(agent.status || "").toUpperCase() === "LIVE" || agent.live === true;
-            const language = String(agent.language || "").toUpperCase();
-            const provider = modelType(String(agent.llmProvider || ""));
-            return (
-              <article key={agent.id} className="rounded-xl border border-slate-800 bg-[#101624] p-4">
-                <div className="block text-2xl leading-none" style={emojiStyle} aria-hidden="true">{personalityEmoji(String(agent.personality || ""))}</div>
-                <div className="mt-2 font-medium text-white">{agent.name}</div>
-                <div className="text-xs tracking-wide text-slate-500"><span className="uppercase">{language}</span>{provider ? " · " + provider : ""}</div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${live ? "border-emerald-600 text-emerald-300" : "border-slate-600 text-slate-400"}`}>{live ? t.chatLive : t.chatDraft}</span>
-                  <span className="rounded-full border border-amber-800 px-2 py-0.5 text-[11px] font-medium tracking-wide text-amber-200/90">{channelLabel !== "" ? channelLabel : fill(t.chatChannelCount, { n: channels })}</span>
-                  <span className="rounded-full border border-amber-800 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-amber-200/90">{fill(t.chatUnanswered, { n: unanswered })}</span>
-                </div>
-                {agent.channelShared === true && (
-                  <p className="mt-2 text-[11px] text-slate-500">{t.chatChannelShared || "Shared company number"}</p>
-                )}
-                <div className="mt-4 grid grid-cols-3 gap-2 text-xs text-slate-500">
-                  <div>
-                    <div className="text-sm text-slate-200">{knowledge.toLocaleString("en-US")}</div>
-                    {t.chatKnowledge}
-                  </div>
-                  <div>
-                    <div className="text-sm text-slate-200">{cache30.toLocaleString("en-US")}</div>
-                    {t.chatCache30}
-                  </div>
-                  <div>
-                    <div className="text-sm text-slate-200">{messages30.toLocaleString("en-US")}</div>
-                    {t.chatMessages30}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-          <button
-            type="button"
-            className="flex min-h-[11rem] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-600 bg-transparent px-4 py-6 text-sm text-slate-400 transition-colors hover:border-orange-500 hover:text-white"
-            onClick={() => {
-              setAssignCreated(false);
-              setError("");
-              setCreating(true);
-            }}
-          >
-            <span className="text-2xl leading-none" aria-hidden="true">+</span>
-            <span>Create new chatbot agent</span>
-          </button>
-        </div>
-      </div>
+        <p className="text-sm text-slate-400">The company bot answers with the company persona. Conversations do not choose a chatbot agent.</p>
       </div>
       )}
       {panel === "conversation" && (
@@ -1265,40 +1055,12 @@ export function Child({
                   <span>{threadStatus}<SavingDots /></span>
                 </div>
               )}
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <label htmlFor="conversation-agent" className="text-sm text-slate-200">{t.conversationAgent || "Agent"}</label>
-                <select
-                  id="conversation-agent"
-                  className="min-w-[12rem] flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
-                  value={agents != null && agents.length === 0 ? "" : shownAgentId}
-                  disabled={threadBusy !== "" || agents == null}
-                  onChange={(event) => {
-                    if (event.target.value === NEW_AGENT) {
-                      setAssignCreated(true);
-                      setError("");
-                      setCreating(true);
-                      return;
-                    }
-                    void chooseAgent(event.target.value);
-                  }}
-                >
-                  {agents == null && <option value="">…</option>}
-                  {agents != null && agents.length === 0 && <option value="">{t.conversationNoAgent || "No agent"}</option>}
-                  {agents != null && agents.length > 0 && shownAgentId === "" && <option value="">{t.conversationChooseAgent || "Choose an agent"}</option>}
-                  {agents != null && agents.map((agent) => (
-                    <option key={String(agent.id)} value={String(agent.id)}>
-                      {personalityEmoji(String(agent.personality || "")) + " " + shown(agent.name)}
-                    </option>
-                  ))}
-                  {agents != null && <option value={NEW_AGENT}>+ Add new agent</option>}
-                </select>
-              </div>
-              {(selected.handover || needsAgent) ? (
+              {selected.handover ? (
                 <div className="space-y-2">
                   <button
                     type="button"
                     className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
-                    disabled={threadBusy !== "" || shownAgentId === ""}
+                    disabled={threadBusy !== ""}
                     onClick={() => { void generateReply(); }}
                   >
                     {threadBusy === "suggest" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
@@ -1355,22 +1117,6 @@ export function Child({
       )}
       </div>
       )}
-      <CreateChatbotDialog
-        company={company}
-        t={t}
-        open={creating}
-        onClose={() => {
-          setCreating(false);
-          setAssignCreated(false);
-        }}
-        onFailed={setError}
-        onCreated={(saved) => {
-          const createdId = saved.agent && saved.agent.id != null ? String(saved.agent.id) : "";
-          const assign = assignCreated;
-          applySaved(saved);
-          if (assign && createdId) void chooseAgent(createdId);
-        }}
-      />
     </section>
   );
 }

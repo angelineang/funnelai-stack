@@ -124,7 +124,7 @@ public class ConversationController {
     }
 
     /**
-     * Writes a suggested reply with the conversation's agent into the staff box.
+     * Writes a suggested reply from the company persona into the staff box.
      * Does not send it. Body: waUser.
      */
     @PostMapping("/inbox/{tenantCode}/suggest")

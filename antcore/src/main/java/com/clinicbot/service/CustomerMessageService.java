@@ -1,7 +1,6 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.BookingRequest;
-import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
@@ -31,19 +30,22 @@ public class CustomerMessageService {
     private final RagService ragService;
     private final LocaleService localeService;
     private final IntakeSettingsService intakeSettings;
+    private final SemanticHandoverService semanticHandover;
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
                                   LeadConversionService leadConversionService,
                                   ConversationService conversationService,
                                   RagService ragService,
                                   LocaleService localeService,
-                                  IntakeSettingsService intakeSettings) {
+                                  IntakeSettingsService intakeSettings,
+                                  SemanticHandoverService semanticHandover) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.leadConversionService = leadConversionService;
         this.conversationService = conversationService;
         this.ragService = ragService;
         this.localeService = localeService;
         this.intakeSettings = intakeSettings;
+        this.semanticHandover = semanticHandover;
     }
 
     /**
@@ -89,7 +91,11 @@ public class CustomerMessageService {
             return AskResult.paused("", emotion, lead);
         }
 
+        // Keyword rules win. When none match, the cheap model may still ask for a person.
         String handoverReason = intakeSettings.detect(tenant, text, emotion);
+        if (handoverReason == null && semanticHandover != null) {
+            handoverReason = semanticHandover.detect(text, emotion);
+        }
         if (handoverReason != null) {
             lead = conversationService.markHandover(tenant, lead, handoverReason);
             String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason, replyLocale);
@@ -120,13 +126,7 @@ public class CustomerMessageService {
         BookingRequest booking = conversationService.syncBooking(tenant, lead, text, null);
         List<Promotion> activePromos = conversationService.activePromotions(tenant);
         boolean asksPromo = conversationService.asksPromo(text);
-
-        ChatbotAgent agent = conversationService.agentForInbound(tenant, lead);
-        if (agent == null) {
-            ragService.logOnly(tenant, userId, text, "", emotion);
-            return AskResult.fromLead("", emotion, false, 0, false, lead);
-        }
-        String answerLocale = ChatbotAgentService.agentLocale(agent, replyLocale);
+        String answerLocale = replyLocale;
 
         if (asksPromo && activePromos.isEmpty()) {
             String line = conversationService.promoCheckLine(tenant, answerLocale);
@@ -142,14 +142,11 @@ public class CustomerMessageService {
         String extra = conversationService.buildExtraInstructions(
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
 
-        boolean introduce = Boolean.FALSE.equals(lead.getChatbotAgentIntroduced());
-        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, agent, introduce);
+        // Company persona only — no chatbot-agent pick or introduction.
+        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, null, false);
         String answer = result.getAnswer();
         if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
-        }
-        if (introduce) {
-            conversationService.markAgentIntroduced(lead, agent);
         }
         sender.send(answer);
         return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),

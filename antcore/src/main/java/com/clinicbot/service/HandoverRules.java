@@ -20,6 +20,8 @@ public class HandoverRules {
     public static final String REFUND = "REFUND";
     public static final String COMPLAINT = "COMPLAINT";
     public static final String PRICE_NEGOTIATION = "PRICE_NEGOTIATION";
+    /** Cheap-LLM said HUMAN when no keyword rule matched. Uses the general customer message. */
+    public static final String SEMANTIC = "SEMANTIC";
 
     private static final Set<String> MEDICAL = new HashSet<String>(Arrays.asList(
             EMERGENCY, PREGNANCY, COMPLICATION, PRESCRIPTION, COMPLEX_HISTORY));

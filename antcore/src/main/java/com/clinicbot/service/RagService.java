@@ -109,8 +109,10 @@ public class RagService {
     /** Suggested staff reply. Does not store a chat row and does not send a message. */
     @Transactional
     public AskResult draft(Tenant tenant, String question, String extraInstructions, ChatbotAgent agent) {
-        if (agent == null || tenant == null || agent.getTenantId() == null
-                || !agent.getTenantId().equals(tenant.getId())) {
+        if (tenant == null) {
+            throw new IllegalArgumentException("No company");
+        }
+        if (agent != null && (agent.getTenantId() == null || !agent.getTenantId().equals(tenant.getId()))) {
             throw new IllegalArgumentException("No agent");
         }
         return complete(tenant, null, question, extraInstructions, false, agent, false, false);

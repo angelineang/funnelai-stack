@@ -75,6 +75,30 @@ public class OpenAiClientService {
     }
 
     /**
+     * Short BOT/HUMAN (or similar) classification on the cheap platform chat model.
+     * Mock and API failures return an error result so callers can fail open.
+     */
+    public LlmResult classifyShort(String systemPrompt, String userPrompt) {
+        if ("MOCK".equals(provider())) {
+            return new LlmResult("BOT", 0, true);
+        }
+        if (!hasText(openAiProperties.getApiKey())) {
+            return new LlmResult("", 0, true);
+        }
+        try {
+            ObjectNode body = chatBody(systemPrompt, userPrompt);
+            body.put("model", openAiProperties.getChatModel());
+            body.put("max_tokens", 8);
+            body.put("temperature", 0);
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+            return readChat(url, body, openAiHeaders());
+        } catch (Exception e) {
+            log.warn("classifyShort failed via {}: {}", provider(), e.getMessage());
+            return new LlmResult("", 0, true);
+        }
+    }
+
+    /**
      * companyKey sends this chat to the public OpenAI API with that key.
      * A blank value keeps mock, or the platform OpenAI key.
      * Embeddings stay on the platform path.

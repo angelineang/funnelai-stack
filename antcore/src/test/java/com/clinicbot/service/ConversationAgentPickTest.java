@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,10 +23,10 @@ class ConversationAgentPickTest {
     }
 
     @Test
-    void idFromOutsideTheCompanyIsNotUsed() {
+    void idFromOutsideTheCompanyFallsBackToDefault() {
         ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
         ChatbotAgent other = agent(8L, 9L, "Night Desk");
-        assertNull(ConversationService.pickAgent(Long.valueOf(99L), Arrays.asList(nuvo, other)));
+        assertEquals(other, ConversationService.pickAgent(Long.valueOf(99L), Arrays.asList(other, nuvo)));
     }
 
     @Test
@@ -37,10 +36,10 @@ class ConversationAgentPickTest {
     }
 
     @Test
-    void severalAgentsWithoutASavedChoiceAreNotGuessed() {
-        assertNull(ConversationService.pickAgent(null, Arrays.asList(
-                agent(4L, 9L, "Nuvo Clinic"),
-                agent(8L, 9L, "Night Desk"))));
+    void severalAgentsWithoutASavedChoiceUseTheNewest() {
+        ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
+        ChatbotAgent night = agent(8L, 9L, "Night Desk");
+        assertEquals(night, ConversationService.pickAgent(null, Arrays.asList(night, nuvo)));
     }
 
     @Test
@@ -80,38 +79,39 @@ class ConversationAgentPickTest {
     }
 
     @Test
-    void messageAtFiveMinutesClosesTheSessionAndDoesNotPickTheOnlyAgent() {
+    void messageAtFiveMinutesReopensWithTheCompanyAgent() {
         Instant start = Instant.parse("2026-12-04T03:00:00Z");
         Instant now = start.plus(5, ChronoUnit.MINUTES);
         ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
         AgentSession next = ConversationService.onCustomerMessage(
                 Long.valueOf(4L), now, null, Collections.singletonList(nuvo), now, 5);
-        assertNull(next.agentId);
-        assertEquals(now, next.until);
+        assertEquals(Long.valueOf(4L), next.agentId);
+        assertEquals(now.plus(5, ChronoUnit.MINUTES), next.until);
         assertTrue(next.changed);
-        assertTrue(ConversationService.choiceRequired(next.agentId, next.until, now));
     }
 
     @Test
-    void closedSessionDoesNotReuseThePreviousAgent() {
+    void closedSessionReusesTheCompanyAgent() {
         Instant closedAt = Instant.parse("2026-12-04T03:05:00Z");
         Instant now = closedAt.plus(1, ChronoUnit.MINUTES);
         ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
         AgentSession next = ConversationService.onCustomerMessage(
                 null, closedAt, null, Collections.singletonList(nuvo), now, 5);
-        assertNull(next.agentId);
-        assertFalse(next.changed);
+        assertEquals(Long.valueOf(4L), next.agentId);
+        assertEquals(now.plus(5, ChronoUnit.MINUTES), next.until);
+        assertTrue(next.changed);
     }
 
     @Test
-    void silenceLongerThanFiveMinutesMeasuredFromTheLastCustomerMessageDoesNotAutoPick() {
+    void silenceLongerThanFiveMinutesReopensWithTheSameAgent() {
         Instant previous = Instant.parse("2026-12-04T03:00:00Z");
         Instant now = previous.plus(6, ChronoUnit.MINUTES);
         ChatbotAgent nuvo = agent(4L, 9L, "Nuvo Clinic");
         AgentSession next = ConversationService.onCustomerMessage(
                 Long.valueOf(4L), null, previous, Collections.singletonList(nuvo), now, 5);
-        assertNull(next.agentId);
-        assertEquals(previous.plus(5, ChronoUnit.MINUTES), next.until);
+        assertEquals(Long.valueOf(4L), next.agentId);
+        assertEquals(now.plus(5, ChronoUnit.MINUTES), next.until);
+        assertTrue(next.changed);
     }
 
     @Test
@@ -149,8 +149,8 @@ class ConversationAgentPickTest {
         Instant later = previous.plus(13, ChronoUnit.MINUTES);
         AgentSession closed = ConversationService.onCustomerMessage(
                 Long.valueOf(4L), null, previous, Collections.singletonList(nuvo), later, 12);
-        assertNull(closed.agentId);
-        assertEquals(previous.plus(12, ChronoUnit.MINUTES), closed.until);
+        assertEquals(Long.valueOf(4L), closed.agentId);
+        assertEquals(later.plus(12, ChronoUnit.MINUTES), closed.until);
     }
 
     private static ChatbotAgent agent(Long id, Long tenantId, String name) {
