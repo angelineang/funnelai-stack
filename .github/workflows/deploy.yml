@@ -36,4 +36,5 @@ jobs:
             git reset --hard origin/main
             sh antcore/sql/apply-nuvo-clinic-chatbot.sh || echo "Nuvo chatbot SQL did not run; the app seeds it on startup"
             sh antcore/sql/apply-pgvector-hnsw.sh || echo "pgvector HNSW SQL did not run; the app creates it on startup"
+            sh antcore/sql/apply-chat-log-low-confidence.sh || echo "chat_log.low_confidence SQL did not run; apply antcore/src/main/resources/db/chat-log-low-confidence.sql"
             docker compose up -d --build --remove-orphans --force-recreate

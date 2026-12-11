@@ -52,7 +52,7 @@ public class ChatLog {
     private String ratingReason;
 
     /** True when this reply had little or no retrieved knowledge (or the LLM call failed). */
-    @Column(name = "low_confidence", nullable = false)
+    @Column(name = "low_confidence", nullable = false, columnDefinition = "boolean not null default false")
     private boolean lowConfidence;
 
     /** Agent that wrote this answer. Null for staff notes and replies with no agent. */
