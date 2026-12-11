@@ -7,6 +7,8 @@ import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URLEncoder;
@@ -36,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class ChannelConnectService {
 
+    private static final Logger log = LoggerFactory.getLogger(ChannelConnectService.class);
     private static final long STATE_MS = 10L * 60L * 1000L;
     private static final String YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
     private static final String BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage";
@@ -96,6 +100,19 @@ public class ChannelConnectService {
         return finish(row.platform, code, state);
     }
 
+    /** Browser redirect when Meta returns error= instead of code=. */
+    public String finishDenied(String platform, String error, String reason) {
+        String kind;
+        try {
+            kind = normalize(platform);
+        } catch (RuntimeException ex) {
+            kind = "unknown";
+        }
+        String detail = blank(reason) ? (blank(error) ? "denied" : error.trim()) : reason.trim();
+        log.warn("Channel connect denied platform={} error={}", kind, sanitize(detail));
+        return portalRedirect(kind, "failed", detail);
+    }
+
     /** Browser redirect from the business login. Returns the portal URL to open next. */
     @Transactional
     public String finish(String platform, String code, String state) {
@@ -103,22 +120,23 @@ public class ChannelConnectService {
         try {
             kind = normalize(platform);
         } catch (RuntimeException ex) {
-            return portalRedirect("unknown", "failed");
+            return portalRedirect("unknown", "failed", "unknown channel");
         }
         Pending row = pending.remove(state == null ? "" : state);
         if (row == null || !kind.equals(row.platform) || System.currentTimeMillis() - row.created > STATE_MS) {
-            return portalRedirect(kind, "failed");
+            log.warn("Channel connect state missing or expired platform={}", kind);
+            return portalRedirect(kind, "failed", "session expired — click Connect again");
         }
         String granted = code == null ? "" : code.trim();
         if (granted.endsWith("#_")) {
             granted = granted.substring(0, granted.length() - 2);
         }
         if (granted.isEmpty()) {
-            return portalRedirect(kind, "failed");
+            return portalRedirect(kind, "failed", "no authorization code");
         }
         Tenant tenant = tenants.findByCode(row.tenantCode).orElse(null);
         if (tenant == null) {
-            return portalRedirect(kind, "failed");
+            return portalRedirect(kind, "failed", "company not found");
         }
         try {
             CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), kind).orElse(new CompanyChannel());
@@ -126,13 +144,15 @@ public class ChannelConnectService {
             saved.setPlatform(kind);
             fillAccount(saved, granted, row.verifier);
             if (blank(saved.getAccessToken()) || blank(saved.getAccountName())) {
-                return portalRedirect(kind, "failed");
+                log.warn("Channel connect incomplete platform={} tenant={}", kind, tenant.getCode());
+                return portalRedirect(kind, "failed", "no Page or ad account returned");
             }
             pull(saved);
             channels.save(saved);
             return portalRedirect(kind, "connected");
         } catch (RuntimeException ex) {
-            return portalRedirect(kind, "failed");
+            log.warn("Channel connect failed platform={} tenant={}: {}", kind, tenant.getCode(), sanitize(ex.getMessage()));
+            return portalRedirect(kind, "failed", ex.getMessage());
         }
     }
 
@@ -495,9 +515,16 @@ public class ChannelConnectService {
                 + "&redirect_uri=" + enc(redirect(platform))
                 + "&client_secret=" + enc(properties.getFacebookAppSecret())
                 + "&code=" + enc(code);
-        String token = text(get(url), "access_token");
+        JsonNode body;
+        try {
+            body = get(url);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException(graphMessage(ex, "Facebook did not return a token."));
+        }
+        String token = text(body, "access_token");
         if (token.isEmpty()) {
-            throw new IllegalStateException("Facebook did not return a token.");
+            String err = text(body.path("error"), "message");
+            throw new IllegalStateException(blank(err) ? "Facebook did not return a token." : err);
         }
         return token;
     }
@@ -536,16 +563,28 @@ public class ChannelConnectService {
         }
     }
 
+    /**
+     * Prefer a Page (Social publisher + Messenger). Ad accounts are optional —
+     * a Graph error on me/adaccounts must not fail Connect when Pages exist.
+     */
     private JsonNode facebookAccount(String token) {
-        JsonNode ads = first(get("https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,account_id&access_token=" + enc(token)));
-        if (ads != null) {
-            return ads;
+        try {
+            JsonNode page = first(get("https://graph.facebook.com/v21.0/me/accounts?fields=id,name&access_token=" + enc(token)));
+            if (page != null) {
+                return page;
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Facebook me/accounts failed: {}", sanitize(ex.getMessage()));
         }
-        JsonNode page = first(get("https://graph.facebook.com/v21.0/me/accounts?fields=id,name&access_token=" + enc(token)));
-        if (page != null) {
-            return page;
+        try {
+            JsonNode ads = first(get("https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,account_id&access_token=" + enc(token)));
+            if (ads != null) {
+                return ads;
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Facebook me/adaccounts failed: {}", sanitize(ex.getMessage()));
         }
-        throw new IllegalStateException("No Facebook business page or ad account was returned.");
+        throw new IllegalStateException("No Facebook Page was returned. Use a Facebook account that manages a Page, then try again.");
     }
 
     private JsonNode tiktokToken(String code) {
@@ -763,7 +802,48 @@ public class ChannelConnectService {
     }
 
     private String portalRedirect(String platform, String result) {
-        return base() + "/login?channel=" + platform + "&result=" + result;
+        return portalRedirect(platform, result, null);
+    }
+
+    private String portalRedirect(String platform, String result, String detail) {
+        String url = base() + "/login?channel=" + enc(platform) + "&result=" + enc(result);
+        if (!blank(detail) && !"connected".equals(result)) {
+            String shortDetail = sanitize(detail);
+            if (shortDetail.length() > 160) {
+                shortDetail = shortDetail.substring(0, 160);
+            }
+            url = url + "&reason=" + enc(shortDetail);
+        }
+        return url;
+    }
+
+    private static String sanitize(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replaceAll("(?i)(access_token|client_secret|code)=[^&\\s]+", "$1=[redacted]")
+                .replaceAll("[\\r\\n]+", " ")
+                .trim();
+    }
+
+    private static String graphMessage(RuntimeException ex, String fallback) {
+        if (ex instanceof RestClientResponseException) {
+            String body = ((RestClientResponseException) ex).getResponseBodyAsString();
+            if (body != null && body.contains("\"message\"")) {
+                int start = body.indexOf("\"message\"");
+                int colon = body.indexOf(':', start);
+                int quote1 = body.indexOf('"', colon + 1);
+                int quote2 = quote1 < 0 ? -1 : body.indexOf('"', quote1 + 1);
+                if (quote1 >= 0 && quote2 > quote1) {
+                    String msg = body.substring(quote1 + 1, quote2).trim();
+                    if (!msg.isEmpty()) {
+                        return msg;
+                    }
+                }
+            }
+        }
+        String msg = ex.getMessage();
+        return blank(msg) ? fallback : msg;
     }
 
     private String base() {

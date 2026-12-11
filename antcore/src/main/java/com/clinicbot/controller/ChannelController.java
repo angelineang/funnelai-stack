@@ -80,7 +80,17 @@ public class ChannelController {
                          @RequestParam(value = "code", required = false) String code,
                          @RequestParam(value = "auth_code", required = false) String authCode,
                          @RequestParam(value = "state", required = false) String state,
+                         @RequestParam(value = "error", required = false) String error,
+                         @RequestParam(value = "error_reason", required = false) String errorReason,
+                         @RequestParam(value = "error_description", required = false) String errorDescription,
                          HttpServletResponse response) throws IOException {
+        if (error != null && !error.trim().isEmpty()) {
+            String detail = errorDescription != null && !errorDescription.trim().isEmpty()
+                    ? errorDescription
+                    : (errorReason != null && !errorReason.trim().isEmpty() ? errorReason : error);
+            response.sendRedirect(channelConnectService.finishDenied(platform, error, detail));
+            return;
+        }
         String granted = code == null || code.trim().isEmpty() ? authCode : code;
         String next = channelConnectService.finish(platform, granted, state);
         response.sendRedirect(next);

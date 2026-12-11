@@ -56,10 +56,14 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     if (!channel && !result) return;
     if (result && result !== "connected") {
       const name = platformLabel[channel || ""] || "This channel";
-      setChannelError(name + " did not connect. Try again.");
+      const reason = (params.get("reason") || "").trim();
+      setChannelError(reason
+        ? name + " did not connect: " + reason
+        : name + " did not connect. Try again.");
     }
     params.delete("channel");
     params.delete("result");
+    params.delete("reason");
     const rest = params.toString();
     window.history.replaceState({}, "", window.location.pathname + (rest ? "?" + rest : ""));
   }, [company]);
