@@ -4,13 +4,25 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Connect, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-const landingFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "public", "landing.html");
+const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "public");
+const landingFile = path.join(publicDir, "landing.html");
+const privacyFile = path.join(publicDir, "privacy.html");
 
-function sendLanding(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
+function pathnameOf(req: Connect.IncomingMessage) {
   const raw = req.url || "/";
   const queryAt = raw.indexOf("?");
-  const pathname = queryAt === -1 ? raw : raw.slice(0, queryAt);
-  const search = queryAt === -1 ? "" : raw.slice(queryAt);
+  return queryAt === -1 ? raw : raw.slice(0, queryAt);
+}
+
+function searchOf(req: Connect.IncomingMessage) {
+  const raw = req.url || "/";
+  const queryAt = raw.indexOf("?");
+  return queryAt === -1 ? "" : raw.slice(queryAt);
+}
+
+function sendLanding(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
+  const pathname = pathnameOf(req);
+  const search = searchOf(req);
   if (pathname !== "/") {
     next();
     return;
@@ -25,20 +37,38 @@ function sendLanding(req: Connect.IncomingMessage, res: Connect.ServerResponse, 
   fs.createReadStream(landingFile).pipe(res);
 }
 
-function landingAtRoot(): Plugin {
+function sendPrivacy(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
+  const pathname = pathnameOf(req);
+  if (pathname === "/privacy.html") {
+    res.statusCode = 301;
+    res.setHeader("Location", "/privacy");
+    res.end();
+    return;
+  }
+  if (pathname !== "/privacy") {
+    next();
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  fs.createReadStream(privacyFile).pipe(res);
+}
+
+function marketingRoutes(): Plugin {
   return {
-    name: "antcore-landing-root",
+    name: "antcore-marketing-routes",
     configureServer(server) {
+      server.middlewares.use(sendPrivacy);
       server.middlewares.use(sendLanding);
     },
     configurePreviewServer(server) {
+      server.middlewares.use(sendPrivacy);
       server.middlewares.use(sendLanding);
     }
   };
 }
 
 export default defineConfig({
-  plugins: [landingAtRoot(), react()],
+  plugins: [marketingRoutes(), react()],
   server: {
     port: 5173,
     proxy: {

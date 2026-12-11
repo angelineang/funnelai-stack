@@ -1,23 +1,75 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy policy — Antcore</title>
-  <style>
-    body { font-family: Georgia, "Times New Roman", serif; color: #1a1a1a; background: #f7f5f2; margin: 0; }
-    main { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
-    h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
-    h2 { font-size: 1.15rem; margin-top: 1.75rem; }
-    p, li { line-height: 1.5; }
-    .meta { color: #555; font-family: system-ui, sans-serif; font-size: 0.9rem; }
-    a { color: #0b57d0; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy policy — Antcore</title>
+<link rel="icon" href="/antcore-mark.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#060b16;--bg2:#0b1426;--card:#0f1a31;--line:rgba(216,180,106,.18);--ink:#f4eee2;--mute:#a9b0bf;--gold:#d8b46a;--gold2:#f1dba4;--gold3:#9c7838;--goldg:linear-gradient(135deg,#f6e2ad 0%,#d8b46a 45%,#9c7838 100%)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Manrope,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--gold2);text-decoration:none}
+a:hover{text-decoration:underline}
+h1,h2{font-family:"Cormorant Garamond",Georgia,serif;font-weight:500;line-height:1.15;margin:0}
+h1{font-size:clamp(36px,5vw,56px)}
+h2{font-size:clamp(22px,2.5vw,28px);margin-top:2rem;color:var(--gold2)}
+p,li{margin:0;color:var(--mute)}
+p+p,ul{margin-top:14px}
+ul{padding-left:1.2rem}
+li+li{margin-top:8px}
+.wrap{max-width:1240px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 24px;border-radius:999px;font:600 15px Manrope,sans-serif;cursor:pointer;border:1px solid transparent;transition:transform .2s,box-shadow .2s,background .2s;text-decoration:none}
+.btn:hover{text-decoration:none}
+.gold{background:var(--goldg);color:#1a1206;box-shadow:0 8px 28px -10px rgba(216,180,106,.6)}
+.gold:hover{transform:translateY(-1px);box-shadow:0 12px 34px -10px rgba(216,180,106,.8)}
+.ghost{border-color:var(--line);color:var(--ink);background:rgba(255,255,255,.02)}
+.ghost:hover{border-color:var(--gold);color:var(--ink)}
+header{position:sticky;top:0;z-index:20;background:rgba(6,11,22,.78);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:28px;padding:14px max(5vw,16px);max-width:1340px;margin:0 auto}
+.nav .logo img{height:34px;display:block}
+.nav .links{display:flex;gap:26px;margin-inline-start:auto;font-size:15px;color:var(--mute)}
+.nav .links a{color:inherit}
+.nav .links a:hover{color:var(--gold2);text-decoration:none}
+.nav .signin{margin-inline-start:8px}
+.hero{position:relative;text-align:center;padding:clamp(48px,8vw,88px) max(5vw,16px) 28px;overflow:hidden}
+.hero::before{content:"";position:absolute;left:50%;top:20%;width:min(720px,110vw);aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(216,180,106,.22) 0%,rgba(216,180,106,.06) 40%,transparent 68%);pointer-events:none}
+.hero .meta{position:relative;color:var(--mute);margin-top:14px;font-size:15px}
+.panel{max-width:760px;margin:0 auto;padding:0 max(5vw,16px) clamp(64px,10vw,120px)}
+.card{position:relative;padding:clamp(28px,4vw,44px);border:1px solid var(--line);border-radius:24px;background:linear-gradient(180deg,var(--card),var(--bg2));box-shadow:0 30px 60px -28px rgba(0,0,0,.65)}
+.card p a{color:var(--gold2)}
+.actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:28px}
+footer{border-top:1px solid var(--line);padding:36px max(5vw,16px);color:var(--mute);font-size:14px}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+footer img{height:26px;display:block}
+footer a{color:var(--mute)}
+footer a:hover{color:var(--gold2)}
+</style>
 </head>
 <body>
-  <main>
-    <h1>Privacy policy</h1>
-    <p class="meta">Antcore · Last updated 10 December 2026</p>
+<header>
+  <nav class="nav">
+    <a class="logo" href="/" aria-label="Antcore.ai home"><img src="/antcore-mark.png" alt="Antcore.ai"></a>
+    <div class="links">
+      <a href="/#funnel">Full funnel</a>
+      <a href="/#features">Platform</a>
+      <a href="/#plans">Plans</a>
+      <a href="/privacy" aria-current="page">Privacy</a>
+    </div>
+    <a class="btn gold signin" href="/login">Sign in</a>
+  </nav>
+</header>
+
+<section class="hero">
+  <h1>Privacy policy</h1>
+  <p class="meta">Antcore · Last updated 10 December 2026</p>
+</section>
+
+<div class="panel">
+  <article class="card">
     <p>Antcore provides a WhatsApp assistant for clinics. This page explains what we collect when you message a clinic number connected to Antcore, and how to reach us.</p>
 
     <h2>Who we are</h2>
@@ -46,6 +98,22 @@
 
     <h2>Contact</h2>
     <p>Privacy questions: <a href="mailto:angeline.ang.fish@gmail.com">angeline.ang.fish@gmail.com</a></p>
-  </main>
+  </article>
+
+  <div class="actions">
+    <a class="btn ghost" href="/">Back to home</a>
+    <a class="btn gold" href="/login">Sign in</a>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <img src="/antcore-mark.png" alt="Antcore.ai">
+    <span>© <span id="yr"></span> Antcore AI System · Kuala Lumpur, Malaysia</span>
+    <a href="/privacy">Privacy policy</a>
+    <a href="/">Back to home</a>
+  </div>
+</footer>
+<script>document.getElementById('yr').textContent=new Date().getFullYear()</script>
 </body>
 </html>
