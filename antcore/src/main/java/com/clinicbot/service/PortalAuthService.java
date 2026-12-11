@@ -384,6 +384,16 @@ public class PortalAuthService {
         return user;
     }
 
+    /** User Config deletes always require the signed-in actor to re-type their password. */
+    public void requireConfirmPassword(PortalUser actor, String password) {
+        if (password == null || password.trim().isEmpty()) {
+            throw new IllegalArgumentException("Password is required to delete.");
+        }
+        if (actor == null || actor.getPasswordHash() == null || !encoder.matches(password, actor.getPasswordHash())) {
+            throw new PortalForbiddenException("Password is wrong.");
+        }
+    }
+
     /**
      * Owner or admin of the signed-in company may see a masked model key and change it.
      * Staff may use the engine list, but not the key.

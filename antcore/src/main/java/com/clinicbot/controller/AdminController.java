@@ -74,8 +74,10 @@ public class AdminController {
 
     @DeleteMapping("/companies/{code}")
     public Map<String, Object> deleteCompany(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @RequestHeader(value = "X-Confirm-Password", required = false) String confirmPassword,
                                              @PathVariable String code) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
+        portalAuthService.requireConfirmPassword(actor, confirmPassword);
         return adminDirectoryService.deleteCompany(code, actor);
     }
 
@@ -112,15 +114,19 @@ public class AdminController {
 
     @DeleteMapping("/roles/{roleId}")
     public Map<String, Object> deleteRole(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @RequestHeader(value = "X-Confirm-Password", required = false) String confirmPassword,
                                           @PathVariable Long roleId) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
+        portalAuthService.requireConfirmPassword(actor, confirmPassword);
         return adminDirectoryService.deleteRole(roleId, actor);
     }
 
     @DeleteMapping("/roles/{roleId}/permissions")
     public Map<String, Object> deletePermission(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @RequestHeader(value = "X-Confirm-Password", required = false) String confirmPassword,
                                                 @PathVariable Long roleId) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
+        portalAuthService.requireConfirmPassword(actor, confirmPassword);
         return adminDirectoryService.deletePermission(roleId, actor);
     }
 
@@ -171,8 +177,10 @@ public class AdminController {
 
     @DeleteMapping("/users")
     public Map<String, Object> deleteUser(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @RequestHeader(value = "X-Confirm-Password", required = false) String confirmPassword,
                                           @RequestParam("login") String login) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
+        portalAuthService.requireConfirmPassword(actor, confirmPassword);
         return adminDirectoryService.deleteUser(login, actor);
     }
 

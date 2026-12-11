@@ -385,14 +385,17 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
     return rows.filter((row) => ids.indexOf(idOf(row)) >= 0);
   }
 
-  async function save(key: string, path: string, method: string, body: unknown, clear: () => void) {
+  async function save(key: string, path: string, method: string, body: unknown, clear: () => void, confirmPassword?: string) {
     if (!action.start(key)) return;
     setError("");
     setNote("");
     try {
+      const headers: Record<string, string> = {};
+      if (confirmPassword) headers["X-Confirm-Password"] = confirmPassword;
+      if (body != null) headers["Content-Type"] = "application/json";
       await api(path, body == null
-        ? { method }
-        : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        ? { method, headers }
+        : { method, headers, body: JSON.stringify(body) });
       clear();
       setNote(t.usersSaved);
       await load();
@@ -403,22 +406,32 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
     }
   }
 
+  function deletePasswordGate() {
+    return {
+      requirePassword: true as const,
+      passwordLabel: t.confirmDeletePassword || "Your password",
+      passwordPlaceholder: t.confirmDeletePasswordHint || "Type your password to delete"
+    };
+  }
+
   function remove(key: string, path: string) {
     confirmGate.ask({
       ...confirmCopy(t, "delete", 1),
-      run: () => save(key, path, "DELETE", null, () => {
+      ...deletePasswordGate(),
+      run: (password) => save(key, path, "DELETE", null, () => {
         setEditCompany(null);
         setEditRole(null);
         setEditUser(null);
-      })
+      }, password)
     });
   }
 
-  function removeMany(key: string, name: string, jobs: Array<() => Promise<unknown>>, doneNote?: string) {
+  function removeMany(key: string, name: string, jobs: Array<(password?: string) => Promise<unknown>>, doneNote?: string) {
     if (!jobs.length) return;
     confirmGate.ask({
       ...confirmCopy(t, "delete", jobs.length),
-      run: () => deleteMany(key, name, jobs, doneNote)
+      ...deletePasswordGate(),
+      run: (password) => deleteMany(key, name, jobs.map((job) => () => job(password)), doneNote)
     });
   }
 
@@ -565,7 +578,10 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   }
 
   function deleteJobs(rows: any[], pathOf: (row: any) => string) {
-    return rows.map((row) => () => api(pathOf(row), { method: "DELETE" }));
+    return rows.map((row) => (password?: string) => api(pathOf(row), {
+      method: "DELETE",
+      headers: password ? { "X-Confirm-Password": password } : undefined
+    }));
   }
 
   function openCurrentNew() {
@@ -609,7 +625,10 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
         return;
       }
       const keptNote = notice.note ? (t.superuserPermissionKeptNote || notice.note) : undefined;
-      removeMany("perm-delete", "permission", rows.map((row) => () => api("/api/admin/roles/" + row.id + "/permissions", { method: "DELETE" })), keptNote);
+      removeMany("perm-delete", "permission", rows.map((row) => (password?: string) => api("/api/admin/roles/" + row.id + "/permissions", {
+        method: "DELETE",
+        headers: password ? { "X-Confirm-Password": password } : undefined
+      })), keptNote);
       return;
     }
     const rows = chosen("user", users, (row) => String(row.login)).filter((row) => !userDeleteRefused(row, superuser)).slice().sort((a, b) => (a.role === "owner" ? 1 : 0) - (b.role === "owner" ? 1 : 0));

@@ -9,7 +9,11 @@ export type ConfirmRequest = {
   title: string;
   message: string;
   confirmLabel: string;
-  run: () => Promise<unknown> | unknown;
+  /** When true, Delete stays disabled until the actor types their password. */
+  requirePassword?: boolean;
+  passwordLabel?: string;
+  passwordPlaceholder?: string;
+  run: (password?: string) => Promise<unknown> | unknown;
 };
 
 /** Company deactivate also turns off that company's users. Other tabs keep the row copy. */
@@ -59,13 +63,14 @@ export function useConfirm(cancelLabel: string) {
     setPending(null);
   }
 
-  async function confirm() {
+  async function confirm(password?: string) {
     const current = pendingRef.current;
     if (!current || lock.current) return;
+    if (current.requirePassword && !(password || "").trim()) return;
     lock.current = true;
     setBusy(true);
     try {
-      await current.run();
+      await current.run(current.requirePassword ? password : undefined);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -82,8 +87,11 @@ export function useConfirm(cancelLabel: string) {
       confirmLabel={pending.confirmLabel}
       cancelLabel={cancelLabel}
       busy={busy}
+      requirePassword={!!pending.requirePassword}
+      passwordLabel={pending.passwordLabel || "Your password"}
+      passwordPlaceholder={pending.passwordPlaceholder || "Type your password to delete"}
       onCancel={cancel}
-      onConfirm={() => { void confirm(); }}
+      onConfirm={(password) => { void confirm(password); }}
     />
   ) : null;
 
@@ -97,6 +105,9 @@ function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   busy,
+  requirePassword,
+  passwordLabel,
+  passwordPlaceholder,
   onCancel,
   onConfirm
 }: {
@@ -106,15 +117,25 @@ function ConfirmDialog({
   confirmLabel: string;
   cancelLabel: string;
   busy: boolean;
+  requirePassword: boolean;
+  passwordLabel: string;
+  passwordPlaceholder: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (password?: string) => void;
 }) {
+  const [password, setPassword] = useState("");
   const cancelRef = useRef(onCancel);
   const confirmRef = useRef(onConfirm);
   const busyRef = useRef(busy);
+  const passwordRef = useRef(password);
+  const requireRef = useRef(requirePassword);
   cancelRef.current = onCancel;
   confirmRef.current = onConfirm;
   busyRef.current = busy;
+  passwordRef.current = password;
+  requireRef.current = requirePassword;
+
+  const canConfirm = !requirePassword || password.trim() !== "";
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -125,7 +146,9 @@ function ConfirmDialog({
         cancelRef.current();
         return;
       }
-      if (!busyRef.current) confirmRef.current();
+      if (busyRef.current) return;
+      if (requireRef.current && !passwordRef.current.trim()) return;
+      confirmRef.current(requireRef.current ? passwordRef.current : undefined);
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -149,11 +172,25 @@ function ConfirmDialog({
       >
         <h2 id="confirm-action-title" className="text-2xl font-medium text-white">{title}</h2>
         <p className="mt-1 text-sm text-slate-400">{message}</p>
+        {requirePassword && (
+          <label className="mt-4 block text-sm text-slate-300">
+            <span className="mb-1.5 block">{passwordLabel}</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              className="w-full rounded-xl border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-300/40"
+              placeholder={passwordPlaceholder}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+        )}
         <div className="mt-5 flex flex-wrap gap-2">
           <button
             type="button"
             className={"rounded-full border border-slate-600 px-4 py-2 text-sm text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 " + hoverSlate}
-            autoFocus
+            autoFocus={!requirePassword}
             onClick={onCancel}
           >
             {cancelLabel}
@@ -161,8 +198,8 @@ function ConfirmDialog({
           <button
             type="button"
             className={confirmClass + " focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300"}
-            disabled={busy}
-            onClick={onConfirm}
+            disabled={busy || !canConfirm}
+            onClick={() => onConfirm(requirePassword ? password : undefined)}
           >
             {busy && <BusySpinner onDark />}
             {confirmLabel}
