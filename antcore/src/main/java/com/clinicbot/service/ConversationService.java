@@ -17,7 +17,10 @@ import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.util.Keywords;
 import com.clinicbot.util.PhoneNumbers;
 import com.clinicbot.util.TimeoutPolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +41,8 @@ import java.util.Set;
  */
 @Service
 public class ConversationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConversationService.class);
 
     private static final List<String> BOOKING_FIELDS = Arrays.asList(
             "name", "phone", "treatment", "preferredDate", "preferredTime", "visitType");
@@ -274,6 +279,83 @@ public class ConversationService {
                     leadRepository.save(lead);
                 }
             }
+        }
+        expireIdleHandovers(tenantId, leads, now);
+    }
+
+    /**
+     * Human session ends when the customer has been silent for the company's chat timeout
+     * ({@code Tenant.chatSessionMinutes} from User Config). Staff messages do not keep it open.
+     */
+    static boolean handoverIdleExpired(Instant lastCustomerAt, Instant handoverAt, Instant now, int minutes) {
+        if (now == null || minutes < 1) {
+            return false;
+        }
+        Instant anchor = lastCustomerAt != null ? lastCustomerAt : handoverAt;
+        if (anchor == null) {
+            return false;
+        }
+        return !now.isBefore(anchor.plus(minutes, ChronoUnit.MINUTES));
+    }
+
+    /**
+     * Clears handover when the customer has been silent long enough.
+     * @return true when the human session ended
+     */
+    @Transactional
+    public boolean endIdleHandover(Tenant tenant, Lead lead, Instant now) {
+        if (tenant == null || lead == null || !lead.isHandover()) {
+            return false;
+        }
+        Instant lastCustomer = lastCustomerMessageAt(tenant.getId(), lead.getWaUser());
+        if (!handoverIdleExpired(lastCustomer, lead.getHandoverAt(), now, chatMinutes(tenant))) {
+            return false;
+        }
+        lead.setHandover(false);
+        lead.setHandoverReason(null);
+        lead.setHandoverAt(null);
+        if (lead.getId() != null) {
+            leadRepository.save(lead);
+        }
+        log.info("Handover idle ended for tenant {} waUser {}", tenant.getCode(), lead.getWaUser());
+        return true;
+    }
+
+    /** Ends idle human sessions for one company's leads (dashboard refresh). */
+    @Transactional
+    public void expireIdleHandovers(Long tenantId, List<Lead> leads, Instant now) {
+        if (tenantId == null || leads == null || now == null) {
+            return;
+        }
+        Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+        if (tenant == null) {
+            return;
+        }
+        for (int i = 0; i < leads.size(); i++) {
+            Lead lead = leads.get(i);
+            if (lead == null || lead.getTenantId() == null || !tenantId.equals(lead.getTenantId())) {
+                continue;
+            }
+            endIdleHandover(tenant, lead, now);
+        }
+    }
+
+    /** Ends idle human sessions across companies so the bot can answer again. */
+    @Scheduled(fixedDelay = 30000L, initialDelay = 60000L)
+    @Transactional
+    public void expireIdleHandoversJob() {
+        Instant now = Instant.now();
+        List<Lead> open = leadRepository.findByHandoverTrue();
+        for (int i = 0; i < open.size(); i++) {
+            Lead lead = open.get(i);
+            if (lead == null || lead.getTenantId() == null) {
+                continue;
+            }
+            Tenant tenant = tenantRepository.findById(lead.getTenantId()).orElse(null);
+            if (tenant == null) {
+                continue;
+            }
+            endIdleHandover(tenant, lead, now);
         }
     }
 

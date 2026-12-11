@@ -17,4 +17,6 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
     List<Lead> findByWaUser(String waUser);
     List<Lead> findByTenantIdAndStatus(Long tenantId, LeadStatus status);
     List<Lead> findByTenantIdOrderByLastMessageAtDesc(Long tenantId);
+    /** Human sessions still open — used to end idle handovers. */
+    List<Lead> findByHandoverTrue();
 }

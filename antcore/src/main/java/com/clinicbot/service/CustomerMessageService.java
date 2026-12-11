@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -84,11 +85,16 @@ public class CustomerMessageService {
         lead = conversationService.enrichLead(tenant, lead, text, emotion);
 
         if (alreadyHandover) {
-            ragService.logOnly(tenant, userId, text, "", emotion);
-            conversationService.notifyStaff(tenant,
-                    "New message while handover (" + safe(lead.getHandoverReason()) + ") from "
-                            + userId + ": " + trimAlert(text));
-            return AskResult.paused("", emotion, lead);
+            // Customer silent for the company chat timeout → human session ends; this message goes to the bot.
+            if (conversationService.endIdleHandover(tenant, lead, Instant.now())) {
+                alreadyHandover = false;
+            } else {
+                ragService.logOnly(tenant, userId, text, "", emotion);
+                conversationService.notifyStaff(tenant,
+                        "New message while handover (" + safe(lead.getHandoverReason()) + ") from "
+                                + userId + ": " + trimAlert(text));
+                return AskResult.paused("", emotion, lead);
+            }
         }
 
         // Keyword rules win. When none match, the cheap model may still ask for a person.
