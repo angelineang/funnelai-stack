@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadType;
 import com.clinicbot.domain.Tenant;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +14,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class IntakeSettingsTest {
 
     private final IntakeSettingsService settings = new IntakeSettingsService(null, null, new HandoverRules());
+    private final LeadQualifier qualifier = new LeadQualifier();
+
+    @Test
+    void interestDoesNotStartIntakeButBookingDoes() {
+        Tenant tenant = new Tenant();
+        Lead lead = new Lead();
+        lead.setLeadType(LeadType.WARM);
+
+        assertFalse(settings.shouldCollect(tenant, lead, "I m interested in rejuran", qualifier));
+        assertFalse(settings.shouldCollect(tenant, lead, "How much is Rejuran?", qualifier));
+        assertTrue(settings.shouldCollect(tenant, lead, "I want to book an appointment", qualifier));
+
+        lead.setLeadType(LeadType.HOT);
+        assertTrue(settings.shouldCollect(tenant, lead, "hello", qualifier));
+
+        lead.setLeadType(LeadType.WARM);
+        lead.setIntakePending("phone");
+        assertTrue(settings.shouldCollect(tenant, lead, "I m interested in rejuran", qualifier));
+    }
 
     @Test
     void asksSavedOrderAndStoresTheAnswer() {

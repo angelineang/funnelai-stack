@@ -19,8 +19,8 @@ import java.util.Map;
 
 /**
  * Per-company WhatsApp questions and handover rules.
- * A question is sent on WhatsApp when the customer is interested or wants to book.
- * The next customer message is stored on that lead.
+ * Intake questions are asked when the customer wants to book (or is already mid-intake).
+ * Interest / treatment questions go to the bot answer first — not the booking form.
  */
 @Service
 public class IntakeSettingsService {
@@ -66,6 +66,16 @@ public class IntakeSettingsService {
         return leadRepository.save(lead);
     }
 
+    /** Drops a pending intake slot so the next turn can answer the customer instead. */
+    @Transactional
+    public Lead clearPending(Lead lead) {
+        if (lead == null || blank(lead.getIntakePending())) {
+            return lead;
+        }
+        lead.setIntakePending(null);
+        return leadRepository.save(lead);
+    }
+
     @Transactional
     public Lead remember(Lead lead, String field) {
         lead.setIntakePending(field);
@@ -81,15 +91,19 @@ public class IntakeSettingsService {
         return null;
     }
 
+    /**
+     * Start or continue intake only for booking intent / hot leads / an open slot.
+     * Warm interest alone must not jump into name/phone collection before treatment answers.
+     */
     public boolean shouldCollect(Tenant tenant, Lead lead, String text, LeadQualifier qualifier) {
         if (lead != null && !blank(lead.getIntakePending())) {
             return true;
         }
-        if (qualifier.wantsBooking(text) || qualifier.isInterested(text)) {
+        if (qualifier.wantsBooking(text)) {
             return true;
         }
         if (lead != null && lead.getLeadType() != null) {
-            return lead.getLeadType().ordinal() >= com.clinicbot.domain.LeadType.WARM.ordinal();
+            return lead.getLeadType().ordinal() >= com.clinicbot.domain.LeadType.HOT.ordinal();
         }
         return false;
     }

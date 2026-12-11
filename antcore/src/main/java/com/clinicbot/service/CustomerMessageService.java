@@ -58,8 +58,13 @@ public class CustomerMessageService {
         Lead lead = leadConversionService.touchLead(tenant, userId, text);
         markChannel(lead, userId, channel);
         String emotion = ragService.emotionOf(tenant, text);
+        LeadQualifier qualifier = leadConversionService.qualifier();
         if (lead.getIntakePending() != null) {
-            lead = intakeSettings.storePendingAnswer(lead, text);
+            if (qualifier.isInterested(text) && !qualifier.wantsBooking(text)) {
+                lead = intakeSettings.clearPending(lead);
+            } else {
+                lead = intakeSettings.storePendingAnswer(lead, text);
+            }
             markChannel(lead, userId, channel);
         }
         conversationService.enrichLead(tenant, lead, text, emotion);
@@ -79,8 +84,14 @@ public class CustomerMessageService {
         Lead lead = leadConversionService.touchLead(tenant, userId, text);
         markChannel(lead, userId, channel);
         String emotion = ragService.emotionOf(tenant, text);
+        LeadQualifier qualifier = leadConversionService.qualifier();
+        // Interest / treatment questions are not answers to open intake slots.
         if (lead.getIntakePending() != null) {
-            lead = intakeSettings.storePendingAnswer(lead, text);
+            if (qualifier.isInterested(text) && !qualifier.wantsBooking(text)) {
+                lead = intakeSettings.clearPending(lead);
+            } else {
+                lead = intakeSettings.storePendingAnswer(lead, text);
+            }
             markChannel(lead, userId, channel);
         }
         lead = conversationService.enrichLead(tenant, lead, text, emotion);
@@ -127,7 +138,7 @@ public class CustomerMessageService {
             return AskResult.fromLead(hello, emotion, false, 0, false, lead);
         }
 
-        if (intakeSettings.shouldCollect(tenant, lead, text, leadConversionService.qualifier())) {
+        if (intakeSettings.shouldCollect(tenant, lead, text, qualifier)) {
             IntakeSettingsService.Question next = intakeSettings.nextMissing(tenant, lead);
             if (next != null) {
                 String question = intakeLine(tenant, next, replyLocale);
