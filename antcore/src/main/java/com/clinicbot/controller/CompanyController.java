@@ -21,12 +21,15 @@ import com.clinicbot.service.TenantService;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -101,7 +104,7 @@ public class CompanyController {
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         Instant serverNow = Instant.now();
         conversationService.expireAgentSessions(tenant.getId(), leads, serverNow);
-        List<ChatLog> chats = chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        long chatCount = chatLogRepository.countByTenantId(tenant.getId());
         ZoneId zone = ZoneId.systemDefault();
         Instant startOfToday = LocalDate.now(zone).atStartOfDay(zone).toInstant();
         long aiActionsToday = chatLogRepository
@@ -115,7 +118,7 @@ public class CompanyController {
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("company", tenant.getCode());
         out.put("leadCount", Long.valueOf(leadCount));
-        out.put("aiActions", Integer.valueOf(chats.size()));
+        out.put("aiActions", Long.valueOf(chatCount));
         out.put("aiActionsToday", Long.valueOf(aiActionsToday));
         out.put("revenue", Integer.valueOf(0));
         out.put("revenueStored", Boolean.FALSE);
@@ -123,9 +126,9 @@ public class CompanyController {
         out.put("conversionNumerator", Long.valueOf(converted));
         out.put("conversionDenominator", Long.valueOf(leadCount));
         out.put("funnel", funnel);
-        out.put("platforms", platforms(tenant, chats.size()));
+        out.put("platforms", platforms(tenant, chatCount));
         out.put("serverNow", serverNow.toString());
-        out.put("activity", activity(tenant, chats, leads));
+        out.put("activity", activity(tenant, leads));
         out.put("funnelPeople", funnelPeople(tenant, leads));
         return out;
     }
@@ -362,7 +365,11 @@ public class CompanyController {
         return row;
     }
 
-    private List<Map<String, Object>> activity(Tenant tenant, List<ChatLog> chats, List<Lead> leads) {
+    /**
+     * Conversation list + latest page per contact only.
+     * Earlier turns stay on the server until staff scroll up in the thread.
+     */
+    private List<Map<String, Object>> activity(Tenant tenant, List<Lead> leads) {
         Map<String, Lead> byWa = new HashMap<String, Lead>();
         for (Lead lead : leads) {
             if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
@@ -370,11 +377,37 @@ public class CompanyController {
                 byWa.put(lead.getWaUser(), conversationService.sanitizeAndSaveLead(lead));
             }
         }
+        List<ChatLog> recent = new ArrayList<ChatLog>();
+        for (Lead lead : leads) {
+            if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) {
+                continue;
+            }
+            List<ChatLog> page = chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
+                    tenant.getId(),
+                    lead.getWaUser(),
+                    PageRequest.of(0, ConversationService.INBOX_PAGE));
+            recent.addAll(page);
+        }
         // Bot owns the chat again but an empty/[held] turn was left after handover — answer it now.
-        resumeStuckBotTurns(tenant, chats, byWa);
-        List<ChatLog> fresh = chatLogRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        resumeStuckBotTurns(tenant, recent, byWa);
+        Collections.sort(recent, new Comparator<ChatLog>() {
+            public int compare(ChatLog left, ChatLog right) {
+                Instant a = left.getCreatedAt();
+                Instant b = right.getCreatedAt();
+                if (a == null && b == null) {
+                    return 0;
+                }
+                if (a == null) {
+                    return 1;
+                }
+                if (b == null) {
+                    return -1;
+                }
+                return b.compareTo(a);
+            }
+        });
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        for (ChatLog chat : fresh) {
+        for (ChatLog chat : recent) {
             rows.add(LeadViews.chatActivity(chat, byWa.get(chat.getWaUser())));
         }
         return rows;

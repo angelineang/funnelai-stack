@@ -588,17 +588,35 @@ public class ConversationService {
         chatLogRepository.save(open);
     }
 
+    /** First conversation page size; earlier turns load only when staff scroll up. */
+    public static final int INBOX_PAGE = 30;
+
     public List<ChatLog> chatHistory(Tenant tenant, String waUser) {
         return chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser);
     }
 
     public List<ChatLog> inbox(Tenant tenant, String waUser) {
-        return chatHistory(tenant, waUser);
+        return recentInbox(tenant, waUser, INBOX_PAGE).getMessages();
+    }
+
+    /** Latest page only — earlier history is fetched with {@link #olderInbox}. */
+    public OlderInbox recentInbox(Tenant tenant, String waUser, int limit) {
+        int size = limit < 1 || limit > 100 ? INBOX_PAGE : limit;
+        List<ChatLog> found = chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
+                tenant.getId(), waUser, PageRequest.of(0, size + 1));
+        boolean hasMore = found.size() > size;
+        if (hasMore) {
+            found = new ArrayList<ChatLog>(found.subList(0, size));
+        } else {
+            found = new ArrayList<ChatLog>(found);
+        }
+        Collections.reverse(found);
+        return new OlderInbox(found, hasMore);
     }
 
     /** Older chat rows for one company conversation, newest of that page first in the query then reversed to chronological order. */
     public OlderInbox olderInbox(Tenant tenant, String waUser, long beforeId, int limit) {
-        int size = limit < 1 || limit > 100 ? 30 : limit;
+        int size = limit < 1 || limit > 100 ? INBOX_PAGE : limit;
         List<ChatLog> found = chatLogRepository.findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(
                 tenant.getId(), waUser, Long.valueOf(beforeId), PageRequest.of(0, size + 1));
         boolean hasMore = found.size() > size;

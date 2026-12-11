@@ -11,7 +11,11 @@ import java.util.List;
 public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     List<ChatLog> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<ChatLog> findByTenantIdAndWaUserOrderByCreatedAtAsc(Long tenantId, String waUser);
+    /** Newest page for one conversation (scroll-up loads older via idLessThan). */
+    List<ChatLog> findByTenantIdAndWaUserOrderByIdDesc(Long tenantId, String waUser, Pageable pageable);
     List<ChatLog> findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(Long tenantId, String waUser, Long id, Pageable pageable);
+    long countByTenantId(Long tenantId);
+    long countByTenantIdAndWaUser(Long tenantId, String waUser);
     /** Newest bot replies that recorded a model, for route-score auto wins/losses. */
     List<ChatLog> findByTenantIdAndWaUserAndReplyModelIsNotNullAndCacheHitFalseOrderByIdDesc(
             Long tenantId, String waUser, Pageable pageable);

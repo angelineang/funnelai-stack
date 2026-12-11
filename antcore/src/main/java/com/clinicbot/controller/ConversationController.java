@@ -110,13 +110,16 @@ public class ConversationController {
             out.put("hasMore", Boolean.valueOf(page.isHasMore()));
             return out;
         }
+        int pageSize = limit == null ? ConversationService.INBOX_PAGE : limit.intValue();
+        ConversationService.OlderInbox page = conversationService.recentInbox(tenant, waUser, pageSize);
         List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
-        for (ChatLog log : conversationService.inbox(tenant, waUser)) {
+        for (ChatLog log : page.getMessages()) {
             messages.add(inboxRow(log));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("waUser", waUser);
         out.put("messages", messages);
+        out.put("hasMore", Boolean.valueOf(page.isHasMore()));
         BookingRequest booking = conversationService.latestBooking(tenant, waUser);
         if (booking != null) {
             out.put("booking", LeadViews.booking(booking));

@@ -476,9 +476,14 @@ export function Child({
   async function loadOpenThread(forCompany: string, waUser: string) {
     const seq = ++inboxSeq.current;
     try {
-      const body = await api("/api/inbox/" + forCompany + "?waUser=" + encodeURIComponent(waUser));
+      const body = await api("/api/inbox/" + forCompany
+        + "?waUser=" + encodeURIComponent(waUser)
+        + "&limit=" + HISTORY_PAGE);
       if (companyRef.current !== forCompany || seq !== inboxSeq.current || activeWaRef.current !== waUser) return null;
-      return inboxMessages(body, waUser);
+      return {
+        rows: inboxMessages(body, waUser),
+        hasMore: body.hasMore === true
+      };
     } catch (err) {
       if (companyRef.current !== forCompany || seq !== inboxSeq.current) return null;
       inboxSeq.current -= 1;
@@ -618,7 +623,10 @@ export function Child({
         const thread = await inboxPromise;
         if (stopped || companyRef.current !== forCompany) return;
         if (dashboard) applyDashboard(dashboard);
-        if (thread && activeWaRef.current === waUser) applyInbox(thread);
+        if (thread && activeWaRef.current === waUser) {
+          applyInbox(thread.rows);
+          setHistoryDone(!thread.hasMore);
+        }
       } finally {
         busy = false;
       }
@@ -661,9 +669,10 @@ export function Child({
     let stopped = false;
     const forCompany = company;
     loadOpenThread(forCompany, waUser)
-      .then((rows) => {
-        if (stopped || !rows || companyRef.current !== forCompany || activeWaRef.current !== waUser) return;
-        applyInbox(rows);
+      .then((thread) => {
+        if (stopped || !thread || companyRef.current !== forCompany || activeWaRef.current !== waUser) return;
+        applyInbox(thread.rows);
+        setHistoryDone(!thread.hasMore);
       })
       .catch(() => {});
     return () => {
@@ -685,7 +694,8 @@ export function Child({
       return;
     }
     setFloorId(oldest);
-    setHistoryDone(all.length < HISTORY_PAGE);
+    // Inbox hasMore (from loadOpenThread) is authoritative; length is only a fallback before inbox returns.
+    if (all.length < HISTORY_PAGE) setHistoryDone(true);
   }, [activity, sessionKey, company, floorId]);
 
   const sessions = conversationSessions((activity && activity.activity) || []);
