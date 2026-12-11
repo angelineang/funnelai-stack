@@ -113,6 +113,8 @@ final class LeadViews {
         row.put("waUser", chat.getWaUser());
         row.put("answer", chat.getAnswer());
         row.put("question", chat.getQuestion());
+        boolean pending = chat.getAnswer() == null || chat.getAnswer().trim().isEmpty();
+        row.put("pending", Boolean.valueOf(pending));
         boolean staff = (chat.getAnswer() != null && chat.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(chat.getQuestion())
                 || "staff".equals(chat.getEmotion());

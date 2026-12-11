@@ -517,6 +517,8 @@ public class ConversationController {
         row.put("question", log.getQuestion());
         row.put("answer", log.getAnswer());
         row.put("emotion", log.getEmotion());
+        boolean pending = log.getAnswer() == null || log.getAnswer().trim().isEmpty();
+        row.put("pending", Boolean.valueOf(pending));
         boolean staff = (log.getAnswer() != null && log.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(log.getQuestion())
                 || "staff".equals(log.getEmotion());

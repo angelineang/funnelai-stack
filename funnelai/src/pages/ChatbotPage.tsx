@@ -83,12 +83,12 @@ function sessionWaUser(session: any) {
 }
 
 const HISTORY_PAGE = 30;
-const INBOX_POLL_MS = 5000;
-/** Faster refresh while the bot still owes an answer on the open turn. */
-const INBOX_THINKING_POLL_MS = 1000;
+/** Keep Conversation snappy so an open (empty-answer) turn shows typing dots before the bot finishes. */
+const INBOX_POLL_MS = 1000;
 
 function isPendingBotAnswer(row: any) {
   if (!row) return false;
+  if (row.pending === true) return true;
   const question = shown(row.question).trim();
   if (!question || question === "[staff]") return false;
   return shown(row.answer).trim() === "";
@@ -558,8 +558,6 @@ export function Child({
     readyForHistory.current = false;
   }, [company, sessionKey, panel]);
 
-  const waitingForBotRef = useRef(false);
-
   useEffect(() => {
     if (panel !== "conversation") return;
     let stopped = false;
@@ -586,37 +584,32 @@ export function Child({
       }
     }
 
-    function schedule() {
-      window.clearTimeout(timer);
-      if (stopped || document.visibilityState === "hidden") return;
-      const wait = waitingForBotRef.current ? INBOX_THINKING_POLL_MS : INBOX_POLL_MS;
-      timer = window.setTimeout(() => {
-        void refresh().finally(() => {
-          if (!stopped) schedule();
-        });
-      }, wait);
+    function arm() {
+      window.clearInterval(timer);
+      if (document.visibilityState === "hidden") return;
+      timer = window.setInterval(() => {
+        void refresh();
+      }, INBOX_POLL_MS);
     }
 
-    void refresh().finally(() => {
-      if (!stopped) schedule();
-    });
+    void refresh();
+    arm();
 
     function onVisibility() {
       if (stopped) return;
       if (document.visibilityState === "hidden") {
-        window.clearTimeout(timer);
+        window.clearInterval(timer);
         timer = 0;
         return;
       }
-      void refresh().finally(() => {
-        if (!stopped) schedule();
-      });
+      void refresh();
+      arm();
     }
 
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
-      window.clearTimeout(timer);
+      window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [company, panel]);
@@ -659,8 +652,14 @@ export function Child({
   const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
   const waitingForBot = threadWaitingForBot(threadMessages, selected ? selected.handover === true : false);
-  waitingForBotRef.current = waitingForBot;
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
+
+  useEffect(() => {
+    if (!waitingForBot) return;
+    scrollMode.current = "bottom";
+    const el = threadScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [waitingForBot, threadMessages.length]);
 
   async function loadOlder() {
     if (!selected || historyLock.current || historyDone || historyBusy) return;
