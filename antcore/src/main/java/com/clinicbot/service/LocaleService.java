@@ -1,11 +1,13 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
+import com.clinicbot.util.Greetings;
 import com.clinicbot.util.LanguageDetector;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class LocaleService {
@@ -34,6 +36,19 @@ public class LocaleService {
 
     public String msg(String key, String localeCode) {
         return messageSource.getMessage(key, null, key, toLocale(localeCode));
+    }
+
+    /**
+     * Warm hello matched to the customer's greeting kind (morning / afternoon / evening),
+     * or a rotating general warm line — not the same saved one-liner every time.
+     */
+    public String greetingReply(String customerText, String localeCode) {
+        String key = Greetings.replyKey(customerText, ThreadLocalRandom.current().nextInt(Greetings.WARM_KEYS.length));
+        String line = msg(key, localeCode);
+        if (line == null || line.isEmpty() || line.equals(key)) {
+            return msg("bot.greeting", localeCode);
+        }
+        return line;
     }
 
     /** Customer language, or the tenant locale when the message is too short to tell. */

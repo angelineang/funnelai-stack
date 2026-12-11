@@ -128,7 +128,7 @@ public class RagService {
             if (agent != null) {
                 locale = ChatbotAgentService.agentLocale(agent, locale);
             }
-            String hello = localeService.msg("bot.greeting", locale);
+            String hello = localeService.greetingReply(question, locale);
             if (persist) {
                 saveLog(tenant.getId(), waUser, question, hello, emotion, false, 0, null, "", "", false);
             }

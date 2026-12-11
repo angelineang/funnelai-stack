@@ -134,7 +134,7 @@ public class CustomerMessageService {
 
         // Pure greetings (hi / halo / hello) skip RAG so "Halo" is not answered as Halo laser.
         if (Greetings.isOnly(text)) {
-            String hello = localeService.msg("bot.greeting", replyLocale);
+            String hello = localeService.greetingReply(text, replyLocale);
             ragService.logOnly(tenant, userId, text, hello, emotion);
             sender.send(hello);
             return AskResult.fromLead(hello, emotion, false, 0, false, lead);
