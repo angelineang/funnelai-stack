@@ -90,8 +90,8 @@ class ChannelConnectTest {
         assertTrue(facebook.startsWith("https://www.facebook.com/v21.0/dialog/oauth?"));
         assertTrue(facebook.contains("pages_show_list"));
         assertTrue(facebook.contains("pages_manage_posts"));
-        assertFalse(facebook.contains("pages_messaging"));
-        assertFalse(facebook.contains("pages_manage_metadata"));
+        assertTrue(facebook.contains("pages_messaging"));
+        assertTrue(facebook.contains("pages_manage_metadata"));
         assertTrue(facebook.contains("callback%2Ffacebook") || facebook.contains("callback/facebook"));
 
         String business = url(service, tenant, "google-business");

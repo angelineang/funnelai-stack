@@ -653,11 +653,11 @@ public class ChannelConnectService {
 
     private String authorizeUrl(String platform, String state, String verifier) {
         if ("facebook".equals(platform)) {
-            // Keep scopes that Social connect + Page posting need. pages_messaging /
-            // pages_manage_metadata require a Messenger/Pages use-case that many apps
-            // do not have yet — Meta then blocks the whole login with Invalid Scopes.
+            // Messenger lead inbox needs pages_messaging + pages_manage_metadata
+            // (subscribe Page to messages). Enable those on a Meta Pages/Messenger
+            // use case first or login returns Invalid Scopes.
             return facebookDialog(platform, state,
-                    "ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_posts");
+                    "ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "groups_access_member_info");
