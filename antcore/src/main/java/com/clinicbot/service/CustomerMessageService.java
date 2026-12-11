@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
@@ -98,12 +99,14 @@ public class CustomerMessageService {
         }
         lead = conversationService.enrichLead(tenant, lead, text, emotion);
 
+        // Commit the customer question first so Conversation UI can show it while the bot thinks.
+        ChatLog turn = ragService.openTurn(tenant, userId, text, emotion);
+
         if (alreadyHandover) {
             // Customer silent for the company chat timeout → human session ends; this message goes to the bot.
             if (conversationService.endIdleHandover(tenant, lead, Instant.now())) {
                 alreadyHandover = false;
             } else {
-                ragService.logOnly(tenant, userId, text, "", emotion);
                 conversationService.notifyStaff(tenant,
                         "New message while handover (" + safe(lead.getHandoverReason()) + ") from "
                                 + userId + ": " + trimAlert(text));
@@ -119,7 +122,7 @@ public class CustomerMessageService {
         if (handoverReason != null) {
             lead = conversationService.markHandover(tenant, lead, handoverReason);
             String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason, replyLocale);
-            ragService.logOnly(tenant, userId, text, customerMsg, emotion);
+            ragService.closeTurn(turn, customerMsg, emotion, false, 0);
             try {
                 sender.send(customerMsg);
             } catch (RuntimeException e) {
@@ -132,12 +135,12 @@ public class CustomerMessageService {
             return AskResult.paused(customerMsg, emotion, lead);
         }
 
-        // Pure greetings (hi / halo / hello) skip RAG so "Halo" is not answered as Halo laser.
+        // Pure greetings skip intake + knowledge retrieval; LLM writes a warm hello from persona.
         if (Greetings.isOnly(text)) {
-            String hello = localeService.greetingReply(text, replyLocale);
-            ragService.logOnly(tenant, userId, text, hello, emotion);
+            AskResult greet = ragService.ask(tenant, userId, text, null, false, null, false, turn);
+            String hello = greet.getAnswer();
             sender.send(hello);
-            return AskResult.fromLead(hello, emotion, false, 0, false, lead);
+            return AskResult.fromLead(hello, greet.getEmotion(), false, greet.getTokensUsed(), false, lead);
         }
 
         if (intakeSettings.shouldCollect(tenant, lead, text, qualifier)) {
@@ -145,7 +148,7 @@ public class CustomerMessageService {
             if (next != null) {
                 String question = intakeLine(tenant, next, replyLocale);
                 lead = intakeSettings.remember(lead, next.field);
-                ragService.logOnly(tenant, userId, text, question, emotion);
+                ragService.closeTurn(turn, question, emotion, false, 0);
                 sender.send(question);
                 return AskResult.fromLead(question, emotion, false, 0, false, lead);
             }
@@ -158,7 +161,7 @@ public class CustomerMessageService {
 
         if (asksPromo && activePromos.isEmpty()) {
             String line = conversationService.promoCheckLine(tenant, answerLocale);
-            ragService.logOnly(tenant, userId, text, line, emotion);
+            ragService.closeTurn(turn, line, emotion, false, 0);
             sender.send(line);
             return AskResult.fromLead(line, emotion, false, 0, false, lead);
         }
@@ -171,10 +174,12 @@ public class CustomerMessageService {
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
 
         // Company persona only — no chatbot-agent pick or introduction.
-        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, null, false);
+        AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, null, false, turn);
         String answer = result.getAnswer();
         if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
+            ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),
+                    result.getTokensUsed());
         }
         sender.send(answer);
         return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),

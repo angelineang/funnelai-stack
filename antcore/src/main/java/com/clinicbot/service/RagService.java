@@ -12,6 +12,7 @@ import com.clinicbot.util.Greetings;
 import com.clinicbot.util.VectorUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -104,7 +105,14 @@ public class RagService {
     @Transactional
     public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions,
                          boolean allowCache, ChatbotAgent agent, boolean introduce) {
-        return complete(tenant, waUser, question, extraInstructions, allowCache, agent, true, introduce);
+        return ask(tenant, waUser, question, extraInstructions, allowCache, agent, introduce, null);
+    }
+
+    /** Same as ask, but fills an already-open chat row so the UI can show the question while the model thinks. */
+    @Transactional
+    public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions,
+                         boolean allowCache, ChatbotAgent agent, boolean introduce, ChatLog openTurn) {
+        return complete(tenant, waUser, question, extraInstructions, allowCache, agent, true, introduce, openTurn);
     }
 
     /** Suggested staff reply. Does not store a chat row and does not send a message. */
@@ -116,23 +124,93 @@ public class RagService {
         if (agent != null && (agent.getTenantId() == null || !agent.getTenantId().equals(tenant.getId()))) {
             throw new IllegalArgumentException("No agent");
         }
-        return complete(tenant, null, question, extraInstructions, false, agent, false, false);
+        return complete(tenant, null, question, extraInstructions, false, agent, false, false, null);
+    }
+
+    /**
+     * Commits the customer question with an empty answer immediately so Conversation can show it
+     * (and a typing indicator) before the LLM reply is ready.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ChatLog openTurn(Tenant tenant, String waUser, String question, String emotion) {
+        ChatLog log = new ChatLog();
+        log.setTenantId(tenant.getId());
+        log.setWaUser(waUser);
+        log.setQuestion(question == null ? "" : question);
+        log.setAnswer("");
+        log.setEmotion(emotion == null ? "neutral" : emotion);
+        log.setCacheHit(false);
+        log.setTokensUsed(0);
+        log.setLowConfidence(false);
+        return chatLogRepository.saveAndFlush(log);
+    }
+
+    /** Writes the bot/staff reply onto an open turn, or inserts a new row when there is no open turn. */
+    @Transactional
+    public void closeTurn(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens) {
+        closeTurn(openTurn, answer, emotion, cacheHit, tokens, null, "", "", false);
+    }
+
+    @Transactional
+    public void closeTurn(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
+                          ChatbotAgent agent, String model, String routeStage, boolean lowConfidence) {
+        if (openTurn == null || openTurn.getId() == null) {
+            if (openTurn != null) {
+                saveLog(openTurn.getTenantId(), openTurn.getWaUser(), openTurn.getQuestion(),
+                        answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+            }
+            return;
+        }
+        ChatLog row = chatLogRepository.findById(openTurn.getId()).orElse(null);
+        if (row == null) {
+            saveLog(openTurn.getTenantId(), openTurn.getWaUser(), openTurn.getQuestion(),
+                    answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+            return;
+        }
+        row.setAnswer(answer == null ? "" : answer);
+        if (emotion != null && !emotion.trim().isEmpty()) {
+            row.setEmotion(emotion);
+        }
+        row.setCacheHit(cacheHit);
+        row.setTokensUsed(tokens);
+        row.setLowConfidence(lowConfidence);
+        if (model != null && !model.trim().isEmpty()) {
+            String name = model.trim();
+            row.setReplyModel(name.length() > 32 ? name.substring(0, 32) : name);
+        }
+        if (routeStage != null && !routeStage.trim().isEmpty()) {
+            row.setRouteStage(routeStage.trim());
+        }
+        if (agent != null && agent.getId() != null) {
+            row.setChatbotAgentId(agent.getId());
+            if (agent.getName() != null && !agent.getName().trim().isEmpty()) {
+                row.setChatbotAgentName(agent.getName().trim());
+            }
+        }
+        chatLogRepository.save(row);
     }
 
     private AskResult complete(Tenant tenant, String waUser, String question, String extraInstructions,
-                               boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce) {
+                               boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce,
+                               ChatLog openTurn) {
         String emotion = emotionOf(tenant, question);
-        // Whole-message greetings (hi / halo / hello) skip RAG — "Halo" is not the Halo laser.
+        // Whole-message greetings skip knowledge retrieval — "Halo" is hello, not Halo laser.
+        // The LLM still writes a warm reply from the company persona.
         if (Greetings.isOnly(question)) {
             String locale = localeService.replyLocale(question, tenant == null ? null : tenant.getLocale());
             if (agent != null) {
                 locale = ChatbotAgentService.agentLocale(agent, locale);
             }
-            String hello = localeService.greetingReply(question, locale);
+            OpenAiClientService.LlmResult greet = warmGreetingLlm(tenant, question, emotion, locale, agent);
+            String hello = greet == null || blank(greet.getContent())
+                    ? localeService.greetingReply(question, locale)
+                    : greet.getContent().trim();
+            int tokens = greet == null ? 0 : greet.getTokens();
             if (persist) {
-                saveLog(tenant.getId(), waUser, question, hello, emotion, false, 0, null, "", "", false);
+                persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, tokens,
+                        null, "", "", false);
             }
-            return new AskResult(hello, emotion, false, 0, false);
+            return new AskResult(hello, emotion, false, tokens, false);
         }
         float[] vector = openAiClientService.embed(question);
         boolean followUp = FollowUpSearch.needsPlanner(question);
@@ -142,7 +220,8 @@ public class RagService {
         if (cacheHit != null) {
             cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
             qaCacheEntryRepository.save(cacheHit.entry);
-            saveLog(tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion, true, 0, null, "", "", false);
+            persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
+                    true, 0, null, "", "", false);
             return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false);
         }
 
@@ -186,10 +265,21 @@ public class RagService {
                 saveQaCache(tenant.getId(), question, llm.getContent(), vector);
             }
             // A failed call is not the model's answer, so it gets no rule and cannot be scored.
-            saveLog(tenant.getId(), waUser, question, spoken, emotion, false, llm.getTokens() + plannedTokens, agent,
+            persistAnswer(openTurn, tenant.getId(), waUser, question, spoken, emotion, false,
+                    llm.getTokens() + plannedTokens, agent,
                     llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence);
         }
         return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence);
+    }
+
+    private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,
+                               String emotion, boolean cacheHit, int tokens, ChatbotAgent agent,
+                               String model, String routeStage, boolean lowConfidence) {
+        if (openTurn != null && openTurn.getId() != null) {
+            closeTurn(openTurn, answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+            return;
+        }
+        saveLog(tenantId, waUser, question, answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
     }
 
     /**
@@ -694,6 +784,44 @@ public class RagService {
             double normalized = maxBm25 == 0.0d ? 0.0d : bm25[i] / maxBm25;
             candidates.get(i).score = candidates.get(i).cosine + BM25_WEIGHT * normalized;
         }
+    }
+
+    /**
+     * Short warm hello from the company voice. No knowledge context — avoids Halo laser answers.
+     * Null / empty content means the caller should use the i18n fallback.
+     */
+    private OpenAiClientService.LlmResult warmGreetingLlm(Tenant tenant, String question, String emotion,
+                                                          String locale, ChatbotAgent agent) {
+        if (tenant == null) {
+            return null;
+        }
+        String persona = agent == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(agent);
+        if (persona == null) {
+            persona = "";
+        }
+        String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
+        String system = persona
+                + "\nEmotion=" + emotion
+                + toneInstruction(emotion)
+                + "\n" + languageLine
+                + "\nThe customer only sent a greeting. Reply with a short, warm WhatsApp hello (1-2 lines)."
+                + " Match their language and energy. Vary the wording — do not sound like a fixed template."
+                + " Do not name, explain, or sell any treatment, laser, product, or price."
+                + " Do not ask for name, phone, IC, occupation, location, or booking details."
+                + " If the greeting word is also a treatment name (for example Halo), still treat it only as hello.";
+        try {
+            OpenAiClientService.LlmResult result = llmChatService.chat(tenant, system, question);
+            if (result == null || result.isError() || blank(result.getContent())) {
+                return null;
+            }
+            return result;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent) {

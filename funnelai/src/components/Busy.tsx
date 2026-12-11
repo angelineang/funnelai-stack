@@ -25,3 +25,21 @@ export function SavingDots() {
     </span>
   );
 }
+
+/** Bot-side typing bubble (speech bubble with pulsing dots) while an answer is pending. */
+export function AwaitingBotBubble({ label }: { label?: string }) {
+  return (
+    <div className="flex justify-end" role="status" aria-live="polite" aria-label={label || "Bot is typing"}>
+      <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2.5 text-slate-100">
+        <span className="relative inline-flex h-7 w-9 items-center justify-center rounded-[14px] rounded-bl-sm bg-[#0b1220]" aria-hidden="true">
+          <span className="flex items-center gap-1">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white [animation-delay:0ms]" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white [animation-delay:150ms]" />
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white [animation-delay:300ms]" />
+          </span>
+        </span>
+        {label ? <span className="text-xs text-slate-400">{label}</span> : null}
+      </div>
+    </div>
+  );
+}

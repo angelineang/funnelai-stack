@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SavingDots } from "../components/Busy";
+import { AwaitingBotBubble, SavingDots } from "../components/Busy";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
@@ -84,6 +84,20 @@ function sessionWaUser(session: any) {
 
 const HISTORY_PAGE = 30;
 const INBOX_POLL_MS = 5000;
+/** Faster refresh while the bot still owes an answer on the open turn. */
+const INBOX_THINKING_POLL_MS = 1000;
+
+function isPendingBotAnswer(row: any) {
+  if (!row) return false;
+  const question = shown(row.question).trim();
+  if (!question || question === "[staff]") return false;
+  return shown(row.answer).trim() === "";
+}
+
+function threadWaitingForBot(messages: any[] | null | undefined, handover: boolean) {
+  if (handover || !Array.isArray(messages) || messages.length === 0) return false;
+  return isPendingBotAnswer(messages[messages.length - 1]);
+}
 
 function messageId(row: any) {
   const id = Number(row && row.id);
@@ -544,11 +558,12 @@ export function Child({
     readyForHistory.current = false;
   }, [company, sessionKey, panel]);
 
+  const waitingForBotRef = useRef(false);
+
   useEffect(() => {
     if (panel !== "conversation") return;
     let stopped = false;
     let timer = 0;
-
     let busy = false;
 
     async function refresh() {
@@ -571,32 +586,37 @@ export function Child({
       }
     }
 
-    function arm() {
-      window.clearInterval(timer);
-      if (document.visibilityState === "hidden") return;
-      timer = window.setInterval(() => {
-        void refresh();
-      }, INBOX_POLL_MS);
+    function schedule() {
+      window.clearTimeout(timer);
+      if (stopped || document.visibilityState === "hidden") return;
+      const wait = waitingForBotRef.current ? INBOX_THINKING_POLL_MS : INBOX_POLL_MS;
+      timer = window.setTimeout(() => {
+        void refresh().finally(() => {
+          if (!stopped) schedule();
+        });
+      }, wait);
     }
 
-    void refresh();
-    arm();
+    void refresh().finally(() => {
+      if (!stopped) schedule();
+    });
 
     function onVisibility() {
       if (stopped) return;
       if (document.visibilityState === "hidden") {
-        window.clearInterval(timer);
+        window.clearTimeout(timer);
         timer = 0;
         return;
       }
-      void refresh();
-      arm();
+      void refresh().finally(() => {
+        if (!stopped) schedule();
+      });
     }
 
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [company, panel]);
@@ -638,6 +658,8 @@ export function Child({
   const sessions = conversationSessions((activity && activity.activity) || []);
   const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
+  const waitingForBot = threadWaitingForBot(threadMessages, selected ? selected.handover === true : false);
+  waitingForBotRef.current = waitingForBot;
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
 
   async function loadOlder() {
@@ -1045,6 +1067,7 @@ export function Child({
                     </div>
                   </div>
                 ))}
+                {waitingForBot && <AwaitingBotBubble label={t.conversationGenerating || "Thinking"} />}
               </div>
             </div>
             <div className="shrink-0 border-t border-slate-800 p-3">
