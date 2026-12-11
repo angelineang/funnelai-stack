@@ -202,13 +202,23 @@ public class RagService {
                 locale = ChatbotAgentService.agentLocale(agent, locale);
             }
             OpenAiClientService.LlmResult greet = warmGreetingLlm(tenant, question, emotion, locale, agent);
-            String hello = greet == null || blank(greet.getContent())
-                    ? localeService.greetingReply(question, locale)
-                    : greet.getContent().trim();
-            int tokens = greet == null ? 0 : greet.getTokens();
+            String hello;
+            int tokens;
+            String model = "";
+            String routeStage = "";
+            if (greet != null && !blank(greet.getContent())) {
+                hello = greet.getContent().trim();
+                tokens = greet.getTokens();
+                // Needed so Conversation shows thumbs (scorable = replyModel + routeStage).
+                model = blank(greet.getProvider()) ? "openai" : greet.getProvider();
+                routeStage = blank(greet.getRouteStage()) ? "GENERAL" : greet.getRouteStage();
+            } else {
+                hello = localeService.greetingReply(question, locale);
+                tokens = 0;
+            }
             if (persist) {
                 persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, tokens,
-                        null, "", "", false);
+                        agent, model, routeStage, false);
             }
             return new AskResult(hello, emotion, false, tokens, false);
         }
@@ -815,6 +825,11 @@ public class RagService {
             result = llmChatService.chat(tenant, system, question);
             if (result == null || result.isError() || blank(result.getContent())) {
                 return null;
+            }
+            if (blank(result.getProvider()) || blank(result.getRouteStage())) {
+                String engine = blank(result.getProvider()) ? "openai" : result.getProvider();
+                String stage = blank(result.getRouteStage()) ? "GENERAL" : result.getRouteStage();
+                return result.withRoute(engine, stage);
             }
             return result;
         } catch (RuntimeException ex) {

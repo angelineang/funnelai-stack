@@ -104,7 +104,8 @@ public class OpenAiClientService {
      */
     public LlmResult chatCreative(String systemPrompt, String userPrompt) {
         if ("MOCK".equals(provider())) {
-            return new LlmResult("Hey! Good to hear from you — what's on your mind?", 12);
+            return new LlmResult("Hey! Good to hear from you — what's on your mind?", 12)
+                    .withRoute("openai", "GENERAL");
         }
         if (!hasText(openAiProperties.getApiKey())) {
             return new LlmResult("", 0, true);
@@ -115,7 +116,7 @@ public class OpenAiClientService {
             body.put("max_tokens", 120);
             body.put("temperature", 0.9);
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
-            return readChat(url, body, openAiHeaders());
+            return readChat(url, body, openAiHeaders()).withRoute("openai", "GENERAL");
         } catch (Exception e) {
             log.warn("chatCreative failed via {}: {}", provider(), e.getMessage());
             return new LlmResult("", 0, true);
