@@ -310,59 +310,55 @@ public class ChannelConnectService {
         row.setAccountName(name);
     }
 
+    /**
+     * Instagram Connect uses Facebook Login: user signs in with Facebook, then we
+     * pick the Instagram professional account linked to one of their Pages.
+     */
     private void fillInstagram(CompanyChannel row, String code) {
-        Map<String, String> body = new LinkedHashMap<String, String>();
-        body.put("client_id", properties.getFacebookAppId());
-        body.put("client_secret", properties.getFacebookAppSecret());
-        body.put("grant_type", "authorization_code");
-        body.put("redirect_uri", redirect("instagram"));
-        body.put("code", code);
-        JsonNode token = postForm("https://api.instagram.com/oauth/access_token", body, null);
-        String access = tokenField(token, "access_token");
-        if (access.isEmpty()) {
-            throw new IllegalStateException("Instagram did not return a token.");
-        }
-        String longer = instagramLongLived(access);
-        if (!longer.isEmpty()) {
-            access = longer;
-        }
-        String userId = tokenField(token, "user_id");
-        JsonNode profile = instagramProfile(access);
-        String id = text(profile, "user_id");
-        if (id.isEmpty()) {
-            id = text(profile, "id");
-        }
-        if (id.isEmpty()) {
-            id = userId;
-        }
-        String name = text(profile, "username");
-        if (name.isEmpty()) {
-            name = text(profile, "name");
-        }
-        if (id.isEmpty() || name.isEmpty()) {
-            throw new IllegalStateException("Instagram did not return an account.");
-        }
-        row.setAccessToken(access);
-        row.setAccountId(id);
-        row.setAccountName(name);
-    }
-
-    private String instagramLongLived(String shortToken) {
+        String userToken = facebookToken(code, "instagram");
+        JsonNode pages;
         try {
-            String url = "https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret="
-                    + enc(properties.getFacebookAppSecret()) + "&access_token=" + enc(shortToken);
-            return text(get(url), "access_token");
+            pages = get("https://graph.facebook.com/v21.0/me/accounts"
+                    + "?fields=id,name,access_token,instagram_business_account{id,username,name}"
+                    + "&access_token=" + enc(userToken));
         } catch (RuntimeException ex) {
-            return "";
+            throw new IllegalStateException("Instagram did not return a linked Page.");
         }
-    }
-
-    private JsonNode instagramProfile(String token) {
-        try {
-            return get("https://graph.instagram.com/v21.0/me?fields=user_id,username,name&access_token=" + enc(token));
-        } catch (RuntimeException ex) {
-            return objectMapper.createObjectNode();
+        JsonNode data = pages.path("data");
+        if (!data.isArray() || data.size() == 0) {
+            throw new IllegalStateException("No Facebook Page was returned. Link an Instagram professional account to a Page, then try again.");
         }
+        for (int i = 0; i < data.size(); i++) {
+            JsonNode page = data.get(i);
+            JsonNode ig = page.path("instagram_business_account");
+            String igId = text(ig, "id");
+            if (igId.isEmpty()) {
+                continue;
+            }
+            String name = text(ig, "username");
+            if (name.isEmpty()) {
+                name = text(ig, "name");
+            }
+            if (name.isEmpty()) {
+                name = text(page, "name");
+            }
+            if (name.isEmpty()) {
+                name = "Instagram";
+            }
+            String pageToken = text(page, "access_token");
+            row.setAccessToken(pageToken.isEmpty() ? userToken : pageToken);
+            row.setAccountId(igId);
+            row.setAccountName(name.startsWith("@") ? name : "@" + name);
+            String pageId = text(page, "id");
+            if (!pageId.isEmpty()) {
+                row.setPageId(pageId);
+            }
+            if (!pageToken.isEmpty()) {
+                row.setPageAccessToken(pageToken);
+            }
+            return;
+        }
+        throw new IllegalStateException("No Instagram professional account is linked to your Facebook Pages.");
     }
 
     private void fillLinkedIn(CompanyChannel row, String code) {
@@ -663,11 +659,10 @@ public class ChannelConnectService {
             return facebookDialog(platform, state, "groups_access_member_info");
         }
         if ("instagram".equals(platform)) {
-            return "https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1&client_id="
-                    + enc(properties.getFacebookAppId())
-                    + "&redirect_uri=" + enc(redirect(platform))
-                    + "&response_type=code&state=" + enc(state)
-                    + "&scope=" + enc("instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_content_publish");
+            // Facebook account login → Page → linked Instagram professional account.
+            return facebookDialog(platform, state,
+                    "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management")
+                    + "&extras=" + enc("{\"setup\":{\"channel\":\"IG_API_ONBOARDING\"}}");
         }
         if ("tiktok".equals(platform)) {
             return "https://business-api.tiktok.com/portal/auth?app_id=" + enc(properties.getTiktokAppId())

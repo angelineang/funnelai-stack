@@ -59,10 +59,13 @@ class ChannelConnectTest {
         Tenant tenant = tenant(1L, "acme");
 
         String instagram = url(service, tenant, "instagram");
-        assertTrue(instagram.startsWith("https://www.instagram.com/oauth/authorize?"));
-        assertTrue(instagram.contains("instagram_business_basic"));
+        assertTrue(instagram.startsWith("https://www.facebook.com/v21.0/dialog/oauth?"));
+        assertTrue(instagram.contains("instagram_basic"));
+        assertTrue(instagram.contains("pages_show_list"));
+        assertTrue(instagram.contains("IG_API_ONBOARDING") || instagram.contains("setup"));
         assertTrue(instagram.contains("callback%2Finstagram") || instagram.contains("callback/instagram"));
         assertFalse(instagram.contains("meta-secret"));
+        assertFalse(instagram.contains("instagram.com/oauth/authorize"));
 
         String groups = url(service, tenant, "facebook-groups");
         assertTrue(groups.startsWith("https://www.facebook.com/v21.0/dialog/oauth?"));
