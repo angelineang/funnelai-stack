@@ -5,6 +5,7 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.RagService.AskResult;
+import com.clinicbot.util.Greetings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -116,6 +117,14 @@ public class CustomerMessageService {
                             + ". Continue this chat from FunnelAI on " + handoverWhere(channel) + ". Message: "
                             + trimAlert(text));
             return AskResult.paused(customerMsg, emotion, lead);
+        }
+
+        // Pure greetings (hi / halo / hello) skip RAG so "Halo" is not answered as Halo laser.
+        if (Greetings.isOnly(text)) {
+            String hello = localeService.msg("bot.greeting", replyLocale);
+            ragService.logOnly(tenant, userId, text, hello, emotion);
+            sender.send(hello);
+            return AskResult.fromLead(hello, emotion, false, 0, false, lead);
         }
 
         if (intakeSettings.shouldCollect(tenant, lead, text, leadConversionService.qualifier())) {

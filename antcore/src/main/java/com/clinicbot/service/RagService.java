@@ -8,6 +8,7 @@ import com.clinicbot.repository.PgVectorSql;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.repository.UnansweredRepository;
 import com.clinicbot.util.Bm25;
+import com.clinicbot.util.Greetings;
 import com.clinicbot.util.VectorUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -120,8 +121,20 @@ public class RagService {
 
     private AskResult complete(Tenant tenant, String waUser, String question, String extraInstructions,
                                boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce) {
-        float[] vector = openAiClientService.embed(question);
         String emotion = emotionOf(tenant, question);
+        // Whole-message greetings (hi / halo / hello) skip RAG — "Halo" is not the Halo laser.
+        if (Greetings.isOnly(question)) {
+            String locale = localeService.replyLocale(question, tenant == null ? null : tenant.getLocale());
+            if (agent != null) {
+                locale = ChatbotAgentService.agentLocale(agent, locale);
+            }
+            String hello = localeService.msg("bot.greeting", locale);
+            if (persist) {
+                saveLog(tenant.getId(), waUser, question, hello, emotion, false, 0, null, "", "", false);
+            }
+            return new AskResult(hello, emotion, false, 0, false);
+        }
+        float[] vector = openAiClientService.embed(question);
         boolean followUp = FollowUpSearch.needsPlanner(question);
         boolean useCache = persist && allowCache && agent == null && !followUp;
 
