@@ -8,7 +8,6 @@ import com.clinicbot.repository.PgVectorSql;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.repository.UnansweredRepository;
 import com.clinicbot.util.Bm25;
-import com.clinicbot.util.Greetings;
 import com.clinicbot.util.VectorUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -43,6 +42,7 @@ public class RagService {
     private final LlmChatService llmChatService;
     private final EmotionService emotionService;
     private final LocaleService localeService;
+    private final SemanticGreetingService semanticGreeting;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
     private final QaCacheEntryRepository qaCacheEntryRepository;
     private final ChatLogRepository chatLogRepository;
@@ -55,6 +55,7 @@ public class RagService {
                       LlmChatService llmChatService,
                       EmotionService emotionService,
                       LocaleService localeService,
+                      SemanticGreetingService semanticGreeting,
                       KnowledgeChunkRepository knowledgeChunkRepository,
                       QaCacheEntryRepository qaCacheEntryRepository,
                       ChatLogRepository chatLogRepository,
@@ -67,6 +68,7 @@ public class RagService {
         this.llmChatService = llmChatService;
         this.emotionService = emotionService;
         this.localeService = localeService;
+        this.semanticGreeting = semanticGreeting;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
         this.qaCacheEntryRepository = qaCacheEntryRepository;
         this.chatLogRepository = chatLogRepository;
@@ -113,6 +115,17 @@ public class RagService {
     public AskResult ask(Tenant tenant, String waUser, String question, String extraInstructions,
                          boolean allowCache, ChatbotAgent agent, boolean introduce, ChatLog openTurn) {
         return complete(tenant, waUser, question, extraInstructions, allowCache, agent, true, introduce, openTurn);
+    }
+
+    /**
+     * Warm hello after {@link SemanticGreetingService} already decided this message is a greeting.
+     * Skips a second classify call and never runs knowledge retrieval.
+     */
+    @Transactional
+    public AskResult greet(Tenant tenant, String waUser, String question, ChatLog openTurn) {
+        String emotion = emotionOf(tenant, question);
+        String locale = localeService.replyLocale(question, tenant == null ? null : tenant.getLocale());
+        return finishGreeting(tenant, waUser, question, emotion, locale, null, true, openTurn);
     }
 
     /** Suggested staff reply. Does not store a chat row and does not send a message. */
@@ -194,33 +207,13 @@ public class RagService {
                                boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce,
                                ChatLog openTurn) {
         String emotion = emotionOf(tenant, question);
-        // Whole-message greetings skip knowledge retrieval — "Halo" is hello, not Halo laser.
-        // The LLM still writes a warm reply from the company persona.
-        if (Greetings.isOnly(question)) {
+        // Semantic greetings skip knowledge retrieval — "Halo" alone is hello, not Halo laser.
+        if (semanticGreeting.isGreeting(question)) {
             String locale = localeService.replyLocale(question, tenant == null ? null : tenant.getLocale());
             if (agent != null) {
                 locale = ChatbotAgentService.agentLocale(agent, locale);
             }
-            OpenAiClientService.LlmResult greet = warmGreetingLlm(tenant, question, emotion, locale, agent);
-            String hello;
-            int tokens;
-            String model = "";
-            String routeStage = "";
-            if (greet != null && !blank(greet.getContent())) {
-                hello = greet.getContent().trim();
-                tokens = greet.getTokens();
-                // Needed so Conversation shows thumbs (scorable = replyModel + routeStage).
-                model = blank(greet.getProvider()) ? "openai" : greet.getProvider();
-                routeStage = blank(greet.getRouteStage()) ? "GENERAL" : greet.getRouteStage();
-            } else {
-                hello = localeService.greetingReply(question, locale);
-                tokens = 0;
-            }
-            if (persist) {
-                persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, tokens,
-                        agent, model, routeStage, false);
-            }
-            return new AskResult(hello, emotion, false, tokens, false);
+            return finishGreeting(tenant, waUser, question, emotion, locale, agent, persist, openTurn);
         }
         float[] vector = openAiClientService.embed(question);
         boolean followUp = FollowUpSearch.needsPlanner(question);
@@ -794,6 +787,34 @@ public class RagService {
             double normalized = maxBm25 == 0.0d ? 0.0d : bm25[i] / maxBm25;
             candidates.get(i).score = candidates.get(i).cosine + BM25_WEIGHT * normalized;
         }
+    }
+
+    private AskResult finishGreeting(Tenant tenant, String waUser, String question, String emotion,
+                                     String locale, ChatbotAgent agent, boolean persist, ChatLog openTurn) {
+        OpenAiClientService.LlmResult greet = warmGreetingLlm(tenant, question, emotion, locale, agent);
+        String hello;
+        int tokens;
+        // Always tag greetings so Conversation thumbs work (scorable = replyModel + routeStage).
+        String model = "openai";
+        String routeStage = "GENERAL";
+        if (greet != null && !blank(greet.getContent())) {
+            hello = greet.getContent().trim();
+            tokens = greet.getTokens();
+            if (!blank(greet.getProvider())) {
+                model = greet.getProvider();
+            }
+            if (!blank(greet.getRouteStage())) {
+                routeStage = greet.getRouteStage();
+            }
+        } else {
+            hello = localeService.greetingReply(question, locale);
+            tokens = 0;
+        }
+        if (persist) {
+            persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, tokens,
+                    agent, model, routeStage, false);
+        }
+        return new AskResult(hello, emotion, false, tokens, false);
     }
 
     /**

@@ -6,7 +6,6 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.RagService.AskResult;
-import com.clinicbot.util.Greetings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -34,6 +33,7 @@ public class CustomerMessageService {
     private final LocaleService localeService;
     private final IntakeSettingsService intakeSettings;
     private final SemanticHandoverService semanticHandover;
+    private final SemanticGreetingService semanticGreeting;
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
                                   LeadConversionService leadConversionService,
@@ -41,7 +41,8 @@ public class CustomerMessageService {
                                   RagService ragService,
                                   LocaleService localeService,
                                   IntakeSettingsService intakeSettings,
-                                  SemanticHandoverService semanticHandover) {
+                                  SemanticHandoverService semanticHandover,
+                                  SemanticGreetingService semanticGreeting) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.leadConversionService = leadConversionService;
         this.conversationService = conversationService;
@@ -49,6 +50,7 @@ public class CustomerMessageService {
         this.localeService = localeService;
         this.intakeSettings = intakeSettings;
         this.semanticHandover = semanticHandover;
+        this.semanticGreeting = semanticGreeting;
     }
 
     /**
@@ -61,7 +63,7 @@ public class CustomerMessageService {
         String emotion = ragService.emotionOf(tenant, text);
         LeadQualifier qualifier = leadConversionService.qualifier();
         if (lead.getIntakePending() != null) {
-            if (Greetings.isOnly(text)
+            if (semanticGreeting.isGreeting(text)
                     || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
                 lead = intakeSettings.clearPending(lead);
             } else {
@@ -87,10 +89,10 @@ public class CustomerMessageService {
         markChannel(lead, userId, channel);
         String emotion = ragService.emotionOf(tenant, text);
         LeadQualifier qualifier = leadConversionService.qualifier();
+        boolean greeting = semanticGreeting.isGreeting(text);
         // Pure greetings / treatment interest are not answers to open intake slots.
         if (lead.getIntakePending() != null) {
-            if (Greetings.isOnly(text)
-                    || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
+            if (greeting || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
                 lead = intakeSettings.clearPending(lead);
             } else {
                 lead = intakeSettings.storePendingAnswer(lead, text);
@@ -135,9 +137,9 @@ public class CustomerMessageService {
             return AskResult.paused(customerMsg, emotion, lead);
         }
 
-        // Pure greetings skip intake + knowledge retrieval; LLM writes a warm hello from persona.
-        if (Greetings.isOnly(text)) {
-            AskResult greet = ragService.ask(tenant, userId, text, null, false, null, false, turn);
+        // Pure greetings (semantic, any language) skip intake + knowledge; LLM writes a warm hello.
+        if (greeting) {
+            AskResult greet = ragService.greet(tenant, userId, text, turn);
             String hello = greet.getAnswer();
             sender.send(hello);
             return AskResult.fromLead(hello, greet.getEmotion(), false, greet.getTokensUsed(), false, lead);

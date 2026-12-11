@@ -261,13 +261,21 @@ function conversationBubbles(row: any): ThreadBubble[] {
   return bubbles;
 }
 
+/** Circular filled thumbs (white hand on dark disc), matching the Conversation rating chips. */
 function ThumbIcon({ kind }: { kind: "up" | "down" }) {
   return (
-    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" aria-hidden="true" fill="currentColor">
+    <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
+      <circle cx="12" cy="12" r="12" className="fill-zinc-600" />
       {kind === "up" ? (
-        <path d="M11.5 2.5c-.6 0-1.1.4-1.3.9L9 7H4.8c-1 0-1.8.9-1.7 1.9l.7 6c.1.9.9 1.6 1.7 1.6H13c.8 0 1.5-.5 1.7-1.3l1.2-4.2c.3-1-.5-1.9-1.5-1.9h-3.2l.7-2.8c.2-.9-.5-1.8-1.4-1.8zm-8 6.5h1.5v7H4.5c-.3 0-.5-.2-.5-.5l-.7-6c0-.3.2-.5.5-.5z" />
+        <path
+          fill="#fff"
+          d="M10.2 4.8c-.35 0-.64.24-.74.55L8.4 9.2H4.9c-.66 0-1.16.58-1.08 1.22l.55 4.7c.07.58.57 1.02 1.15 1.02h6.55c.5 0 .93-.33 1.08-.82l.95-3.2c.2-.66-.3-1.3-.98-1.3H9.95l.55-2.15c.12-.52-.28-1.02-.8-1.02H8.9V7.1h1.1c.55 0 1-.45 1-1V4.8zm-5.9 5.7h1.15v5.55H5.05c-.18 0-.3-.12-.32-.28l-.43-4.95c0-.18.12-.32.3-.32z"
+        />
       ) : (
-        <path d="M8.5 17.5c.6 0 1.1-.4 1.3-.9L11 13h4.2c1 0 1.8-.9 1.7-1.9l-.7-6c-.1-.9-.9-1.6-1.7-1.6H7c-.8 0-1.5.5-1.7 1.3L4.1 9c-.3 1 .5 1.9 1.5 1.9h3.2l-.7 2.8c-.2.9.5 1.8 1.4 1.8zm8-6.5h-1.5v-7H15.5c.3 0 .5.2.5.5l.7 6c0 .3-.2.5-.5.5z" />
+        <path
+          fill="#fff"
+          d="M13.8 19.2c.35 0 .64-.24.74-.55l1.06-3.85h3.5c.66 0 1.16-.58 1.08-1.22l-.55-4.7c-.07-.58-.57-1.02-1.15-1.02H12c-.5 0-.93.33-1.08.82l-.95 3.2c-.2.66.3 1.3.98 1.3h2.22l-.55 2.15c-.12.52.28 1.02.8 1.02h.78v1.65h-1.1c-.55 0-1 .45-1 1v1.2zm5.9-5.7h-1.15V7.95h.85c.18 0 .3.12.32.28l.43 4.95c0 .18-.12.32-.3.32z"
+        />
       )}
     </svg>
   );
@@ -1012,10 +1020,10 @@ export function Child({
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
                       {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
                         <div className="mt-2 space-y-1">
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "up" ? "border-emerald-600 bg-emerald-950 text-emerald-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                              className={"inline-flex rounded-full p-0.5 transition " + (piece.bubble.rating === "up" ? "ring-2 ring-emerald-400 ring-offset-1 ring-offset-slate-900 opacity-100" : "opacity-80 hover:opacity-100")}
                               title={t.rateGood || "Good reply"}
                               aria-label={t.rateGood || "Good reply"}
                               aria-pressed={piece.bubble.rating === "up"}
@@ -1025,7 +1033,7 @@ export function Child({
                             </button>
                             <button
                               type="button"
-                              className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "down" ? "border-rose-600 bg-rose-950 text-rose-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                              className={"inline-flex rounded-full p-0.5 transition " + (piece.bubble.rating === "down" ? "ring-2 ring-rose-400 ring-offset-1 ring-offset-slate-900 opacity-100" : "opacity-80 hover:opacity-100")}
                               title={t.rateBad || "Bad reply"}
                               aria-label={t.rateBad || "Bad reply"}
                               aria-pressed={piece.bubble.rating === "down"}

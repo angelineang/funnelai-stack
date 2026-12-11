@@ -1,11 +1,9 @@
 package com.clinicbot.util;
 
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
-
 /**
- * Short, whole-message greetings. Keeps "Halo" from being answered as the Halo laser treatment.
+ * Helpers for greeting reply copy (i18n fallback keys).
+ * Detecting whether a message is a greeting is done by {@link com.clinicbot.service.SemanticGreetingService}
+ * (OpenAI embed + cosine vs prototypes) — not a hardcoded phrase list on the customer text.
  */
 public final class Greetings {
 
@@ -15,28 +13,6 @@ public final class Greetings {
         EVENING,
         GENERAL
     }
-
-    private static final Set<String> ONLY = new HashSet<String>(Arrays.asList(
-            "hi", "hii", "hiii", "hello", "helo", "hellow", "hey", "heyy", "yo",
-            "halo", "hai", "hola",
-            "good morning", "good afternoon", "good evening", "good night",
-            "morning", "gm",
-            "selamat pagi", "selamat petang", "selamat malam", "selamat siang",
-            "你好", "您好", "哈喽", "哈啰", "哈咯", "哈罗", "哈囉", "嗨",
-            "早", "早上好", "下午好", "晚上好", "晚安"
-    ));
-
-    private static final Set<String> MORNING = new HashSet<String>(Arrays.asList(
-            "good morning", "morning", "gm", "selamat pagi", "早", "早上好"
-    ));
-
-    private static final Set<String> AFTERNOON = new HashSet<String>(Arrays.asList(
-            "good afternoon", "selamat petang", "selamat siang", "下午好"
-    ));
-
-    private static final Set<String> EVENING = new HashSet<String>(Arrays.asList(
-            "good evening", "good night", "selamat malam", "晚上好", "晚安"
-    ));
 
     /** i18n keys for rotating warm general hellos (not time-of-day). */
     public static final String[] WARM_KEYS = {
@@ -49,31 +25,28 @@ public final class Greetings {
     private Greetings() {
     }
 
-    /** True when the whole message is only a greeting (optional trailing punctuation). */
-    public static boolean isOnly(String text) {
-        String t = normalized(text);
-        return t != null && ONLY.contains(t);
-    }
-
-    /** Time-of-day kind when the customer used a morning/afternoon/evening hello; else GENERAL. */
+    /**
+     * Best-effort time-of-day hint from the customer's text for i18n fallback only.
+     * Does not decide whether the message is a greeting.
+     */
     public static Kind kind(String text) {
         String t = normalized(text);
         if (t == null) {
             return Kind.GENERAL;
         }
-        if (MORNING.contains(t)) {
+        if (t.contains("morning") || t.contains("pagi") || t.contains("早上") || t.equals("早") || t.equals("gm")) {
             return Kind.MORNING;
         }
-        if (AFTERNOON.contains(t)) {
+        if (t.contains("afternoon") || t.contains("petang") || t.contains("siang") || t.contains("下午")) {
             return Kind.AFTERNOON;
         }
-        if (EVENING.contains(t)) {
+        if (t.contains("evening") || t.contains("night") || t.contains("malam") || t.contains("晚上") || t.contains("晚安")) {
             return Kind.EVENING;
         }
         return Kind.GENERAL;
     }
 
-    /** Message key for this greeting: time-specific, or one of the warm rotating keys. */
+    /** Message key for fallback greeting copy. */
     public static String replyKey(String text, int warmIndex) {
         Kind kind = kind(text);
         if (kind == Kind.MORNING) {
@@ -97,11 +70,11 @@ public final class Greetings {
             return null;
         }
         String t = text.trim();
-        if (t.isEmpty() || t.length() > 40) {
+        if (t.isEmpty() || t.length() > 48) {
             return null;
         }
         t = t.toLowerCase();
-        t = t.replaceAll("[!?.…,~]+$", "").trim();
+        t = t.replaceAll("[!?.…,~？]+$", "").trim();
         t = t.replaceAll("\\s+", " ");
         return t.isEmpty() ? null : t;
     }

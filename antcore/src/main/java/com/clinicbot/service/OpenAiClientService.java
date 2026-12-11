@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import lombok.Getter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpEntity;
@@ -291,11 +292,14 @@ public class OpenAiClientService {
         return v;
     }
 
+    @Getter
     public static class LlmResult {
         private final String content;
         private final int tokens;
         private final boolean error;
+        /** Provider id that wrote this reply. Empty when the call was not routed. */
         private final String provider;
+        /** PHOTO, CHINESE, TECHNICAL, or GENERAL. Empty when the call was not routed. */
         private final String routeStage;
 
         public LlmResult(String content, int tokens) {
@@ -318,13 +322,5 @@ public class OpenAiClientService {
         public LlmResult withRoute(String provider, String routeStage) {
             return new LlmResult(content, tokens, error, provider, routeStage);
         }
-
-        public String getContent() { return content; }
-        public int getTokens() { return tokens; }
-        public boolean isError() { return error; }
-        /** Provider id that wrote this reply. Empty when the call was not routed. */
-        public String getProvider() { return provider; }
-        /** PHOTO, CHINESE, TECHNICAL, or GENERAL. Empty when the call was not routed. */
-        public String getRouteStage() { return routeStage; }
     }
 }
