@@ -60,7 +60,8 @@ public class CustomerMessageService {
         String emotion = ragService.emotionOf(tenant, text);
         LeadQualifier qualifier = leadConversionService.qualifier();
         if (lead.getIntakePending() != null) {
-            if (qualifier.isInterested(text) && !qualifier.wantsBooking(text)) {
+            if (Greetings.isOnly(text)
+                    || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
                 lead = intakeSettings.clearPending(lead);
             } else {
                 lead = intakeSettings.storePendingAnswer(lead, text);
@@ -85,9 +86,10 @@ public class CustomerMessageService {
         markChannel(lead, userId, channel);
         String emotion = ragService.emotionOf(tenant, text);
         LeadQualifier qualifier = leadConversionService.qualifier();
-        // Interest / treatment questions are not answers to open intake slots.
+        // Pure greetings / treatment interest are not answers to open intake slots.
         if (lead.getIntakePending() != null) {
-            if (qualifier.isInterested(text) && !qualifier.wantsBooking(text)) {
+            if (Greetings.isOnly(text)
+                    || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
                 lead = intakeSettings.clearPending(lead);
             } else {
                 lead = intakeSettings.storePendingAnswer(lead, text);

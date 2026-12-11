@@ -15,7 +15,7 @@ public final class Greetings {
             "good morning", "good afternoon", "good evening", "good night",
             "morning", "gm",
             "selamat pagi", "selamat petang", "selamat malam", "selamat siang",
-            "你好", "您好", "哈喽", "哈啰", "嗨", "早", "早上好", "晚上好"
+            "你好", "您好", "哈喽", "哈啰", "哈咯", "哈罗", "哈囉", "嗨", "早", "早上好", "晚上好"
     ));
 
     private Greetings() {

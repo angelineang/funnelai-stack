@@ -16,6 +16,9 @@ class GreetingsTest {
         assertTrue(Greetings.isOnly("hai"));
         assertTrue(Greetings.isOnly("Good morning"));
         assertTrue(Greetings.isOnly("你好"));
+        assertTrue(Greetings.isOnly("哈咯"));
+        assertTrue(Greetings.isOnly("哈罗"));
+        assertTrue(Greetings.isOnly("哈喽"));
     }
 
     @Test
