@@ -46,12 +46,13 @@ public class WhatsAppInboundService {
                     for (JsonNode message : messages) {
                         String type = message.path("type").asText();
                         String from = message.path("from").asText();
+                        String profileName = profileNameFor(value.path("contacts"), from);
                         if ("text".equals(type)) {
-                            processIncoming(phoneNumberId, from, message.path("text").path("body").asText(""));
+                            processIncoming(phoneNumberId, from, message.path("text").path("body").asText(""), profileName);
                         } else if ("image".equals(type)) {
                             String caption = message.path("image").path("caption").asText("");
                             String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
-                            processIncoming(phoneNumberId, from, text);
+                            processIncoming(phoneNumberId, from, text, profileName);
                         }
                     }
                 }
@@ -66,6 +67,10 @@ public class WhatsAppInboundService {
      * then staff continue the same chat via FunnelAI / Meta (same phone_number_id).
      */
     public AskResult processIncoming(String phoneNumberIdOrTo, String fromWaUser, String text) {
+        return processIncoming(phoneNumberIdOrTo, fromWaUser, text, null);
+    }
+
+    public AskResult processIncoming(String phoneNumberIdOrTo, String fromWaUser, String text, String profileName) {
         Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
         final String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
         final String waUser = fromWaUser;
@@ -74,7 +79,40 @@ public class WhatsAppInboundService {
             public void send(String message) {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
+        }, "whatsapp", profileName);
+    }
+
+    /** After staff hands back to the bot, answer the customer line that was held during handover. */
+    public AskResult answerHeldAfterHandback(Tenant tenant, String waUser) {
+        if (tenant == null || waUser == null || waUser.trim().isEmpty()) {
+            return null;
+        }
+        final String phoneNumberId = resolvePhoneNumberId(tenant, null);
+        final String to = waUser.trim();
+        return customerMessageService.answerHeldAfterHandback(tenant, to, new ReplySender() {
+            @Override
+            public void send(String message) {
+                metaWhatsAppService.sendText(phoneNumberId, to, message);
+            }
         }, "whatsapp");
+    }
+
+    /** Meta {@code value.contacts[].profile.name} for this sender, when present. */
+    static String profileNameFor(JsonNode contacts, String fromWaUser) {
+        if (contacts == null || !contacts.isArray() || fromWaUser == null) {
+            return null;
+        }
+        for (JsonNode contact : contacts) {
+            String waId = contact.path("wa_id").asText("");
+            if (!fromWaUser.equals(waId)) {
+                continue;
+            }
+            String name = contact.path("profile").path("name").asText(null);
+            if (name != null && !name.trim().isEmpty()) {
+                return name.trim();
+            }
+        }
+        return null;
     }
 
     private String resolvePhoneNumberId(Tenant tenant, String inboundId) {

@@ -34,6 +34,11 @@ public final class FollowUpSearch {
                 || text.contains("suggest")
                 || text.contains("suitable")
                 || text.contains("cheaper")
+                || text.contains("price")
+                || text.contains("prices")
+                || text.contains("how much")
+                || text.contains("harga")
+                || text.contains("berapa")
                 || text.contains("price difference")
                 || text.contains("not too expensive")
                 || text.contains("lebih baik")
@@ -41,7 +46,9 @@ public final class FollowUpSearch {
                 || text.contains("banding")
                 || text.contains("比较")
                 || text.contains("推荐")
-                || text.contains("哪个");
+                || text.contains("哪个")
+                || text.contains("多少钱")
+                || text.contains("几多钱");
     }
 
     /** Up to two search lines. NONE, blanks, and a repeat of the original question are dropped. */

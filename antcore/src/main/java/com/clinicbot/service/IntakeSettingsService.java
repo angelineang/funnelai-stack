@@ -4,6 +4,8 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.util.Keywords;
+import com.clinicbot.util.LeadFieldGuard;
+import com.clinicbot.util.PhoneNumbers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -193,13 +195,29 @@ public class IntakeSettingsService {
             return;
         }
         String v = value.length() > 500 ? value.substring(0, 500) : value;
-        if ("name".equals(field)) lead.setName(v);
-        else if ("phone".equals(field)) lead.setPhone(v);
-        else if ("age".equals(field)) lead.setAge(v);
+        if ("name".equals(field)) {
+            if (LeadFieldGuard.validPersonName(v)) {
+                lead.setName(v);
+            }
+        } else if ("phone".equals(field)) {
+            if (LeadFieldGuard.validContactPhone(v)) {
+                String canonical = PhoneNumbers.canonical(v);
+                if (canonical != null) {
+                    lead.setPhone(canonical);
+                }
+            }
+        } else if ("age".equals(field)) lead.setAge(v);
         else if ("gender".equals(field)) lead.setGender(v);
         else if ("location".equals(field)) lead.setLocation(v);
-        else if ("occupation".equals(field)) lead.setOccupation(v);
-        else if ("mainConcern".equals(field)) lead.setMainConcern(v);
+        else if ("occupation".equals(field)) {
+            if (LeadFieldGuard.validOccupation(v)) {
+                lead.setOccupation(v);
+            }
+        } else if ("mainConcern".equals(field)) {
+            if (LeadFieldGuard.validMainConcern(v)) {
+                lead.setMainConcern(v);
+            }
+        }
         else if ("budget".equals(field)) lead.setBudget(v);
         else if ("preferredDay".equals(field)) lead.setPreferredDay(v);
         else if ("preferredTime".equals(field)) lead.setPreferredTime(v);

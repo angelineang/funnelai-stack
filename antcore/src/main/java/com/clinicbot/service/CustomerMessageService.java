@@ -22,6 +22,12 @@ public class CustomerMessageService {
 
     private static final Logger log = LoggerFactory.getLogger(CustomerMessageService.class);
 
+    /**
+     * Written while staff owns the chat so Conversation can show the customer line without
+     * forever-loading typing dots. Cleared / answered when staff hands back to the bot.
+     */
+    public static final String HELD_ANSWER = "[held]";
+
     public interface ReplySender {
         void send(String text);
     }
@@ -76,6 +82,11 @@ public class CustomerMessageService {
     }
 
     public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel) {
+        return handle(tenant, userId, text, sender, channel, null);
+    }
+
+    public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel,
+                            String whatsAppProfileName) {
         String replyLocale = localeService.replyLocale(text, tenant.getLocale());
 
         if (!subscriptionBillingService.canUseBot(tenant)) {
@@ -87,6 +98,7 @@ public class CustomerMessageService {
         boolean alreadyHandover = leadConversionService.isHandover(tenant.getId(), userId);
         Lead lead = leadConversionService.touchLead(tenant, userId, text);
         markChannel(lead, userId, channel);
+        lead = conversationService.applyWhatsAppProfile(lead, whatsAppProfileName);
         String emotion = ragService.emotionOf(tenant, text);
         LeadQualifier qualifier = leadConversionService.qualifier();
         boolean greeting = semanticGreeting.isGreeting(text);
@@ -112,10 +124,40 @@ public class CustomerMessageService {
                 conversationService.notifyStaff(tenant,
                         "New message while handover (" + safe(lead.getHandoverReason()) + ") from "
                                 + userId + ": " + trimAlert(text));
+                // Must close the open turn — empty answer left the Conversation typing dots forever after handback.
+                ragService.closeTurn(turn, HELD_ANSWER, emotion, false, 0);
                 return AskResult.paused("", emotion, lead);
             }
         }
 
+        return continueBotReply(tenant, userId, text, sender, channel, replyLocale, lead, emotion, greeting,
+                qualifier, turn);
+    }
+
+    /**
+     * After staff clears handover, answer the latest customer line that was only held for humans.
+     * Reuses that chat row so the UI does not keep an empty pending turn.
+     */
+    public AskResult answerHeldAfterHandback(Tenant tenant, String userId, ReplySender sender, String channel) {
+        ChatLog held = conversationService.findHeldCustomerTurn(tenant, userId);
+        if (held == null || held.getQuestion() == null || held.getQuestion().trim().isEmpty()) {
+            return null;
+        }
+        String text = held.getQuestion().trim();
+        String replyLocale = localeService.replyLocale(text, tenant.getLocale());
+        Lead lead = leadConversionService.touchLead(tenant, userId, text);
+        markChannel(lead, userId, channel);
+        String emotion = ragService.emotionOf(tenant, text);
+        LeadQualifier qualifier = leadConversionService.qualifier();
+        boolean greeting = semanticGreeting.isGreeting(text);
+        lead = conversationService.enrichLead(tenant, lead, text, emotion);
+        return continueBotReply(tenant, userId, text, sender, channel, replyLocale, lead, emotion, greeting,
+                qualifier, held);
+    }
+
+    private AskResult continueBotReply(Tenant tenant, String userId, String text, ReplySender sender,
+                                       String channel, String replyLocale, Lead lead, String emotion,
+                                       boolean greeting, LeadQualifier qualifier, ChatLog turn) {
         // Keyword rules win. When none match, the cheap model may still ask for a person.
         String handoverReason = intakeSettings.detect(tenant, text, emotion);
         if (handoverReason == null && semanticHandover != null) {
@@ -161,12 +203,8 @@ public class CustomerMessageService {
         boolean asksPromo = conversationService.asksPromo(text);
         String answerLocale = replyLocale;
 
-        if (asksPromo && activePromos.isEmpty()) {
-            String line = conversationService.promoCheckLine(tenant, answerLocale);
-            ragService.closeTurn(turn, line, emotion, false, 0);
-            sender.send(line);
-            return AskResult.fromLead(line, emotion, false, 0, false, lead);
-        }
+        // Always RAG — menu / "First Trial from RM…" prices live in knowledge, not only in Promotion rows.
+        // Verified-promo rules are carried in extraInstructions; do not short-circuit past CONTEXT.
 
         boolean bookingInPlay = booking != null
                 && (BookingRequest.COLLECTING.equals(booking.getStatus())

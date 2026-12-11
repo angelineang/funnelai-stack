@@ -103,7 +103,8 @@ final class LeadViews {
 
     /** One dashboard activity row: chat answer joined to that tenant's lead. */
     static Map<String, Object> chatActivity(ChatLog chat, Lead lead) {
-        String name = lead != null && !blank(lead.getName()) ? lead.getName().trim() : chat.getWaUser();
+        // Name is WhatsApp profile / stated name only — never fall back to the phone number.
+        String name = lead != null && !blank(lead.getName()) ? lead.getName().trim() : null;
         String contact = lead != null && !blank(lead.getPhone()) ? lead.getPhone().trim() : chat.getWaUser();
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("type", "chat");
@@ -139,7 +140,7 @@ final class LeadViews {
         row.put("createdAt", createdAt);
         row.put("time", createdAt);
         row.put("at", createdAt);
-        row.put("who", name);
+        row.put("who", name != null ? name : chat.getWaUser());
         row.put("text", chat.getAnswer());
         row.put("channel", facebook(lead) ? "facebook" : "whatsapp");
         row.put("agentName", chat.getChatbotAgentName());

@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class RagService {
@@ -229,6 +230,11 @@ public class RagService {
         }
 
         List<String> chunks = topChunks(tenant.getId(), vector, question);
+        // Vague "how much / price for all" often misses the Price line — pull menu fee chunks too.
+        if (FollowUpSearch.needsPlanner(question) && looksLikePriceAsk(question) && !chunksMentionPrice(chunks)) {
+            String feeQuery = question + " First Trial price RM";
+            chunks = mergeChunkLists(chunks, topChunks(tenant.getId(), openAiClientService.embed(feeQuery), feeQuery));
+        }
         int plannedTokens = 0;
         if (followUp) {
             FollowUpResult followed = followUpSearches(tenant, question, extraInstructions, chunks);
@@ -325,6 +331,48 @@ public class RagService {
             }
         }
         return new FollowUpResult(merged, plan.getTokens());
+    }
+
+    static boolean looksLikePriceAsk(String question) {
+        if (question == null) {
+            return false;
+        }
+        String t = question.toLowerCase(Locale.ROOT);
+        return t.contains("price") || t.contains("harga") || t.contains("berapa") || t.contains("how much")
+                || t.contains("cost") || t.contains("rm") || t.contains("多少钱") || t.contains("几多钱");
+    }
+
+    static boolean chunksMentionPrice(List<String> chunks) {
+        if (chunks == null || chunks.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < chunks.size(); i++) {
+            String c = chunks.get(i) == null ? "" : chunks.get(i).toLowerCase(Locale.ROOT);
+            if (c.contains("rm") || c.contains("price") || trialWord(c) || c.contains("harga") || c.contains("from rm")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean trialWord(String lowerChunk) {
+        return lowerChunk.contains("first trial") || lowerChunk.contains("trial from");
+    }
+
+    private static List<String> mergeChunkLists(List<String> primary, List<String> extra) {
+        List<String> merged = new ArrayList<String>();
+        if (primary != null) {
+            merged.addAll(primary);
+        }
+        if (extra != null) {
+            for (int i = 0; i < extra.size(); i++) {
+                String content = extra.get(i);
+                if (content != null && !content.isEmpty() && !merged.contains(content)) {
+                    merged.add(content);
+                }
+            }
+        }
+        return merged;
     }
 
     private static String followUpRequest(String question, String extra, List<String> chunks) {
@@ -829,9 +877,11 @@ public class RagService {
         String clinic = tenant.getName() == null || tenant.getName().trim().isEmpty()
                 ? "our clinic" : tenant.getName().trim();
         String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
+        String emotionLabel = emotion == null ? "neutral" : emotion;
         String system = "You are the WhatsApp receptionist for " + clinic + "."
                 + "\n" + languageLine
-                + "\nEmotion=" + (emotion == null ? "neutral" : emotion)
+                + "\nEmotion=" + emotionLabel
+                + toneInstruction(emotionLabel)
                 + "\nThe customer only sent a greeting. Write a short, warm WhatsApp hello (1-2 lines)."
                 + " Invent fresh wording every time — never reuse a fixed template, saved greeting, or canned FAQ line."
                 + " Do not look up or quote knowledge-base text. Do not name treatments, lasers, products, or prices."
@@ -914,17 +964,28 @@ public class RagService {
         return "Reply in English.";
     }
 
-    /** Tone only. Retrieval is unchanged. Angry is checked before frustrated in EmotionService. */
-    private String toneInstruction(String emotion) {
-        if ("angry".equals(emotion)) {
+    /**
+     * Tone only. Retrieval is unchanged.
+     * Anxious → calm them down. Price-sensitive / greetings / general → warm.
+     * Angry is checked before frustrated in EmotionService.
+     */
+    static String toneInstruction(String emotion) {
+        String e = emotion == null ? "neutral" : emotion.trim().toLowerCase();
+        if ("angry".equals(e)) {
             return "\nTone: short and calm. Apologize once. No sales pitch and no extra treatment suggestion. "
                     + "Ask one question so the clinic can follow up. Do not promise a medical result.";
         }
-        if ("frustrated".equals(emotion)) {
+        if ("frustrated".equals(e)) {
             return "\nTone: be patient. Offer one option. Acknowledge the wait or the repeat problem. "
                     + "Do not invent a price.";
         }
-        return "";
+        if ("anxious".equals(e)) {
+            return "\nTone: calm and reassuring. Soften worry about pain, side effects, or safety. "
+                    + "Do not scare them. Keep it short and invite one gentle question.";
+        }
+        // price_sensitive, neutral/general, and other everyday emotions — warm receptionist voice.
+        return "\nTone: warm and friendly. Sound welcoming. Quote prices from CONTEXT only when asked; "
+                + "do not invent a price or discount.";
     }
 
     private String buildUserPrompt(List<String> chunks, String question) {

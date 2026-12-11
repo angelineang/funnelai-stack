@@ -17,6 +17,9 @@ import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.KnowledgeQuota;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
+import com.clinicbot.service.WhatsAppInboundService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,6 +40,8 @@ import java.util.Set;
 @RequestMapping("/api")
 public class ConversationController {
 
+    private static final Logger log = LoggerFactory.getLogger(ConversationController.class);
+
     private final ConversationService conversationService;
     private final LeadRepository leadRepository;
     private final BookingRequestRepository bookingRequestRepository;
@@ -46,6 +51,7 @@ public class ConversationController {
     private final QaCacheEntryRepository qaCacheEntryRepository;
     private final SubscriptionBillingService subscriptionBillingService;
     private final PortalAuthService portalAuthService;
+    private final WhatsAppInboundService whatsAppInboundService;
 
     public ConversationController(ConversationService conversationService,
                                   LeadRepository leadRepository,
@@ -55,7 +61,8 @@ public class ConversationController {
                                   KnowledgeDocumentRepository knowledgeDocumentRepository,
                                   QaCacheEntryRepository qaCacheEntryRepository,
                                   SubscriptionBillingService subscriptionBillingService,
-                                  PortalAuthService portalAuthService) {
+                                  PortalAuthService portalAuthService,
+                                  WhatsAppInboundService whatsAppInboundService) {
         this.conversationService = conversationService;
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
@@ -65,6 +72,7 @@ public class ConversationController {
         this.qaCacheEntryRepository = qaCacheEntryRepository;
         this.subscriptionBillingService = subscriptionBillingService;
         this.portalAuthService = portalAuthService;
+        this.whatsAppInboundService = whatsAppInboundService;
     }
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
@@ -74,7 +82,11 @@ public class ConversationController {
                                         @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         boolean active = Boolean.parseBoolean(String.valueOf(body.get("active")));
-        return LeadViews.lead(conversationService.setHandover(tenant, waUser, active));
+        Lead lead = conversationService.setHandover(tenant, waUser, active);
+        if (!active) {
+            answerHeldAfterHandback(tenant, waUser);
+        }
+        return LeadViews.lead(lead);
     }
 
     @GetMapping("/inbox/{tenantCode}")
@@ -163,7 +175,17 @@ public class ConversationController {
         if (waUser == null || waUser.trim().isEmpty()) {
             throw new IllegalArgumentException("waUser is required");
         }
-        return LeadViews.lead(conversationService.clearHandover(tenant, waUser.trim()));
+        Lead lead = conversationService.clearHandover(tenant, waUser.trim());
+        answerHeldAfterHandback(tenant, waUser.trim());
+        return LeadViews.lead(lead);
+    }
+
+    private void answerHeldAfterHandback(Tenant tenant, String waUser) {
+        try {
+            whatsAppInboundService.answerHeldAfterHandback(tenant, waUser);
+        } catch (RuntimeException ex) {
+            log.warn("Handback bot reply failed for {}: {}", waUser, ex.getMessage());
+        }
     }
 
     @GetMapping("/bookings/{tenantCode}")

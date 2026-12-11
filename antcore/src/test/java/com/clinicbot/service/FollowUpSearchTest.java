@@ -14,14 +14,16 @@ class FollowUpSearchTest {
     @Test
     void ordinaryQuestionStaysOnOneSearch() {
         assertFalse(FollowUpSearch.needsPlanner("What time do you open?"));
-        assertFalse(FollowUpSearch.needsPlanner("How much is hydrafacial?"));
+        assertFalse(FollowUpSearch.needsPlanner("Where is the clinic?"));
     }
 
     @Test
-    void suggestionAndComparisonNeedASecondLookup() {
+    void suggestionComparisonAndPriceNeedASecondLookup() {
         assertTrue(FollowUpSearch.needsPlanner("Something for my dark spots, not too expensive"));
         assertTrue(FollowUpSearch.needsPlanner("Which is better, hydrafacial or pico laser?"));
         assertTrue(FollowUpSearch.needsPlanner("比较这两个价格"));
+        assertTrue(FollowUpSearch.needsPlanner("How much is hydrafacial?"));
+        assertTrue(FollowUpSearch.needsPlanner("How much the price for all?"));
     }
 
     @Test

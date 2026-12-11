@@ -15,6 +15,7 @@ import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.util.Keywords;
+import com.clinicbot.util.LeadFieldGuard;
 import com.clinicbot.util.PhoneNumbers;
 import com.clinicbot.util.TimeoutPolicy;
 import org.slf4j.Logger;
@@ -615,6 +616,34 @@ public class ConversationService {
         return setHandover(tenant, waUser, false);
     }
 
+    /**
+     * Latest customer turn that never got a bot reply (held during human handover, or empty answer).
+     * Used when staff hands the chat back to the bot.
+     */
+    public ChatLog findHeldCustomerTurn(Tenant tenant, String waUser) {
+        if (tenant == null || tenant.getId() == null || waUser == null || waUser.trim().isEmpty()) {
+            return null;
+        }
+        List<ChatLog> logs = chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser.trim());
+        for (int i = logs.size() - 1; i >= 0; i--) {
+            ChatLog row = logs.get(i);
+            if (row == null) {
+                continue;
+            }
+            String q = row.getQuestion();
+            if (q == null || q.trim().isEmpty() || "[staff]".equals(q.trim()) || "[promo]".equals(q.trim())) {
+                continue;
+            }
+            String a = row.getAnswer() == null ? "" : row.getAnswer().trim();
+            if (a.isEmpty() || CustomerMessageService.HELD_ANSWER.equals(a)) {
+                return row;
+            }
+            // Already answered — nothing older is waiting.
+            return null;
+        }
+        return null;
+    }
+
     public BookingRequest latestBooking(Tenant tenant, String waUser) {
         return bookingRequestRepository
                 .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), waUser)
@@ -675,8 +704,19 @@ public class ConversationService {
             return false;
         }
         String t = text.toLowerCase();
-        return Keywords.any(t, "promo", "promotion", "promosi", "discount", "diskaun", "trial", "first trial",
+        // Do not treat bare "trial" / "first trial" as promo-only — those often match menu list prices in knowledge.
+        return Keywords.any(t, "promo", "promotion", "promosi", "discount", "diskaun",
                 "offer", "tawaran", "package deal", "special price");
+    }
+
+    /** True when the customer is asking for a fee / how much (knowledge menu price, not only promos). */
+    public boolean asksPrice(String text) {
+        if (text == null) {
+            return false;
+        }
+        String t = text.toLowerCase();
+        return Keywords.any(t, "price", "prices", "harga", "berapa", "how much", "cost", "fee", "fees",
+                "rm", "ringgit", "报价", "多少钱", "几多钱");
     }
 
     public List<Promotion> activePromotions(Tenant tenant) {
@@ -944,15 +984,24 @@ public class ConversationService {
         StringBuilder sb = new StringBuilder();
         sb.append("Coexistence: the customer stays on this clinic WhatsApp number. "
                 + "Never ask them to message another number. Never invent prices or discounts.\n");
+        sb.append("Published menu prices in CONTEXT (including lines like First Trial / from RM…) may be quoted. "
+                + "If CONTEXT has a price, answer with it. Never invent a number that is not in CONTEXT. "
+                + "Time-limited promotions/discounts are separate — only confirm those from the verified list below (if any).\n");
         sb.append("Known customer profile (only stated facts): ").append(profileLine(lead)).append("\n");
+        if (lead != null && !blank(lead.getInterestTreatment())) {
+            sb.append("If they ask the price for \"all\" or speak vaguely, they mean ")
+                    .append(lead.getInterestTreatment().trim())
+                    .append(" and related options just discussed — use CONTEXT prices for those.\n");
+        }
         List<String> ask = missingProfileHints(lead);
         if (!ask.isEmpty()) {
             sb.append("Ask at most 1–2 of these missing details if natural: ").append(join(ask)).append(".\n");
         }
         if (asksPromo) {
             if (activePromos == null || activePromos.isEmpty()) {
-                sb.append("No verified promotion is active today. Reply with exactly: ")
-                        .append(promoCheckLine(tenant, locale)).append("\n");
+                sb.append("No verified promotion is active today. Do not invent a promo or discount. "
+                        + "Still quote published menu / trial prices from CONTEXT when present. "
+                        + "Only if CONTEXT has no price at all, say you will check the latest promotion with the clinic.\n");
             } else {
                 sb.append("Verified promotions active today (confirm only these):\n");
                 appendPromos(sb, activePromos);
@@ -961,8 +1010,8 @@ public class ConversationService {
             sb.append("If they ask about a promo, only confirm from this verified list:\n");
             appendPromos(sb, activePromos);
         } else {
-            sb.append("No verified promotion is active today. If they ask about a promo or trial price, say exactly: ")
-                    .append(promoCheckLine(tenant, locale)).append("\n");
+            sb.append("No verified promotion is active today. Do not invent a promo or discount. "
+                    + "Still quote published menu / trial prices from CONTEXT when present.\n");
         }
         if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             List<String> missing = missingBookingFields(booking);
@@ -1025,13 +1074,25 @@ public class ConversationService {
         if (extracted == null || extracted.isEmpty()) {
             return;
         }
-        if (extracted.get("name") != null) lead.setName(extracted.get("name"));
-        if (extracted.get("phone") != null) lead.setPhone(extracted.get("phone"));
+        // Name / phone / occupation / concern: reject free-text interest lines the extractor mis-labels.
+        if (LeadFieldGuard.validPersonName(extracted.get("name"))) {
+            lead.setName(extracted.get("name").trim());
+        }
+        if (LeadFieldGuard.validContactPhone(extracted.get("phone"))) {
+            String stated = PhoneNumbers.canonical(extracted.get("phone"));
+            if (stated != null) {
+                lead.setPhone(stated);
+            }
+        }
         if (extracted.get("age") != null) lead.setAge(extracted.get("age"));
         if (extracted.get("gender") != null) lead.setGender(extracted.get("gender"));
         if (extracted.get("location") != null) lead.setLocation(extracted.get("location"));
-        if (extracted.get("occupation") != null) lead.setOccupation(extracted.get("occupation"));
-        if (extracted.get("mainConcern") != null) lead.setMainConcern(extracted.get("mainConcern"));
+        if (LeadFieldGuard.validOccupation(extracted.get("occupation"))) {
+            lead.setOccupation(extracted.get("occupation").trim());
+        }
+        if (LeadFieldGuard.validMainConcern(extracted.get("mainConcern"))) {
+            lead.setMainConcern(extracted.get("mainConcern").trim());
+        }
         if (extracted.get("budget") != null) lead.setBudget(extracted.get("budget"));
         if (extracted.get("preferredDay") != null) lead.setPreferredDay(extracted.get("preferredDay"));
         if (extracted.get("preferredTime") != null) lead.setPreferredTime(extracted.get("preferredTime"));
@@ -1039,6 +1100,51 @@ public class ConversationService {
         if (extracted.get("visitType") != null) lead.setVisitType(extracted.get("visitType"));
         if (extracted.get("previousTreatments") != null) lead.setPreviousTreatments(extracted.get("previousTreatments"));
         if (extracted.get("treatment") != null) lead.setInterestTreatment(extracted.get("treatment"));
+        sanitizeCapturedFields(lead);
+    }
+
+    /**
+     * WhatsApp {@code contacts[].profile.name} when Meta sends it. Contact stays the WA number
+     * unless the customer already gave another valid phone.
+     */
+    @Transactional
+    public Lead applyWhatsAppProfile(Lead lead, String profileName) {
+        if (lead == null) {
+            return null;
+        }
+        sanitizeCapturedFields(lead);
+        if (LeadFieldGuard.validPersonName(profileName)) {
+            String current = lead.getName();
+            if (blank(current) || !LeadFieldGuard.validPersonName(current)
+                    || (lead.getWaUser() != null && current.trim().equals(lead.getWaUser().trim()))) {
+                lead.setName(profileName.trim());
+            }
+        }
+        return leadRepository.save(lead);
+    }
+
+    /** Drop polluted chips and keep contact as the WhatsApp number when no other valid phone exists. */
+    static void sanitizeCapturedFields(Lead lead) {
+        if (lead == null) {
+            return;
+        }
+        if (!blank(lead.getName()) && !LeadFieldGuard.validPersonName(lead.getName())) {
+            lead.setName(null);
+        }
+        if (!blank(lead.getOccupation()) && !LeadFieldGuard.validOccupation(lead.getOccupation())) {
+            lead.setOccupation(null);
+        }
+        if (!blank(lead.getMainConcern()) && !LeadFieldGuard.validMainConcern(lead.getMainConcern())) {
+            lead.setMainConcern(null);
+        }
+        String phone = lead.getPhone();
+        if (!LeadFieldGuard.validContactPhone(phone)) {
+            if (!facebook(lead) && !blank(lead.getWaUser()) && PhoneNumbers.valid(lead.getWaUser())) {
+                lead.setPhone(PhoneNumbers.canonical(lead.getWaUser()));
+            } else if (!PhoneNumbers.valid(phone)) {
+                lead.setPhone(null);
+            }
+        }
     }
 
     private static String mergeTags(String existingCsv, Set<String> add) {

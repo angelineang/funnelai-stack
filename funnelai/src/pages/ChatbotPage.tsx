@@ -91,7 +91,10 @@ function isPendingBotAnswer(row: any) {
   if (row.pending === true) return true;
   const question = shown(row.question).trim();
   if (!question || question === "[staff]") return false;
-  return shown(row.answer).trim() === "";
+  const answer = shown(row.answer).trim();
+  // Held for staff during handover — not waiting on the bot until handback answers it.
+  if (answer === "[held]") return false;
+  return answer === "";
 }
 
 function threadWaitingForBot(messages: any[] | null | undefined, handover: boolean) {
@@ -238,7 +241,7 @@ function conversationBubbles(row: any): ThreadBubble[] {
     bubbles.push({ side: "user", text: question, agentName: "", cacheHit: false, tokens: 0, time, hover, day, dayLabel: label, ...emptyMeta });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
-  if (answer) {
+  if (answer && answer !== "[held]") {
     const bot = row.staff !== true;
     const idNum = Number(row.id);
     bubbles.push({
