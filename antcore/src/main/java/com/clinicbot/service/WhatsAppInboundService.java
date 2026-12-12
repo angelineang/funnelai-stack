@@ -47,12 +47,18 @@ public class WhatsAppInboundService {
                         String type = message.path("type").asText();
                         String from = message.path("from").asText();
                         String profileName = profileNameFor(value.path("contacts"), from);
-                        if ("text".equals(type)) {
-                            processIncoming(phoneNumberId, from, message.path("text").path("body").asText(""), profileName);
-                        } else if ("image".equals(type)) {
-                            String caption = message.path("image").path("caption").asText("");
-                            String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
-                            processIncoming(phoneNumberId, from, text, profileName);
+                        try {
+                            if ("text".equals(type)) {
+                                processIncoming(phoneNumberId, from, message.path("text").path("body").asText(""), profileName);
+                            } else if ("image".equals(type)) {
+                                String caption = message.path("image").path("caption").asText("");
+                                String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
+                                processIncoming(phoneNumberId, from, text, profileName);
+                            }
+                        } catch (RuntimeException ex) {
+                            // Reply may already be in Conversation UI (openTurn/closeTurn commit first).
+                            log.error("WhatsApp inbound handled but outbound/reply failed phoneNumberId={} from={}: {}",
+                                    phoneNumberId, from, ex.getMessage(), ex);
                         }
                     }
                 }
@@ -115,12 +121,16 @@ public class WhatsAppInboundService {
         return null;
     }
 
+    /**
+     * Prefer the webhook {@code phone_number_id} (the number that received the message)
+     * so outbound uses the same Cloud API line. Fall back to the company Connect id.
+     */
     private String resolvePhoneNumberId(Tenant tenant, String inboundId) {
-        if (tenant.getMetaPhoneNumberId() != null && !tenant.getMetaPhoneNumberId().trim().isEmpty()) {
-            return tenant.getMetaPhoneNumberId();
-        }
         if (inboundId != null && !inboundId.trim().isEmpty()) {
-            return inboundId;
+            return inboundId.trim();
+        }
+        if (tenant.getMetaPhoneNumberId() != null && !tenant.getMetaPhoneNumberId().trim().isEmpty()) {
+            return tenant.getMetaPhoneNumberId().trim();
         }
         return tenant.getWhatsappFrom();
     }
