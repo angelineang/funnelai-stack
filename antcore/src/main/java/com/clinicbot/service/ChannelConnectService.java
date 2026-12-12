@@ -704,10 +704,12 @@ public class ChannelConnectService {
             // (subscribe Page to messages). Enable those on a Meta Pages/Messenger
             // use case first or login returns Invalid Scopes.
             // pages_read_engagement: pull Page feed/comments.
+            // pages_read_user_content: required dependency of pages_manage_engagement;
+            // Meta rejects login with Invalid Scopes if the Pages use case lacks it.
             // pages_manage_engagement: POST AI replies on those comments.
             // pages_manage_posts: schedule/publish. Messenger scopes for DM inbox.
             return facebookDialog(platform, state,
-                    "ads_read,business_management,pages_show_list,pages_read_engagement,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata");
+                    "ads_read,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "groups_access_member_info");
