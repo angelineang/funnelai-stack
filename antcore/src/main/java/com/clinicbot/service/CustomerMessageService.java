@@ -157,17 +157,30 @@ public class CustomerMessageService {
                     qualifier, held);
         } catch (RuntimeException ex) {
             log.warn("Handback resume failed for {}: {}", userId, ex.getMessage());
-            String fallback = localeService.msg("bot.fallback", replyLocale);
-            if (fallback == null || fallback.equals("bot.fallback") || fallback.trim().isEmpty()) {
-                fallback = "I'm not sure about that yet. Would you like me to connect you with our clinic team?";
+            // Keep a warm hello for greetings — never replace with cold bot.fallback knowledge copy.
+            String rescue = greeting
+                    ? localeService.greetingReply(text, replyLocale)
+                    : localeService.msg("bot.fallback", replyLocale);
+            if (rescue == null || rescue.trim().isEmpty()
+                    || "bot.fallback".equals(rescue) || rescue.startsWith("bot.greeting")) {
+                rescue = greeting
+                        ? "Hi! So glad you reached out — how can I help you today?"
+                        : "I'm not sure about that yet. Would you like me to connect you with our clinic team?";
             }
-            ragService.closeTurn(held, fallback, emotion, false, 0);
+            // If greet/ask already wrote a real answer, keep it in the UI instead of overwriting.
+            String existing = held.getAnswer();
+            boolean keepExisting = existing != null && !existing.trim().isEmpty()
+                    && !HELD_ANSWER.equals(existing.trim());
+            String shown = keepExisting ? existing.trim() : rescue;
+            if (!keepExisting) {
+                ragService.closeTurn(held, shown, emotion, false, 0);
+            }
             try {
-                sender.send(fallback);
+                sender.send(shown);
             } catch (RuntimeException sendEx) {
-                log.warn("Handback fallback send failed for {}: {}", userId, sendEx.getMessage());
+                log.warn("Handback rescue send failed for {}: {}", userId, sendEx.getMessage());
             }
-            return AskResult.fromLead(fallback, emotion, false, 0, true, lead);
+            return AskResult.fromLead(shown, emotion, false, 0, !greeting, lead);
         }
     }
 
@@ -195,11 +208,16 @@ public class CustomerMessageService {
             return AskResult.paused(customerMsg, emotion, lead);
         }
 
-        // Pure greetings (semantic, any language) skip intake + knowledge; LLM writes a warm hello.
+        // Pure greetings (semantic, any language) skip intake + knowledge; LLM writes a very warm hello.
         if (greeting) {
             AskResult greet = ragService.greet(tenant, userId, text, turn);
             String hello = greet.getAnswer();
-            sender.send(hello);
+            try {
+                sender.send(hello);
+            } catch (RuntimeException e) {
+                // Keep the warm hello in Conversation even when WhatsApp Graph send fails.
+                log.warn("Greeting send failed for {}: {}", userId, e.getMessage());
+            }
             return AskResult.fromLead(hello, greet.getEmotion(), false, greet.getTokensUsed(), false, lead);
         }
 

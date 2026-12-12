@@ -881,12 +881,15 @@ public class RagService {
         String system = "You are the WhatsApp receptionist for " + clinic + "."
                 + "\n" + languageLine
                 + "\nEmotion=" + emotionLabel
-                + toneInstruction(emotionLabel)
-                + "\nThe customer only sent a greeting. Write a short, warm WhatsApp hello (1-2 lines)."
+                + "\nTone: very warm, friendly, and welcoming — like a kind front-desk host who is genuinely glad they messaged."
+                + " Sound human and soft. A light smile in the wording is good; do not be stiff, corporate, or cold."
+                + "\nThe customer only sent a greeting. Write a short, very warm WhatsApp hello (1-2 lines)."
+                + " Open with a cheerful hello that matches their language, then one gentle invite to share what they need."
                 + " Invent fresh wording every time — never reuse a fixed template, saved greeting, or canned FAQ line."
                 + " Do not look up or quote knowledge-base text. Do not name treatments, lasers, products, or prices."
                 + " Do not ask for name, phone, IC, occupation, location, or booking details."
-                + " If the greeting word is also a treatment name (for example Halo), still treat it only as hello.";
+                + " If the greeting word is also a treatment name (for example Halo), still treat it only as hello."
+                + " Never reply with low-confidence or \"I'm not sure\" fallback copy — this is only a warm hello.";
         try {
             // Cheap creative model first so greetings are not answered from QA cache / canned copy.
             OpenAiClientService.LlmResult result = openAiClientService.chatCreative(system, question);
