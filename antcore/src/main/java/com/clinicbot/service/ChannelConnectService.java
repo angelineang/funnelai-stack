@@ -846,12 +846,32 @@ public class ChannelConnectService {
         return blank(msg) ? fallback : msg;
     }
 
+    /**
+     * Absolute site origin for OAuth redirect_uri. Empty or relative values
+     * (e.g. blank {@code APP_PUBLIC_BASE_URL}) become {@code https://antcore.ai}
+     * so Meta does not reject with "redirect_uri isn't an absolute URI".
+     */
     private String base() {
-        String base = properties.getPublicBaseUrl() == null ? "https://antcore.ai" : properties.getPublicBaseUrl().trim();
-        if (base.endsWith("/")) {
-            return base.substring(0, base.length() - 1);
+        return absolutePublicBase(properties.getPublicBaseUrl());
+    }
+
+    static String absolutePublicBase(String configured) {
+        String base = configured == null ? "" : configured.trim();
+        if (base.endsWith("/") && base.length() > 1) {
+            base = base.substring(0, base.length() - 1);
         }
-        return base;
+        if (base.isEmpty() || "/".equals(base)) {
+            return "https://antcore.ai";
+        }
+        String lower = base.toLowerCase();
+        if (lower.startsWith("https://") || lower.startsWith("http://")) {
+            return base;
+        }
+        // Path-only values are not absolute; host without scheme gets https.
+        if (base.startsWith("/") || base.contains("://")) {
+            return "https://antcore.ai";
+        }
+        return "https://" + base;
     }
 
     private static Map<String, Object> disconnected(String platform) {

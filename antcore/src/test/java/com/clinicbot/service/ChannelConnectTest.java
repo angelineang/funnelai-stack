@@ -155,6 +155,26 @@ class ChannelConnectTest {
         assertTrue(ex.getMessage().contains("bot token"));
     }
 
+    @Test
+    void absolutePublicBaseRejectsBlankAndRelative() {
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase(null));
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase(""));
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("  /  "));
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("https://antcore.ai/"));
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("antcore.ai"));
+        assertEquals("https://staging.example.com", ChannelConnectService.absolutePublicBase("https://staging.example.com"));
+    }
+
+    @Test
+    void blankPublicBaseStillSendsAbsoluteFacebookRedirect() {
+        ChannelProperties properties = configured();
+        properties.setPublicBaseUrl("");
+        String facebook = url(service(properties), tenant(1L, "acme"), "facebook");
+        assertTrue(facebook.contains("redirect_uri=")
+                && (facebook.contains("https%3A%2F%2Fantcore.ai%2Fapi%2Fchannels%2Fcallback%2Ffacebook")
+                || facebook.contains("https://antcore.ai/api/channels/callback/facebook")));
+    }
+
     private static String message(ChannelConnectService service, Tenant tenant, String platform) {
         return assertThrows(IllegalArgumentException.class, () -> service.start(tenant, platform)).getMessage();
     }
