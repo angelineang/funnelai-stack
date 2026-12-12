@@ -39,6 +39,7 @@ public class SocialAutoPosterService {
     private final AppProperties appProperties;
     private final LocaleService localeService;
     private final FunnelTrackingService funnelTrackingService;
+    private final TelemetryService telemetryService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -48,6 +49,7 @@ public class SocialAutoPosterService {
                                    AppProperties appProperties,
                                    LocaleService localeService,
                                    FunnelTrackingService funnelTrackingService,
+                                   TelemetryService telemetryService,
                                    RestTemplate restTemplate) {
         this.socialPostRepository = socialPostRepository;
         this.companyChannelRepository = companyChannelRepository;
@@ -55,6 +57,7 @@ public class SocialAutoPosterService {
         this.appProperties = appProperties;
         this.localeService = localeService;
         this.funnelTrackingService = funnelTrackingService;
+        this.telemetryService = telemetryService;
         this.restTemplate = restTemplate;
     }
 
@@ -121,12 +124,17 @@ public class SocialAutoPosterService {
     }
 
     private SocialPost publishOne(SocialPost post) {
+        String platform = post.getPlatform() == null ? "unknown" : post.getPlatform().name();
+        String resource = "social/" + platform + "/post/" + post.getId();
         if (isRecordOnly(post.getPlatform())) {
             post.setStatus(SocialPostStatus.NOT_SENT);
             post.setPostedAt(null);
             post.setExternalPostId(null);
             post.setErrorMessage("Not sent. No provider key is stored for this network.");
-            return socialPostRepository.save(post);
+            SocialPost saved = socialPostRepository.save(post);
+            telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.publish",
+                    resource, "{\"status\":\"NOT_SENT\"}", post.getTenantId(), null, 200);
+            return saved;
         }
         try {
             if (appProperties.getMockSocial().isEnabled()) {
@@ -134,7 +142,10 @@ public class SocialAutoPosterService {
                 post.setPostedAt(Instant.now());
                 post.setExternalPostId("mock-" + post.getId());
                 log.info("[MOCK SOCIAL] posted {} : {}", post.getPlatform(), post.getCaption());
-                return socialPostRepository.save(post);
+                SocialPost saved = socialPostRepository.save(post);
+                telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.publish",
+                        resource, "{\"status\":\"POSTED\",\"mock\":true}", post.getTenantId(), null, 200);
+                return saved;
             }
 
             if (post.getPlatform() == SocialPlatform.FACEBOOK) {
@@ -146,17 +157,29 @@ public class SocialAutoPosterService {
             } else {
                 post.setErrorMessage("Platform not supported yet");
                 post.setStatus(SocialPostStatus.FAILED);
-                return socialPostRepository.save(post);
+                SocialPost saved = socialPostRepository.save(post);
+                telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.publish",
+                        resource, "{\"status\":\"FAILED\",\"error\":\"unsupported\"}", post.getTenantId(), null, 400);
+                return saved;
             }
             post.setStatus(SocialPostStatus.POSTED);
             post.setPostedAt(Instant.now());
             post.setErrorMessage(null);
-            return socialPostRepository.save(post);
+            SocialPost saved = socialPostRepository.save(post);
+            telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.publish",
+                    resource, "{\"status\":\"POSTED\",\"externalPostId\":\""
+                            + (saved.getExternalPostId() == null ? "" : saved.getExternalPostId()) + "\"}",
+                    post.getTenantId(), null, 200);
+            return saved;
         } catch (Exception e) {
             log.error("Social publish failed", e);
             post.setStatus(SocialPostStatus.FAILED);
             post.setErrorMessage(e.getMessage());
-            return socialPostRepository.save(post);
+            SocialPost saved = socialPostRepository.save(post);
+            String err = e.getMessage() == null ? "failed" : e.getMessage().replace("\"", "'");
+            telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.publish",
+                    resource, "{\"status\":\"FAILED\",\"error\":\"" + err + "\"}", post.getTenantId(), null, 500);
+            return saved;
         }
     }
 

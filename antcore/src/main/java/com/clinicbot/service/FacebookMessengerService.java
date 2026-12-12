@@ -31,16 +31,19 @@ public class FacebookMessengerService {
     private final MetaProperties metaProperties;
     private final AppProperties appProperties;
     private final CompanyChannelRepository channels;
+    private final TelemetryService telemetryService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FacebookMessengerService(RestTemplate restTemplate,
                                     MetaProperties metaProperties,
                                     AppProperties appProperties,
-                                    CompanyChannelRepository channels) {
+                                    CompanyChannelRepository channels,
+                                    TelemetryService telemetryService) {
         this.restTemplate = restTemplate;
         this.metaProperties = metaProperties;
         this.appProperties = appProperties;
         this.channels = channels;
+        this.telemetryService = telemetryService;
     }
 
     /**
@@ -122,11 +125,19 @@ public class FacebookMessengerService {
     }
 
     public void sendText(String pageId, String pageAccessToken, String psid, String text) {
+        CompanyChannel linked = findConnectedPage(pageId);
+        Long tenantId = linked == null ? null : linked.getTenantId();
+        String detail = "{\"psid\":\"" + safe(psid) + "\",\"preview\":\""
+                + safe(TelemetryService.preview(text, 160)) + "\"}";
         if (pageAccessToken == null || pageAccessToken.trim().isEmpty() || "changeme".equalsIgnoreCase(pageAccessToken.trim())) {
+            telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
+                    pageId, "{\"error\":\"Facebook is not connected\"}", tenantId, null, 500);
             throw new IllegalStateException("Facebook is not connected");
         }
         if (appProperties.getMockMeta().isEnabled()) {
             log.info("[MOCK META] Messenger send to {} via page {}: {}", psid, pageId, text);
+            telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
+                    "mock:" + pageId, detail + ",\"mock\":true", tenantId, null, 200);
             return;
         }
         try {
@@ -142,10 +153,21 @@ public class FacebookMessengerService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.setBearerAuth(pageAccessToken.trim());
             restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
+                    pageId, detail, tenantId, null, 200);
         } catch (RuntimeException e) {
             log.error("Failed to send Messenger message", e);
+            telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
+                    pageId, "{\"error\":\"" + safe(e.getMessage()) + "\"}", tenantId, null, 500);
             throw new IllegalStateException("Messenger send failed", e);
         }
+    }
+
+    private static String safe(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "'");
     }
 
     private static String usable(String value) {

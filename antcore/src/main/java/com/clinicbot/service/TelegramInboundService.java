@@ -27,16 +27,19 @@ public class TelegramInboundService {
     private final TenantService tenantService;
     private final CompanyChannelRepository channels;
     private final CustomerMessageService customerMessageService;
+    private final TelemetryService telemetryService;
     private final ObjectMapper objectMapper;
     private final RestTemplate http;
 
     public TelegramInboundService(TenantService tenantService,
                                   CompanyChannelRepository channels,
                                   CustomerMessageService customerMessageService,
+                                  TelemetryService telemetryService,
                                   ObjectMapper objectMapper) {
         this.tenantService = tenantService;
         this.channels = channels;
         this.customerMessageService = customerMessageService;
+        this.telemetryService = telemetryService;
         this.objectMapper = objectMapper;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(8000);
@@ -82,15 +85,20 @@ public class TelegramInboundService {
         }
         final String token = row.getAccessToken();
         final String chatId = incoming.getChatId();
+        telemetryService.recordInbound(TelemetryService.MODULE_TELEGRAM, "telegram.inbound",
+                tenantCode,
+                "{\"chatId\":\"" + safe(chatId) + "\",\"preview\":\""
+                        + safe(TelemetryService.preview(incoming.getText(), 160)) + "\"}",
+                tenant.getId(), tenant.getCode(), 200);
         customerMessageService.handle(tenant, "tg:" + chatId, incoming.getText(), new ReplySender() {
             @Override
             public void send(String text) {
-                sendText(token, chatId, text);
+                sendText(tenant, token, chatId, text);
             }
         }, "telegram");
     }
 
-    private void sendText(String botToken, String chatId, String text) {
+    private void sendText(Tenant tenant, String botToken, String chatId, String text) {
         String message = text == null ? "" : text;
         if (message.length() > 4000) {
             message = message.substring(0, 4000);
@@ -98,11 +106,27 @@ public class TelegramInboundService {
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("chat_id", chatId);
         body.put("text", message);
+        String detail = "{\"chatId\":\"" + safe(chatId) + "\",\"preview\":\""
+                + safe(TelemetryService.preview(message, 160)) + "\"}";
         try {
             post(botToken, "sendMessage", body);
+            telemetryService.recordOutbound(TelemetryService.MODULE_TELEGRAM, "telegram.sendText",
+                    chatId, detail, tenant == null ? null : tenant.getId(),
+                    tenant == null ? null : tenant.getCode(), 200);
         } catch (RuntimeException ex) {
             log.warn("Telegram reply failed for chat {}", chatId);
+            telemetryService.recordOutbound(TelemetryService.MODULE_TELEGRAM, "telegram.sendText",
+                    chatId, "{\"error\":\"" + safe(ex.getMessage()) + "\"}",
+                    tenant == null ? null : tenant.getId(),
+                    tenant == null ? null : tenant.getCode(), 500);
         }
+    }
+
+    private static String safe(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "'");
     }
 
     private JsonNode post(String botToken, String method, Map<String, Object> body) {

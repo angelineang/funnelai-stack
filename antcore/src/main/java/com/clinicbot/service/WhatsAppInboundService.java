@@ -18,13 +18,16 @@ public class WhatsAppInboundService {
     private final TenantService tenantService;
     private final MetaWhatsAppService metaWhatsAppService;
     private final CustomerMessageService customerMessageService;
+    private final TelemetryService telemetryService;
 
     public WhatsAppInboundService(TenantService tenantService,
                                   MetaWhatsAppService metaWhatsAppService,
-                                  CustomerMessageService customerMessageService) {
+                                  CustomerMessageService customerMessageService,
+                                  TelemetryService telemetryService) {
         this.tenantService = tenantService;
         this.metaWhatsAppService = metaWhatsAppService;
         this.customerMessageService = customerMessageService;
+        this.telemetryService = telemetryService;
     }
 
     public void handleWebhookPayload(String rawJson) {
@@ -80,12 +83,24 @@ public class WhatsAppInboundService {
         Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
         final String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
         final String waUser = fromWaUser;
+        telemetryService.recordInbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.inbound",
+                phoneNumberId,
+                "{\"from\":\"" + safe(fromWaUser) + "\",\"preview\":\""
+                        + safe(TelemetryService.preview(text, 160)) + "\"}",
+                tenant.getId(), tenant.getCode(), 200);
         return customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
             @Override
             public void send(String message) {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
         }, "whatsapp", profileName);
+    }
+
+    private static String safe(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "'");
     }
 
     /** After staff hands back to the bot, answer the customer line that was held during handover. */

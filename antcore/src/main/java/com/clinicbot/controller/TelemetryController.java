@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Portal telemetry log: settings/config changes and inbox events. Superuser only. */
+/** Portal telemetry log: config, events, inbound/outbound. Superuser only. */
 @RestController
 @RequestMapping("/api/telemetry")
 public class TelemetryController {
@@ -36,7 +36,9 @@ public class TelemetryController {
     @GetMapping("/{tenantCode}")
     public Map<String, Object> list(@RequestHeader(value = "Authorization", required = false) String authorization,
                                     @PathVariable String tenantCode,
-                                    @RequestParam(value = "limit", required = false, defaultValue = "100") int limit) {
+                                    @RequestParam(value = "limit", required = false, defaultValue = "100") int limit,
+                                    @RequestParam(value = "category", required = false) String category,
+                                    @RequestParam(value = "module", required = false) String module) {
         PortalUser actor = portalAuthService.requireAdmin(authorization);
         if (!portalAccessService.isSuperuser(actor)) {
             throw new PortalForbiddenException("Only the platform superuser can open telemetry.");
@@ -44,7 +46,11 @@ public class TelemetryController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("tenantCode", tenant.getCode());
-        out.put("entries", telemetryService.listForTenant(tenant, limit));
+        out.put("categories", telemetryService.knownCategories());
+        out.put("modules", telemetryService.knownModules());
+        out.put("category", category == null ? "" : category);
+        out.put("module", module == null ? "" : module);
+        out.put("entries", telemetryService.listForTenant(tenant, limit, category, module));
         return out;
     }
 }

@@ -38,6 +38,7 @@ class SocialCommentServiceTest {
                 new MetaProperties(),
                 new AppProperties(),
                 mock(RagService.class),
+                mock(TelemetryService.class),
                 new RestTemplate());
         tenant = new Tenant();
         tenant.setId(7L);

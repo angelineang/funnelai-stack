@@ -7,11 +7,12 @@ import org.hibernate.annotations.Type;
 import javax.persistence.*;
 import java.time.Instant;
 
-/** One settings/config change or portal event on antcore. */
+/** One config change, portal event, or channel inbound/outbound on antcore. */
 @Entity
 @Table(name = "telemetry_log", indexes = {
         @Index(name = "idx_telemetry_tenant_created", columnList = "tenant_id,created_at"),
-        @Index(name = "idx_telemetry_category", columnList = "tenant_id,category")
+        @Index(name = "idx_telemetry_category", columnList = "tenant_id,category"),
+        @Index(name = "idx_telemetry_module", columnList = "tenant_id,module")
 })
 @Getter
 @Setter
@@ -32,19 +33,26 @@ public class TelemetryLog {
     @Column(name = "actor", length = 255)
     private String actor;
 
-    /** CONFIG or EVENT. */
+    /** CONFIG, EVENT, OUTBOUND, or INBOUND. */
     @Column(nullable = false, length = 16)
     private String category;
 
-    /** Short verb, e.g. PUT /api/settings/intake/nuvo. */
+    /**
+     * Product area: settings, channel, social, whatsapp, messenger, telegram,
+     * inbox, booking, funnel, payment, admin, portal.
+     */
+    @Column(name = "module", length = 32)
+    private String module;
+
+    /** Short verb, e.g. PUT /api/settings/... or whatsapp.sendText. */
     @Column(nullable = false, length = 64)
     private String action;
 
-    /** Request path. */
+    /** Request path or channel target summary. */
     @Column(nullable = false, length = 512)
     private String resource;
 
-    /** HTTP method. */
+    /** HTTP method, or IN/OUT for channel traffic. */
     @Column(name = "http_method", length = 16)
     private String httpMethod;
 

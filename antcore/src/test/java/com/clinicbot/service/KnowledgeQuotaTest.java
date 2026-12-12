@@ -191,7 +191,7 @@ class KnowledgeQuotaTest {
             service = new KnowledgeIngestService(
                     rag,
                     repo,
-                    new SubscriptionBillingService(null, null, null, null, null));
+                    new SubscriptionBillingService(null, null, null, null, null, null));
         }
 
         int count(long id) {

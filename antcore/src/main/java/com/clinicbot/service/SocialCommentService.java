@@ -51,6 +51,7 @@ public class SocialCommentService {
     private final MetaProperties metaProperties;
     private final AppProperties appProperties;
     private final RagService ragService;
+    private final TelemetryService telemetryService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -60,6 +61,7 @@ public class SocialCommentService {
                                 MetaProperties metaProperties,
                                 AppProperties appProperties,
                                 RagService ragService,
+                                TelemetryService telemetryService,
                                 RestTemplate restTemplate) {
         this.socialCommentRepository = socialCommentRepository;
         this.companyChannelRepository = companyChannelRepository;
@@ -67,6 +69,7 @@ public class SocialCommentService {
         this.metaProperties = metaProperties;
         this.appProperties = appProperties;
         this.ragService = ragService;
+        this.telemetryService = telemetryService;
         this.restTemplate = restTemplate;
     }
 
@@ -201,6 +204,9 @@ public class SocialCommentService {
 
     private void postReply(Tenant tenant, SocialComment comment, String answer) {
         PageCreds creds = requirePage(tenant);
+        String resource = comment.getExternalCommentId();
+        String detail = "{\"preview\":\"" + clip(TelemetryService.preview(answer, 160), 200)
+                .replace("\"", "'") + "\"}";
         if (appProperties.getMockSocial().isEnabled() || appProperties.getMockMeta().isEnabled()) {
             comment.setReplyText(answer);
             comment.setReplyExternalId("mock-reply-" + comment.getId());
@@ -209,6 +215,8 @@ public class SocialCommentService {
             comment.setErrorMessage(null);
             socialCommentRepository.save(comment);
             log.info("[MOCK SOCIAL] Page comment reply on {}: {}", comment.getExternalCommentId(), answer);
+            telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.commentReply",
+                    resource, detail + ",\"mock\":true", tenant.getId(), tenant.getCode(), 200);
             return;
         }
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
@@ -224,10 +232,19 @@ public class SocialCommentService {
             comment.setRepliedAt(Instant.now());
             comment.setErrorMessage(null);
             socialCommentRepository.save(comment);
+            telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.commentReply",
+                    resource, detail, tenant.getId(), tenant.getCode(), 200);
         } catch (Exception ex) {
             comment.setReplyStatus(SocialCommentStatus.FAILED);
             comment.setErrorMessage(clip(ex.getMessage(), 512));
             socialCommentRepository.save(comment);
+            String err = clip(ex.getMessage(), 200);
+            if (err == null) {
+                err = "failed";
+            }
+            telemetryService.recordOutbound(TelemetryService.MODULE_SOCIAL, "social.commentReply",
+                    resource, "{\"error\":\"" + err.replace("\"", "'") + "\"}",
+                    tenant.getId(), tenant.getCode(), 500);
             throw new IllegalStateException("Facebook comment reply failed: " + ex.getMessage(), ex);
         }
     }

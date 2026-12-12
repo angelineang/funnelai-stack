@@ -28,17 +28,20 @@ public class SubscriptionBillingService {
     private final PaymentProperties paymentProperties;
     private final AppProperties appProperties;
     private final LocaleService localeService;
+    private final TelemetryService telemetryService;
 
     public SubscriptionBillingService(TenantRepository tenantRepository,
                                       PaymentEventRepository paymentEventRepository,
                                       PaymentProperties paymentProperties,
                                       AppProperties appProperties,
-                                      LocaleService localeService) {
+                                      LocaleService localeService,
+                                      TelemetryService telemetryService) {
         this.tenantRepository = tenantRepository;
         this.paymentEventRepository = paymentEventRepository;
         this.paymentProperties = paymentProperties;
         this.appProperties = appProperties;
         this.localeService = localeService;
+        this.telemetryService = telemetryService;
     }
 
     @Transactional
@@ -448,5 +451,16 @@ public class SubscriptionBillingService {
         e.setExternalEventId(externalId);
         e.setPayloadJson(externalId);
         paymentEventRepository.save(e);
+        String code = null;
+        if (tenantId != null) {
+            Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+            if (tenant != null) {
+                code = tenant.getCode();
+            }
+        }
+        telemetryService.recordEvent(TelemetryService.MODULE_PAYMENT, "payment." + type,
+                provider == null ? "payment" : provider.name().toLowerCase(),
+                "{\"externalId\":\"" + (externalId == null ? "" : externalId.replace("\"", "'")) + "\"}",
+                tenantId, code, 200);
     }
 }

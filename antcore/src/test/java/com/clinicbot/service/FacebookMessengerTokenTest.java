@@ -90,7 +90,7 @@ class FacebookMessengerTokenTest {
         row.setAccountId("act_9");
         row.setAccessToken("user-token");
         when(repo.findByTenantIdAndPlatform(Long.valueOf(4L), "facebook")).thenReturn(java.util.Optional.of(row));
-        FacebookMessengerService service = new FacebookMessengerService(http, new MetaProperties(), new AppProperties(), repo);
+        FacebookMessengerService service = new FacebookMessengerService(http, new MetaProperties(), new AppProperties(), repo, mock(TelemetryService.class));
         Tenant tenant = new Tenant();
         tenant.setId(Long.valueOf(4L));
         assertThrows(IllegalStateException.class, () -> service.sendToCompany(tenant, "999", "Hello"));
@@ -101,7 +101,7 @@ class FacebookMessengerTokenTest {
     void blankTokenDoesNotCallGraph() {
         RestTemplate http = mock(RestTemplate.class);
         FacebookMessengerService service = new FacebookMessengerService(
-                http, new MetaProperties(), new AppProperties(), mock(CompanyChannelRepository.class));
+                http, new MetaProperties(), new AppProperties(), mock(CompanyChannelRepository.class), mock(TelemetryService.class));
         assertThrows(IllegalStateException.class, () -> service.sendText("555", "", "999", "Hello"));
         verify(http, never()).exchange(anyString(), any(HttpMethod.class), any(HttpEntity.class), eq(String.class));
     }
@@ -119,7 +119,7 @@ class FacebookMessengerTokenTest {
     }
 
     private static FacebookMessengerService service(CompanyChannelRepository repo) {
-        return new FacebookMessengerService(mock(RestTemplate.class), new MetaProperties(), new AppProperties(), repo);
+        return new FacebookMessengerService(mock(RestTemplate.class), new MetaProperties(), new AppProperties(), repo, mock(TelemetryService.class));
     }
 
     private static CompanyChannel facebook() {

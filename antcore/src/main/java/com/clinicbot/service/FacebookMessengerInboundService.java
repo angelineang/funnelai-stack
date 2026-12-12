@@ -19,13 +19,16 @@ public class FacebookMessengerInboundService {
     private final FacebookMessengerService facebookMessengerService;
     private final CustomerMessageService customerMessageService;
     private final TenantRepository tenantRepository;
+    private final TelemetryService telemetryService;
 
     public FacebookMessengerInboundService(FacebookMessengerService facebookMessengerService,
                                            CustomerMessageService customerMessageService,
-                                           TenantRepository tenantRepository) {
+                                           TenantRepository tenantRepository,
+                                           TelemetryService telemetryService) {
         this.facebookMessengerService = facebookMessengerService;
         this.customerMessageService = customerMessageService;
         this.tenantRepository = tenantRepository;
+        this.telemetryService = telemetryService;
     }
 
     public void handleWebhookPayload(String rawJson) {
@@ -52,6 +55,10 @@ public class FacebookMessengerInboundService {
         }
         final String token = FacebookMessengerService.sendToken(row);
         final String pageId = FacebookMessengerService.pageId(row);
+        String detail = "{\"psid\":\"" + safe(event.getSenderId()) + "\",\"preview\":\""
+                + safe(TelemetryService.preview(event.getText(), 160)) + "\"}";
+        telemetryService.recordInbound(TelemetryService.MODULE_MESSENGER, "messenger.inbound",
+                pageId == null ? event.getPageId() : pageId, detail, tenant.getId(), tenant.getCode(), 200);
         if (token == null || pageId == null) {
             customerMessageService.storeWithoutReply(tenant, event.getSenderId(), event.getText(), "facebook");
             return;
@@ -63,5 +70,12 @@ public class FacebookMessengerInboundService {
                 facebookMessengerService.sendText(pageId, token, senderId, text);
             }
         }, "facebook");
+    }
+
+    private static String safe(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "'");
     }
 }
