@@ -21,5 +21,16 @@ class LeadFieldGuardTest {
         assertFalse(LeadFieldGuard.validContactPhone("hi"));
         assertFalse(LeadFieldGuard.validPersonName("0123456789"));
         assertTrue(LeadFieldGuard.validOccupation("Nurse"));
+        assertTrue(LeadFieldGuard.validAge("28"));
+        assertTrue(LeadFieldGuard.validAge("28 years old"));
+        assertFalse(LeadFieldGuard.validAge("old"));
+        assertFalse(LeadFieldGuard.validAge("999"));
+        assertTrue(LeadFieldGuard.validGender("Female"));
+        assertFalse(LeadFieldGuard.validGender("hi"));
+        assertTrue(LeadFieldGuard.validLocation("Petaling Jaya"));
+        assertTrue(LeadFieldGuard.validBudget("RM500-800"));
+        assertTrue(LeadFieldGuard.validIc("901231-14-5678"));
+        assertFalse(LeadFieldGuard.validIc("123"));
+        assertFalse(LeadFieldGuard.validShortAnswer("hi"));
     }
 }

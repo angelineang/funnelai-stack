@@ -84,7 +84,7 @@ class IntakeSettingsTest {
         IntakeSettingsService.Question next = settings.nextMissing(fresh, lead);
         int guard = 0;
         while (next != null && !"ic".equals(next.field) && guard++ < 30) {
-            settings.put(lead, next.field, "stated");
+            settings.put(lead, next.field, sampleAnswer(next.field));
             next = settings.nextMissing(fresh, lead);
         }
         assertNotNull(next);
@@ -130,5 +130,45 @@ class IntakeSettingsTest {
         assertEquals("", rules.get(1).label);
         assertEquals("lawyer, sue", rules.get(1).phrases);
         assertEquals(1, rules.get(1).order);
+    }
+
+    @Test
+    void blankOrBadFormatKeepsPendingSlot() {
+        Lead lead = new Lead();
+        lead.setIntakePending("name");
+        assertFalse(settings.storePendingAnswer(lead, "   "));
+        assertFalse(settings.storePendingAnswer(lead, "I m interested in rejuran"));
+        assertEquals("name", lead.getIntakePending());
+        assertNull(lead.getName());
+        assertTrue(settings.acceptsAnswer("name", "Aina Tan"));
+
+        lead.setIntakePending("phone");
+        assertFalse(settings.storePendingAnswer(lead, "hello"));
+        assertEquals("phone", lead.getIntakePending());
+        assertTrue(settings.acceptsAnswer("phone", "012-3456789"));
+
+        lead.setIntakePending("age");
+        assertFalse(settings.storePendingAnswer(lead, "old"));
+        assertFalse(settings.acceptsAnswer("age", "999"));
+        assertTrue(settings.acceptsAnswer("age", "28 years old"));
+        settings.put(lead, "age", "28 years old");
+        assertEquals("28", lead.getAge());
+    }
+
+    private static String sampleAnswer(String field) {
+        if ("name".equals(field)) return "Aina Tan";
+        if ("phone".equals(field)) return "0123456789";
+        if ("age".equals(field)) return "28";
+        if ("gender".equals(field)) return "Female";
+        if ("location".equals(field)) return "Petaling Jaya";
+        if ("occupation".equals(field)) return "Nurse";
+        if ("mainConcern".equals(field)) return "Acne scars";
+        if ("budget".equals(field)) return "RM500";
+        if ("preferredDay".equals(field)) return "Saturday";
+        if ("preferredTime".equals(field)) return "3pm";
+        if ("referralSource".equals(field)) return "Instagram";
+        if ("visitType".equals(field)) return "First visit";
+        if ("previousTreatments".equals(field)) return "None";
+        return "stated";
     }
 }

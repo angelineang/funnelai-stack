@@ -289,7 +289,7 @@ public class CustomerMessageService {
         }
     }
 
-    /** Re-ask name/phone (etc.) when the customer sent a bad format. */
+    /** Re-ask a booking field when the customer left it empty or used a bad format. */
     private String invalidIntakeLine(Tenant tenant, String field, String replyLocale) {
         String key = "intake.invalid." + (field == null ? "" : field);
         String hint = localeService.msg(key, replyLocale);
@@ -298,8 +298,22 @@ public class CustomerMessageService {
                 hint = "That doesn't look like a phone number. Please send digits only, e.g. 012-3456789 or +60123456789.";
             } else if ("name".equals(field)) {
                 hint = "Please send your name only (for example: Aina).";
+            } else if ("age".equals(field)) {
+                hint = "Please send your age as a number (for example: 28).";
+            } else if ("gender".equals(field)) {
+                hint = "Please send your gender (for example: Female or Male).";
+            } else if ("location".equals(field)) {
+                hint = "Please send your area or city (for example: Petaling Jaya).";
+            } else if ("budget".equals(field)) {
+                hint = "Please send a budget amount (for example: 500 or RM500-800).";
+            } else if ("preferredDay".equals(field)) {
+                hint = "Please send a preferred day (for example: Saturday or next Tuesday).";
+            } else if ("preferredTime".equals(field)) {
+                hint = "Please send a preferred time (for example: 3pm or morning).";
+            } else if ("ic".equals(field)) {
+                hint = "Please send your 12-digit IC number (for example: 901231-14-5678).";
             } else {
-                hint = "Please check the format and try again.";
+                hint = "That answer is missing or not in the right format. Please try again.";
             }
         }
         IntakeSettingsService.Question question = null;

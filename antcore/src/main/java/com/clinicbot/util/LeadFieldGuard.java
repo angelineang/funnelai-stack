@@ -60,6 +60,92 @@ public final class LeadFieldGuard {
         return !looksLikeGreetingOnly(trimmed) && !looksLikeInterestOrQuestion(trimmed);
     }
 
+    /** Age in years, 1–120 (allows "28 years old"). */
+    public static boolean validAge(String value) {
+        String digits = ageDigits(value);
+        if (digits == null) {
+            return false;
+        }
+        int age = Integer.parseInt(digits);
+        return age >= 1 && age <= 120;
+    }
+
+    public static String normalizeAge(String value) {
+        String digits = ageDigits(value);
+        return digits == null ? null : digits;
+    }
+
+    public static boolean validGender(String value) {
+        if (blank(value) || value.trim().length() > 40) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return !looksLikeInterestOrQuestion(trimmed) && !looksLikeGreetingOnly(trimmed)
+                && !PhoneNumbers.valid(trimmed) && !validAge(trimmed);
+    }
+
+    public static boolean validLocation(String value) {
+        if (blank(value) || value.trim().length() > 120) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return !looksLikeInterestOrQuestion(trimmed) && !looksLikeGreetingOnly(trimmed)
+                && !PhoneNumbers.valid(trimmed);
+    }
+
+    public static boolean validBudget(String value) {
+        if (blank(value) || value.trim().length() > 80) {
+            return false;
+        }
+        String trimmed = value.trim();
+        if (looksLikeGreetingOnly(trimmed) || looksLikeInterestOrQuestion(trimmed)) {
+            return false;
+        }
+        // Prefer a number / currency amount; allow short phrases like "under 1k".
+        return trimmed.matches("(?i).*\\d.*") || trimmed.length() >= 2;
+    }
+
+    public static boolean validPreferredDay(String value) {
+        return validShortAnswer(value) && value.trim().length() <= 60;
+    }
+
+    public static boolean validPreferredTime(String value) {
+        return validShortAnswer(value) && value.trim().length() <= 40;
+    }
+
+    /** Generic short booking answer (referral, visit type, past treatments). */
+    public static boolean validShortAnswer(String value) {
+        if (blank(value) || value.trim().length() > 200) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return trimmed.length() >= 2 && !looksLikeGreetingOnly(trimmed)
+                && !PhoneNumbers.valid(trimmed);
+    }
+
+    /** Malaysian IC: 12 digits, optional dashes (YYMMDD-PB-####). */
+    public static boolean validIc(String value) {
+        if (blank(value)) {
+            return false;
+        }
+        String digits = value.trim().replaceAll("[^0-9]", "");
+        return digits.length() == 12;
+    }
+
+    private static String ageDigits(String value) {
+        if (blank(value)) {
+            return null;
+        }
+        String trimmed = value.trim().toLowerCase(Locale.ROOT)
+                .replaceAll("(?i)\\s*years?\\s*(old)?\\s*", " ")
+                .replaceAll("(?i)\\s*tahun\\s*", " ")
+                .trim();
+        if (!trimmed.matches("\\d{1,3}")) {
+            return null;
+        }
+        return trimmed;
+    }
+
     public static boolean looksLikeInterestOrQuestion(String value) {
         if (blank(value)) {
             return false;

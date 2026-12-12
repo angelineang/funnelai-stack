@@ -66,8 +66,12 @@ public class IntakeSettingsService {
      */
     @Transactional
     public boolean storePendingAnswer(Lead lead, String answer) {
-        if (lead == null || blank(lead.getIntakePending()) || blank(answer)) {
+        if (lead == null || blank(lead.getIntakePending())) {
             return true;
+        }
+        // Empty reply while a slot is open → keep pending and re-prompt.
+        if (blank(answer)) {
+            return false;
         }
         String field = lead.getIntakePending();
         String trimmed = answer.trim();
@@ -76,17 +80,12 @@ public class IntakeSettingsService {
         }
         put(lead, field, trimmed);
         // Guarded fields may still refuse inside put — keep asking if nothing was stored.
-        // Use lead getters for phone (value() hides waUser-as-phone on purpose for nextMissing).
-        if ("name".equals(field) && blank(lead.getName())) {
-            return false;
-        }
-        if ("phone".equals(field) && blank(lead.getPhone())) {
-            return false;
-        }
-        if ("occupation".equals(field) && blank(lead.getOccupation())) {
-            return false;
-        }
-        if ("mainConcern".equals(field) && blank(lead.getMainConcern())) {
+        // Phone: use getter (value() hides waUser-as-phone for nextMissing).
+        if ("phone".equals(field)) {
+            if (blank(lead.getPhone())) {
+                return false;
+            }
+        } else if (blank(value(lead, field))) {
             return false;
         }
         lead.setIntakePending(null);
@@ -112,7 +111,32 @@ public class IntakeSettingsService {
         if ("mainConcern".equals(field)) {
             return LeadFieldGuard.validMainConcern(trimmed);
         }
-        return true;
+        if ("age".equals(field)) {
+            return LeadFieldGuard.validAge(trimmed);
+        }
+        if ("gender".equals(field)) {
+            return LeadFieldGuard.validGender(trimmed);
+        }
+        if ("location".equals(field)) {
+            return LeadFieldGuard.validLocation(trimmed);
+        }
+        if ("budget".equals(field)) {
+            return LeadFieldGuard.validBudget(trimmed);
+        }
+        if ("preferredDay".equals(field)) {
+            return LeadFieldGuard.validPreferredDay(trimmed);
+        }
+        if ("preferredTime".equals(field)) {
+            return LeadFieldGuard.validPreferredTime(trimmed);
+        }
+        if ("referralSource".equals(field) || "visitType".equals(field)
+                || "previousTreatments".equals(field)) {
+            return LeadFieldGuard.validShortAnswer(trimmed);
+        }
+        if ("ic".equals(field)) {
+            return LeadFieldGuard.validIc(trimmed);
+        }
+        return LeadFieldGuard.validShortAnswer(trimmed);
     }
 
     /** Drops a pending intake slot so the next turn can answer the customer instead. */
@@ -255,10 +279,19 @@ public class IntakeSettingsService {
                     lead.setPhone(canonical);
                 }
             }
-        } else if ("age".equals(field)) lead.setAge(v);
-        else if ("gender".equals(field)) lead.setGender(v);
-        else if ("location".equals(field)) lead.setLocation(v);
-        else if ("occupation".equals(field)) {
+        } else if ("age".equals(field)) {
+            if (LeadFieldGuard.validAge(v)) {
+                lead.setAge(LeadFieldGuard.normalizeAge(v));
+            }
+        } else if ("gender".equals(field)) {
+            if (LeadFieldGuard.validGender(v)) {
+                lead.setGender(v);
+            }
+        } else if ("location".equals(field)) {
+            if (LeadFieldGuard.validLocation(v)) {
+                lead.setLocation(v);
+            }
+        } else if ("occupation".equals(field)) {
             if (LeadFieldGuard.validOccupation(v)) {
                 lead.setOccupation(v);
             }
@@ -266,14 +299,35 @@ public class IntakeSettingsService {
             if (LeadFieldGuard.validMainConcern(v)) {
                 lead.setMainConcern(v);
             }
+        } else if ("budget".equals(field)) {
+            if (LeadFieldGuard.validBudget(v)) {
+                lead.setBudget(v);
+            }
+        } else if ("preferredDay".equals(field)) {
+            if (LeadFieldGuard.validPreferredDay(v)) {
+                lead.setPreferredDay(v);
+            }
+        } else if ("preferredTime".equals(field)) {
+            if (LeadFieldGuard.validPreferredTime(v)) {
+                lead.setPreferredTime(v);
+            }
+        } else if ("referralSource".equals(field)) {
+            if (LeadFieldGuard.validShortAnswer(v)) {
+                lead.setReferralSource(v);
+            }
+        } else if ("visitType".equals(field)) {
+            if (LeadFieldGuard.validShortAnswer(v)) {
+                lead.setVisitType(v);
+            }
+        } else if ("previousTreatments".equals(field)) {
+            if (LeadFieldGuard.validShortAnswer(v)) {
+                lead.setPreviousTreatments(v);
+            }
+        } else if ("treatment".equals(field)) {
+            if (LeadFieldGuard.validShortAnswer(v)) {
+                lead.setInterestTreatment(v);
+            }
         }
-        else if ("budget".equals(field)) lead.setBudget(v);
-        else if ("preferredDay".equals(field)) lead.setPreferredDay(v);
-        else if ("preferredTime".equals(field)) lead.setPreferredTime(v);
-        else if ("referralSource".equals(field)) lead.setReferralSource(v);
-        else if ("visitType".equals(field)) lead.setVisitType(v);
-        else if ("previousTreatments".equals(field)) lead.setPreviousTreatments(v);
-        else if ("treatment".equals(field)) lead.setInterestTreatment(v);
         else {
             Map<String, String> map = custom(lead);
             map.put(field, v);
