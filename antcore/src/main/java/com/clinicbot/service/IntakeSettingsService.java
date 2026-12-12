@@ -57,15 +57,62 @@ public class IntakeSettingsService {
         tenantService.save(tenant);
     }
 
-    /** Saves the WhatsApp reply against the question the bot just asked. */
+    /**
+     * Saves the WhatsApp reply against the question the bot just asked.
+     * For name/phone (and other guarded fields), rejects bad format and keeps
+     * {@code intakePending} so the bot can ask again.
+     *
+     * @return false when the answer format is invalid and the pending slot was kept
+     */
     @Transactional
-    public Lead storePendingAnswer(Lead lead, String answer) {
+    public boolean storePendingAnswer(Lead lead, String answer) {
         if (lead == null || blank(lead.getIntakePending()) || blank(answer)) {
-            return lead;
+            return true;
         }
-        put(lead, lead.getIntakePending(), answer.trim());
+        String field = lead.getIntakePending();
+        String trimmed = answer.trim();
+        if (!acceptsAnswer(field, trimmed)) {
+            return false;
+        }
+        put(lead, field, trimmed);
+        // Guarded fields may still refuse inside put — keep asking if nothing was stored.
+        // Use lead getters for phone (value() hides waUser-as-phone on purpose for nextMissing).
+        if ("name".equals(field) && blank(lead.getName())) {
+            return false;
+        }
+        if ("phone".equals(field) && blank(lead.getPhone())) {
+            return false;
+        }
+        if ("occupation".equals(field) && blank(lead.getOccupation())) {
+            return false;
+        }
+        if ("mainConcern".equals(field) && blank(lead.getMainConcern())) {
+            return false;
+        }
         lead.setIntakePending(null);
-        return leadRepository.save(lead);
+        leadRepository.save(lead);
+        return true;
+    }
+
+    /** True when the text is an acceptable answer for this intake field. */
+    public boolean acceptsAnswer(String field, String answer) {
+        if (blank(field) || blank(answer)) {
+            return false;
+        }
+        String trimmed = answer.trim();
+        if ("name".equals(field)) {
+            return LeadFieldGuard.validPersonName(trimmed);
+        }
+        if ("phone".equals(field)) {
+            return LeadFieldGuard.validContactPhone(trimmed);
+        }
+        if ("occupation".equals(field)) {
+            return LeadFieldGuard.validOccupation(trimmed);
+        }
+        if ("mainConcern".equals(field)) {
+            return LeadFieldGuard.validMainConcern(trimmed);
+        }
+        return true;
     }
 
     /** Drops a pending intake slot so the next turn can answer the customer instead. */

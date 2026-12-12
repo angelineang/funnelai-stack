@@ -73,7 +73,7 @@ public class CustomerMessageService {
                     || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
                 lead = intakeSettings.clearPending(lead);
             } else {
-                lead = intakeSettings.storePendingAnswer(lead, text);
+                intakeSettings.storePendingAnswer(lead, text);
             }
             markChannel(lead, userId, channel);
         }
@@ -103,11 +103,13 @@ public class CustomerMessageService {
         LeadQualifier qualifier = leadConversionService.qualifier();
         boolean greeting = semanticGreeting.isGreeting(text);
         // Pure greetings / treatment interest are not answers to open intake slots.
-        if (lead.getIntakePending() != null) {
+        String pendingField = lead.getIntakePending();
+        boolean invalidIntakeAnswer = false;
+        if (pendingField != null) {
             if (greeting || (qualifier.isInterested(text) && !qualifier.wantsBooking(text))) {
                 lead = intakeSettings.clearPending(lead);
-            } else {
-                lead = intakeSettings.storePendingAnswer(lead, text);
+            } else if (!intakeSettings.storePendingAnswer(lead, text)) {
+                invalidIntakeAnswer = true;
             }
             markChannel(lead, userId, channel);
         }
@@ -115,6 +117,17 @@ public class CustomerMessageService {
 
         // Commit the customer question first so Conversation UI can show it while the bot thinks.
         ChatLog turn = ragService.openTurn(tenant, userId, text, emotion);
+
+        if (invalidIntakeAnswer) {
+            String retry = invalidIntakeLine(tenant, pendingField, replyLocale);
+            ragService.closeTurn(turn, retry, emotion, false, 0);
+            try {
+                sender.send(retry);
+            } catch (RuntimeException e) {
+                log.warn("Intake re-prompt send failed for {}: {}", userId, e.getMessage());
+            }
+            return AskResult.fromLead(retry, emotion, false, 0, false, lead);
+        }
 
         if (alreadyHandover) {
             // Customer silent for the company chat timeout → human session ends; this message goes to the bot.
@@ -274,6 +287,35 @@ public class CustomerMessageService {
         if (lead.getChannel() == null || lead.getChannel().trim().isEmpty()) {
             lead.setChannel("whatsapp");
         }
+    }
+
+    /** Re-ask name/phone (etc.) when the customer sent a bad format. */
+    private String invalidIntakeLine(Tenant tenant, String field, String replyLocale) {
+        String key = "intake.invalid." + (field == null ? "" : field);
+        String hint = localeService.msg(key, replyLocale);
+        if (hint == null || hint.isEmpty() || hint.equals(key)) {
+            if ("phone".equals(field)) {
+                hint = "That doesn't look like a phone number. Please send digits only, e.g. 012-3456789 or +60123456789.";
+            } else if ("name".equals(field)) {
+                hint = "Please send your name only (for example: Aina).";
+            } else {
+                hint = "Please check the format and try again.";
+            }
+        }
+        IntakeSettingsService.Question question = null;
+        if (field != null) {
+            for (IntakeSettingsService.Question q : intakeSettings.questions(tenant)) {
+                if (field.equals(q.field)) {
+                    question = q;
+                    break;
+                }
+            }
+        }
+        String again = intakeLine(tenant, question, replyLocale);
+        if (again == null || again.trim().isEmpty()) {
+            return hint;
+        }
+        return hint + "\n\n" + again;
     }
 
     private String intakeLine(Tenant tenant, IntakeSettingsService.Question question, String replyLocale) {
