@@ -12,7 +12,8 @@ export type Page =
   | "analytics"
   | "billing"
   | "users"
-  | "routing";
+  | "routing"
+  | "telemetry";
 
 export type Lang = "en" | "ms" | "zh";
 

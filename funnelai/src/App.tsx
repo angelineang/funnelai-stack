@@ -19,6 +19,7 @@ import { Marketplace } from "./pages/MarketplacePage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { Social } from "./pages/SocialPage";
 import { ModelRoute } from "./pages/ModelRoutePage";
+import { Telemetry } from "./pages/TelemetryPage";
 import { UserConfig } from "./pages/UserConfigPage";
 import { UserDetails } from "./pages/UserDetailsPage";
 
@@ -358,6 +359,7 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsReport: "Report",
     analyticsDownload: "Download",
     analyticsSeo: "Google SEO Performance",
+    telemetry: "Telemetry log",
     telemetryTitle: "Telemetry log",
     telemetryIntro: "Settings, configuration, and portal event changes on antcore.",
     telemetryEmpty: "No telemetry entries yet.",
@@ -856,6 +858,7 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsReport: "Laporan",
     analyticsDownload: "Muat turun",
     analyticsSeo: "Prestasi SEO Google",
+    telemetry: "Log telemetri",
     telemetryTitle: "Log telemetri",
     telemetryIntro: "Perubahan tetapan, konfigurasi, dan peristiwa portal pada antcore.",
     telemetryEmpty: "Belum ada entri telemetri.",
@@ -1367,6 +1370,7 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsReport: "报告",
     analyticsDownload: "下载",
     analyticsSeo: "Google SEO 表现",
+    telemetry: "遥测日志",
     telemetryTitle: "遥测日志",
     telemetryIntro: "antcore 上的设置、配置与门户事件变更。",
     telemetryEmpty: "暂无遥测记录。",
@@ -1664,6 +1668,14 @@ function NavGlyph({ id }: { id: Page }) {
           <circle cx="14" cy="18" r="1.5" />
         </svg>
       );
+    case "telemetry":
+      return (
+        <svg {...common}>
+          <path d="M4 19V5M4 19h16" />
+          <path d="M8 15v-3M12 15V7M16 15v-5" />
+          <path d="M19 4l1 2 2 .3-1.5 1.4.4 2.1L19 8.7l-1.9 1.1.4-2.1L16 6.3l2-.3z" />
+        </svg>
+      );
   }
 }
 
@@ -1927,7 +1939,11 @@ export default function App() {
 
   useEffect(() => {
     if (siteSuperuser) {
-      if (page !== "users" && page !== "routing") setPage("users");
+      if (page !== "users" && page !== "routing" && page !== "telemetry") setPage("users");
+      return;
+    }
+    if (page === "telemetry") {
+      setPage(pages.length > 0 ? pages[0] : "dashboard");
       return;
     }
     if (pages.length > 0 && pages.indexOf(page) < 0) {
@@ -1970,9 +1986,11 @@ export default function App() {
   }
 
   const visibleNav = siteSuperuser
-    ? nav.filter((item) => item.id === "users" || item.id === "routing")
-    : nav.filter((item) => pages.indexOf(item.id) >= 0);
-  const screen: Page = siteSuperuser ? (page === "routing" ? "routing" : "users") : page;
+    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "telemetry")
+    : nav.filter((item) => item.id !== "telemetry" && pages.indexOf(item.id) >= 0);
+  const screen: Page = siteSuperuser
+    ? (page === "routing" || page === "telemetry" ? page : "users")
+    : page;
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.
@@ -2350,6 +2368,7 @@ export default function App() {
         )}
         {screen === "users" && <UserConfig t={t} lang={lang} onColony={(code) => setColonyOpen(colonyCode(code))} />}
         {screen === "routing" && <ModelRoute t={t} />}
+        {screen === "telemetry" && siteSuperuser && <Telemetry company={company} t={t} />}
       </main>
       {accountOpen && (
         <div
