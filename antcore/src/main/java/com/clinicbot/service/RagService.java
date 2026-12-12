@@ -1010,8 +1010,14 @@ public class RagService {
             return "\nTone: be patient. Offer one option. Acknowledge the wait or the repeat problem. "
                     + "Do not invent a price.";
         }
+        if ("sad".equals(e) || "insecure".equals(e)) {
+            return "\nTone: very warm, sweet, and comforting. Acknowledge their feelings first with kindness. "
+                    + "Give gentle confidence that the clinic can help look after their skin. "
+                    + "Do not dismiss them, joke, or sound clinical. Soften worry; do not diagnose. "
+                    + "Keep 2-4 short WhatsApp lines and invite one gentle next step.";
+        }
         if ("anxious".equals(e)) {
-            return "\nTone: calm and reassuring. Soften worry about pain, side effects, or safety. "
+            return "\nTone: calm, warm, and reassuring. Soften worry about skin, pain, side effects, or safety. "
                     + "Do not scare them. Keep it short and invite one gentle question.";
         }
         // price_sensitive, neutral/general, and other everyday emotions — warm receptionist voice.

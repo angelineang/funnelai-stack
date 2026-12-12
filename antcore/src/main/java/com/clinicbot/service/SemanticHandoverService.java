@@ -19,14 +19,16 @@ public class SemanticHandoverService {
 
     private static final String SYSTEM = "You route one clinic customer message. "
             + "Reply with exactly one word: BOT or HUMAN. "
-            + "BOT when the chatbot should answer: prices, treatments, products, variants "
-            + "(e.g. Rejuran HB vs S vs i), how a treatment works, differences, effects, downtime, "
-            + "booking, hours, ordinary FAQs. Use BOT even if the question is detailed or comparative — "
-            + "the bot will use knowledge and the LLM to explain. "
-            + "HUMAN only when the customer explicitly asks for a person/staff, is furious, "
-            + "describes medical harm/emergency the bot must not handle, legal/refund fights, "
-            + "or the case is clearly too sensitive for automation. "
-            + "Never choose HUMAN only because you are unsure of the answer or the product details. "
+            + "BOT when the chatbot should answer: prices, treatments, products, variants, "
+            + "how a treatment works, differences, booking, hours, ordinary FAQs, "
+            + "AND when the customer is sad, upset, or insecure about skin/rashes/acne/appearance — "
+            + "the bot will reply with warm comfort and confidence (figurative phrases like "
+            + "\"like dying\" or \"so sad\" are BOT, not emergencies). "
+            + "HUMAN only when they explicitly ask for a person/staff, are furious, "
+            + "describe a real emergency (can't breathe, unconscious, severe acute harm), "
+            + "clear self-harm intent, legal/refund fights, or after-treatment medical complications "
+            + "the bot must not handle. "
+            + "Never choose HUMAN only because they sound emotional, sad, or use dramatic wording. "
             + "No punctuation, no explanation.";
 
     private final OpenAiClientService openAiClientService;
@@ -43,8 +45,11 @@ public class SemanticHandoverService {
             return null;
         }
         String trimmed = text.trim();
-        // Product / treatment education stays on RAG+LLM — do not ask the classifier.
-        if (looksLikeTreatmentInfoQuestion(trimmed)) {
+        // Real crisis → staff. Emotional skin distress → warm bot (skip classifier).
+        if (looksLikeSelfHarmCrisis(trimmed)) {
+            return HandoverRules.SEMANTIC;
+        }
+        if (looksLikeTreatmentInfoQuestion(trimmed) || looksLikeEmotionalSupportNeed(trimmed)) {
             return null;
         }
         String user = "emotion=" + (emotion == null || emotion.trim().isEmpty() ? "neutral" : emotion.trim())
@@ -63,6 +68,42 @@ public class SemanticHandoverService {
             log.warn("Semantic handover failed open to bot: {}", e.getMessage());
             return null;
         }
+    }
+
+    /** Clear self-harm / suicide intent — staff, not the bot. */
+    static boolean looksLikeSelfHarmCrisis(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return false;
+        }
+        String t = text.toLowerCase();
+        return Keywords.any(t,
+                "kill myself", "killing myself", "suicide", "suicidal", "end my life",
+                "want to die", "wanna die", "want to kill myself");
+    }
+
+    /**
+     * Sad / upset about skin or appearance — bot answers with comfort, not SEMANTIC handover.
+     * Figurative "like dying" alone is support, not a crisis.
+     */
+    static boolean looksLikeEmotionalSupportNeed(String text) {
+        if (text == null || text.trim().isEmpty() || looksLikeSelfHarmCrisis(text)) {
+            return false;
+        }
+        String t = text.toLowerCase();
+        boolean emotional = Keywords.any(t,
+                "sad", "so sad", "cry", "crying", "upset", "depressed", "heartbroken",
+                "miserable", "like dying", "feel ugly", "hate my skin", "insecure",
+                "embarrass", "embarrassed", "sedih", "malu", "menangis",
+                "伤心", "难过", "难受", "想哭", "哭");
+        if (!emotional) {
+            return false;
+        }
+        boolean skinOrAppearance = Keywords.any(t,
+                "skin", "rash", "rashes", "acne", "pimple", "pimples", "pore", "pores",
+                "dull", "scar", "scars", "face", "breakout", "eczema",
+                "斑", "痘", "皮疹", "皮肤", "皮膚");
+        // Emotional wording alone in a clinic chat still gets a warm bot reply.
+        return skinOrAppearance || emotional;
     }
 
     /**

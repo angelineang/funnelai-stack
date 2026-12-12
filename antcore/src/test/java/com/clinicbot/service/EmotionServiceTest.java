@@ -39,4 +39,15 @@ class EmotionServiceTest {
         assertEquals("angry", emotionService.classify("我要投诉"));
         assertEquals("frustrated", emotionService.classify("等太久了，太慢"));
     }
+
+    @Test
+    void detectsSadAboutRashes() {
+        assertEquals("sad", emotionService.classify(
+                "My skin so many rashes, I so sad like dying"));
+    }
+
+    @Test
+    void detectsAnxiousWorry() {
+        assertEquals("anxious", emotionService.classify("I'm scared about side effects"));
+    }
 }

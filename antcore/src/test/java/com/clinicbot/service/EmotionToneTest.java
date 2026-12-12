@@ -25,4 +25,13 @@ class EmotionToneTest {
         assertTrue(RagService.toneInstruction("angry").toLowerCase().contains("apologize"));
         assertTrue(RagService.toneInstruction("frustrated").toLowerCase().contains("patient"));
     }
+
+    @Test
+    void sadToneIsSweetAndComforting() {
+        String tone = RagService.toneInstruction("sad").toLowerCase();
+        assertTrue(tone.contains("warm"));
+        assertTrue(tone.contains("sweet"));
+        assertTrue(tone.contains("comfort"));
+        assertTrue(tone.contains("confidence") || tone.contains("kindness"));
+    }
 }
