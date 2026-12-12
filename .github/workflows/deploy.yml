@@ -28,7 +28,6 @@ jobs:
           username: ${{ secrets.ECS_USER }}
           key: ${{ secrets.ECS_SSH_KEY }}
           command_timeout: 30m
-          script_stop: true
           script: |
             set -eu
             cd /opt/funnelai
