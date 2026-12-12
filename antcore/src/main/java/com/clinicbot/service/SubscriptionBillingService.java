@@ -10,6 +10,7 @@ import com.stripe.model.checkout.Session;
 import com.stripe.param.checkout.SessionCreateParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,7 +36,8 @@ public class SubscriptionBillingService {
                                       PaymentProperties paymentProperties,
                                       AppProperties appProperties,
                                       LocaleService localeService,
-                                      TelemetryService telemetryService) {
+                                      @Lazy TelemetryService telemetryService) {
+        // @Lazy breaks PortalAuth → Billing → Telemetry → PortalAuth (antcore failed to start → 502).
         this.tenantRepository = tenantRepository;
         this.paymentEventRepository = paymentEventRepository;
         this.paymentProperties = paymentProperties;

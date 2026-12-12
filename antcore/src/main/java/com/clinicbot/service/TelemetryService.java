@@ -7,6 +7,7 @@ import com.clinicbot.repository.TelemetryLogRepository;
 import com.clinicbot.repository.TenantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -66,7 +67,8 @@ public class TelemetryService {
 
     public TelemetryService(TelemetryLogRepository telemetryLogRepository,
                             TenantRepository tenantRepository,
-                            PortalAuthService portalAuthService) {
+                            @Lazy PortalAuthService portalAuthService) {
+        // @Lazy: PortalAuth depends on billing, which records payment telemetry.
         this.telemetryLogRepository = telemetryLogRepository;
         this.tenantRepository = tenantRepository;
         this.portalAuthService = portalAuthService;
