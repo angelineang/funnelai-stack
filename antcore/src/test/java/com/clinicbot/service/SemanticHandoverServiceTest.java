@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -55,6 +56,18 @@ class SemanticHandoverServiceTest {
         SemanticHandoverService service = new SemanticHandoverService(openAi);
 
         assertNull(service.detect("  ", "neutral"));
+        verify(openAi, never()).classifyShort(anyString(), anyString());
+    }
+
+    @Test
+    void treatmentDifferenceQuestionsStayWithBotWithoutCallingClassifier() {
+        OpenAiClientService openAi = mock(OpenAiClientService.class);
+        SemanticHandoverService service = new SemanticHandoverService(openAi);
+
+        assertNull(service.detect("Can u tell me the difference?", "neutral"));
+        assertNull(service.detect("I heard many type of rejuran, like hb, s etc, what's difference?", "neutral"));
+        assertTrue(SemanticHandoverService.looksLikeTreatmentInfoQuestion(
+                "Can u tell me the difference?"));
         verify(openAi, never()).classifyShort(anyString(), anyString());
     }
 
