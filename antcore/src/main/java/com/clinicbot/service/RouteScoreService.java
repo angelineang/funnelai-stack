@@ -340,7 +340,9 @@ public class RouteScoreService implements CommandLineRunner {
         out.put("defaultOrder", defaultOrder);
         out.put("learnedOrder", learnedOrder);
         out.put("learningActive", Boolean.valueOf(learning));
+        // Live pick uses Thompson; learnedOrder is the stable Beta-mean board.
         out.put("botUses", learning ? "learned" : "default");
+        out.put("learnedRanking", "beta-mean");
         out.put("lastRearranged", last == null ? null : last.toString());
         out.put("minScored", Integer.valueOf(RouteScoreBook.MIN_SCORED));
         return out;

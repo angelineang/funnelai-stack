@@ -13,19 +13,22 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Read-only snapshot of the learned route scores.
  *
- * It only reorders the models a rule already allows. {@link #order} is the greedy
- * win-rate ranking (same counts → same order). {@link #thompsonOrder} samples
- * Beta(good+1, bad+1) per model so the live router can explore. A model with fewer
- * than MIN_SCORED judged replies still counts as NEUTRAL in greedy rate; Thompson
- * uses the raw good/bad counts so early trials still explore. For one question,
- * withSimilar lays similar past questions over the general record.
+ * It only reorders the models a rule already allows. {@link #order} ranks by the
+ * Beta(good+1, bad+1) posterior mean so the learned-route UI moves with the same
+ * scores Thompson samples from (including early thumbs). {@link #thompsonOrder}
+ * draws from that same Beta for live exploration. For one question, withSimilar
+ * lays similar past questions over the general record.
  */
 public final class RouteScoreBook {
 
-    /** Judged replies a model needs, per industry and rule, before its record moves it. */
+    /**
+     * Legacy threshold kept for admin API compatibility. Learned order and
+     * {@link #learningActive} no longer wait for this many trials; Beta-mean
+     * ranking moves as soon as any model has a judged reply.
+     */
     public static final int MIN_SCORED = 20;
 
-    /** Share of good replies assumed for a model without a record yet. */
+    /** Posterior mean of Beta(1,1) — a model with no judged replies yet. */
     public static final double NEUTRAL = 0.5d;
 
     /**
@@ -142,42 +145,26 @@ public final class RouteScoreBook {
     }
 
     /**
-     * True when at least one listed model has enough judged replies for this industry and rule
-     * that win-rate can move the order.
+     * True when at least one listed model has a judged reply for this industry and rule
+     * (or similar-question overlay), so Beta-mean ranking can differ from the written order.
      */
     public boolean learningActive(String industry, String stage, List<String> models) {
-        if (models == null) {
-            return false;
-        }
-        for (String model : models) {
-            int[] row = counts.get(key(industry, stage, model));
-            if (row != null && row[0] + row[1] >= MIN_SCORED) {
-                return true;
-            }
-        }
-        return false;
+        return hasEvidence(industry, stage, models);
     }
 
     /**
-     * Share of good replies. Similar past questions decide when the model has enough of them,
-     * then its general record for the industry and rule, and NEUTRAL when it has neither.
+     * Beta(good+1, bad+1) posterior mean for the learned-route leaderboard.
+     * Uses similar past questions when there are enough, else the industry+rule
+     * record. No trials → {@link #NEUTRAL} (mean of Beta(1,1)).
      */
     public double rate(String industry, String stage, String model) {
-        int[] near = model == null ? null : similar.get(model.trim().toLowerCase());
-        if (near != null && near[0] + near[1] >= RouteExamples.MIN_SIMILAR) {
-            return (double) near[0] / (double) (near[0] + near[1]);
-        }
-        int[] row = counts.get(key(industry, stage, model));
-        if (row == null) {
-            return NEUTRAL;
-        }
-        int total = row[0] + row[1];
-        return total < MIN_SCORED ? NEUTRAL : (double) row[0] / (double) total;
+        int[] trials = trials(industry, stage, model);
+        return (trials[0] + 1.0d) / (trials[0] + trials[1] + 2.0d);
     }
 
     /**
-     * The same models, best record first. Equal records keep the order they came in,
-     * so with no record at all the written preference order is returned unchanged.
+     * The same models, highest Beta-mean first. Equal means keep the order they
+     * came in, so with no record at all the written preference order is unchanged.
      */
     public List<String> order(final String industry, final String stage, List<String> candidates) {
         List<String> out = new ArrayList<String>(candidates);

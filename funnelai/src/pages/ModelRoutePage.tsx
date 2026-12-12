@@ -16,6 +16,7 @@ type StageLearning = {
   learnedOrder?: string[];
   learningActive?: boolean;
   botUses?: "learned" | "default";
+  learnedRanking?: string;
   lastRearranged?: string | null;
   minScored?: number;
 };
@@ -244,8 +245,8 @@ function StageDetail({
           onToggleExpand={() => setShowLearned((v) => !v)}
           badge={botUses === "learned" ? (t.routingBotUsesNow || "Bot uses this now") : undefined}
           meta={learningActive
-            ? `${t.routingLastRearranged || "Last rearranged"}: ${formatWhen(learning?.lastRearranged)}`
-            : (t.routingLearningIdle || `Learning starts after ${learning?.minScored || 20} rated replies per model.`)}
+            ? `${t.routingLastRearranged || "Last rearranged"}: ${formatWhen(learning?.lastRearranged)} · Beta-mean board (live pick uses Thompson)`
+            : (t.routingLearningIdle || "Learning starts after the first rated reply for a model on this rule.")}
         >
           <ModelOrderList models={learnedOrder} readOnly />
         </OrderChoice>
@@ -327,7 +328,7 @@ function IndustryDetail({
           <p className="mt-1 text-xs text-slate-400">
             {industry.learningActive
               ? (t.routingLearningOn || "Learning is on — bot uses the learned order when a model has enough ratings.")
-              : (t.routingLearningOff || "Still on your default order. Learning starts after enough staff ratings.")}
+              : (t.routingLearningOff || "Still on your default order. Learning starts after the first staff rating.")}
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {(t.routingLastRearranged || "Last rearranged") + ": " + formatWhen(industry.lastRearranged)}

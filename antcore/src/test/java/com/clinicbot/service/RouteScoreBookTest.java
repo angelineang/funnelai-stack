@@ -24,12 +24,14 @@ class RouteScoreBookTest {
     }
 
     @Test
-    void aModelBelowTheMinimumIsNotMoved() {
+    void earlyLossesMoveAModelBelowNeutralWithoutWaitingForMinScored() {
         RouteScoreBook book = RouteScoreBook.builder()
-                .put("healthcare", "GENERAL", "claude", 0, RouteScoreBook.MIN_SCORED - 1)
+                .put("healthcare", "GENERAL", "claude", 0, 3)
                 .build();
-        assertEquals(WRITTEN, book.order("healthcare", "GENERAL", WRITTEN));
-        assertEquals(RouteScoreBook.NEUTRAL, book.rate("healthcare", "GENERAL", "claude"), 0.0001d);
+        assertEquals(Arrays.asList("openai", "gemini", "claude"), book.order("healthcare", "GENERAL", WRITTEN));
+        // Beta(1,4) mean = 1/5
+        assertEquals(0.2d, book.rate("healthcare", "GENERAL", "claude"), 0.0001d);
+        assertEquals(RouteScoreBook.NEUTRAL, book.rate("healthcare", "GENERAL", "openai"), 0.0001d);
     }
 
     @Test
@@ -45,16 +47,17 @@ class RouteScoreBookTest {
     }
 
     @Test
-    void twoRecordsAreComparedAndEqualOnesKeepTheWrittenOrder() {
+    void twoRecordsAreComparedAndEqualMeansKeepTheWrittenOrder() {
         RouteScoreBook better = RouteScoreBook.builder()
                 .put("healthcare", "GENERAL", "claude", 12, 8)
                 .put("healthcare", "GENERAL", "openai", 27, 3)
                 .build();
         assertEquals(Arrays.asList("openai", "claude", "gemini"), better.order("healthcare", "GENERAL", WRITTEN));
 
+        // Same good/bad → same Beta mean → stable written order.
         RouteScoreBook equal = RouteScoreBook.builder()
                 .put("healthcare", "GENERAL", "claude", 16, 4)
-                .put("healthcare", "GENERAL", "openai", 32, 8)
+                .put("healthcare", "GENERAL", "openai", 16, 4)
                 .build();
         assertEquals(WRITTEN, equal.order("healthcare", "GENERAL", WRITTEN));
     }
@@ -97,7 +100,8 @@ class RouteScoreBookTest {
         similar.put("claude", new int[] {0, RouteExamples.MIN_SIMILAR - 1});
         RouteScoreBook forQuestion = general.withSimilar(similar);
         assertEquals(WRITTEN, forQuestion.order("healthcare", "GENERAL", WRITTEN));
-        assertEquals(1.0d, forQuestion.rate("healthcare", "GENERAL", "claude"), 0.0001d);
+        // Beta(31,1) mean = 31/32
+        assertEquals(31.0d / 32.0d, forQuestion.rate("healthcare", "GENERAL", "claude"), 0.0001d);
     }
 
     @Test
@@ -109,20 +113,21 @@ class RouteScoreBookTest {
     }
 
     @Test
-    void learningActiveNeedsAModelAtTheMinimum() {
+    void learningActiveAsSoonAsAnyModelHasScores() {
         Instant newer = Instant.parse("2026-04-10T04:00:00Z");
         Instant older = Instant.parse("2026-04-09T04:00:00Z");
         RouteScoreBook book = RouteScoreBook.builder()
                 .put("healthcare", "GENERAL", "claude", 10, 5, older)
                 .put("healthcare", "GENERAL", "openai", 12, 2, newer)
                 .build();
-        assertFalse(book.learningActive("healthcare", "GENERAL", WRITTEN));
+        assertTrue(book.learningActive("healthcare", "GENERAL", WRITTEN));
         assertEquals(newer, book.lastUpdated("healthcare", "GENERAL"));
 
         RouteScoreBook ready = RouteScoreBook.builder()
-                .put("healthcare", "GENERAL", "openai", 18, 2, newer)
+                .put("healthcare", "GENERAL", "openai", 1, 0, newer)
                 .build();
         assertTrue(ready.learningActive("healthcare", "GENERAL", WRITTEN));
+        assertFalse(RouteScoreBook.EMPTY.learningActive("healthcare", "GENERAL", WRITTEN));
         assertNull(RouteScoreBook.EMPTY.lastUpdated("healthcare", "GENERAL"));
     }
 
@@ -145,7 +150,7 @@ class RouteScoreBookTest {
             }
         }
         assertTrue(claudeFirst >= 80, "claudeFirst=" + claudeFirst);
-        // Greedy leaderboard still ranks claude first.
+        // Beta-mean leaderboard still ranks claude first.
         assertEquals(Arrays.asList("claude", "gemini", "openai"), book.order("healthcare", "GENERAL", WRITTEN));
     }
 }
