@@ -7,15 +7,18 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Read-only snapshot of the learned route scores.
  *
- * It only reorders the models a rule already allows. A model with fewer than
- * MIN_SCORED judged replies in that industry and rule counts as NEUTRAL, so the
- * written order stays until there is a record. For one question, withSimilar lays
- * the record on similar past questions over that. Nothing here is random: the same
- * counts always give the same order.
+ * It only reorders the models a rule already allows. {@link #order} is the greedy
+ * win-rate ranking (same counts → same order). {@link #thompsonOrder} samples
+ * Beta(good+1, bad+1) per model so the live router can explore. A model with fewer
+ * than MIN_SCORED judged replies still counts as NEUTRAL in greedy rate; Thompson
+ * uses the raw good/bad counts so early trials still explore. For one question,
+ * withSimilar lays similar past questions over the general record.
  */
 public final class RouteScoreBook {
 
@@ -189,5 +192,94 @@ public final class RouteScoreBook {
             }
         });
         return out;
+    }
+
+    /**
+     * Thompson sampling over the candidate models. Each model draws from
+     * Beta(good+1, bad+1) using similar-question counts when available, else the
+     * industry+rule record. With no evidence at all, returns the written order.
+     */
+    public List<String> thompsonOrder(String industry, String stage, List<String> candidates) {
+        return thompsonOrder(industry, stage, candidates, ThreadLocalRandom.current());
+    }
+
+    public List<String> thompsonOrder(final String industry, final String stage, List<String> candidates,
+                                      Random random) {
+        List<String> out = new ArrayList<String>(candidates == null ? Collections.<String>emptyList() : candidates);
+        if (out.size() < 2) {
+            return out;
+        }
+        if (!hasEvidence(industry, stage, out)) {
+            return out;
+        }
+        Random rng = random == null ? ThreadLocalRandom.current() : random;
+        final Map<String, Double> draw = new HashMap<String, Double>();
+        for (int i = 0; i < out.size(); i++) {
+            String model = out.get(i);
+            int[] trials = trials(industry, stage, model);
+            int good = trials[0];
+            int bad = trials[1];
+            draw.put(model, sampleBeta(good + 1, bad + 1, rng));
+        }
+        Collections.sort(out, new Comparator<String>() {
+            @Override
+            public int compare(String left, String right) {
+                return Double.compare(draw.get(right).doubleValue(), draw.get(left).doubleValue());
+            }
+        });
+        return out;
+    }
+
+    /** True when any candidate has at least one judged reply (stage or similar). */
+    boolean hasEvidence(String industry, String stage, List<String> models) {
+        if (models == null) {
+            return false;
+        }
+        for (int i = 0; i < models.size(); i++) {
+            int[] trials = trials(industry, stage, models.get(i));
+            if (trials[0] + trials[1] > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Good/bad used for Thompson. Prefers similar past questions when there are
+     * enough; otherwise the industry+rule row (including early trials under MIN_SCORED).
+     */
+    int[] trials(String industry, String stage, String model) {
+        if (model != null) {
+            int[] near = similar.get(model.trim().toLowerCase());
+            if (near != null && near[0] + near[1] >= RouteExamples.MIN_SIMILAR) {
+                return new int[] {near[0], near[1]};
+            }
+        }
+        int[] row = counts.get(key(industry, stage, model));
+        if (row == null) {
+            return new int[] {0, 0};
+        }
+        return new int[] {row[0], row[1]};
+    }
+
+    /** Beta(α,β) via Gamma(α,1) / (Gamma(α,1)+Gamma(β,1)) with integer shapes. */
+    static double sampleBeta(int alpha, int beta, Random random) {
+        double x = sampleGamma(Math.max(1, alpha), random);
+        double y = sampleGamma(Math.max(1, beta), random);
+        double sum = x + y;
+        return sum <= 0.0d ? 0.5d : x / sum;
+    }
+
+    /** Gamma(shape, 1) for positive integer shape: sum of Exp(1). */
+    static double sampleGamma(int shape, Random random) {
+        double sum = 0.0d;
+        for (int i = 0; i < shape; i++) {
+            double u;
+            do {
+                u = random.nextDouble();
+            } while (u <= 0.0d);
+            sum -= Math.log(u);
+        }
+        return sum;
     }
 }

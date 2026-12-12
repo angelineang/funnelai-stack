@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -123,5 +124,28 @@ class RouteScoreBookTest {
                 .build();
         assertTrue(ready.learningActive("healthcare", "GENERAL", WRITTEN));
         assertNull(RouteScoreBook.EMPTY.lastUpdated("healthcare", "GENERAL"));
+    }
+
+    @Test
+    void thompsonWithNoEvidenceKeepsTheWrittenOrder() {
+        assertEquals(WRITTEN, RouteScoreBook.EMPTY.thompsonOrder("healthcare", "GENERAL", WRITTEN, new Random(1)));
+    }
+
+    @Test
+    void thompsonUsuallyPrefersAStrongRecord() {
+        RouteScoreBook book = RouteScoreBook.builder()
+                .put("healthcare", "GENERAL", "claude", 40, 2)
+                .put("healthcare", "GENERAL", "openai", 2, 40)
+                .build();
+        int claudeFirst = 0;
+        Random random = new Random(7);
+        for (int i = 0; i < 100; i++) {
+            if ("claude".equals(book.thompsonOrder("healthcare", "GENERAL", WRITTEN, random).get(0))) {
+                claudeFirst++;
+            }
+        }
+        assertTrue(claudeFirst >= 80, "claudeFirst=" + claudeFirst);
+        // Greedy leaderboard still ranks claude first.
+        assertEquals(Arrays.asList("claude", "gemini", "openai"), book.order("healthcare", "GENERAL", WRITTEN));
     }
 }

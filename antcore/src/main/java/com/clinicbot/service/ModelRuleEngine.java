@@ -404,7 +404,8 @@ public final class ModelRuleEngine {
 
     /**
      * Preference order limited to the pool, then any pool model the list left out.
-     * The scores reorder that list and the first entry wins.
+     * Thompson sampling reorders that list from the learned scores; the first entry wins.
+     * With no scores yet, the written preference order is kept.
      */
     private static Choice pick(String stage, List<String> preference, List<String> pool, String industry,
                                RouteScoreBook book) {
@@ -419,7 +420,8 @@ public final class ModelRuleEngine {
                 candidates.add(model);
             }
         }
-        return new Choice(stage, book.order(RouteScoreBook.industryKey(industry), stage, candidates).get(0));
+        return new Choice(stage,
+                book.thompsonOrder(RouteScoreBook.industryKey(industry), stage, candidates).get(0));
     }
 
     public List<RoutingRule> getRules() {
