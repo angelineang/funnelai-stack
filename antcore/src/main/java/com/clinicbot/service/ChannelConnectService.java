@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
 import java.net.URLEncoder;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -511,13 +512,17 @@ public class ChannelConnectService {
     }
 
     private String facebookToken(String code, String platform) {
-        String url = "https://graph.facebook.com/v21.0/oauth/access_token?client_id=" + enc(properties.getFacebookAppId())
-                + "&redirect_uri=" + enc(redirect(platform))
-                + "&client_secret=" + enc(properties.getFacebookAppSecret())
-                + "&code=" + enc(code);
+        // POST form (not a pre-encoded GET query). RestTemplate.getForObject(String)
+        // re-encodes % in redirect_uri so Meta sees a relative value and returns
+        // "redirect_uri isn't an absolute URI" even when APP_PUBLIC_BASE_URL is correct.
+        Map<String, String> form = new LinkedHashMap<String, String>();
+        form.put("client_id", properties.getFacebookAppId());
+        form.put("redirect_uri", redirect(platform));
+        form.put("client_secret", properties.getFacebookAppSecret());
+        form.put("code", code);
         JsonNode body;
         try {
-            body = get(url);
+            body = postForm("https://graph.facebook.com/v21.0/oauth/access_token", form, null);
         } catch (RuntimeException ex) {
             throw new IllegalStateException(graphMessage(ex, "Facebook did not return a token."));
         }
@@ -864,14 +869,30 @@ public class ChannelConnectService {
             return "https://antcore.ai";
         }
         String lower = base.toLowerCase();
-        if (lower.startsWith("https://") || lower.startsWith("http://")) {
-            return base;
+        if (!(lower.startsWith("https://") || lower.startsWith("http://"))) {
+            // Path-only or scheme-less host: prefer https://host, else production origin.
+            if (base.startsWith("/") || base.contains("://")) {
+                return "https://antcore.ai";
+            }
+            base = "https://" + base;
         }
-        // Path-only values are not absolute; host without scheme gets https.
-        if (base.startsWith("/") || base.contains("://")) {
+        try {
+            URI uri = URI.create(base);
+            if (uri.getScheme() == null || uri.getHost() == null || uri.getHost().isEmpty()) {
+                return "https://antcore.ai";
+            }
+            String scheme = uri.getScheme().toLowerCase();
+            if (!"https".equals(scheme) && !"http".equals(scheme)) {
+                return "https://antcore.ai";
+            }
+            String rebuilt = scheme + "://" + uri.getHost();
+            if (uri.getPort() > 0) {
+                rebuilt = rebuilt + ":" + uri.getPort();
+            }
+            return rebuilt;
+        } catch (IllegalArgumentException ex) {
             return "https://antcore.ai";
         }
-        return "https://" + base;
     }
 
     private static Map<String, Object> disconnected(String platform) {
@@ -890,13 +911,14 @@ public class ChannelConnectService {
     }
 
     private JsonNode get(String url) {
-        return read(http.getForObject(url, String.class));
+        // URI.create keeps already-encoded query values; String overloads re-encode %.
+        return read(http.getForObject(URI.create(url), String.class));
     }
 
     private JsonNode getBearer(String url, String token) {
         HttpHeaders headers = new HttpHeaders();
         headers.set("Authorization", "Bearer " + token);
-        ResponseEntity<String> response = http.exchange(url, HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+        ResponseEntity<String> response = http.exchange(URI.create(url), HttpMethod.GET, new HttpEntity<String>(headers), String.class);
         return read(response.getBody());
     }
 

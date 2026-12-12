@@ -162,6 +162,8 @@ class ChannelConnectTest {
         assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("  /  "));
         assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("https://antcore.ai/"));
         assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("antcore.ai"));
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("https://"));
+        assertEquals("https://antcore.ai", ChannelConnectService.absolutePublicBase("https://antcore.ai/extra/path"));
         assertEquals("https://staging.example.com", ChannelConnectService.absolutePublicBase("https://staging.example.com"));
     }
 
