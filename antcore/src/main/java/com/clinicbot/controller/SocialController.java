@@ -6,6 +6,7 @@ import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.SocialAutoPosterService;
+import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SubscriptionBillingService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -21,15 +23,18 @@ public class SocialController {
 
     private final PortalAuthService portalAuthService;
     private final SocialAutoPosterService socialAutoPosterService;
+    private final SocialCommentService socialCommentService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
 
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
+                            SocialCommentService socialCommentService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService) {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
+        this.socialCommentService = socialCommentService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
     }
@@ -93,6 +98,59 @@ public class SocialController {
     public Map<String, Object> list(@RequestHeader(value = "Authorization", required = false) String authorization,
                                     @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        return socialAutoPosterService.listForTenant(tenant.getId());
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.putAll(socialAutoPosterService.listForTenant(tenant.getId()));
+        out.putAll(socialCommentService.statusFor(tenant));
+        out.put("comments", socialCommentService.listComments(tenant, 50));
+        return out;
+    }
+
+    @PostMapping("/{tenantCode}/comments/sync")
+    public ResponseEntity<?> syncComments(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(socialCommentService.syncComments(tenant));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{tenantCode}/auto-reply")
+    public ResponseEntity<?> setAutoReply(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            boolean enabled = false;
+            if (body != null && body.get("enabled") != null) {
+                Object raw = body.get("enabled");
+                if (raw instanceof Boolean) {
+                    enabled = ((Boolean) raw).booleanValue();
+                } else {
+                    enabled = Boolean.parseBoolean(String.valueOf(raw));
+                }
+            }
+            return ResponseEntity.ok(socialCommentService.setAutoReply(tenant, enabled));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/comments/{commentId}/reply")
+    public ResponseEntity<?> replyComment(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable Long commentId,
+                                          @RequestBody(required = false) Map<String, String> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
+            String text = body == null ? null : body.get("text");
+            return ResponseEntity.ok(socialCommentService.replyToComment(tenant, commentId, text));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        }
     }
 }

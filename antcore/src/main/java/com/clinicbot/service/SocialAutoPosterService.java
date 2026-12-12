@@ -248,7 +248,7 @@ public class SocialAutoPosterService {
         out.put("posts", socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
         out.put("platforms", platformCatalog(tenantId));
         out.put("autoPostLive", Boolean.FALSE);
-        out.put("autoReply", "not-connected");
+        // autoReply / comments filled by SocialController via SocialCommentService
         return out;
     }
 

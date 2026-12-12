@@ -43,6 +43,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [platforms, setPlatforms] = useState<any[]>(fallbackPlatforms);
   const [replyText, setReplyText] = useState("");
   const [reply, setReply] = useState("");
+  const [comments, setComments] = useState<any[]>([]);
+  const [autoReply, setAutoReply] = useState("not-connected");
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const [facebookConnected, setFacebookConnected] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState("");
@@ -95,7 +99,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     } catch {
       dash = null;
     }
-    if (social) setPosts(social.posts || []);
+    if (social) {
+      setPosts(social.posts || []);
+      setComments(Array.isArray(social.comments) ? social.comments : []);
+      setAutoReply(String(social.autoReply || "not-connected"));
+      setAutoReplyEnabled(social.autoReplyEnabled === true);
+      setFacebookConnected(social.facebookConnected === true);
+    }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
       ? social.platforms
       : fallbackPlatforms;
@@ -244,6 +254,66 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     } finally {
       action.finish();
     }
+  }
+
+  async function syncComments() {
+    if (!action.start("syncComments")) return;
+    setError("");
+    try {
+      const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
+      setComments(Array.isArray(body?.comments) ? body.comments : []);
+      setAutoReply(String(body?.autoReply || autoReply));
+      setAutoReplyEnabled(body?.autoReplyEnabled === true);
+      setFacebookConnected(body?.facebookConnected === true);
+      setNote((t.commentsSynced || "Comments synced.") + (body?.synced != null ? " (" + body.synced + ")" : ""));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sync failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function toggleAutoReply() {
+    if (!facebookConnected) return;
+    if (!action.start("autoReply")) return;
+    setError("");
+    try {
+      const body = await api("/api/social/" + company + "/auto-reply", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !autoReplyEnabled })
+      });
+      setAutoReply(String(body?.autoReply || "off"));
+      setAutoReplyEnabled(body?.autoReplyEnabled === true);
+      setFacebookConnected(body?.facebookConnected === true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Auto-reply update failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function replyToComment(commentId: number) {
+    if (!action.start("commentReply-" + commentId)) return;
+    setError("");
+    try {
+      await api("/api/social/comments/" + commentId + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantCode: company })
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Comment reply failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  function autoReplyBadge() {
+    if (autoReply === "live") return { label: t.live || "Live", tone: "bg-emerald-950 text-emerald-300" };
+    if (autoReply === "off") return { label: t.off || "Off", tone: "border border-slate-700 text-slate-400" };
+    return { label: t.notConnected || "Not connected", tone: "border border-slate-700 text-slate-400" };
   }
 
   function platformName(code: string) {
@@ -445,28 +515,107 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             ))}
           </div>
         </section>
-        <form className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]" onSubmit={sendOneReply}>
+        <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoReply}</h2>
-            <span className="shrink-0 rounded-full border border-slate-700 px-2.5 py-0.5 text-[11px] text-slate-400">{t.notConnected}</span>
+            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + autoReplyBadge().tone}>{autoReplyBadge().label}</span>
           </div>
-          <p className="mt-2 text-sm leading-6 text-slate-400">{t.autoReplyOff}</p>
-          <p className="mt-1 text-sm text-slate-500">{t.oneReply}</p>
-          <label className="mt-4 block">
-            <span className={labelClass}>Comment or DM</span>
-            <textarea className={fieldClass + " min-h-[7.5rem] resize-y"} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-          </label>
-          <div className="mt-4 flex justify-end">
-            <button className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-slate-100 disabled:opacity-60 " + hoverSlateMid} type="submit" disabled={!replyDirty || action.busy !== ""}>
-              {action.busy === "reply" && <BusySpinner onDark />}
-              {action.busy === "reply" ? t.actionWorking : t.send}
-              {action.busy === "reply" && <SavingDots />}
+          <p className="mt-2 text-sm leading-6 text-slate-400">
+            {facebookConnected
+              ? (t.autoReplyReady || "Pull Page comments and reply with the company AI. Uses the Page token from Facebook Connect.")
+              : (t.autoReplyOff || "Auto-reply is not connected.")}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-60 " + hoverSlateMid}
+              disabled={!facebookConnected || action.busy !== ""}
+              onClick={() => syncComments()}
+            >
+              {action.busy === "syncComments" && <BusySpinner onDark />}
+              {action.busy === "syncComments" ? t.actionWorking : (t.syncComments || "Sync comments")}
+            </button>
+            <button
+              type="button"
+              className={"inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white disabled:opacity-60 " + (autoReplyEnabled ? "bg-slate-700 " + hoverSlateMid : "bg-teal-600 " + hoverTeal)}
+              disabled={!facebookConnected || action.busy !== ""}
+              onClick={() => toggleAutoReply()}
+            >
+              {action.busy === "autoReply" && <BusySpinner onDark />}
+              {action.busy === "autoReply"
+                ? t.actionWorking
+                : autoReplyEnabled
+                  ? (t.turnOffAutoReply || "Turn off auto-reply")
+                  : (t.turnOnAutoReply || "Turn on auto-reply")}
             </button>
           </div>
-          {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
-          {reply && <p className="mt-4 rounded-xl border border-slate-800 bg-[#0c1220] px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
-        </form>
+          <form className="mt-5 border-t border-slate-800 pt-4" onSubmit={sendOneReply}>
+            <p className="text-sm text-slate-500">{t.oneReply}</p>
+            <label className="mt-3 block">
+              <span className={labelClass}>{t.draftComment || "Draft a reply"}</span>
+              <textarea className={fieldClass + " min-h-[5.5rem] resize-y"} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+            </label>
+            <div className="mt-3 flex justify-end">
+              <button className={"inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-slate-100 disabled:opacity-60 " + hoverSlateMid} type="submit" disabled={!replyDirty || action.busy !== ""}>
+                {action.busy === "reply" && <BusySpinner onDark />}
+                {action.busy === "reply" ? t.actionWorking : t.send}
+                {action.busy === "reply" && <SavingDots />}
+              </button>
+            </div>
+            {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
+            {reply && <p className="mt-3 rounded-xl border border-slate-800 bg-[#0c1220] px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
+          </form>
+        </section>
       </div>
+      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
+        </div>
+        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+          {comments.map((row) => {
+            const status = String(row.replyStatus || "PENDING");
+            const tone = status === "REPLIED"
+              ? "bg-emerald-950 text-emerald-200"
+              : status === "FAILED"
+                ? "bg-red-950/70 text-red-200"
+                : status === "SKIPPED"
+                  ? "bg-slate-800 text-slate-400"
+                  : "bg-teal-950/70 text-teal-200";
+            const busyKey = "commentReply-" + row.id;
+            return (
+              <li key={row.id} className="bg-[#0c1220] px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
+                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
+                  <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
+                </div>
+                <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || "—"}</p>
+                {row.replyText && <p className="mt-1 text-xs leading-5 text-teal-200/90">{t.replyLabel || "Reply"}: {row.replyText}</p>}
+                {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
+                {status === "PENDING" && !row.fromPage && (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      className={"inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                      disabled={action.busy !== ""}
+                      onClick={() => replyToComment(Number(row.id))}
+                    >
+                      {action.busy === busyKey && <BusySpinner onDark />}
+                      {action.busy === busyKey ? t.actionWorking : (t.aiReply || "AI reply")}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {comments.length === 0 && (
+            <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">
+              {facebookConnected ? (t.commentsEmpty || "No comments synced yet.") : (t.autoReplyOff || "Auto-reply is not connected.")}
+            </li>
+          )}
+        </ul>
+      </section>
       {connectForm === "telegram" && (
         <div
           className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"

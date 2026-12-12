@@ -1,0 +1,428 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.MetaProperties;
+import com.clinicbot.domain.CompanyChannel;
+import com.clinicbot.domain.SocialComment;
+import com.clinicbot.domain.SocialCommentStatus;
+import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.CompanyChannelRepository;
+import com.clinicbot.repository.SocialCommentRepository;
+import com.clinicbot.repository.TenantRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Pulls Facebook Page comments via Graph and optionally posts AI replies
+ * using the Page token stored on {@code company_channel} after Facebook Connect.
+ */
+@Service
+public class SocialCommentService {
+
+    private static final Logger log = LoggerFactory.getLogger(SocialCommentService.class);
+    private static final String GRAPH = "https://graph.facebook.com/v21.0";
+    private static final String REPLY_INSTRUCTIONS =
+            "You are replying as this company's Facebook Page. Write 1-3 short, warm sentences. "
+                    + "Stay on-brand from CONTEXT. Do not invent prices, discounts, or medical claims. "
+                    + "If a next step helps, invite them to WhatsApp. No hashtags, no markdown.";
+
+    private final SocialCommentRepository socialCommentRepository;
+    private final CompanyChannelRepository companyChannelRepository;
+    private final TenantRepository tenantRepository;
+    private final MetaProperties metaProperties;
+    private final AppProperties appProperties;
+    private final RagService ragService;
+    private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public SocialCommentService(SocialCommentRepository socialCommentRepository,
+                                CompanyChannelRepository companyChannelRepository,
+                                TenantRepository tenantRepository,
+                                MetaProperties metaProperties,
+                                AppProperties appProperties,
+                                RagService ragService,
+                                RestTemplate restTemplate) {
+        this.socialCommentRepository = socialCommentRepository;
+        this.companyChannelRepository = companyChannelRepository;
+        this.tenantRepository = tenantRepository;
+        this.metaProperties = metaProperties;
+        this.appProperties = appProperties;
+        this.ragService = ragService;
+        this.restTemplate = restTemplate;
+    }
+
+    public Map<String, Object> statusFor(Tenant tenant) {
+        boolean connected = facebookConnected(tenant);
+        boolean enabled = tenant != null && tenant.isSocialCommentAutoReply();
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("facebookConnected", Boolean.valueOf(connected));
+        out.put("autoReplyEnabled", Boolean.valueOf(enabled));
+        if (!connected) {
+            out.put("autoReply", "not-connected");
+        } else if (enabled) {
+            out.put("autoReply", "live");
+        } else {
+            out.put("autoReply", "off");
+        }
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listComments(Tenant tenant, int limit) {
+        int size = limit <= 0 ? 50 : Math.min(limit, 200);
+        List<SocialComment> rows = socialCommentRepository.findByTenantIdOrderByCommentedAtDesc(
+                tenant.getId(), PageRequest.of(0, size));
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < rows.size(); i++) {
+            out.add(toMap(rows.get(i)));
+        }
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> setAutoReply(Tenant tenant, boolean enabled) {
+        if (enabled && !facebookConnected(tenant)) {
+            throw new IllegalStateException("Connect Facebook Page before turning on AI auto-reply.");
+        }
+        tenant.setSocialCommentAutoReply(enabled);
+        tenantRepository.save(tenant);
+        return statusFor(tenant);
+    }
+
+    @Transactional
+    public Map<String, Object> syncComments(Tenant tenant) {
+        PageCreds creds = requirePage(tenant);
+        int upserted = pullFeedComments(tenant, creds);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("synced", Integer.valueOf(upserted));
+        out.put("comments", listComments(tenant, 50));
+        out.putAll(statusFor(tenant));
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> replyToComment(Tenant tenant, Long commentId, String overrideText) {
+        SocialComment comment = socialCommentRepository.findByIdAndTenantId(commentId, tenant.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Comment not found."));
+        if (comment.isFromPage()) {
+            throw new IllegalStateException("This comment is from the Page itself.");
+        }
+        String answer = overrideText == null || overrideText.trim().isEmpty()
+                ? generateReply(tenant, comment)
+                : overrideText.trim();
+        postReply(tenant, comment, answer);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("comment", toMap(comment));
+        return out;
+    }
+
+    /** Every 2 minutes: sync + AI-reply for companies that enabled auto-reply. */
+    @Scheduled(fixedDelay = 120000L, initialDelay = 90000L)
+    public void syncAndAutoReplyDue() {
+        List<Tenant> tenants = tenantRepository.findBySocialCommentAutoReplyTrue();
+        for (int i = 0; i < tenants.size(); i++) {
+            Tenant tenant = tenants.get(i);
+            try {
+                if (!facebookConnected(tenant)) {
+                    continue;
+                }
+                syncComments(tenant);
+                autoReplyPending(tenant, 10);
+            } catch (RuntimeException ex) {
+                log.warn("Social comment sync/auto-reply failed for {}: {}",
+                        tenant.getCode(), ex.getMessage());
+            }
+        }
+    }
+
+    @Transactional
+    public int autoReplyPending(Tenant tenant, int limit) {
+        int size = limit <= 0 ? 10 : Math.min(limit, 25);
+        List<SocialComment> pending = socialCommentRepository
+                .findByTenantIdAndReplyStatusOrderByCommentedAtAsc(
+                        tenant.getId(), SocialCommentStatus.PENDING, PageRequest.of(0, size));
+        int replied = 0;
+        for (int i = 0; i < pending.size(); i++) {
+            SocialComment comment = pending.get(i);
+            if (comment.isFromPage()) {
+                comment.setReplyStatus(SocialCommentStatus.SKIPPED);
+                socialCommentRepository.save(comment);
+                continue;
+            }
+            try {
+                String answer = generateReply(tenant, comment);
+                postReply(tenant, comment, answer);
+                replied++;
+            } catch (RuntimeException ex) {
+                log.warn("Auto-reply failed comment {}: {}", comment.getExternalCommentId(), ex.getMessage());
+                comment.setReplyStatus(SocialCommentStatus.FAILED);
+                comment.setErrorMessage(clip(ex.getMessage(), 512));
+                socialCommentRepository.save(comment);
+            }
+        }
+        return replied;
+    }
+
+    private String generateReply(Tenant tenant, SocialComment comment) {
+        String question = comment.getMessage() == null || comment.getMessage().trim().isEmpty()
+                ? "Thanks for commenting!"
+                : comment.getMessage().trim();
+        RagService.AskResult result = ragService.ask(
+                tenant,
+                "fb-comment-" + comment.getExternalCommentId(),
+                question,
+                REPLY_INSTRUCTIONS,
+                false);
+        String answer = result == null ? null : result.getAnswer();
+        if (answer == null || answer.trim().isEmpty()) {
+            throw new IllegalStateException("AI did not return a reply.");
+        }
+        return answer.trim();
+    }
+
+    private void postReply(Tenant tenant, SocialComment comment, String answer) {
+        PageCreds creds = requirePage(tenant);
+        if (appProperties.getMockSocial().isEnabled() || appProperties.getMockMeta().isEnabled()) {
+            comment.setReplyText(answer);
+            comment.setReplyExternalId("mock-reply-" + comment.getId());
+            comment.setReplyStatus(SocialCommentStatus.REPLIED);
+            comment.setRepliedAt(Instant.now());
+            comment.setErrorMessage(null);
+            socialCommentRepository.save(comment);
+            log.info("[MOCK SOCIAL] Page comment reply on {}: {}", comment.getExternalCommentId(), answer);
+            return;
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("message", answer);
+        form.add("access_token", creds.token);
+        String url = GRAPH + "/" + comment.getExternalCommentId() + "/comments";
+        try {
+            ResponseEntity<String> resp = restTemplate.postForEntity(url, form, String.class);
+            String replyId = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("id").asText("");
+            comment.setReplyText(answer);
+            comment.setReplyExternalId(blank(replyId) ? null : replyId);
+            comment.setReplyStatus(SocialCommentStatus.REPLIED);
+            comment.setRepliedAt(Instant.now());
+            comment.setErrorMessage(null);
+            socialCommentRepository.save(comment);
+        } catch (Exception ex) {
+            comment.setReplyStatus(SocialCommentStatus.FAILED);
+            comment.setErrorMessage(clip(ex.getMessage(), 512));
+            socialCommentRepository.save(comment);
+            throw new IllegalStateException("Facebook comment reply failed: " + ex.getMessage(), ex);
+        }
+    }
+
+    private int pullFeedComments(Tenant tenant, PageCreds creds) {
+        if (appProperties.getMockSocial().isEnabled() || appProperties.getMockMeta().isEnabled()) {
+            return 0;
+        }
+        String url = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + creds.pageId + "/feed")
+                .queryParam("fields",
+                        "id,message,created_time,comments.limit(40){id,from{id,name},message,created_time}")
+                .queryParam("limit", "20")
+                .queryParam("access_token", creds.token)
+                .toUriString();
+        try {
+            ResponseEntity<String> resp = restTemplate.getForEntity(url, String.class);
+            JsonNode data = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
+            if (!data.isArray()) {
+                return 0;
+            }
+            int count = 0;
+            for (int i = 0; i < data.size(); i++) {
+                JsonNode post = data.get(i);
+                String postId = text(post, "id");
+                JsonNode comments = post.path("comments").path("data");
+                if (!comments.isArray()) {
+                    continue;
+                }
+                for (int c = 0; c < comments.size(); c++) {
+                    if (upsertComment(tenant, creds.pageId, postId, comments.get(c))) {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        } catch (Exception ex) {
+            throw new IllegalStateException("Facebook comment sync failed: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** Upsert one Graph comment node. Returns true when a new PENDING row was created. */
+    boolean upsertComment(Tenant tenant, String pageId, String postId, JsonNode node) {
+        String commentId = text(node, "id");
+        if (blank(commentId)) {
+            return false;
+        }
+        SocialComment existing = socialCommentRepository.findByExternalCommentId(commentId).orElse(null);
+        String authorId = text(node.path("from"), "id");
+        String authorName = text(node.path("from"), "name");
+        String message = text(node, "message");
+        Instant when = parseTime(text(node, "created_time"));
+        boolean fromPage = !blank(pageId) && pageId.equals(authorId);
+        if (existing != null) {
+            existing.setMessage(message);
+            existing.setAuthorId(authorId);
+            existing.setAuthorName(authorName);
+            existing.setFromPage(fromPage);
+            existing.setExternalPostId(postId);
+            existing.setCommentedAt(when);
+            existing.setSyncedAt(Instant.now());
+            if (fromPage && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
+                existing.setReplyStatus(SocialCommentStatus.SKIPPED);
+            }
+            socialCommentRepository.save(existing);
+            return false;
+        }
+        SocialComment row = new SocialComment();
+        row.setTenantId(tenant.getId());
+        row.setPlatform(SocialPlatform.FACEBOOK);
+        row.setExternalPostId(postId);
+        row.setExternalCommentId(commentId);
+        row.setAuthorId(authorId);
+        row.setAuthorName(authorName);
+        row.setMessage(message);
+        row.setFromPage(fromPage);
+        row.setCommentedAt(when);
+        row.setSyncedAt(Instant.now());
+        row.setReplyStatus(fromPage ? SocialCommentStatus.SKIPPED : SocialCommentStatus.PENDING);
+        socialCommentRepository.save(row);
+        return !fromPage;
+    }
+
+    private boolean facebookConnected(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            return false;
+        }
+        try {
+            requirePage(tenant);
+            return true;
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private PageCreds requirePage(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            throw new IllegalStateException("Company is required.");
+        }
+        CompanyChannel channel = companyChannelRepository
+                .findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
+        String pageId = firstPresent(channel == null ? null : channel.getPageId(),
+                channel == null ? null : channel.getAccountId(),
+                metaProperties.getGraph().getPageId());
+        String token = firstPresent(channel == null ? null : channel.getPageAccessToken(),
+                channel == null ? null : channel.getAccessToken(),
+                metaProperties.getGraph().getPageAccessToken());
+        if (blank(pageId) || blank(token)) {
+            throw new IllegalStateException(
+                    "Facebook Page is not connected for this company (need page id + page access token on company_channel).");
+        }
+        if (!blank(pageId) && pageId.startsWith("act_")) {
+            throw new IllegalStateException("Facebook Page id is missing (ad account id is not a Page).");
+        }
+        return new PageCreds(pageId.trim(), token.trim());
+    }
+
+    static Map<String, Object> toMap(SocialComment row) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("id", row.getId());
+        m.put("platform", row.getPlatform() == null ? null : row.getPlatform().name());
+        m.put("externalPostId", row.getExternalPostId());
+        m.put("externalCommentId", row.getExternalCommentId());
+        m.put("authorId", row.getAuthorId());
+        m.put("authorName", row.getAuthorName());
+        m.put("message", row.getMessage());
+        m.put("fromPage", Boolean.valueOf(row.isFromPage()));
+        m.put("replyStatus", row.getReplyStatus() == null ? null : row.getReplyStatus().name());
+        m.put("replyText", row.getReplyText());
+        m.put("replyExternalId", row.getReplyExternalId());
+        m.put("repliedAt", row.getRepliedAt() == null ? null : row.getRepliedAt().toString());
+        m.put("errorMessage", row.getErrorMessage());
+        m.put("commentedAt", row.getCommentedAt() == null ? null : row.getCommentedAt().toString());
+        m.put("syncedAt", row.getSyncedAt() == null ? null : row.getSyncedAt().toString());
+        return m;
+    }
+
+    private static Instant parseTime(String raw) {
+        if (blank(raw)) {
+            return Instant.now();
+        }
+        try {
+            String normalized = raw.trim();
+            // Graph often returns +0000; OffsetDateTime wants +00:00
+            if (normalized.matches(".*[+-]\\d{4}$")) {
+                int n = normalized.length();
+                normalized = normalized.substring(0, n - 2) + ":" + normalized.substring(n - 2);
+            }
+            return java.time.OffsetDateTime.parse(normalized).toInstant();
+        } catch (DateTimeParseException ex) {
+            try {
+                return Instant.parse(raw.replace("+0000", "Z"));
+            } catch (RuntimeException ignored) {
+                return Instant.now();
+            }
+        }
+    }
+
+    private static String firstPresent(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (int i = 0; i < values.length; i++) {
+            if (!blank(values[i])) {
+                return values[i].trim();
+            }
+        }
+        return null;
+    }
+
+    private static String text(JsonNode node, String field) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return "";
+        }
+        String value = node.path(field).asText("");
+        return value == null ? "" : value.trim();
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty() || "changeme".equalsIgnoreCase(value.trim());
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    private static final class PageCreds {
+        private final String pageId;
+        private final String token;
+
+        private PageCreds(String pageId, String token) {
+            this.pageId = pageId;
+            this.token = token;
+        }
+    }
+}

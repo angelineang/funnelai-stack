@@ -173,6 +173,15 @@ public class Tenant {
     @Column(name = "receptionist_whatsapp", length = 32)
     private String receptionistWhatsapp;
 
+    /**
+     * When true, antcore pulls Facebook Page comments and posts AI replies.
+     * Null / false means sync is manual only and auto-reply is off.
+     */
+    @Column(name = "social_comment_auto_reply")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Boolean socialCommentAutoReply = Boolean.FALSE;
+
     /** JSON list of intake questions. Null means the Nuvo default list. */
     @Column(name = "intake_questions", columnDefinition = "text")
     private String intakeQuestions;
@@ -275,6 +284,12 @@ public class Tenant {
     public void setSkillFaq(boolean skillFaq) { this.skillFaq = Boolean.valueOf(skillFaq); }
     public boolean isSkillPayment() { return skillPayment == null || skillPayment.booleanValue(); }
     public void setSkillPayment(boolean skillPayment) { this.skillPayment = Boolean.valueOf(skillPayment); }
+    public boolean isSocialCommentAutoReply() {
+        return socialCommentAutoReply != null && socialCommentAutoReply.booleanValue();
+    }
+    public void setSocialCommentAutoReply(boolean socialCommentAutoReply) {
+        this.socialCommentAutoReply = Boolean.valueOf(socialCommentAutoReply);
+    }
     public int getChatSessionMinutes() { return TimeoutPolicy.chatMinutes(chatSessionMinutes); }
     public void setChatSessionMinutes(int chatSessionMinutes) {
         this.chatSessionMinutes = Integer.valueOf(TimeoutPolicy.requireChatMinutes(chatSessionMinutes));
