@@ -83,7 +83,11 @@ class ConversationRulesTest {
                 "boleh book",
                 "nak jumpa doktor",
                 "boleh tempah temujanji",
-                "book"
+                "book",
+                "I want a consultation",
+                "interested in a consultation",
+                "nak consult",
+                "我想咨询"
         };
         for (String text : yes) {
             assertTrue(qualifier.wantsBooking(text), text);
@@ -98,7 +102,8 @@ class ConversationRulesTest {
                 "berapa harga botox?",
                 "玻尿酸多少钱",
                 "is hydrafacial available today",
-                "bila boleh nampak result"
+                "bila boleh nampak result",
+                "Is consultation free?"
         };
         for (String text : no) {
             assertFalse(qualifier.wantsBooking(text), text);

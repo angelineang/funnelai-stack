@@ -141,13 +141,15 @@ public class IntakeSettingsService {
     }
 
     /**
-     * Start or continue intake only for booking intent / hot leads / an open slot.
-     * Warm interest alone must not jump into name/phone collection before treatment answers.
+     * Start or continue intake for booking / consultation intent, hot leads, or an open slot.
+     * Name and phone answers are validated; bad format keeps the slot and re-prompts.
+     * Warm treatment interest alone must not jump into name/phone before treatment answers.
      */
     public boolean shouldCollect(Tenant tenant, Lead lead, String text, LeadQualifier qualifier) {
         if (lead != null && !blank(lead.getIntakePending())) {
             return true;
         }
+        // Booking or consultation → collect (and validate) name + contact.
         if (qualifier.wantsBooking(text)) {
             return true;
         }
