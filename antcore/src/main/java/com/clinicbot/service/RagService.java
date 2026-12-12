@@ -243,8 +243,11 @@ public class RagService {
         }
         String detected = localeService.replyLocale(question, tenant.getLocale());
         String locale = agent == null ? detected : ChatbotAgentService.agentLocale(agent, detected);
-        String system = buildSystemPrompt(tenant, emotion, locale, agent);
-        if (followUp) {
+        boolean emptyKb = chunks == null || chunks.isEmpty();
+        // "What is X" / treatment differences: allow general LLM knowledge when the clinic KB has no hit.
+        boolean allowGeneral = emptyKb && allowsGeneralKnowledgeAnswer(question);
+        String system = buildSystemPrompt(tenant, emotion, locale, agent, allowGeneral);
+        if (followUp && !allowGeneral) {
             system = system + "\nFor a suggestion or comparison, use only treatments and prices that appear in CONTEXT. "
                     + "If a price is missing, say it is not in the menu. Do not invent a price.";
         }
@@ -266,9 +269,10 @@ public class RagService {
         if (introduce && agent != null) {
             spoken = ConversationService.withAgentIntroduction(agent.getName(), spoken);
         }
-        boolean lowConfidence = chunks.isEmpty() || llm.isError();
+        // Empty KB + allowed general answer is not "low confidence" — do not append bot.fallback.
+        boolean lowConfidence = llm.isError() || (emptyKb && !allowGeneral);
         if (persist) {
-            if (chunks.isEmpty()) {
+            if (emptyKb) {
                 saveUnanswered(tenant.getId(), question);
             } else if (useCache && !llm.isError()) {
                 saveQaCache(tenant.getId(), question, llm.getContent(), vector);
@@ -916,18 +920,42 @@ public class RagService {
     }
 
     private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent) {
+        return buildSystemPrompt(tenant, emotion, locale, agent, false);
+    }
+
+    private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent,
+                                     boolean allowGeneralKnowledge) {
         String bookingCta = localeService.msg("bot.booking.cta", locale);
         String persona = agent == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(agent);
         String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
+        String knowledgeLine = allowGeneralKnowledge
+                ? "Clinic CONTEXT is empty for this question. Answer helpfully from general treatment/product knowledge "
+                        + "in 2-5 WhatsApp lines. Do not invent this clinic's prices, discounts, packages, or promotions. "
+                        + "Do not diagnose or prescribe. If unsure, say so briefly and offer a consultation with the clinic team."
+                : "Use CONTEXT only. Keep 2-5 WhatsApp lines.";
         String prompt = persona
                 + "\nEmotion=" + emotion
                 + toneInstruction(emotion)
                 + "\n" + languageLine
-                + "\nUse CONTEXT only. Keep 2-5 WhatsApp lines.";
+                + "\n" + knowledgeLine;
         if (!"angry".equals(emotion)) {
             prompt = prompt + "\nIf suitable, gently include: " + bookingCta;
         }
         return prompt;
+    }
+
+    /**
+     * When the knowledge base has no hit, still let the LLM explain "what is X" / how treatments
+     * differ — not prices, booking slots, or clinic-specific packages.
+     */
+    static boolean allowsGeneralKnowledgeAnswer(String question) {
+        if (question == null || question.trim().isEmpty()) {
+            return false;
+        }
+        if (looksLikePriceAsk(question)) {
+            return false;
+        }
+        return SemanticHandoverService.looksLikeTreatmentInfoQuestion(question);
     }
 
     /** The agent's saved language, including Cantonese. */
