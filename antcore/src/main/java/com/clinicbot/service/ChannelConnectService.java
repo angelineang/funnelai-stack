@@ -622,10 +622,15 @@ public class ChannelConnectService {
             row.setSyncedAt(Instant.now());
             return;
         }
-        if ("facebook".equals(row.getPlatform())) {
-            pullFacebook(row);
-        } else if ("tiktok".equals(row.getPlatform())) {
-            pullTikTok(row);
+        try {
+            if ("facebook".equals(row.getPlatform())) {
+                pullFacebook(row);
+            } else if ("tiktok".equals(row.getPlatform())) {
+                pullTikTok(row);
+            }
+        } catch (RuntimeException ex) {
+            // Connect must still save the channel; insights are best-effort.
+            log.warn("Channel insights pull skipped platform={}: {}", row.getPlatform(), sanitize(ex.getMessage()));
         }
         row.setSyncedAt(Instant.now());
     }
@@ -645,10 +650,11 @@ public class ChannelConnectService {
             row.setSpendAmount(Double.valueOf(data.path("spend").asDouble(0)));
             return;
         }
+        // page_impressions deprecated (Meta, 15 Nov 2025) → page_media_view.
         JsonNode data = get("https://graph.facebook.com/v21.0/" + enc(id)
-                + "/insights?metric=page_impressions,page_post_engagements&period=days_28&access_token="
+                + "/insights?metric=page_media_view,page_post_engagements&period=days_28&access_token="
                 + enc(row.getAccessToken())).path("data");
-        long impressions = 0;
+        long views = 0;
         long engagements = 0;
         if (data.isArray()) {
             for (JsonNode metric : data) {
@@ -659,16 +665,17 @@ public class ChannelConnectService {
                         total += value.path("value").asLong(0);
                     }
                 }
-                if ("page_impressions".equals(metric.path("name").asText(""))) {
-                    impressions = total;
+                String name = metric.path("name").asText("");
+                if ("page_media_view".equals(name) || "page_impressions".equals(name)) {
+                    views = total;
                 }
-                if ("page_post_engagements".equals(metric.path("name").asText(""))) {
+                if ("page_post_engagements".equals(name)) {
                     engagements = total;
                 }
             }
         }
-        row.setImpressionCount(Long.valueOf(impressions));
-        row.setReachCount(Long.valueOf(impressions));
+        row.setImpressionCount(Long.valueOf(views));
+        row.setReachCount(Long.valueOf(views));
         row.setClickCount(Long.valueOf(engagements));
     }
 
