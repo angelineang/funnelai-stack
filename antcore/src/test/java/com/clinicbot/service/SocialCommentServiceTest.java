@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -79,5 +80,15 @@ class SocialCommentServiceTest {
     @Test
     void statusNotConnectedWhenNoPage() {
         assertEquals("not-connected", service.statusFor(tenant).get("autoReply"));
+    }
+
+    @Test
+    void feedCommentsUriIsSingleEncoded() {
+        URI uri = SocialCommentService.feedCommentsUri(
+                "https://graph.facebook.com/v21.0", "page-9", "token");
+        String raw = uri.toString();
+        assertTrue(raw.contains("%7B") || raw.contains("{"), raw);
+        assertFalse(raw.contains("%257B"), raw);
+        assertFalse(raw.contains("%257D"), raw);
     }
 }

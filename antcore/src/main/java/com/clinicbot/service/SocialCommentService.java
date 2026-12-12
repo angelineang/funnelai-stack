@@ -24,6 +24,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -253,14 +254,10 @@ public class SocialCommentService {
         if (appProperties.getMockSocial().isEnabled() || appProperties.getMockMeta().isEnabled()) {
             return 0;
         }
-        String url = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + creds.pageId + "/feed")
-                .queryParam("fields",
-                        "id,message,created_time,comments.limit(40){id,from{id,name},message,created_time}")
-                .queryParam("limit", "20")
-                .queryParam("access_token", creds.token)
-                .toUriString();
+        // Pass URI (not String): toUriString() + getForEntity(String) double-encodes { } → %257B (Graph 2500).
+        URI uri = feedCommentsUri(GRAPH, creds.pageId, creds.token);
         try {
-            ResponseEntity<String> resp = restTemplate.getForEntity(url, String.class);
+            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
             JsonNode data = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
             if (!data.isArray()) {
                 return 0;
@@ -283,6 +280,21 @@ public class SocialCommentService {
         } catch (Exception ex) {
             throw new IllegalStateException("Facebook comment sync failed: " + ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * Single-encode Graph nested fields. RestTemplate must receive this {@link URI}, not a String,
+     * or braces become %257B and Meta returns OAuthException 2500.
+     */
+    static URI feedCommentsUri(String graphBase, String pageId, String accessToken) {
+        return UriComponentsBuilder.fromHttpUrl(graphBase + "/" + pageId + "/feed")
+                .queryParam("fields",
+                        "id,message,created_time,comments.limit(40){id,from{id,name},message,created_time}")
+                .queryParam("limit", "20")
+                .queryParam("access_token", accessToken)
+                .build()
+                .encode()
+                .toUri();
     }
 
     /** Upsert one Graph comment node. Returns true when a new PENDING row was created. */
