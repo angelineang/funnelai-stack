@@ -46,6 +46,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [comments, setComments] = useState<any[]>([]);
   const [autoReply, setAutoReply] = useState("not-connected");
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
+  const [autoPostLive, setAutoPostLive] = useState(false);
+  const [autoPostEnabled, setAutoPostEnabled] = useState(false);
+  const [autoPostWeek, setAutoPostWeek] = useState<any[]>([]);
+  const [autoPostHour, setAutoPostHour] = useState(9);
   const [facebookConnected, setFacebookConnected] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -104,6 +108,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setComments(Array.isArray(social.comments) ? social.comments : []);
       setAutoReply(String(social.autoReply || "not-connected"));
       setAutoReplyEnabled(social.autoReplyEnabled === true);
+      setAutoPostLive(social.autoPostLive === true);
+      setAutoPostEnabled(social.autoPostEnabled === true);
+      setAutoPostWeek(Array.isArray(social.autoPostWeek) ? social.autoPostWeek : []);
+      setAutoPostHour(typeof social.autoPostHour === "number" ? social.autoPostHour : 9);
       setFacebookConnected(social.facebookConnected === true);
     }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
@@ -291,6 +299,56 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     } finally {
       action.finish();
     }
+  }
+
+  async function toggleAutoPost() {
+    if (!facebookConnected) return;
+    if (!action.start("autoPost")) return;
+    setError("");
+    try {
+      const body = await api("/api/social/" + company + "/auto-post", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !autoPostEnabled, hour: autoPostHour })
+      });
+      applyAutoPostBody(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Auto-post update failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function toggleAutoPostDay(isoDay: number) {
+    if (!facebookConnected || !autoPostEnabled) return;
+    if (!action.start("autoPostDay-" + isoDay)) return;
+    setError("");
+    try {
+      const current = new Set(
+        (autoPostWeek.filter((d) => d.enabled).map((d) => Number(d.isoDay)) as number[])
+      );
+      if (current.has(isoDay)) current.delete(isoDay);
+      else current.add(isoDay);
+      const days = Array.from(current).sort((a, b) => a - b);
+      const body = await api("/api/social/" + company + "/auto-post", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: true, days, hour: autoPostHour })
+      });
+      applyAutoPostBody(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Auto-post day update failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  function applyAutoPostBody(body: any) {
+    setAutoPostLive(body?.autoPostLive === true);
+    setAutoPostEnabled(body?.autoPostEnabled === true);
+    setAutoPostWeek(Array.isArray(body?.autoPostWeek) ? body.autoPostWeek : []);
+    setAutoPostHour(typeof body?.autoPostHour === "number" ? body.autoPostHour : 9);
+    setFacebookConnected(body?.facebookConnected === true);
   }
 
   async function replyToComment(commentId: number) {
@@ -502,17 +560,57 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
-            <span className="shrink-0 rounded-full border border-slate-700 px-2.5 py-0.5 text-[11px] text-slate-400">{t.inactive}</span>
+            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "bg-emerald-950 text-emerald-300" : "border border-slate-700 text-slate-400")}>
+              {autoPostLive ? (t.live || "Live") : (t.inactive || "Inactive")}
+            </span>
           </div>
-          <p className="mt-2 text-sm leading-6 text-slate-400">{t.autoPostOff}</p>
+          <p className="mt-2 text-sm leading-6 text-slate-400">
+            {facebookConnected
+              ? (t.autoPostReady || "When live, antcore schedules one AI Facebook post on selected weekdays (Asia/Kuala_Lumpur). Uses the Page token from Facebook Connect.")
+              : (t.autoPostOff || "Auto-post is not live.")}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={"inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white disabled:opacity-60 " + (autoPostEnabled ? "bg-slate-700 " + hoverSlateMid : "bg-teal-600 " + hoverTeal)}
+              disabled={!facebookConnected || action.busy !== ""}
+              onClick={() => toggleAutoPost()}
+            >
+              {action.busy === "autoPost" && <BusySpinner onDark />}
+              {action.busy === "autoPost"
+                ? t.actionWorking
+                : autoPostEnabled
+                  ? (t.turnOffAutoPost || "Turn off auto-post")
+                  : (t.turnOnAutoPost || "Turn on auto-post")}
+            </button>
+            {autoPostEnabled && (
+              <span className="text-xs text-slate-500">
+                {(t.autoPostHourLabel || "Post around") + " " + String(autoPostHour).padStart(2, "0") + ":00 MYT"}
+              </span>
+            )}
+          </div>
           <div className="mt-4 grid grid-cols-7 overflow-hidden rounded-xl border border-slate-800">
-            {days.map((day) => (
-              <div key={day} className="border-r border-slate-800 bg-[#0c1220] px-1 py-3 text-center last:border-r-0">
-                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-300">{day}</div>
-                <div className="mx-auto mt-2 h-1.5 w-1.5 rounded-full bg-slate-600" />
-                <div className="mt-2 text-[10px] text-slate-500">{t.inactive}</div>
-              </div>
-            ))}
+            {days.map((day, index) => {
+              const isoDay = index + 1;
+              const cell = autoPostWeek.find((row) => Number(row.isoDay) === isoDay) || {};
+              const on = cell.enabled === true;
+              const hasPost = cell.hasPost === true;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  className={"border-r border-slate-800 bg-[#0c1220] px-1 py-3 text-center last:border-r-0 disabled:opacity-60 " + (autoPostEnabled && facebookConnected ? hoverSlate : "")}
+                  disabled={!autoPostEnabled || !facebookConnected || action.busy !== ""}
+                  onClick={() => toggleAutoPostDay(isoDay)}
+                >
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-300">{day}</div>
+                  <div className={"mx-auto mt-2 h-1.5 w-1.5 rounded-full " + (on ? (hasPost ? "bg-emerald-400" : "bg-teal-400") : "bg-slate-600")} />
+                  <div className={"mt-2 text-[10px] " + (on ? "text-teal-300" : "text-slate-500")}>
+                    {on ? (hasPost ? (t.posted || "posted") : (t.live || "Live")) : (t.inactive || "Inactive")}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </section>
         <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">

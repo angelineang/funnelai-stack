@@ -182,6 +182,23 @@ public class Tenant {
     @Setter(AccessLevel.NONE)
     private Boolean socialCommentAutoReply = Boolean.FALSE;
 
+    /**
+     * When true, antcore schedules an AI Facebook post on enabled weekdays.
+     * Null / false means the weekly auto-post calendar is off.
+     */
+    @Column(name = "social_auto_post")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Boolean socialAutoPost = Boolean.FALSE;
+
+    /** ISO weekdays 1=Mon … 7=Sun, comma-separated. Null means all seven days. */
+    @Column(name = "social_auto_post_days", length = 32)
+    private String socialAutoPostDays;
+
+    /** Local hour (0–23) to schedule the daily auto-post. Null means 9. */
+    @Column(name = "social_auto_post_hour")
+    private Integer socialAutoPostHour;
+
     /** JSON list of intake questions. Null means the Nuvo default list. */
     @Column(name = "intake_questions", columnDefinition = "text")
     private String intakeQuestions;
@@ -289,6 +306,22 @@ public class Tenant {
     }
     public void setSocialCommentAutoReply(boolean socialCommentAutoReply) {
         this.socialCommentAutoReply = Boolean.valueOf(socialCommentAutoReply);
+    }
+    public boolean isSocialAutoPost() {
+        return socialAutoPost != null && socialAutoPost.booleanValue();
+    }
+    public void setSocialAutoPost(boolean socialAutoPost) {
+        this.socialAutoPost = Boolean.valueOf(socialAutoPost);
+    }
+    public int getSocialAutoPostHourOrDefault() {
+        if (socialAutoPostHour == null) {
+            return 9;
+        }
+        int hour = socialAutoPostHour.intValue();
+        if (hour < 0 || hour > 23) {
+            return 9;
+        }
+        return hour;
     }
     public int getChatSessionMinutes() { return TimeoutPolicy.chatMinutes(chatSessionMinutes); }
     public void setChatSessionMinutes(int chatSessionMinutes) {

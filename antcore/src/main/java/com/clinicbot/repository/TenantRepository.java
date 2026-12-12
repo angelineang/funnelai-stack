@@ -15,4 +15,6 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     Optional<Tenant> findByStripeCustomerId(String stripeCustomerId);
 
     List<Tenant> findBySocialCommentAutoReplyTrue();
+
+    List<Tenant> findBySocialAutoPostTrue();
 }

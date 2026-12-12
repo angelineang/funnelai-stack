@@ -270,8 +270,7 @@ public class SocialAutoPosterService {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("posts", socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
         out.put("platforms", platformCatalog(tenantId));
-        out.put("autoPostLive", Boolean.FALSE);
-        // autoReply / comments filled by SocialController via SocialCommentService
+        // autoPost / autoReply / comments filled by SocialController
         return out;
     }
 

@@ -5,6 +5,7 @@ import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
+import com.clinicbot.service.SocialAutoPostService;
 import com.clinicbot.service.SocialAutoPosterService;
 import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SubscriptionBillingService;
@@ -13,8 +14,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -24,17 +27,20 @@ public class SocialController {
     private final PortalAuthService portalAuthService;
     private final SocialAutoPosterService socialAutoPosterService;
     private final SocialCommentService socialCommentService;
+    private final SocialAutoPostService socialAutoPostService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
 
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
                             SocialCommentService socialCommentService,
+                            SocialAutoPostService socialAutoPostService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService) {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
+        this.socialAutoPostService = socialAutoPostService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
     }
@@ -101,8 +107,53 @@ public class SocialController {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.putAll(socialAutoPosterService.listForTenant(tenant.getId()));
         out.putAll(socialCommentService.statusFor(tenant));
+        out.putAll(socialAutoPostService.statusFor(tenant));
         out.put("comments", socialCommentService.listComments(tenant, 50));
         return out;
+    }
+
+    @PutMapping("/{tenantCode}/auto-post")
+    public ResponseEntity<?> setAutoPost(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode,
+                                         @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            boolean enabled = false;
+            if (body != null && body.get("enabled") != null) {
+                Object raw = body.get("enabled");
+                if (raw instanceof Boolean) {
+                    enabled = ((Boolean) raw).booleanValue();
+                } else {
+                    enabled = Boolean.parseBoolean(String.valueOf(raw));
+                }
+            }
+            List<Integer> days = null;
+            if (body != null && body.get("days") instanceof List) {
+                days = new ArrayList<Integer>();
+                List<?> rawDays = (List<?>) body.get("days");
+                for (int i = 0; i < rawDays.size(); i++) {
+                    Object item = rawDays.get(i);
+                    if (item instanceof Number) {
+                        days.add(Integer.valueOf(((Number) item).intValue()));
+                    } else if (item != null) {
+                        try {
+                            days.add(Integer.valueOf(String.valueOf(item).trim()));
+                        } catch (NumberFormatException ignored) {
+                            // skip
+                        }
+                    }
+                }
+            }
+            Integer hour = null;
+            if (body != null && body.get("hour") instanceof Number) {
+                hour = Integer.valueOf(((Number) body.get("hour")).intValue());
+            }
+            return ResponseEntity.ok(socialAutoPostService.setAutoPost(tenant, enabled, days, hour));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
     }
 
     @PostMapping("/{tenantCode}/comments/sync")

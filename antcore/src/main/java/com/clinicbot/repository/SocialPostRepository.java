@@ -13,6 +13,8 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     List<SocialPost> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<SocialPost> findByStatusAndScheduledAtLessThanEqual(SocialPostStatus status, Instant when);
 
+    boolean existsByTenantIdAndUtmCampaign(Long tenantId, String utmCampaign);
+
     @Query("select p.platform, count(p) from SocialPost p where p.tenantId = :tenantId group by p.platform")
     List<Object[]> countByPlatform(@Param("tenantId") Long tenantId);
 }
