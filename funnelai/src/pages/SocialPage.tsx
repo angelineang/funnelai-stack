@@ -35,7 +35,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [caption, setCaption] = useState("");
   const [campaign, setCampaign] = useState("");
   const [platform, setPlatform] = useState("FACEBOOK");
-  const [scheduledAt, setScheduledAt] = useState("");
+  const [scheduleDate, setScheduleDate] = useState("");
+  const [scheduleTime, setScheduleTime] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [locale, setLocale] = useState(lang === "ms" ? "ms" : lang === "zh" ? "zh" : "en");
   const [posts, setPosts] = useState<any[]>([]);
@@ -48,26 +49,31 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [channelBusy, setChannelBusy] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
+  const scheduledAt = scheduleDate
+    ? `${scheduleDate}T${scheduleTime || "09:00"}`
+    : "";
   const allowConnect = canConnectAccounts();
   const action = useActionLock();
   const scheduleInitial = useRef({
     platform: "FACEBOOK",
-    scheduledAt: "",
+    scheduleDate: "",
+    scheduleTime: "",
     mediaUrl: "",
     locale: lang === "ms" ? "ms" : lang === "zh" ? "zh" : "en",
     campaign: "",
     caption: ""
   });
-  const scheduleDirty = fieldKey([platform, scheduledAt, mediaUrl, locale, campaign, caption]) !== fieldKey([
+  const scheduleDirty = fieldKey([platform, scheduleDate, scheduleTime, mediaUrl, locale, campaign, caption]) !== fieldKey([
     scheduleInitial.current.platform,
-    scheduleInitial.current.scheduledAt,
+    scheduleInitial.current.scheduleDate,
+    scheduleInitial.current.scheduleTime,
     scheduleInitial.current.mediaUrl,
     scheduleInitial.current.locale,
     scheduleInitial.current.campaign,
     scheduleInitial.current.caption
   ]);
   const replyDirty = replyText.trim() !== "";
-  const fieldClass = "w-full rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-teal-700";
+  const fieldClass = "w-full rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-teal-700 [color-scheme:dark]";
   const labelClass = "mb-1.5 block text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500";
   const days = lang === "ms"
     ? ["Isn", "Sel", "Rab", "Kha", "Jum", "Sab", "Ahd"]
@@ -207,7 +213,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       if (saved.status === "NOT_SENT") setNote(t.notSentDetail);
       const initial = scheduleInitial.current;
       setPlatform(initial.platform);
-      setScheduledAt(initial.scheduledAt);
+      setScheduleDate(initial.scheduleDate);
+      setScheduleTime(initial.scheduleTime);
       setMediaUrl(initial.mediaUrl);
       setLocale(initial.locale);
       setCampaign(initial.campaign);
@@ -280,10 +287,25 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               </select>
             </label>
             <label className="block">
-              <span className={labelClass}>{t.when}</span>
-              <input className={fieldClass} type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+              <span className={labelClass}>{t.when} · {lang === "ms" ? "Tarikh" : lang === "zh" ? "日期" : "Date"}</span>
+              <input
+                className={fieldClass}
+                type="date"
+                value={scheduleDate}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setScheduleDate(e.target.value)}
+              />
             </label>
             <label className="block">
+              <span className={labelClass}>{lang === "ms" ? "Masa" : lang === "zh" ? "时间" : "Time"}</span>
+              <input
+                className={fieldClass}
+                type="time"
+                value={scheduleTime}
+                onChange={(e) => setScheduleTime(e.target.value)}
+              />
+            </label>
+            <label className="block sm:col-span-2">
               <span className={labelClass}>{t.media}{platform === "INSTAGRAM" ? " *" : ""}</span>
               <input className={fieldClass} placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
             </label>
