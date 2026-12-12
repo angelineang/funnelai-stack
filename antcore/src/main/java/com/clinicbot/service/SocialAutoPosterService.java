@@ -138,7 +138,7 @@ public class SocialAutoPosterService {
             }
 
             if (post.getPlatform() == SocialPlatform.FACEBOOK) {
-                String id = postToFacebook(post.getCaption());
+                String id = postToFacebook(post);
                 post.setExternalPostId(id);
             } else if (post.getPlatform() == SocialPlatform.INSTAGRAM) {
                 String id = postToInstagram(post);
@@ -150,6 +150,7 @@ public class SocialAutoPosterService {
             }
             post.setStatus(SocialPostStatus.POSTED);
             post.setPostedAt(Instant.now());
+            post.setErrorMessage(null);
             return socialPostRepository.save(post);
         } catch (Exception e) {
             log.error("Social publish failed", e);
@@ -159,22 +160,42 @@ public class SocialAutoPosterService {
         }
     }
 
-    private String postToFacebook(String message) throws Exception {
-        String pageId = metaProperties.getGraph().getPageId();
+    private String postToFacebook(SocialPost post) throws Exception {
+        CompanyChannel channel = facebookChannel(post.getTenantId());
+        String pageId = firstPresent(channel == null ? null : channel.getPageId(),
+                channel == null ? null : channel.getAccountId(),
+                metaProperties.getGraph().getPageId());
+        String token = firstPresent(channel == null ? null : channel.getPageAccessToken(),
+                channel == null ? null : channel.getAccessToken(),
+                metaProperties.getGraph().getPageAccessToken());
+        if (blank(pageId) || blank(token)) {
+            throw new IllegalStateException(
+                    "Facebook Page is not connected for this company (and META_PAGE_ID / META_PAGE_ACCESS_TOKEN are empty).");
+        }
         String url = "https://graph.facebook.com/v21.0/" + pageId + "/feed";
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
-        form.add("message", message);
-        form.add("access_token", metaProperties.getGraph().getPageAccessToken());
+        form.add("message", post.getCaption());
+        form.add("access_token", token);
         ResponseEntity<String> resp = restTemplate.postForEntity(url, form, String.class);
         JsonNode node = objectMapper.readTree(resp.getBody());
-        return node.path("id").asText();
+        String id = node.path("id").asText();
+        if (blank(id)) {
+            throw new IllegalStateException("Facebook did not return a post id.");
+        }
+        return id;
     }
 
     private String postToInstagram(SocialPost post) throws Exception {
         // Minimal IG content publishing flow (requires public media URL)
-        String igId = metaProperties.getGraph().getInstagramBusinessId();
-        if (igId == null || igId.trim().isEmpty()) {
-            throw new IllegalStateException("Instagram business id not configured");
+        CompanyChannel channel = companyChannel(post.getTenantId(), "instagram");
+        String igId = firstPresent(channel == null ? null : channel.getAccountId(),
+                metaProperties.getGraph().getInstagramBusinessId());
+        String token = firstPresent(channel == null ? null : channel.getPageAccessToken(),
+                channel == null ? null : channel.getAccessToken(),
+                metaProperties.getGraph().getPageAccessToken());
+        if (blank(igId) || blank(token)) {
+            throw new IllegalStateException(
+                    "Instagram is not connected for this company (and META_IG_BUSINESS_ID / page token are empty).");
         }
         if (post.getMediaUrl() == null || post.getMediaUrl().trim().isEmpty()) {
             throw new IllegalStateException("Instagram requires mediaUrl");
@@ -183,16 +204,43 @@ public class SocialAutoPosterService {
         MultiValueMap<String, String> create = new LinkedMultiValueMap<String, String>();
         create.add("image_url", post.getMediaUrl());
         create.add("caption", post.getCaption());
-        create.add("access_token", metaProperties.getGraph().getPageAccessToken());
+        create.add("access_token", token);
         ResponseEntity<String> created = restTemplate.postForEntity(createUrl, create, String.class);
         String creationId = objectMapper.readTree(created.getBody()).path("id").asText();
 
         String publishUrl = "https://graph.facebook.com/v21.0/" + igId + "/media_publish";
         MultiValueMap<String, String> publish = new LinkedMultiValueMap<String, String>();
         publish.add("creation_id", creationId);
-        publish.add("access_token", metaProperties.getGraph().getPageAccessToken());
+        publish.add("access_token", token);
         ResponseEntity<String> published = restTemplate.postForEntity(publishUrl, publish, String.class);
         return objectMapper.readTree(published.getBody()).path("id").asText();
+    }
+
+    private CompanyChannel facebookChannel(Long tenantId) {
+        return companyChannel(tenantId, "facebook");
+    }
+
+    private CompanyChannel companyChannel(Long tenantId, String platform) {
+        if (tenantId == null || blank(platform)) {
+            return null;
+        }
+        return companyChannelRepository.findByTenantIdAndPlatform(tenantId, platform).orElse(null);
+    }
+
+    private static String firstPresent(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (int i = 0; i < values.length; i++) {
+            if (!blank(values[i])) {
+                return values[i].trim();
+            }
+        }
+        return null;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty() || "changeme".equalsIgnoreCase(value.trim());
     }
 
     public Map<String, Object> listForTenant(Long tenantId) {
