@@ -259,7 +259,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
     if (!readyRef.current || action.held()) return;
     setTried(false);
     if (tab === "questions") {
-      setDraft({ kind: "question", index: null, id: "", field: "", label: "", required: true });
+      setDraft({ kind: "question", index: null, id: "", field: "", label: "", required: false });
     } else {
       setDraft({ kind: "rule", index: null, id: "", label: "", phrases: "", required: true, medical: false });
     }
