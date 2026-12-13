@@ -2238,6 +2238,7 @@ export default function App() {
     sessionStorage.removeItem("companyName");
     sessionStorage.removeItem("industry");
     sessionStorage.removeItem("token");
+    window.dispatchEvent(new Event("antcore-session"));
     sessionStorage.removeItem("logo");
     sessionStorage.removeItem("logoCustom");
     sessionStorage.removeItem("email");

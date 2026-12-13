@@ -42,6 +42,7 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
     sessionStorage.setItem("industry", typeof session.industry === "string" ? session.industry : "");
     sessionStorage.setItem("subscriptionExpired", session.subscriptionExpired === true ? "1" : "0");
     sessionStorage.removeItem("idleNotice");
+    window.dispatchEvent(new Event("antcore-session"));
     return { code: session.company, name: session.name || "", logo: nextLogo, pages: nextPages };
   }
 

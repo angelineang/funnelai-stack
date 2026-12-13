@@ -1,5 +1,25 @@
 (function () {
-  if (document.getElementById("antcore-guide")) return;
+  var mounted = false;
+
+  function signedIn() {
+    try {
+      return !!sessionStorage.getItem("token");
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function unmount() {
+    var root = document.getElementById("antcore-guide");
+    var style = document.getElementById("antcore-guide-style");
+    if (root) root.remove();
+    if (style) style.remove();
+    mounted = false;
+  }
+
+  function mount() {
+    if (mounted || document.getElementById("antcore-guide") || !signedIn()) return;
+    mounted = true;
 
   var css = ""
     + "#antcore-guide{position:fixed;right:18px;bottom:18px;z-index:45;font-family:Manrope,Segoe UI,sans-serif}"
@@ -35,6 +55,7 @@
     + "#antcore-guide form button:disabled,#antcore-guide input:disabled{opacity:.6;cursor:default}";
 
   var style = document.createElement("style");
+  style.id = "antcore-guide-style";
   style.textContent = css;
   document.head.appendChild(style);
 
@@ -122,4 +143,15 @@
       input.focus();
     });
   }
+  }
+
+  function sync() {
+    if (signedIn()) mount();
+    else unmount();
+  }
+
+  sync();
+  window.addEventListener("antcore-session", sync);
+  window.addEventListener("storage", sync);
+  setInterval(sync, 400);
 })();
