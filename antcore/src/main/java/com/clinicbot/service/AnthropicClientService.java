@@ -77,8 +77,14 @@ public class AnthropicClientService {
                     + root.path("usage").path("output_tokens").asInt(0);
             return new OpenAiClientService.LlmResult(text, tokens);
         } catch (HttpStatusCodeException ex) {
-            log.error("Claude chat failed, HTTP {}", ex.getRawStatusCode());
-            return failed("Claude chat failed: HTTP " + ex.getRawStatusCode() + ".");
+            String body = ex.getResponseBodyAsString();
+            log.error("Claude chat failed, HTTP {} model={} body={}",
+                    ex.getRawStatusCode(), model, body == null ? "" : body);
+            String hint = "";
+            if (ex.getRawStatusCode() == 404) {
+                hint = " Check ANTHROPIC_MODEL (retired ids return 404).";
+            }
+            return failed("Claude chat failed: HTTP " + ex.getRawStatusCode() + "." + hint);
         } catch (Exception ex) {
             log.error("Claude chat failed: {}", ex.getClass().getSimpleName());
             return failed("Claude chat failed: the provider did not respond.");

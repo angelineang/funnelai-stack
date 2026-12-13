@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 @Setter
 public class AnthropicProperties {
     private String apiKey;
-    private String model = "claude-3-5-haiku-20241022";
+    /** Prefer alias; claude-3-5-haiku-20241022 retired Feb 2026 → Anthropic HTTP 404. */
+    private String model = "claude-haiku-4-5";
     private int maxTokens = 1024;
 
 }

@@ -162,12 +162,11 @@ public class SocialAutoPostService {
 
     private String generateCaption(Tenant tenant) {
         try {
-            RagService.AskResult result = ragService.ask(
+            RagService.AskResult result = ragService.draft(
                     tenant,
-                    "social-auto-post",
                     "Write today's Facebook Page post.",
                     CAPTION_INSTRUCTIONS,
-                    false);
+                    null);
             if (result != null && result.getAnswer() != null && !result.getAnswer().trim().isEmpty()) {
                 return result.getAnswer().trim();
             }

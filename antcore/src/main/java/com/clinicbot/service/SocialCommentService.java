@@ -190,12 +190,9 @@ public class SocialCommentService {
         String question = comment.getMessage() == null || comment.getMessage().trim().isEmpty()
                 ? "Thanks for commenting!"
                 : comment.getMessage().trim();
-        RagService.AskResult result = ragService.ask(
-                tenant,
-                "fb-comment-" + comment.getExternalCommentId(),
-                question,
-                REPLY_INSTRUCTIONS,
-                false);
+        // draft() does not persist chat and throws when the LLM call failed (e.g. retired Claude model → 404),
+        // so we never post "Claude chat failed: HTTP 404." onto the Page as a reply.
+        RagService.AskResult result = ragService.draft(tenant, question, REPLY_INSTRUCTIONS, null);
         String answer = result == null ? null : result.getAnswer();
         if (answer == null || answer.trim().isEmpty()) {
             throw new IllegalStateException("AI did not return a reply.");
