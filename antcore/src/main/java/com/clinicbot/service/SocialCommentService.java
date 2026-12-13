@@ -139,18 +139,27 @@ public class SocialCommentService {
         return out;
     }
 
-    /** Every 2 minutes: sync + AI-reply for companies that enabled auto-reply. */
-    @Scheduled(fixedDelay = 120000L, initialDelay = 90000L)
+    /**
+     * Every 1 minute: pull Page comments for every Facebook-connected company.
+     * AI replies run only when that company turned on auto-reply.
+     */
+    @Scheduled(fixedDelay = 60000L, initialDelay = 45000L)
     public void syncAndAutoReplyDue() {
-        List<Tenant> tenants = tenantRepository.findBySocialCommentAutoReplyTrue();
-        for (int i = 0; i < tenants.size(); i++) {
-            Tenant tenant = tenants.get(i);
+        List<CompanyChannel> channels = companyChannelRepository.findByPlatform("facebook");
+        for (int i = 0; i < channels.size(); i++) {
+            CompanyChannel channel = channels.get(i);
+            if (channel == null || channel.getTenantId() == null || !channel.hasLogin()) {
+                continue;
+            }
+            Tenant tenant = tenantRepository.findById(channel.getTenantId()).orElse(null);
+            if (tenant == null || !tenant.isActive() || tenant.isRemoved()) {
+                continue;
+            }
             try {
-                if (!facebookConnected(tenant)) {
-                    continue;
-                }
                 syncComments(tenant);
-                autoReplyPending(tenant, 10);
+                if (tenant.isSocialCommentAutoReply()) {
+                    autoReplyPending(tenant, 10);
+                }
             } catch (RuntimeException ex) {
                 log.warn("Social comment sync/auto-reply failed for {}: {}",
                         tenant.getCode(), ex.getMessage());
