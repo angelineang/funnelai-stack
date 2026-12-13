@@ -22,9 +22,6 @@ public class DemoController {
     @Value("${RERANK_PROVIDER:}")
     private String rerankProvider;
 
-    @Value("${RERANK_MODEL:}")
-    private String rerankModel;
-
     public DemoController(OpenAiClientService openAiClientService,
                           RerankService rerankService,
                           AppProperties appProperties) {
@@ -42,8 +39,7 @@ public class DemoController {
         out.put("mockAi", Boolean.valueOf(appProperties.getMockAi().isEnabled()));
         String provider = rerankProvider == null ? "" : rerankProvider.trim();
         out.put("rerankProvider", provider.isEmpty() ? "" : provider);
-        out.put("rerankModel", rerankModel == null || rerankModel.trim().isEmpty()
-                ? "gte-rerank-v2" : rerankModel.trim());
+        out.put("rerankModel", rerankService.resolvedModel());
         out.put("rerankEnabled", Boolean.valueOf(rerankService.enabled() && !appProperties.getMockAi().isEnabled()));
         out.put("demo", "http://localhost:8080/");
         out.put("note", "MOCK means mock answers are on. Set OPENAI_API_KEY and APP_MOCK_AI=false to use ChatGPT. Probe ranking at /api/status/rerank.");
@@ -60,8 +56,7 @@ public class DemoController {
         boolean configured = rerankService.enabled() && !appProperties.getMockAi().isEnabled();
         out.put("configured", Boolean.valueOf(configured));
         out.put("provider", rerankProvider == null ? "" : rerankProvider.trim());
-        out.put("model", rerankModel == null || rerankModel.trim().isEmpty()
-                ? "gte-rerank-v2" : rerankModel.trim());
+        out.put("model", rerankService.resolvedModel());
         if (!configured) {
             out.put("ok", Boolean.FALSE);
             out.put("reason", "rerank disabled (provider/key missing or APP_MOCK_AI=true)");
@@ -74,6 +69,7 @@ public class DemoController {
         );
         List<Integer> order = rerankService.rank(query, docs, 2);
         out.put("order", order);
+        out.put("error", rerankService.lastError());
         if (order == null || order.isEmpty()) {
             out.put("ok", Boolean.FALSE);
             out.put("reason", "provider call failed or empty results — RAG is using BM25/vector order");

@@ -9,6 +9,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
@@ -26,10 +27,14 @@ public class RerankService {
 
     private static final Logger log = LoggerFactory.getLogger(RerankService.class);
 
+    /** International DashScope (matches QWEN_BASE_URL region used in Malaysia). */
     private static final String DASHSCOPE_URL =
             "https://dashscope-intl.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank";
     private static final String COHERE_URL = "https://api.cohere.com/v2/rerank";
     private static final String JINA_URL = "https://api.jina.ai/v1/rerank";
+
+    /** Prefer qwen3-rerank on intl; gte-rerank-v2 is often China-region only. */
+    private static final String DEFAULT_DASHSCOPE_MODEL = "qwen3-rerank";
 
     private final QwenProperties qwenProperties;
     private final RestTemplate restTemplate;
@@ -45,11 +50,13 @@ public class RerankService {
     @Value("${JINA_API_KEY:}")
     private String jinaKey;
 
+    private volatile String lastError = "";
+
     public RerankService(QwenProperties qwenProperties, RestTemplateBuilder builder) {
         this.qwenProperties = qwenProperties;
         this.restTemplate = builder
                 .setConnectTimeout(Duration.ofSeconds(3))
-                .setReadTimeout(Duration.ofSeconds(5))
+                .setReadTimeout(Duration.ofSeconds(8))
                 .build();
     }
 
@@ -60,10 +67,32 @@ public class RerankService {
                 || ("jina".equals(p) && has(jinaKey));
     }
 
+    public String lastError() {
+        return lastError == null ? "" : lastError;
+    }
+
+    public String resolvedModel() {
+        if (has(model)) {
+            return model.trim();
+        }
+        if ("dashscope".equals(provider())) {
+            return DEFAULT_DASHSCOPE_MODEL;
+        }
+        if ("cohere".equals(provider())) {
+            return "rerank-multilingual-v3.0";
+        }
+        if ("jina".equals(provider())) {
+            return "jina-reranker-v2-base-multilingual";
+        }
+        return "";
+    }
+
     /** Document indexes, best first, at most topN. Null when disabled or the call failed. */
     @SuppressWarnings("unchecked")
     public List<Integer> rank(String query, List<String> documents, int topN) {
+        lastError = "";
         if (!enabled() || documents == null || documents.isEmpty() || topN < 1) {
+            lastError = "disabled or empty documents";
             return null;
         }
         String p = provider();
@@ -74,7 +103,7 @@ public class RerankService {
             if ("dashscope".equals(p)) {
                 endpoint = has(url) ? url : DASHSCOPE_URL;
                 key = qwenProperties.getApiKey();
-                body.put("model", has(model) ? model : "gte-rerank-v2");
+                body.put("model", resolvedModel());
                 Map<String, Object> input = new LinkedHashMap<String, Object>();
                 input.put("query", query);
                 input.put("documents", documents);
@@ -87,8 +116,7 @@ public class RerankService {
                 boolean cohere = "cohere".equals(p);
                 endpoint = has(url) ? url : (cohere ? COHERE_URL : JINA_URL);
                 key = cohere ? cohereKey : jinaKey;
-                body.put("model", has(model) ? model
-                        : (cohere ? "rerank-multilingual-v3.0" : "jina-reranker-v2-base-multilingual"));
+                body.put("model", resolvedModel());
                 body.put("query", query);
                 body.put("documents", documents);
                 body.put("top_n", topN);
@@ -98,9 +126,23 @@ public class RerankService {
             headers.setBearerAuth(key.trim());
             Map<String, Object> response = restTemplate.postForObject(
                     endpoint, new HttpEntity<Map<String, Object>>(body, headers), Map.class);
-            return readIndexes(response, documents.size());
+            if (response != null && response.get("code") != null) {
+                lastError = String.valueOf(response.get("code")) + ": " + String.valueOf(response.get("message"));
+                log.warn("rerank via {} rejected: {}", p, lastError);
+                return null;
+            }
+            List<Integer> indexes = readIndexes(response, documents.size());
+            if (indexes == null) {
+                lastError = "empty or unreadable results";
+            }
+            return indexes;
+        } catch (RestClientResponseException ex) {
+            lastError = "HTTP " + ex.getRawStatusCode() + " " + clip(ex.getResponseBodyAsString(), 240);
+            log.warn("rerank via {} failed: {}", p, lastError);
+            return null;
         } catch (RuntimeException ex) {
-            log.warn("rerank via {} failed, keeping BM25 order: {}", p, ex.getClass().getSimpleName());
+            lastError = ex.getClass().getSimpleName() + ": " + String.valueOf(ex.getMessage());
+            log.warn("rerank via {} failed: {}", p, lastError);
             return null;
         }
     }
@@ -140,5 +182,13 @@ public class RerankService {
 
     private static boolean has(String value) {
         return value != null && !value.trim().isEmpty();
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.replace('\n', ' ').trim();
+        return trimmed.length() <= max ? trimmed : trimmed.substring(0, max) + "…";
     }
 }
