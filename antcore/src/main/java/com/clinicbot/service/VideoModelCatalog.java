@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Runway Dev–hosted video engines shown in Engine Hub and the superuser Video models tab.
- * One RUNWAY_API_KEY drives all of these (Sora is listed but retired).
+ * One RUNWAY_API_KEY drives all of these.
  */
 public final class VideoModelCatalog {
 
@@ -44,8 +44,7 @@ public final class VideoModelCatalog {
             new EngineDef("wan", "Wan 3", "Alibaba via Runway", "wan3", true),
             new EngineDef("happywan", "HappyWan", "via Runway", "happywan", true),
             new EngineDef("hailuo", "Hailuo 3", "MiniMax via Runway", "hailuo3", true),
-            new EngineDef("happyhorse", "HappyHorse", "via Runway", "happyhorse_1_0", true),
-            new EngineDef("sora", "Sora", "OpenAI", "", false)
+            new EngineDef("happyhorse", "HappyHorse", "via Runway", "happyhorse_1_0", true)
     ));
 
     private static final Map<String, EngineDef> BY_ID;

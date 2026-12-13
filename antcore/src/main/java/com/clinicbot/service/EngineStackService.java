@@ -324,11 +324,6 @@ public class EngineStackService {
         boolean runwayOn = !mockOn && runwayProperties != null && hasText(runwayProperties.getApiKey());
         String runwayKeyHint = "Set RUNWAY_API_KEY from https://dev.runway.com (prepaid API credits).";
         for (VideoModelCatalog.EngineDef def : VideoModelCatalog.engines()) {
-            if (!def.runwayHosted) {
-                engines.add(engine(def.id, def.name, def.vendor, "video", false,
-                        "Sora Videos API is retired; not available."));
-                continue;
-            }
             String note = runwayOn
                     ? ("Live via RUNWAY_API_KEY (model " + def.defaultModel + " on Runway Dev).")
                     : runwayKeyHint;
