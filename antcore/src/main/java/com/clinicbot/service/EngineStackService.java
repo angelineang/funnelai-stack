@@ -301,39 +301,35 @@ public class EngineStackService {
         }
         String off = byok ? "Not enabled. Save a company key to use this model." : null;
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
-        engines.add(engine("openai", "ChatGPT / GPT-4o", "OpenAI", "llm", openAiOn,
+        engines.add(engine("openai", "ChatGPT / GPT-4o", "", "llm", openAiOn,
                 openAiOn ? liveNote(openAiPlatform, openAiCompany, model) : (off != null ? off : "Key is not stored yet.")));
-        engines.add(engine("claude", "Claude", "Anthropic", "llm", claudeOn, claudeOn
+        engines.add(engine("claude", "Claude", "", "llm", claudeOn, claudeOn
                 ? liveNote(claudePlatform, claudeCompany, anthropicProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
-        engines.add(engine("gemini", "Gemini", "Google", "llm", geminiOn, geminiOn
+        engines.add(engine("gemini", "Gemini", "", "llm", geminiOn, geminiOn
                 ? liveNote(geminiPlatform, geminiCompany, geminiProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
-        engines.add(engine("grok", "Grok", "xAI", "llm", grokOn, grokOn
+        engines.add(engine("grok", "Grok", "", "llm", grokOn, grokOn
                 ? liveNote(grokPlatform, grokCompany, grokProperties == null ? "" : grokProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
-        engines.add(engine("deepseek", "DeepSeek", "DeepSeek", "llm", deepseekOn, deepseekOn
+        engines.add(engine("deepseek", "DeepSeek", "", "llm", deepseekOn, deepseekOn
                 ? liveNote(deepseekPlatform, deepseekCompany, deepSeekProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
-        engines.add(engine("qwen", "Qwen", "Alibaba", "llm", qwenOn, qwenOn
+        engines.add(engine("qwen", "Qwen", "", "llm", qwenOn, qwenOn
                 ? liveNote(qwenPlatform, qwenCompany, qwenProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
-        engines.add(engine("llama", "Llama", "Meta", "llm", llamaOn, llamaOn
+        engines.add(engine("llama", "Llama", "", "llm", llamaOn, llamaOn
                 ? liveNote(llamaPlatform, llamaCompany, llamaProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
         boolean runwayOn = !mockOn && runwayProperties != null && hasText(runwayProperties.getApiKey());
-        String runwayKeyHint = "Set RUNWAY_API_KEY from https://dev.runway.com (prepaid API credits).";
+        String runwayKeyHint = "Platform video/voice key is not configured.";
         for (VideoModelCatalog.EngineDef def : VideoModelCatalog.engines()) {
-            String note = runwayOn
-                    ? ("Live via RUNWAY_API_KEY (model " + def.defaultModel + " on Runway Dev).")
-                    : runwayKeyHint;
-            engines.add(engine(def.id, def.name, def.vendor, "video", runwayOn, note));
+            String note = runwayOn ? ("Connected · model " + def.defaultModel + ".") : runwayKeyHint;
+            engines.add(engine(def.id, def.name, "", "video", runwayOn, note));
         }
         for (VoiceModelCatalog.EngineDef def : VoiceModelCatalog.engines()) {
-            String note = runwayOn
-                    ? ("Live via RUNWAY_API_KEY (model " + def.defaultModel + " on Runway Dev).")
-                    : runwayKeyHint;
-            engines.add(engine(def.id, def.name, def.vendor, "voice", runwayOn, note));
+            String note = runwayOn ? ("Connected · model " + def.defaultModel + ".") : runwayKeyHint;
+            engines.add(engine(def.id, def.name, "", "voice", runwayOn, note));
         }
         return engines;
     }

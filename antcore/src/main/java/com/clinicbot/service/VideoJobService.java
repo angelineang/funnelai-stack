@@ -19,11 +19,10 @@ import java.util.Map;
 public class VideoJobService {
 
     static final String NOT_CONNECTED_NOTE =
-            "No video provider key is stored. Set RUNWAY_API_KEY to use Runway, Seedance, or Kling. "
-                    + "Other providers outside Runway Dev are not connected yet.";
+            "No video provider key is stored. Configure the platform video key to use these engines.";
 
     static final String CONNECTED_NOTE =
-            "Runway Dev key is connected. Assign Video generation to Runway, Seedance, or Kling, then create a job. "
+            "Video key is connected. Assign Video generation to an engine, then create a job. "
                     + "Jobs are async — refresh the list to update status.";
 
     private final VideoJobRepository videoJobRepository;

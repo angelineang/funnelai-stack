@@ -52,7 +52,7 @@ public class VoiceModelConfigService {
             Map<String, String> row = new LinkedHashMap<String, String>();
             row.put("engine", def.id);
             row.put("name", def.name);
-            row.put("vendor", def.vendor);
+            row.put("vendor", "");
             row.put("saved", hasText(saved) ? saved.trim() : "");
             row.put("envDefault", def.defaultModel);
             row.put("effective", resolve(def.id));

@@ -656,7 +656,6 @@ function EngineList({ title, engines, onConnect }: { title: string; engines: any
                     <span>{engine.name}</span>
                     {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
                   </div>
-                  <div className="text-xs text-slate-500">{engine.vendor}</div>
                 </div>
               </div>
               {engine.connected ? (

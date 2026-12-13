@@ -19,10 +19,10 @@ import java.util.Map;
 public class VoiceJobService {
 
     static final String NOT_CONNECTED_NOTE =
-            "No voice provider key is stored. Set RUNWAY_API_KEY to use Eleven, Seed Audio, or Gemini TTS.";
+            "No voice provider key is stored. Configure the platform voice key to use these engines.";
 
     static final String CONNECTED_NOTE =
-            "Runway Dev key is connected. Assign Voice & audio to an engine, then create a speech job. "
+            "Voice key is connected. Assign Voice & audio to an engine, then create a speech job. "
                     + "Jobs are async — refresh the list to update status.";
 
     private final VoiceJobRepository voiceJobRepository;

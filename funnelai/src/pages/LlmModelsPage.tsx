@@ -464,10 +464,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
                     const tip = videoPriceTooltip(selected, row.envDefault);
                     return (
                       <tr key={row.engine} className="border-t border-slate-800 align-top">
-                        <td className="px-3 py-2 text-slate-100">
-                          <div>{row.name}</div>
-                          <div className="text-xs text-slate-500">{row.vendor}</div>
-                        </td>
+                        <td className="px-3 py-2 text-slate-100">{row.name}</td>
                         <td className="px-3 py-2">
                           <select
                             className="w-full min-w-[16rem] rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-teal-600"
@@ -586,10 +583,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
                     const tip = voicePriceTooltip(selected, row.envDefault);
                     return (
                       <tr key={row.engine} className="border-t border-slate-800 align-top">
-                        <td className="px-3 py-2 text-slate-100">
-                          <div>{row.name}</div>
-                          <div className="text-xs text-slate-500">{row.vendor}</div>
-                        </td>
+                        <td className="px-3 py-2 text-slate-100">{row.name}</td>
                         <td className="px-3 py-2">
                           <select
                             className="w-full min-w-[16rem] rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-teal-600"

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Runway Dev–hosted voice/audio engines for Engine Hub and the superuser Voice models tab. */
+/** Voice/audio engines for Engine Hub and the superuser Voice models tab. */
 public final class VoiceModelCatalog {
 
     private VoiceModelCatalog() {
@@ -20,22 +20,22 @@ public final class VoiceModelCatalog {
         public final String defaultModel;
         public final boolean runwayHosted;
 
-        EngineDef(String id, String name, String vendor, String defaultModel, boolean runwayHosted) {
+        EngineDef(String id, String name, String defaultModel) {
             this.id = id;
             this.name = name;
-            this.vendor = vendor;
+            this.vendor = "";
             this.defaultModel = defaultModel;
-            this.runwayHosted = runwayHosted;
+            this.runwayHosted = true;
         }
     }
 
     private static final List<EngineDef> ENGINES = Collections.unmodifiableList(Arrays.asList(
-            new EngineDef("eleven", "Eleven v4", "ElevenLabs via Runway", "eleven_v4", true),
-            new EngineDef("eleven-turbo", "Eleven v4 Turbo", "ElevenLabs via Runway", "eleven_v4_turbo", true),
-            new EngineDef("eleven-v3", "Eleven v3", "ElevenLabs via Runway", "eleven_v3", true),
-            new EngineDef("eleven-multilingual", "Eleven Multilingual v2", "ElevenLabs via Runway", "eleven_multilingual_v2", true),
-            new EngineDef("seed-audio", "Seed Audio", "ByteDance via Runway", "seed_audio", true),
-            new EngineDef("gemini-tts", "Gemini Flash TTS", "Google via Runway", "gemini_3.8_flash_tts", true)
+            new EngineDef("eleven", "Eleven v4", "eleven_v4"),
+            new EngineDef("eleven-turbo", "Eleven v4 Turbo", "eleven_v4_turbo"),
+            new EngineDef("eleven-v3", "Eleven v3", "eleven_v3"),
+            new EngineDef("eleven-multilingual", "Eleven Multilingual v2", "eleven_multilingual_v2"),
+            new EngineDef("seed-audio", "Seed Audio", "seed_audio"),
+            new EngineDef("gemini-tts", "Gemini Flash TTS", "gemini_3.8_flash_tts")
     ));
 
     private static final Map<String, EngineDef> BY_ID;
