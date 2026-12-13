@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { hoverSlate } from "../lib/hover";
+import { hoverEmerald, hoverSlate } from "../lib/hover";
 
 const MODEL_LABELS: Record<string, string> = {
   openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
@@ -188,40 +188,75 @@ function OrderChoice({
   );
 }
 
+function sameOrder(a: string[], b: string[]) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 function StageDetail({
   stage,
   industry,
   learning,
   t,
-  onDefaultChange,
+  onSaveDefault,
 }: {
   stage: StageName;
   industry: IndustryRow;
   learning: StageLearning | undefined;
   t: Record<string, string>;
-  onDefaultChange: (next: string[]) => void;
+  onSaveDefault: (next: string[]) => Promise<void> | void;
 }) {
   const [showDefault, setShowDefault] = useState(false);
   const [showLearned, setShowLearned] = useState(false);
-  const defaultOrder = learning?.defaultOrder
+  const [saving, setSaving] = useState(false);
+  const savedOrder = learning?.defaultOrder
     || (stage === "TECHNICAL" || stage === "GENERAL" ? industry[stage] : undefined)
     || ALL_MODELS.slice();
-  const learnedOrder = learning?.learnedOrder || defaultOrder;
+  const [draftOrder, setDraftOrder] = useState<string[]>(() => savedOrder.slice());
+  const learnedOrder = learning?.learnedOrder || savedOrder;
   const botUses = learning?.botUses || "default";
   const learningActive = !!learning?.learningActive;
+  const dirty = !sameOrder(draftOrder, savedOrder);
+
+  useEffect(() => {
+    setDraftOrder(savedOrder.slice());
+  }, [industry.id, stage, savedOrder.join("|")]);
+
+  async function saveCard() {
+    if (!dirty || saving) return;
+    setSaving(true);
+    try {
+      await onSaveDefault(draftOrder.slice());
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div className="rounded-xl border border-slate-700 bg-[#101626] p-4">
-      <div className="mb-3">
-        <div className="flex items-center gap-2">
-          <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-200">
-            {stageTitle(stage, t)}
-          </span>
-          {(stage === "PHOTO" || stage === "CHINESE") && (
-            <span className="text-xs text-slate-500">shared</span>
-          )}
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-200">
+              {stageTitle(stage, t)}
+            </span>
+            {(stage === "PHOTO" || stage === "CHINESE") && (
+              <span className="text-xs text-slate-500">shared</span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">{stageHint(stage)}</p>
         </div>
-        <p className="mt-1 text-xs text-slate-500">{stageHint(stage)}</p>
+        <button
+          type="button"
+          disabled={!dirty || saving}
+          onClick={() => { void saveCard(); }}
+          className={"inline-flex items-center rounded bg-emerald-400 px-3 py-1.5 text-xs font-medium text-slate-950 disabled:opacity-50 " + hoverEmerald}
+        >
+          {saving ? (t.actionWorking || "Saving…") : (t.save || "Save")}
+        </button>
       </div>
 
       <div className="space-y-2">
@@ -232,9 +267,14 @@ function StageDetail({
           expanded={showDefault}
           onToggleExpand={() => setShowDefault((v) => !v)}
           badge={botUses === "default" ? (t.routingBotUsesNow || "Bot uses this now") : undefined}
-          meta={t.routingDefaultHint || "Drag models after you expand. Saved for this rule."}
+          meta={t.routingDefaultHint || "Drag models after you expand, then Save this card."}
         >
-          <ModelOrderList models={defaultOrder} onChange={onDefaultChange} />
+          <ModelOrderList models={draftOrder} onChange={setDraftOrder} />
+          {dirty && (
+            <p className="mt-2 text-xs text-amber-300/90">
+              {t.routingUnsaved || "Unsaved changes — click Save on this card."}
+            </p>
+          )}
         </OrderChoice>
 
         <OrderChoice
@@ -253,14 +293,6 @@ function StageDetail({
       </div>
     </div>
   );
-}
-
-function saveRules(rules: any[]) {
-  api("/api/admin/routing-rules", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rules }),
-  }).catch(() => {});
 }
 
 // ─── detail view ─────────────────────────────────────────────────────────────
@@ -282,36 +314,44 @@ function IndustryDetail({
   onIndustrySaved: (next: IndustryRow[]) => void;
   onRulesSaved: (next: any[]) => void;
 }) {
-  function setSharedPreference(stage: "PHOTO" | "CHINESE", preference: string[]) {
+  async function saveSharedPreference(stage: "PHOTO" | "CHINESE", preference: string[]) {
     const next = routingRules.map((r: any) => r.name === stage ? { ...r, preference } : r);
+    await api("/api/admin/routing-rules", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rules: next }),
+    });
     onRulesSaved(next);
-    saveRules(next);
     onNote(t.routingSaved || "Order saved.");
   }
 
-  function saveIndustryPrefs(prefs: { TECHNICAL: string[]; GENERAL: string[] }) {
+  async function saveIndustryPrefs(prefs: { TECHNICAL: string[]; GENERAL: string[] }) {
     const body = { [industry.id]: { TECHNICAL: prefs.TECHNICAL, GENERAL: prefs.GENERAL } };
-    api("/api/admin/routing-rules/industry", {
+    const b = await api("/api/admin/routing-rules/industry", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }).then((b) => {
-      onIndustrySaved(b.industries || []);
-      onNote(t.routingSaved || "Order saved.");
-    }).catch(() => onNote(t.routingSaveFailed || "Could not save the order."));
+    });
+    onIndustrySaved(b.industries || []);
+    onNote(t.routingSaved || "Order saved.");
   }
 
-  function onDefaultChange(stage: StageName, next: string[]) {
-    if (stage === "PHOTO" || stage === "CHINESE") {
-      setSharedPreference(stage, next);
-      return;
+  async function onSaveDefault(stage: StageName, next: string[]) {
+    try {
+      if (stage === "PHOTO" || stage === "CHINESE") {
+        await saveSharedPreference(stage, next);
+        return;
+      }
+      const technical = stage === "TECHNICAL" ? next : (industry.TECHNICAL || ALL_MODELS.slice());
+      const general = stage === "GENERAL" ? next : (industry.GENERAL || ALL_MODELS.slice());
+      await saveIndustryPrefs({ TECHNICAL: technical, GENERAL: general });
+    } catch {
+      onNote(t.routingSaveFailed || "Could not save the order.");
+      throw new Error("save-failed");
     }
-    const technical = stage === "TECHNICAL" ? next : (industry.TECHNICAL || ALL_MODELS.slice());
-    const general = stage === "GENERAL" ? next : (industry.GENERAL || ALL_MODELS.slice());
-    saveIndustryPrefs({ TECHNICAL: technical, GENERAL: general });
   }
 
-  const live = industry; // stages come from last industry fetch; local default edits refresh via parent reload on save
+  const live = industry;
 
   return (
     <div className="space-y-4">
@@ -338,7 +378,6 @@ function IndustryDetail({
 
       {DETAIL_STAGES.map((stage) => {
         const learning = live.stages?.[stage];
-        // Prefer live rule preference for shared stages after local edit
         const patched: StageLearning = { ...(learning || {}) };
         if (stage === "PHOTO" || stage === "CHINESE") {
           const rule = routingRules.find((r: any) => r.name === stage);
@@ -355,7 +394,7 @@ function IndustryDetail({
             industry={industry}
             learning={patched}
             t={t}
-            onDefaultChange={(next) => onDefaultChange(stage, next)}
+            onSaveDefault={(next) => onSaveDefault(stage, next)}
           />
         );
       })}
