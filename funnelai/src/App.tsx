@@ -2523,7 +2523,14 @@ export default function App() {
           </>
         )}
       </aside>
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+      <main
+        className={
+          "min-h-0 min-w-0 flex-1 p-4 md:p-6 "
+          + (screen === "telemetry"
+            ? "flex flex-col overflow-hidden"
+            : "overflow-y-auto")
+        }
+      >
         {screen === "dashboard" && <Dashboard company={company} t={t} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}

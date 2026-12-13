@@ -153,8 +153,8 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
   const tdClass = "px-3 py-2 align-top text-slate-200";
 
   return (
-    <section className="space-y-4">
-      <div>
+    <section className="flex h-full min-h-0 flex-col gap-4">
+      <div className="shrink-0">
         <h1 className="text-2xl font-semibold text-white">{t.telemetryTitle || "Telemetry log"}</h1>
         <p className="mt-1 text-sm text-slate-400">
           {t.telemetryIntro || "Config, portal events, and channel inbound/outbound on antcore."}
@@ -162,7 +162,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       </div>
 
       <form
-        className="rounded-xl border border-slate-800 bg-[#101624] p-4"
+        className="shrink-0 rounded-xl border border-slate-800 bg-[#101624] p-4"
         onSubmit={(event) => {
           event.preventDefault();
           applyCompanyFilter(companyQuery);
@@ -240,17 +240,17 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         </div>
       </form>
 
-      <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#101624]">
-        {error && <p className="p-4 text-sm text-red-300">{error}</p>}
-        {loading && !error && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#101624]">
+        {error && <p className="shrink-0 p-4 text-sm text-red-300">{error}</p>}
+        {loading && !error && <p className="shrink-0 p-4 text-sm text-slate-500">Loading…</p>}
         {!loading && !error && telemetry.length === 0 && (
-          <p className="p-4 text-sm text-slate-500">
+          <p className="shrink-0 p-4 text-sm text-slate-500">
             {(t.telemetryEmpty || "No telemetry entries yet.")
               + (companyFilter ? " (" + companyFilter + ")" : "")}
           </p>
         )}
         {!loading && telemetry.length > 0 && (
-          <div className="max-h-[70vh] overflow-auto">
+          <div className="min-h-0 flex-1 overflow-auto">
             <table className="w-full min-w-[72rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
                 <tr>
