@@ -72,7 +72,7 @@ public class OpenAiClientService {
     }
 
     public LlmResult chat(String systemPrompt, String userPrompt) {
-        return chat(systemPrompt, userPrompt, null);
+        return chat(systemPrompt, userPrompt, null, null);
     }
 
     /**
@@ -130,8 +130,13 @@ public class OpenAiClientService {
      * Embeddings stay on the platform path.
      */
     public LlmResult chat(String systemPrompt, String userPrompt, String companyKey) {
+        return chat(systemPrompt, userPrompt, companyKey, null);
+    }
+
+    /** modelOverride replaces the env / yml chat model when set (DB-configured models). */
+    public LlmResult chat(String systemPrompt, String userPrompt, String companyKey, String modelOverride) {
         if (hasText(companyKey)) {
-            return publicChat(systemPrompt, userPrompt, companyKey.trim());
+            return publicChat(systemPrompt, userPrompt, companyKey.trim(), modelOverride);
         }
         if ("MOCK".equals(provider())) {
             String answer = "[MOCK AI] " + userPrompt;
@@ -142,7 +147,7 @@ public class OpenAiClientService {
         }
         try {
             ObjectNode body = chatBody(systemPrompt, userPrompt);
-            body.put("model", openAiProperties.getChatModel());
+            body.put("model", chatModel(modelOverride));
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
             return readChat(url, body, openAiHeaders());
         } catch (Exception e) {
@@ -151,16 +156,23 @@ public class OpenAiClientService {
         }
     }
 
-    private LlmResult publicChat(String systemPrompt, String userPrompt, String apiKey) {
+    private LlmResult publicChat(String systemPrompt, String userPrompt, String apiKey, String modelOverride) {
         try {
             ObjectNode body = chatBody(systemPrompt, userPrompt);
-            body.put("model", openAiProperties.getChatModel());
+            body.put("model", chatModel(modelOverride));
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
             return readChat(url, body, bearerHeaders(apiKey));
         } catch (Exception e) {
             log.error("chat failed via company OPENAI key: {}", e.getClass().getSimpleName());
             return new LlmResult("Sorry, I am temporarily unavailable. / Maaf, sistem sementara tidak tersedia.", 0);
         }
+    }
+
+    private String chatModel(String modelOverride) {
+        if (hasText(modelOverride)) {
+            return modelOverride.trim();
+        }
+        return openAiProperties.getChatModel();
     }
 
     private ObjectNode chatBody(String systemPrompt, String userPrompt) {

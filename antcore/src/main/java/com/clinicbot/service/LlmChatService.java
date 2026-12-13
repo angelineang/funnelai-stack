@@ -26,6 +26,7 @@ public class LlmChatService {
     private final CompanyModelKeyService companyModelKeyService;
     private final RoutingRuleService routingRuleService;
     private final RouteScoreService routeScoreService;
+    private final LlmModelConfigService llmModelConfigService;
 
     public LlmChatService(EngineStackService engineStackService,
                           OpenAiClientService openAiClientService,
@@ -35,7 +36,7 @@ public class LlmChatService {
                           LlamaClientService llamaClientService,
                           QwenClientService qwenClientService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null, null, null, null);
+                deepSeekClientService, llamaClientService, qwenClientService, null, null, null, null, null);
     }
 
     public LlmChatService(EngineStackService engineStackService,
@@ -47,7 +48,8 @@ public class LlmChatService {
                           QwenClientService qwenClientService,
                           CompanyModelKeyService companyModelKeyService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
-                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService, null, null);
+                deepSeekClientService, llamaClientService, qwenClientService, null, companyModelKeyService,
+                null, null, null);
     }
 
     public LlmChatService(EngineStackService engineStackService,
@@ -61,7 +63,7 @@ public class LlmChatService {
                           CompanyModelKeyService companyModelKeyService) {
         this(engineStackService, openAiClientService, anthropicClientService, geminiClientService,
                 deepSeekClientService, llamaClientService, qwenClientService, grokClientService,
-                companyModelKeyService, null, null);
+                companyModelKeyService, null, null, null);
     }
 
     @Autowired
@@ -75,7 +77,8 @@ public class LlmChatService {
                           GrokClientService grokClientService,
                           CompanyModelKeyService companyModelKeyService,
                           RoutingRuleService routingRuleService,
-                          RouteScoreService routeScoreService) {
+                          RouteScoreService routeScoreService,
+                          LlmModelConfigService llmModelConfigService) {
         this.routeScoreService = routeScoreService;
         this.engineStackService = engineStackService;
         this.openAiClientService = openAiClientService;
@@ -87,6 +90,7 @@ public class LlmChatService {
         this.grokClientService = grokClientService;
         this.companyModelKeyService = companyModelKeyService;
         this.routingRuleService = routingRuleService;
+        this.llmModelConfigService = llmModelConfigService;
     }
 
     /**
@@ -127,48 +131,7 @@ public class LlmChatService {
     }
 
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt) {
-        String engine = engineStackService.completionEngine(tenant);
-        String companyKey = companyKey(tenant, engine);
-        if ("claude".equals(engine)) {
-            return companyKey.isEmpty()
-                    ? anthropicClientService.chat(systemPrompt, userPrompt)
-                    : anthropicClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        if ("gemini".equals(engine)) {
-            return companyKey.isEmpty()
-                    ? geminiClientService.chat(systemPrompt, userPrompt)
-                    : geminiClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        if ("deepseek".equals(engine)) {
-            return companyKey.isEmpty()
-                    ? deepSeekClientService.chat(systemPrompt, userPrompt)
-                    : deepSeekClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        if ("qwen".equals(engine)) {
-            return companyKey.isEmpty()
-                    ? qwenClientService.chat(systemPrompt, userPrompt)
-                    : qwenClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        if ("llama".equals(engine)) {
-            return companyKey.isEmpty()
-                    ? llamaClientService.chat(systemPrompt, userPrompt)
-                    : llamaClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        if ("grok".equals(engine)) {
-            if (grokClientService == null) {
-                return new OpenAiClientService.LlmResult("grok chat failed: that engine is not available.", 0, true);
-            }
-            return companyKey.isEmpty()
-                    ? grokClientService.chat(systemPrompt, userPrompt)
-                    : grokClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        if ("openai".equals(engine)) {
-            return companyKey.isEmpty()
-                    ? openAiClientService.chat(systemPrompt, userPrompt)
-                    : openAiClientService.chat(systemPrompt, userPrompt, companyKey);
-        }
-        return new OpenAiClientService.LlmResult(
-                engine + " chat failed: that engine is not available.", 0, true);
+        return chat(tenant, systemPrompt, userPrompt, engineStackService.completionEngine(tenant));
     }
 
     /**
@@ -179,47 +142,90 @@ public class LlmChatService {
         String engine = providerEngine(provider);
         if ("claude".equals(engine) || "gemini".equals(engine) || "deepseek".equals(engine)
                 || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine) || "grok".equals(engine)) {
-            String companyKey = companyKey(tenant, engine);
+            return dispatch(tenant, systemPrompt, userPrompt, engine);
+        }
+        String name = engine.isEmpty() ? "that model" : engine;
+        return new OpenAiClientService.LlmResult(
+                name + " chat failed: that engine is not available.", 0, true);
+    }
+
+    private OpenAiClientService.LlmResult dispatch(Tenant tenant, String systemPrompt, String userPrompt,
+                                                   String engine) {
+        String companyKey = companyKey(tenant, engine);
+        String model = modelFor(tenant, engine);
+        boolean hasKey = !companyKey.isEmpty();
+        boolean hasModel = !model.isEmpty();
+        // When no DB model is configured, keep the older overloads so callers and tests
+        // that stub chat(system, user) / chat(system, user, key) still match.
+        if (!hasModel) {
             if ("claude".equals(engine)) {
-                return companyKey.isEmpty()
-                        ? anthropicClientService.chat(systemPrompt, userPrompt)
-                        : anthropicClientService.chat(systemPrompt, userPrompt, companyKey);
+                return hasKey
+                        ? anthropicClientService.chat(systemPrompt, userPrompt, companyKey)
+                        : anthropicClientService.chat(systemPrompt, userPrompt);
             }
             if ("gemini".equals(engine)) {
-                return companyKey.isEmpty()
-                        ? geminiClientService.chat(systemPrompt, userPrompt)
-                        : geminiClientService.chat(systemPrompt, userPrompt, companyKey);
+                return hasKey
+                        ? geminiClientService.chat(systemPrompt, userPrompt, companyKey)
+                        : geminiClientService.chat(systemPrompt, userPrompt);
             }
             if ("deepseek".equals(engine)) {
-                return companyKey.isEmpty()
-                        ? deepSeekClientService.chat(systemPrompt, userPrompt)
-                        : deepSeekClientService.chat(systemPrompt, userPrompt, companyKey);
+                return hasKey
+                        ? deepSeekClientService.chat(systemPrompt, userPrompt, companyKey)
+                        : deepSeekClientService.chat(systemPrompt, userPrompt);
             }
             if ("qwen".equals(engine)) {
-                return companyKey.isEmpty()
-                        ? qwenClientService.chat(systemPrompt, userPrompt)
-                        : qwenClientService.chat(systemPrompt, userPrompt, companyKey);
+                return hasKey
+                        ? qwenClientService.chat(systemPrompt, userPrompt, companyKey)
+                        : qwenClientService.chat(systemPrompt, userPrompt);
             }
             if ("llama".equals(engine)) {
-                return companyKey.isEmpty()
-                        ? llamaClientService.chat(systemPrompt, userPrompt)
-                        : llamaClientService.chat(systemPrompt, userPrompt, companyKey);
+                return hasKey
+                        ? llamaClientService.chat(systemPrompt, userPrompt, companyKey)
+                        : llamaClientService.chat(systemPrompt, userPrompt);
             }
             if ("grok".equals(engine)) {
                 if (grokClientService == null) {
                     return new OpenAiClientService.LlmResult("grok chat failed: that engine is not available.", 0, true);
                 }
-                return companyKey.isEmpty()
-                        ? grokClientService.chat(systemPrompt, userPrompt)
-                        : grokClientService.chat(systemPrompt, userPrompt, companyKey);
+                return hasKey
+                        ? grokClientService.chat(systemPrompt, userPrompt, companyKey)
+                        : grokClientService.chat(systemPrompt, userPrompt);
             }
-            return companyKey.isEmpty()
-                    ? openAiClientService.chat(systemPrompt, userPrompt)
-                    : openAiClientService.chat(systemPrompt, userPrompt, companyKey);
+            return hasKey
+                    ? openAiClientService.chat(systemPrompt, userPrompt, companyKey)
+                    : openAiClientService.chat(systemPrompt, userPrompt);
         }
-        String name = engine.isEmpty() ? "that model" : engine;
-        return new OpenAiClientService.LlmResult(
-                name + " chat failed: that engine is not available.", 0, true);
+        String key = hasKey ? companyKey : null;
+        if ("claude".equals(engine)) {
+            return anthropicClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        if ("gemini".equals(engine)) {
+            return geminiClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        if ("deepseek".equals(engine)) {
+            return deepSeekClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        if ("qwen".equals(engine)) {
+            return qwenClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        if ("llama".equals(engine)) {
+            return llamaClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        if ("grok".equals(engine)) {
+            if (grokClientService == null) {
+                return new OpenAiClientService.LlmResult("grok chat failed: that engine is not available.", 0, true);
+            }
+            return grokClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        return openAiClientService.chat(systemPrompt, userPrompt, key, model);
+    }
+
+    private String modelFor(Tenant tenant, String engine) {
+        if (llmModelConfigService == null || !CompanyModelKeyService.isProvider(engine)) {
+            return "";
+        }
+        String resolved = llmModelConfigService.resolve(engine, tenant);
+        return resolved == null ? "" : resolved.trim();
     }
 
     private static String providerEngine(String provider) {

@@ -45,6 +45,14 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "routing_stage_order", columnDefinition = "TEXT")
     private String routingStageOrder;
 
+    /**
+     * JSON map of provider id → model id for platform keys
+     * (e.g. {"claude":"claude-haiku-4-5","openai":"gpt-4o-mini"}).
+     * Null / missing key means use the env / application.yml default.
+     */
+    @Column(name = "llm_models", columnDefinition = "TEXT")
+    private String llmModels;
+
     @Override
     public boolean isNew() {
         return isNew;

@@ -41,4 +41,11 @@ public class CompanyModelKey {
     @Type(type = "text")
     @Column(name = "api_key", nullable = false)
     private String apiKey;
+
+    /**
+     * Optional provider model id for this company's key
+     * (e.g. claude-haiku-4-5). Blank means platform / env default.
+     */
+    @Column(name = "model", length = 128)
+    private String model;
 }

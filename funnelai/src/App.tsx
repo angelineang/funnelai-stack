@@ -18,6 +18,7 @@ import { Login } from "./pages/LoginPage";
 import { Marketplace } from "./pages/MarketplacePage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { Social } from "./pages/SocialPage";
+import { LlmModels } from "./pages/LlmModelsPage";
 import { ModelRoute } from "./pages/ModelRoutePage";
 import { Telemetry } from "./pages/TelemetryPage";
 import { UserConfig } from "./pages/UserConfigPage";
@@ -48,6 +49,20 @@ const copy: Record<Lang, Record<string, string>> = {
     routingHint: "Open an industry to edit Photo, Chinese, technical, and general model order — default and learned.",
     routingSaved: "Order saved.",
     routingSaveFailed: "Could not save the order.",
+    models: "LLM models",
+    modelsTitle: "LLM models",
+    modelsHint: "Set the chat model id for each platform LLM. Leave blank to use the server env default.",
+    modelsProvider: "Provider",
+    modelsDbModel: "Database model",
+    modelsEnv: "Env default",
+    modelsEffective: "Effective",
+    modelsSource: "Source",
+    modelsSourceDb: "database",
+    modelsSourceEnv: "env",
+    modelsBlankEnv: "env default",
+    modelsSave: "Save models",
+    modelsSaved: "Model ids saved.",
+    modelsSaveFailed: "Could not save model ids.",
     routingIndustry: "Industry",
     routingPhoto: "Photo",
     routingChinese: "Chinese",
@@ -588,6 +603,20 @@ const copy: Record<Lang, Record<string, string>> = {
     routingHint: "Buka industri untuk sunting susunan model Foto, Cina, teknikal, dan umum — lalai dan dipelajari.",
     routingSaved: "Susunan disimpan.",
     routingSaveFailed: "Susunan tidak dapat disimpan.",
+    models: "Model LLM",
+    modelsTitle: "Model LLM",
+    modelsHint: "Tetapkan id model sembang untuk setiap LLM platform. Biar kosong untuk guna lalai env pelayan.",
+    modelsProvider: "Pembekal",
+    modelsDbModel: "Model pangkalan data",
+    modelsEnv: "Lalai env",
+    modelsEffective: "Berkuat kuasa",
+    modelsSource: "Sumber",
+    modelsSourceDb: "pangkalan data",
+    modelsSourceEnv: "env",
+    modelsBlankEnv: "lalai env",
+    modelsSave: "Simpan model",
+    modelsSaved: "Id model disimpan.",
+    modelsSaveFailed: "Id model tidak dapat disimpan.",
     routingIndustry: "Industri",
     routingPhoto: "Foto",
     routingChinese: "Cina",
@@ -1115,6 +1144,20 @@ const copy: Record<Lang, Record<string, string>> = {
     routingHint: "打开行业可编辑照片、中文、技术与一般问题的模型顺序（默认与学习）。",
     routingSaved: "顺序已保存。",
     routingSaveFailed: "顺序未能保存。",
+    models: "LLM 模型",
+    modelsTitle: "LLM 模型",
+    modelsHint: "为每个平台 LLM 设置对话模型 id。留空则使用服务器环境默认值。",
+    modelsProvider: "提供商",
+    modelsDbModel: "数据库模型",
+    modelsEnv: "环境默认",
+    modelsEffective: "实际使用",
+    modelsSource: "来源",
+    modelsSourceDb: "数据库",
+    modelsSourceEnv: "环境",
+    modelsBlankEnv: "环境默认",
+    modelsSave: "保存模型",
+    modelsSaved: "模型 id 已保存。",
+    modelsSaveFailed: "无法保存模型 id。",
     routingIndustry: "行业",
     routingPhoto: "照片",
     routingChinese: "中文",
@@ -1752,6 +1795,13 @@ function NavGlyph({ id }: { id: Page }) {
           <circle cx="14" cy="18" r="1.5" />
         </svg>
       );
+    case "models":
+      return (
+        <svg {...common}>
+          <rect x="4" y="5" width="16" height="14" rx="2" />
+          <path d="M8 9h8M8 12h8M8 15h5" />
+        </svg>
+      );
     case "telemetry":
       return (
         <svg {...common}>
@@ -2023,10 +2073,10 @@ export default function App() {
 
   useEffect(() => {
     if (siteSuperuser) {
-      if (page !== "users" && page !== "routing" && page !== "telemetry") setPage("users");
+      if (page !== "users" && page !== "routing" && page !== "models" && page !== "telemetry") setPage("users");
       return;
     }
-    if (page === "telemetry") {
+    if (page === "telemetry" || page === "models") {
       setPage(pages.length > 0 ? pages[0] : "dashboard");
       return;
     }
@@ -2070,10 +2120,10 @@ export default function App() {
   }
 
   const visibleNav = siteSuperuser
-    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "telemetry")
-    : nav.filter((item) => item.id !== "telemetry" && pages.indexOf(item.id) >= 0);
+    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry")
+    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && pages.indexOf(item.id) >= 0);
   const screen: Page = siteSuperuser
-    ? (page === "routing" || page === "telemetry" ? page : "users")
+    ? (page === "routing" || page === "models" || page === "telemetry" ? page : "users")
     : page;
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
@@ -2452,6 +2502,7 @@ export default function App() {
         )}
         {screen === "users" && <UserConfig t={t} lang={lang} onColony={(code) => setColonyOpen(colonyCode(code))} />}
         {screen === "routing" && <ModelRoute t={t} />}
+        {screen === "models" && siteSuperuser && <LlmModels t={t} />}
         {screen === "telemetry" && siteSuperuser && <Telemetry company={company} t={t} />}
       </main>
       {accountOpen && (

@@ -13,6 +13,7 @@ export type Page =
   | "billing"
   | "users"
   | "routing"
+  | "models"
   | "telemetry";
 
 export type Lang = "en" | "ms" | "zh";

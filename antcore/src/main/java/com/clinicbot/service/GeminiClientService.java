@@ -37,16 +37,24 @@ public class GeminiClientService {
     }
 
     public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt) {
-        return chat(systemPrompt, userPrompt, null);
+        return chat(systemPrompt, userPrompt, null, null);
     }
 
     /** companyKey replaces the platform key for this call. A blank value keeps the platform key. */
     public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt, String companyKey) {
+        return chat(systemPrompt, userPrompt, companyKey, null);
+    }
+
+    /** modelOverride replaces the env/yml model when set (DB-configured models). */
+    public OpenAiClientService.LlmResult chat(String systemPrompt, String userPrompt,
+                                              String companyKey, String modelOverride) {
         String key = hasText(companyKey) ? companyKey.trim() : trimKey(properties.getApiKey());
         if (!hasText(key)) {
             return failed("Gemini chat failed: GEMINI_API_KEY is missing.");
         }
-        String model = properties.getModel() == null ? "" : properties.getModel().trim();
+        String model = hasText(modelOverride)
+                ? modelOverride.trim()
+                : (properties.getModel() == null ? "" : properties.getModel().trim());
         if (model.isEmpty()) {
             return failed("Gemini chat failed: model is not set.");
         }

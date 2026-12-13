@@ -120,6 +120,40 @@ public class CompanyModelKeyService {
         repository.save(row);
     }
 
+    /** Saves or clears the optional model id on an existing company key row. */
+    @Transactional
+    public void saveModel(Long tenantId, String provider, String model) {
+        if (tenantId == null) {
+            throw new IllegalArgumentException("Choose a company.");
+        }
+        if (!isProvider(provider)) {
+            throw new IllegalArgumentException("That model does not take a company key.");
+        }
+        CompanyModelKey row = repository.findByTenantIdAndProvider(tenantId, provider).orElse(null);
+        if (row == null) {
+            throw new IllegalArgumentException("Save an API key for this provider before setting its model.");
+        }
+        String cleaned = model == null ? "" : model.trim();
+        if (cleaned.isEmpty()) {
+            row.setModel(null);
+        } else {
+            row.setModel(LlmModelConfigService.sanitizeModel(cleaned));
+        }
+        repository.save(row);
+    }
+
+    @Transactional(readOnly = true)
+    public String model(Long tenantId, String provider) {
+        if (tenantId == null || !isProvider(provider)) {
+            return "";
+        }
+        CompanyModelKey row = repository.findByTenantIdAndProvider(tenantId, provider).orElse(null);
+        if (row == null || row.getModel() == null) {
+            return "";
+        }
+        return row.getModel().trim();
+    }
+
     @Transactional
     public void clear(Long tenantId, String provider) {
         if (tenantId == null || !isProvider(provider)) {
