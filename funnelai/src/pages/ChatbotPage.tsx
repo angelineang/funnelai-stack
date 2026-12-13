@@ -94,7 +94,7 @@ function sessionAwaitingStaff(session: any) {
       || question === "[staff]"
       || answer.indexOf("[staff]") === 0;
     if (staff) return false;
-    if (!question || question === "[promo]") continue;
+    if (!question || question === "[promo]" || question === "[reminder]") continue;
     if (row && row.unanswered === true) return true;
     return answer === "" || answer === "[held]";
   }
@@ -261,7 +261,7 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const questionUnanswered = !!question && question !== "[staff]" && (
     row.unanswered === true || rawAnswer === "" || rawAnswer === "[held]"
   );
-  if (question && question !== "[staff]") {
+  if (question && question !== "[staff]" && question !== "[promo]" && question !== "[reminder]") {
     bubbles.push({
       side: "user",
       text: question,

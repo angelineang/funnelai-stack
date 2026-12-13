@@ -17,6 +17,13 @@ class SiteGuideServiceTest {
     }
 
     @Test
+    void reminderGoesOutBeforeTheSlot() {
+        String answer = guide.answer("Do you send appointment reminders?");
+        assertTrue(answer.contains("24 hours"));
+        assertTrue(answer.contains("WhatsApp"));
+    }
+
+    @Test
     void bookingNamesTheRealHours() {
         String answer = guide.answer("How does booking work?");
         assertTrue(answer.contains("Monday to Saturday"));

@@ -59,6 +59,39 @@ public class TelegramInboundService {
         }
     }
 
+    /** Sends one reminder on the company's bot. Throws when Telegram rejects it. */
+    public void deliver(Tenant tenant, String waUser, String text) {
+        if (tenant == null) {
+            throw new IllegalStateException("Telegram is not connected");
+        }
+        CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), "telegram").orElse(null);
+        if (row == null || row.getAccessToken() == null || row.getAccessToken().trim().isEmpty()) {
+            throw new IllegalStateException("Telegram is not connected");
+        }
+        String chatId = waUser == null ? "" : waUser.trim();
+        if (chatId.startsWith("tg:")) {
+            chatId = chatId.substring(3);
+        }
+        if (chatId.isEmpty()) {
+            throw new IllegalStateException("Telegram chat is missing");
+        }
+        String message = text == null ? "" : text;
+        if (message.length() > 4000) {
+            message = message.substring(0, 4000);
+        }
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("chat_id", chatId);
+        body.put("text", message);
+        JsonNode result = post(row.getAccessToken(), "sendMessage", body);
+        if (!result.path("ok").asBoolean(false)) {
+            throw new IllegalStateException(result.path("description").asText("Telegram send failed"));
+        }
+        telemetryService.recordOutbound(TelemetryService.MODULE_TELEGRAM, "telegram.sendText",
+                chatId, "{\"chatId\":\"" + safe(chatId) + "\",\"preview\":\""
+                        + safe(TelemetryService.preview(message, 160)) + "\"}",
+                tenant.getId(), tenant.getCode(), 200);
+    }
+
     public void removeWebhook(String botToken) {
         if (botToken == null || botToken.trim().isEmpty()) {
             return;

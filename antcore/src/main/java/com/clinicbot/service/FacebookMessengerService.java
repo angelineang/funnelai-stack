@@ -121,10 +121,26 @@ public class FacebookMessengerService {
         if (token == null || page == null) {
             throw new IllegalStateException("Facebook is not connected");
         }
-        sendText(page, token, psid, text);
+        sendText(page, token, psid, text, "RESPONSE", null);
+    }
+
+    /** Appointment reminder. Meta allows this tag outside the 24-hour reply window. */
+    public void sendEventUpdate(Tenant tenant, String psid, String text) {
+        CompanyChannel row = channelFor(tenant);
+        String token = sendToken(row);
+        String page = pageId(row);
+        if (token == null || page == null) {
+            throw new IllegalStateException("Facebook is not connected");
+        }
+        sendText(page, token, psid, text, "MESSAGE_TAG", "CONFIRMED_EVENT_UPDATE");
     }
 
     public void sendText(String pageId, String pageAccessToken, String psid, String text) {
+        sendText(pageId, pageAccessToken, psid, text, "RESPONSE", null);
+    }
+
+    private void sendText(String pageId, String pageAccessToken, String psid, String text,
+                          String messagingType, String tag) {
         CompanyChannel linked = findConnectedPage(pageId);
         Long tenantId = linked == null ? null : linked.getTenantId();
         String detail = "{\"psid\":\"" + safe(psid) + "\",\"preview\":\""
@@ -145,7 +161,10 @@ public class FacebookMessengerService {
             ObjectNode body = objectMapper.createObjectNode();
             ObjectNode recipient = body.putObject("recipient");
             recipient.put("id", psid);
-            body.put("messaging_type", "RESPONSE");
+            body.put("messaging_type", messagingType == null ? "RESPONSE" : messagingType);
+            if (tag != null && !tag.isEmpty()) {
+                body.put("tag", tag);
+            }
             ObjectNode message = body.putObject("message");
             message.put("text", text == null ? "" : text);
 

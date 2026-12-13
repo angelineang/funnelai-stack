@@ -12,7 +12,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "booking_request", indexes = {
         @Index(name = "idx_booking_tenant_wa", columnList = "tenant_id,wa_user"),
-        @Index(name = "idx_booking_tenant_slot", columnList = "tenant_id,status,slot_start")
+        @Index(name = "idx_booking_tenant_slot", columnList = "tenant_id,status,slot_start"),
+        @Index(name = "idx_booking_reminder", columnList = "status,slot_start")
 })
 @Getter
 @Setter
@@ -81,5 +82,9 @@ public class BookingRequest {
 
     @Column(name = "sent_at")
     private Instant sentAt;
+
+    /** Set after the one pre-appointment reminder is accepted by the channel. */
+    @Column(name = "reminded_at")
+    private Instant remindedAt;
 
 }

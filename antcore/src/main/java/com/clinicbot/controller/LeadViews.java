@@ -81,6 +81,7 @@ final class LeadViews {
         row.put("leadId", b.getLeadId());
         row.put("createdAt", b.getCreatedAt());
         row.put("sentAt", b.getSentAt());
+        row.put("remindedAt", b.getRemindedAt());
         return row;
     }
 

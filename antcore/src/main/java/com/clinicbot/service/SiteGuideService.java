@@ -142,6 +142,11 @@ public class SiteGuideService {
                     "点 Sign in。如果该邮箱已是工作区用户，用 Continue with Google，否则用公司保存的邮箱和密码。进入后第一页是仪表板。",
                     "sign in", "sign-in", "login", "log in", "password", "masuk", "登录", "登入"),
             new Topic(
+                    "One reminder goes out in the same chat during the 24 hours before a confirmed slot, on WhatsApp, Messenger, or Telegram. It names the appointment time. WhatsApp can still block that text when the customer has been quiet for 24 hours.",
+                    "Satu peringatan dihantar dalam sembang yang sama dalam 24 jam sebelum slot yang disahkan, di WhatsApp, Messenger, atau Telegram. Ia menyebut masa temujanji. WhatsApp masih boleh sekat teks itu jika pelanggan diam selama 24 jam.",
+                    "确认的预约会在开始前 24 小时内，在同一个对话里发一条提醒，走 WhatsApp、Messenger 或 Telegram。提醒里有预约时间。如果客户已经 24 小时没说话，WhatsApp 仍可能拦下这条文字。",
+                    "reminder", "reminders", "remind", "peringatan", "提醒"),
+            new Topic(
                     "A customer can name a day and time on WhatsApp or Messenger. Free slots are Monday to Saturday, 10:00 to 18:00, Asia/Kuala Lumpur, every 30 minutes. Sunday is closed. A free slot is confirmed and shown as a green Booked chip in Chatbot and CRM. The WhatsApp confirmation can still fail to reach the phone.",
                     "Pelanggan boleh sebut hari dan masa di WhatsApp atau Messenger. Slot kosong ialah Isnin hingga Sabtu, 10:00 hingga 18:00, Asia/Kuala Lumpur, setiap 30 minit. Ahad tutup. Slot yang kosong disahkan dan dipaparkan sebagai cip Ditempah berwarna hijau.",
                     "客户可以在 WhatsApp 或 Messenger 说出日期和时间。空档是周一到周六 10:00 到 18:00（吉隆坡时间），每 30 分钟一档。周日休息。有空档会确认，并在聊天和 CRM 显示绿色「已预约」。WhatsApp 确认消息仍可能发不到手机。",

@@ -297,6 +297,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                 <span>{selected.name || selected.waUser}</span>
                 {selected.booking?.booked && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{t.bookedChip}{selected.booking.slotLabel ? ": " + selected.booking.slotLabel : ""}</span>}
+                {selected.booking?.remindedAt && <span className="rounded bg-sky-500/20 px-2 py-0.5 text-xs text-sky-200">{t.reminderSent}</span>}
                 {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
                 {selected.handover && <span className="text-xs text-amber-100/80">{t.handoverStays}</span>}
                 {selected.handover && (
@@ -311,11 +312,13 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded bg-slate-900 p-3 text-sm">
                 {messages.map((m) => {
                   const promoMsg = m.question === "[promo]" || m.emotion === "promo";
+                  const reminderMsg = m.question === "[reminder]" || m.emotion === "reminder";
                   return (
                   <div key={m.id} className="border-b border-slate-800 pb-2 last:border-0">
-                    {m.question && m.question !== "[staff]" && !promoMsg && <div className="text-slate-300">Customer: {m.question}</div>}
-                    {m.answer && !promoMsg && <div className={m.staff ? "text-teal-300" : "text-slate-400"}>{m.staff ? "Staff" : "Bot"}: {String(m.answer).replace(/^\[staff\]\s*/, "")}</div>}
+                    {m.question && m.question !== "[staff]" && !promoMsg && !reminderMsg && <div className="text-slate-300">Customer: {m.question}</div>}
+                    {m.answer && !promoMsg && !reminderMsg && <div className={m.staff ? "text-teal-300" : "text-slate-400"}>{m.staff ? "Staff" : "Bot"}: {String(m.answer).replace(/^\[staff\]\s*/, "")}</div>}
                     {promoMsg && <div className="whitespace-pre-wrap text-teal-300">{t.promoSent}: {String(m.answer || "")}</div>}
+                    {reminderMsg && <div className="whitespace-pre-wrap text-sky-200">{t.reminderSent}: {String(m.answer || "")}</div>}
                   </div>
                   );
                 })}
