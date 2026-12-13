@@ -1,0 +1,181 @@
+package com.clinicbot.service;
+
+import org.springframework.stereotype.Service;
+
+import java.util.Locale;
+
+/**
+ * Answers how to use the Antcore site. The replies are the real steps.
+ * This does not call a model and does not open a customer workspace.
+ */
+@Service
+public class SiteGuideService {
+
+    public String answer(String question) {
+        String raw = question == null ? "" : question.trim();
+        if (raw.length() > 400) {
+            raw = raw.substring(0, 400);
+        }
+        String lang = language(raw);
+        if (raw.isEmpty()) {
+            return greeting(lang);
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        Topic best = null;
+        int bestScore = 0;
+        for (int i = 0; i < TOPICS.length; i++) {
+            int score = TOPICS[i].score(lower, raw);
+            if (score > bestScore) {
+                bestScore = score;
+                best = TOPICS[i];
+            }
+        }
+        if (best == null) {
+            return fallback(lang);
+        }
+        return best.text(lang);
+    }
+
+    static String language(String raw) {
+        if (raw == null) {
+            return "en";
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= 0x4E00 && c <= 0x9FFF) {
+                return "zh";
+            }
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        if (containsAny(lower, "bagaimana", "macam mana", "di mana", "tempah", "setem", "masuk", "serahan", "laman", "kad ", "bot ")) {
+            return "ms";
+        }
+        return "en";
+    }
+
+    private static String greeting(String lang) {
+        if ("zh".equals(lang)) {
+            return "我可以说明怎么用这个网站：登录、预约、印章卡、转人工，以及知识库。";
+        }
+        if ("ms".equals(lang)) {
+            return "Saya boleh terangkan cara guna laman ini: log masuk, tempahan, kad setem, serahan, dan latih bot.";
+        }
+        return "I can walk you through this site: sign-in, booking, the stamp card, handover, and training the bot.";
+    }
+
+    private static String fallback(String lang) {
+        if ("zh".equals(lang)) {
+            return "我只说明这个网站怎么用。可以问登录、预约、印章卡、转人工、CRM，或知识库。";
+        }
+        if ("ms".equals(lang)) {
+            return "Saya hanya terangkan cara guna laman ini. Tanya tentang log masuk, tempahan, kad setem, serahan, CRM, atau latih bot.";
+        }
+        return "I only explain how to use this site. Ask about sign-in, booking, the stamp card, handover, CRM, or training the bot.";
+    }
+
+    private static boolean containsAny(String hay, String... needles) {
+        for (int i = 0; i < needles.length; i++) {
+            if (hay.contains(needles[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final class Topic {
+        private final String[] keys;
+        private final String en;
+        private final String ms;
+        private final String zh;
+
+        private Topic(String en, String ms, String zh, String... keys) {
+            this.en = en;
+            this.ms = ms;
+            this.zh = zh;
+            this.keys = keys;
+        }
+
+        private int score(String lower, String raw) {
+            int score = 0;
+            for (int i = 0; i < keys.length; i++) {
+                if (lower.contains(keys[i]) || raw.contains(keys[i])) {
+                    score++;
+                }
+            }
+            return score;
+        }
+
+        private String text(String lang) {
+            if ("zh".equals(lang)) {
+                return zh;
+            }
+            if ("ms".equals(lang)) {
+                return ms;
+            }
+            return en;
+        }
+    }
+
+    private static final Topic[] TOPICS = new Topic[] {
+            new Topic(
+                    "Continue with Google is on the sign-in box, above the email field. It opens a workspace only when that Google email is already a user. A new Google address is not turned into an account. Email and password still work.",
+                    "Butang Teruskan dengan Google ada di kotak log masuk, di atas e-mel. Ia hanya membuka ruang kerja jika e-mel Google itu sudah pun seorang pengguna. E-mel dan kata laluan masih boleh digunakan.",
+                    "登录框里、邮箱上方有「Continue with Google」。只有这个 Google 邮箱已经是工作区用户时才能进入。新的 Google 邮箱不会自动开户。邮箱和密码仍然可用。",
+                    "google", "sso", "gmail"),
+            new Topic(
+                    "Press Sign in. Use Continue with Google if that email is already on the workspace, or the email and password saved for the company. After that, Dashboard is the first page. The left menu opens Chatbot, CRM, Train the bot, Social Publisher, and AI Engine Hub.",
+                    "Tekan Log masuk. Guna Teruskan dengan Google jika e-mel itu sudah ada dalam ruang kerja, atau e-mel dan kata laluan syarikat. Selepas itu, Papan pemuka ialah halaman pertama.",
+                    "点 Sign in。如果该邮箱已是工作区用户，用 Continue with Google，否则用公司保存的邮箱和密码。进入后第一页是仪表板。",
+                    "sign in", "sign-in", "login", "log in", "password", "masuk", "登录", "登入"),
+            new Topic(
+                    "A customer can name a day and time on WhatsApp or Messenger. Free slots are Monday to Saturday, 10:00 to 18:00, Asia/Kuala Lumpur, every 30 minutes. Sunday is closed. A free slot is confirmed and shown as a green Booked chip in Chatbot and CRM. The WhatsApp confirmation can still fail to reach the phone.",
+                    "Pelanggan boleh sebut hari dan masa di WhatsApp atau Messenger. Slot kosong ialah Isnin hingga Sabtu, 10:00 hingga 18:00, Asia/Kuala Lumpur, setiap 30 minit. Ahad tutup. Slot yang kosong disahkan dan dipaparkan sebagai cip Ditempah berwarna hijau.",
+                    "客户可以在 WhatsApp 或 Messenger 说出日期和时间。空档是周一到周六 10:00 到 18:00（吉隆坡时间），每 30 分钟一档。周日休息。有空档会确认，并在聊天和 CRM 显示绿色「已预约」。WhatsApp 确认消息仍可能发不到手机。",
+                    "book", "booking", "slot", "appointment", "tempah", "预约", "订", "空档"),
+            new Topic(
+                    "In Chatbot, hand the conversation to a person. It stays with staff until someone presses Resume bot. A quiet customer does not send it back to the bot.",
+                    "Dalam Chatbot, serahkan perbualan kepada seseorang. Ia kekal dengan staf sehingga Sambung semula bot ditekan. Diam pelanggan tidak memulangkan sembang kepada bot.",
+                    "在 Chatbot 里把对话转给人工。对话会留在员工这边，直到有人点「恢复机器人」。客户不说话不会自动交回机器人。",
+                    "handover", "hand over", "resume", "staff", "serahan", "转人工", "人工"),
+            new Topic(
+                    "Open CRM, choose the customer, and the stamp card is under the chat. Add stamp, then Redeem when the card is full. There is no Apple or Google Wallet pass.",
+                    "Buka CRM, pilih pelanggan, dan kad setem ada di bawah sembang. Tambah setem, kemudian Tebus apabila kad penuh. Tiada pas Apple atau Google Wallet.",
+                    "打开 CRM，选中客户，印章卡在对话下面。可以加一章，满了再兑换。没有 Apple 或 Google 钱包通行证。",
+                    "stamp", "loyalty", "reward", "setem", "印章", "忠诚", "集点"),
+            new Topic(
+                    "In CRM, Book from a call takes a caller number and what they said, including a day and time. That text can book a free slot. The site does not answer or place the phone call.",
+                    "Dalam CRM, Tempah daripada panggilan menerima nombor pemanggil dan apa yang dikatakan, termasuk hari dan masa. Teks itu boleh menempah slot kosong. Laman ini tidak menjawab atau membuat panggilan.",
+                    "在 CRM 里，「用通话预约」填写来电号码和对方说的话，包括日期和时间。这段文字可以订一个空档。网站不会接听或拨出电话。",
+                    "phone", "call", "caller", "transcript", "panggilan", "电话", "来电"),
+            new Topic(
+                    "Train the bot is where you upload prices, services, and the questions customers ask. Replies use that private memory. Personal numbers are masked before a public model sees them.",
+                    "Latih bot ialah tempat muat naik harga, perkhidmatan, dan soalan pelanggan. Jawapan menggunakan memori peribadi itu.",
+                    "知识库用来上传价格、服务和客户常问的问题。回复使用这份私有记忆。个人号码在送到公开模型之前会被遮住。",
+                    "knowledge", "train", "upload", "faq", "price", "harga", "知识", "上传", "训练"),
+            new Topic(
+                    "Connect WhatsApp and Messenger for the workspace. The same bot answers both. Staff read and reply in Chatbot. A handover stays with staff until Resume bot.",
+                    "Sambungkan WhatsApp dan Messenger untuk ruang kerja. Bot yang sama menjawab kedua-duanya. Staf membaca dan membalas dalam Chatbot.",
+                    "为工作区连接 WhatsApp 和 Messenger。同一个机器人回复两边。员工在 Chatbot 里查看和回复。",
+                    "whatsapp", "messenger", "channel", "inbox", "saluran"),
+            new Topic(
+                    "The bot reads the customer's mood and changes the tone only. A sad note stays warm. A keen booking gets one clear next step. The facts it uses do not change with the mood.",
+                    "Bot membaca mood pelanggan dan hanya mengubah nada. Nota sedih kekal lembut. Tempahan yang berminat mendapat satu langkah seterusnya yang jelas.",
+                    "机器人会读客户的情绪，并且只改变语气。难过的话会保持温和。很想预约的人会得到一个明确的下一步。情绪不会改变它使用的事实。",
+                    "mood", "emotion", "tone", "angry", "sad", "心情", "情绪", "语气"),
+            new Topic(
+                    "Social Publisher is where you write a caption and set a date and time for a post. A video job is created separately in AI Engine Hub. Those two steps are not one command yet.",
+                    "Penerbit sosial ialah tempat tulis kapsyen dan tetapkan tarikh serta masa siaran. Kerja video dibuat berasingan di Enjin AI. Dua langkah ini belum menjadi satu arahan.",
+                    "社交发布用来写文案并设定发帖时间。视频任务要另外在 AI 引擎中心创建。这两步还不是一条指令。",
+                    "social", "post", "caption", "facebook", "instagram", "视频", "发帖", "社交"),
+            new Topic(
+                    "AI Engine Hub is where you assign the chat, video, and voice engines, and where you create a video job. Refresh the job list to see whether it finished.",
+                    "Enjin AI ialah tempat tetapkan enjin sembang, video, dan suara, serta cipta kerja video. Segar semula senarai untuk lihat sama ada ia siap.",
+                    "AI 引擎中心用来指定聊天、视频和语音引擎，也可以创建视频任务。刷新列表可以看到是否完成。",
+                    "engine", "video", "voice", "runway", "enjin", "引擎"),
+            new Topic(
+                    "Write to admin@antcore.ai. The privacy note is at /privacy and the terms are at /terms.",
+                    "Tulis kepada admin@antcore.ai. Nota privasi ada di /privacy dan terma di /terms.",
+                    "请写信到 admin@antcore.ai。隐私说明在 /privacy，条款在 /terms。",
+                    "contact", "email", "privacy", "admin", "terms", "hubungi", "隐私", "联系")
+    };
+}
