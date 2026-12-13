@@ -14,6 +14,18 @@ function companyLabel(row: CompanyOption) {
   return row.name ? row.name + " (" + row.code + ")" : row.code;
 }
 
+function cell(value: unknown) {
+  if (value == null || value === "") return "—";
+  return String(value);
+}
+
+function formatWhen(iso: string | null | undefined) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
+}
+
 export function Telemetry({ company, t }: { company: string; t: Record<string, string> }) {
   const [telemetry, setTelemetry] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>(FALLBACK_CATEGORIES);
@@ -40,7 +52,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
             name: row.name ? String(row.name) : undefined
           }))
           .filter((row: CompanyOption) => row.code.length > 0)
-          .sort((a, b) => a.code.localeCompare(b.code));
+          .sort((a: CompanyOption, b: CompanyOption) => a.code.localeCompare(b.code));
         setCompanies(options);
       })
       .catch(() => {
@@ -82,7 +94,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
     const list = companies.length > 0
       ? companies
       : Array.from(new Set(telemetry.map((row) => String(row.tenantCode || "").trim()).filter(Boolean)))
-          .map((code) => ({ code }));
+          .map((code) => ({ code } as CompanyOption));
     if (!q) return list.slice(0, 12);
     return list
       .filter((row) => {
@@ -136,7 +148,9 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
     }
   }
 
-  const fieldClass = "rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-700";
+  const fieldClass = "w-full rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-700";
+  const thClass = "whitespace-nowrap px-3 py-2 font-medium";
+  const tdClass = "px-3 py-2 align-top text-slate-200";
 
   return (
     <section className="space-y-4">
@@ -146,112 +160,142 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
           {t.telemetryIntro || "Config, portal events, and channel inbound/outbound on antcore."}
         </p>
       </div>
-      <div className="flex flex-wrap gap-3">
-        <div className="relative min-w-[14rem] flex-1 text-sm text-slate-400" ref={boxRef}>
-          <label className="block">
-            <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryCompany || "Company"}</span>
-            <input
-              className={fieldClass + " w-full"}
-              type="search"
-              autoComplete="off"
-              placeholder={t.telemetryCompanyPlaceholder || "Filter company (all if empty)"}
-              value={companyQuery}
-              onChange={(e) => onCompanyInput(e.target.value)}
-              onFocus={() => setSuggestOpen(true)}
-              onKeyDown={onCompanyKey}
-            />
-          </label>
-          {suggestOpen && suggestions.length > 0 && (
-            <ul
-              role="listbox"
-              className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl"
-            >
-              <li>
-                <button
-                  type="button"
-                  className={"block w-full px-3 py-1.5 text-left text-xs text-slate-400 " + hoverSlate}
-                  onClick={() => applyCompanyFilter("")}
-                >
-                  {t.telemetryAllCompanies || "All companies"}
-                </button>
-              </li>
-              {suggestions.map((row, index) => (
-                <li key={row.code}>
+
+      <form
+        className="rounded-xl border border-slate-800 bg-[#101624] p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          applyCompanyFilter(companyQuery);
+        }}
+      >
+        <p className="mb-3 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+          {t.telemetryFilters || "Filters"}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="relative text-sm text-slate-400" ref={boxRef}>
+            <label className="block">
+              <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryCompany || "Company"}</span>
+              <input
+                className={fieldClass}
+                type="search"
+                autoComplete="off"
+                placeholder={t.telemetryCompanyPlaceholder || "Filter company (all if empty)"}
+                value={companyQuery}
+                onChange={(e) => onCompanyInput(e.target.value)}
+                onFocus={() => setSuggestOpen(true)}
+                onKeyDown={onCompanyKey}
+              />
+            </label>
+            {suggestOpen && suggestions.length > 0 && (
+              <ul
+                role="listbox"
+                className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl"
+              >
+                <li>
                   <button
                     type="button"
-                    role="option"
-                    aria-selected={index === highlight}
-                    className={"block w-full px-3 py-1.5 text-left text-sm text-slate-100 "
-                      + (index === highlight ? "bg-slate-800 " : "")
-                      + hoverSlate}
-                    onMouseEnter={() => setHighlight(index)}
-                    onClick={() => applyCompanyFilter(row.code)}
+                    className={"block w-full px-3 py-1.5 text-left text-xs text-slate-400 " + hoverSlate}
+                    onClick={() => applyCompanyFilter("")}
                   >
-                    {companyLabel(row)}
+                    {t.telemetryAllCompanies || "All companies"}
                   </button>
                 </li>
+                {suggestions.map((row, index) => (
+                  <li key={row.code}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={index === highlight}
+                      className={"block w-full px-3 py-1.5 text-left text-sm text-slate-100 "
+                        + (index === highlight ? "bg-slate-800 " : "")
+                        + hoverSlate}
+                      onMouseEnter={() => setHighlight(index)}
+                      onClick={() => applyCompanyFilter(row.code)}
+                    >
+                      {companyLabel(row)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <label className="text-sm text-slate-400">
+            <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryEventType || "Event type"}</span>
+            <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="all">{t.telemetryAll || "All"}</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>{c}</option>
               ))}
-            </ul>
-          )}
+            </select>
+          </label>
+          <label className="text-sm text-slate-400">
+            <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryModule || "Module"}</span>
+            <select className={fieldClass} value={module} onChange={(e) => setModule(e.target.value)}>
+              <option value="all">{t.telemetryAll || "All"}</option>
+              {modules.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </label>
         </div>
-        <label className="text-sm text-slate-400">
-          <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryEventType || "Event type"}</span>
-          <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="all">{t.telemetryAll || "All"}</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm text-slate-400">
-          <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryModule || "Module"}</span>
-          <select className={fieldClass} value={module} onChange={(e) => setModule(e.target.value)}>
-            <option value="all">{t.telemetryAll || "All"}</option>
-            {modules.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
-        {error && <p className="text-sm text-red-300">{error}</p>}
-        {loading && !error && <p className="text-sm text-slate-500">Loading…</p>}
+      </form>
+
+      <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#101624]">
+        {error && <p className="p-4 text-sm text-red-300">{error}</p>}
+        {loading && !error && <p className="p-4 text-sm text-slate-500">Loading…</p>}
         {!loading && !error && telemetry.length === 0 && (
-          <p className="text-sm text-slate-500">
+          <p className="p-4 text-sm text-slate-500">
             {(t.telemetryEmpty || "No telemetry entries yet.")
               + (companyFilter ? " (" + companyFilter + ")" : "")}
           </p>
         )}
         {!loading && telemetry.length > 0 && (
-          <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
-            {telemetry.map((row: any) => (
-              <li key={row.id} className="rounded-xl bg-[#0b1020] px-4 py-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-teal-200">{row.category}</span>
-                    {row.tenantCode && (
-                      <span className="rounded-full border border-teal-900/80 bg-teal-950/40 px-2 py-0.5 text-[11px] text-teal-200/90">
-                        {row.tenantCode}
-                      </span>
-                    )}
-                    {row.module && (
-                      <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[11px] text-slate-400">
-                        {row.module}
-                      </span>
-                    )}
-                    {row.statusCode != null && (
-                      <span className="text-[11px] text-slate-500">{row.statusCode}</span>
-                    )}
-                  </div>
-                  <span className="text-xs text-slate-500">{row.createdAt || ""}</span>
-                </div>
-                <div className="mt-1 text-slate-200">{row.action}</div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {(row.actor || "system") + (row.resource ? " · " + row.resource : "")}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className="max-h-[70vh] overflow-auto">
+            <table className="w-full min-w-[72rem] border-collapse text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
+                <tr>
+                  <th className={thClass}>{t.telemetryWhen || "When"}</th>
+                  <th className={thClass}>{t.telemetryCompany || "Company"}</th>
+                  <th className={thClass}>{t.telemetryEventType || "Event type"}</th>
+                  <th className={thClass}>{t.telemetryModule || "Module"}</th>
+                  <th className={thClass}>{t.telemetryAction || "Action"}</th>
+                  <th className={thClass}>{t.telemetryActor || "Actor"}</th>
+                  <th className={thClass}>{t.telemetryResource || "Resource"}</th>
+                  <th className={thClass}>{t.telemetryMethod || "Method"}</th>
+                  <th className={thClass}>{t.telemetryStatus || "Status"}</th>
+                  <th className={thClass}>{t.telemetryDetail || "Detail"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {telemetry.map((row: any) => (
+                  <tr key={row.id} className="border-t border-slate-800/80 hover:bg-slate-900/40">
+                    <td className={tdClass + " whitespace-nowrap text-xs text-slate-400"}>
+                      {formatWhen(row.createdAt)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-teal-200/90"}>
+                      {cell(row.tenantCode)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap text-teal-200"}>{cell(row.category)}</td>
+                    <td className={tdClass + " whitespace-nowrap text-slate-300"}>{cell(row.module)}</td>
+                    <td className={tdClass + " max-w-[16rem] break-words"}>{cell(row.action)}</td>
+                    <td className={tdClass + " whitespace-nowrap text-slate-300"}>{cell(row.actor || "system")}</td>
+                    <td className={tdClass + " max-w-[12rem] break-all font-mono text-xs text-slate-400"}>
+                      {cell(row.resource)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
+                      {cell(row.httpMethod)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap tabular-nums text-slate-300"}>
+                      {cell(row.statusCode)}
+                    </td>
+                    <td className={tdClass + " max-w-[18rem] break-words text-xs text-slate-400"} title={cell(row.detail)}>
+                      {cell(row.detail)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </section>
