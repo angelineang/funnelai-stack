@@ -44,6 +44,12 @@ services:
       QWEN_MAX_TOKENS: ${QWEN_MAX_TOKENS:-1024}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      # Runway Dev — powers video + voice engines (Seedance, Kling, Eleven, etc.)
+      RUNWAY_API_KEY: ${RUNWAY_API_KEY:-}
+      RUNWAYML_API_SECRET: ${RUNWAYML_API_SECRET:-}
+      RUNWAY_MODEL: ${RUNWAY_MODEL:-gen4.5}
+      RUNWAY_RATIO: ${RUNWAY_RATIO:-1280:720}
+      RUNWAY_DURATION: ${RUNWAY_DURATION:-5}
       APP_MOCK_AI: ${APP_MOCK_AI:-false}
       RAG_MULTI_QUERY: ${RAG_MULTI_QUERY:-false}
       RAG_KEYWORD_RETRIEVAL: ${RAG_KEYWORD_RETRIEVAL:-true}
