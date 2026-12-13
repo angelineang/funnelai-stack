@@ -24,6 +24,8 @@ public class AnthropicClientService {
 
     private static final Logger log = LoggerFactory.getLogger(AnthropicClientService.class);
     private static final String MESSAGES_URL = "https://api.anthropic.com/v1/messages";
+    /** Current Haiku alias. Dated Haiku/Sonnet/Opus ids from 2024 return HTTP 404. */
+    static final String LIVE_MODEL = "claude-haiku-4-5";
 
     private final RestTemplate restTemplate;
     private final AnthropicProperties properties;
@@ -52,12 +54,45 @@ public class AnthropicClientService {
         if (!hasText(key)) {
             return failed("Claude chat failed: ANTHROPIC_API_KEY is missing.");
         }
-        String model = hasText(modelOverride)
+        String requested = hasText(modelOverride)
                 ? modelOverride.trim()
                 : (properties.getModel() == null ? "" : properties.getModel().trim());
-        if (model.isEmpty()) {
+        if (requested.isEmpty()) {
             return failed("Claude chat failed: model is not set.");
         }
+        String model = liveModel(requested);
+        if (!model.equals(requested)) {
+            log.warn("Claude model {} is retired; using {}", requested, model);
+        }
+        OpenAiClientService.LlmResult result = send(systemPrompt, userPrompt, key, model);
+        if (result.isError() && result.getContent() != null && result.getContent().contains("HTTP 404")
+                && !LIVE_MODEL.equals(model)) {
+            log.warn("Claude model {} returned 404; retrying {}", model, LIVE_MODEL);
+            return send(systemPrompt, userPrompt, key, LIVE_MODEL);
+        }
+        return result;
+    }
+
+    /** Dated 2024 Claude ids are retired and Anthropic answers 404. */
+    static String liveModel(String model) {
+        if (model == null) {
+            return LIVE_MODEL;
+        }
+        String id = model.trim();
+        if (id.isEmpty()
+                || "claude-3-5-haiku-20241022".equals(id)
+                || "claude-3-5-haiku-latest".equals(id)
+                || "claude-3-haiku-20240307".equals(id)
+                || "claude-3-5-sonnet-20240620".equals(id)
+                || "claude-3-5-sonnet-20241022".equals(id)
+                || "claude-3-opus-20240229".equals(id)
+                || "claude-3-sonnet-20240229".equals(id)) {
+            return LIVE_MODEL;
+        }
+        return id;
+    }
+
+    private OpenAiClientService.LlmResult send(String systemPrompt, String userPrompt, String key, String model) {
         try {
             ObjectNode body = objectMapper.createObjectNode();
             body.put("model", model);
