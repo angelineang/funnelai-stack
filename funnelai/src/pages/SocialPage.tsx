@@ -54,6 +54,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState("");
+  const [selectedPost, setSelectedPost] = useState<any | null>(null);
   const [channelBusy, setChannelBusy] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
@@ -388,6 +389,33 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
   }
 
+  function externalPostHref(post: any) {
+    const id = post?.externalPostId == null ? "" : String(post.externalPostId).trim();
+    if (!id) return "";
+    if (/^https?:\/\//i.test(id)) return id;
+    const platform = String(post?.platform || "").toUpperCase();
+    if (platform === "FACEBOOK" || platform === "FACEBOOK_GROUPS") {
+      const parts = id.split("_");
+      if (parts.length === 2 && parts[0] && parts[1]) {
+        return "https://www.facebook.com/" + parts[0] + "/posts/" + parts[1];
+      }
+      return "https://www.facebook.com/" + encodeURIComponent(id);
+    }
+    if (platform === "INSTAGRAM") {
+      return "https://www.instagram.com/p/" + encodeURIComponent(id) + "/";
+    }
+    return "";
+  }
+
+  useEffect(() => {
+    if (!selectedPost) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setSelectedPost(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedPost]);
+
   return (
     <section className="space-y-6">
       <header>
@@ -539,17 +567,25 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   ? "bg-emerald-950 text-emerald-200"
                   : "bg-teal-950/70 text-teal-200";
             const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
+            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
             return (
-              <li key={post.id} className="bg-[#0c1220] px-4 py-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
-                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
-                  <span className="text-xs text-slate-500">{postWhen(post.scheduledAt)}</span>
-                  <span className="text-xs text-slate-500">{post.utmCampaign || "—"}</span>
-                </div>
-                {post.mediaUrl && <div className="mt-1 truncate text-xs text-slate-500">{post.mediaUrl}</div>}
-                {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
-                {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
+              <li key={post.id} className="bg-[#0c1220]">
+                <button
+                  type="button"
+                  className={"block w-full px-4 py-3 text-left transition-colors " + hoverSlate}
+                  onClick={() => setSelectedPost(post)}
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
+                    <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
+                    <span className="text-xs text-slate-500">{postWhen(post.scheduledAt)}</span>
+                    <span className="text-xs text-slate-500">{post.utmCampaign || "—"}</span>
+                  </div>
+                  <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
+                  {post.mediaUrl && <div className="mt-1 truncate text-xs text-slate-500">{post.mediaUrl}</div>}
+                  {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
+                  {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
+                </button>
               </li>
             );
           })}
@@ -714,6 +750,118 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           )}
         </ul>
       </section>
+      {selectedPost && (
+        <div
+          className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => setSelectedPost(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="social-post-detail-title"
+            className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="social-post-detail-title" className="text-lg text-slate-100">
+                  {t.postDetail || "Post detail"}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {platformName(selectedPost.platform)
+                    + " · "
+                    + (String(selectedPost.status || "").toLowerCase() || "—")}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate}
+                aria-label={t.close || "Close"}
+                onClick={() => setSelectedPost(null)}
+              >
+                ×
+              </button>
+            </div>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.campaign || "Campaign"}</dt>
+                <dd className="mt-1 text-slate-200">{selectedPost.utmCampaign || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.caption || "Caption"}</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-slate-100">{selectedPost.caption || "—"}</dd>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.when || "Scheduled time"}</dt>
+                  <dd className="mt-1 text-slate-200">{postWhen(selectedPost.scheduledAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.postedAt || "Posted at"}</dt>
+                  <dd className="mt-1 text-slate-200">{postWhen(selectedPost.postedAt)}</dd>
+                </div>
+              </div>
+              {selectedPost.mediaUrl && (
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.media || "Media URL"}</dt>
+                  <dd className="mt-1 break-all text-slate-200">
+                    <a className="text-teal-300 underline decoration-teal-700/60 hover:text-teal-200" href={String(selectedPost.mediaUrl)} target="_blank" rel="noreferrer">
+                      {selectedPost.mediaUrl}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {selectedPost.ctaWhatsappLink && (
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.whatsappCta || "WhatsApp link"}</dt>
+                  <dd className="mt-1 break-all text-slate-200">
+                    <a className="text-teal-300 underline decoration-teal-700/60 hover:text-teal-200" href={String(selectedPost.ctaWhatsappLink)} target="_blank" rel="noreferrer">
+                      {selectedPost.ctaWhatsappLink}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.externalPostId || "External post id"}</dt>
+                <dd className="mt-1 break-all text-slate-200">
+                  {selectedPost.externalPostId
+                    ? (externalPostHref(selectedPost)
+                      ? (
+                        <a className="text-teal-300 underline decoration-teal-700/60 hover:text-teal-200" href={externalPostHref(selectedPost)} target="_blank" rel="noreferrer">
+                          {selectedPost.externalPostId}
+                        </a>
+                      )
+                      : String(selectedPost.externalPostId))
+                    : "—"}
+                </dd>
+              </div>
+              {selectedPost.errorMessage && (
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.postError || "Error"}</dt>
+                  <dd className="mt-1 whitespace-pre-wrap text-red-300">{selectedPost.errorMessage}</dd>
+                </div>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.postLocale || "Locale"}</dt>
+                  <dd className="mt-1 text-slate-200">{selectedPost.locale || "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.createdAt || "Created"}</dt>
+                  <dd className="mt-1 text-slate-200">{postWhen(selectedPost.createdAt)}</dd>
+                </div>
+              </div>
+            </dl>
+            <button
+              type="button"
+              className={"mt-5 rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate}
+              onClick={() => setSelectedPost(null)}
+            >
+              {t.close || "Close"}
+            </button>
+          </div>
+        </div>
+      )}
       {connectForm === "telegram" && (
         <div
           className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
