@@ -997,8 +997,9 @@ public class RagService {
 
     /**
      * Tone only. Retrieval is unchanged.
-     * Anxious → calm them down. Price-sensitive / greetings / general → warm.
-     * Angry is checked before frustrated in EmotionService.
+     * Excited → match energy and invite next step.
+     * Neutral / disinterested → warm soft push (gentle CTA, no hard sell).
+     * Anxious → calm. Angry before frustrated in EmotionService.
      */
     static String toneInstruction(String emotion) {
         String e = emotion == null ? "neutral" : emotion.trim().toLowerCase();
@@ -1020,7 +1021,18 @@ public class RagService {
             return "\nTone: calm, warm, and reassuring. Soften worry about skin, pain, side effects, or safety. "
                     + "Do not scare them. Keep it short and invite one gentle question.";
         }
-        // price_sensitive, neutral/general, and other everyday emotions — warm receptionist voice.
+        if ("excited".equals(e)) {
+            return "\nTone: match their excitement — upbeat, encouraging, and clear. "
+                    + "Affirm they are on a good track. Offer one easy next step (book, consult, or send options). "
+                    + "Do not invent a price or oversell; keep 2-4 short WhatsApp lines.";
+        }
+        if ("disinterested".equals(e) || "neutral".equals(e)) {
+            return "\nTone: warm and friendly soft push. Keep it light — no hard sell. "
+                    + "Share one helpful benefit or popular option from CONTEXT, then invite a low-friction next step "
+                    + "(e.g. ask what concern they want to improve, or offer a consult/booking). "
+                    + "Quote prices from CONTEXT only when asked; do not invent a price or discount.";
+        }
+        // price_sensitive, confused, and other everyday emotions — warm receptionist voice.
         return "\nTone: warm and friendly. Sound welcoming. Quote prices from CONTEXT only when asked; "
                 + "do not invent a price or discount.";
     }

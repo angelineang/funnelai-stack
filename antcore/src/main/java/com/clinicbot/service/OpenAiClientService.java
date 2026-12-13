@@ -89,7 +89,8 @@ public class OpenAiClientService {
         try {
             ObjectNode body = chatBody(systemPrompt, userPrompt);
             body.put("model", openAiProperties.getChatModel());
-            body.put("max_tokens", 8);
+            // Enough for labels like price_sensitive / disinterested (and BOT/HUMAN).
+            body.put("max_tokens", 16);
             body.put("temperature", 0);
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
             return readChat(url, body, openAiHeaders());

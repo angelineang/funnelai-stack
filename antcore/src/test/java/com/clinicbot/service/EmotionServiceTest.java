@@ -3,6 +3,7 @@ package com.clinicbot.service;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class EmotionServiceTest {
 
@@ -28,7 +29,7 @@ class EmotionServiceTest {
 
     @Test
     void medicalWordsAloneAreNotAngry() {
-        assertEquals("neutral", emotionService.classify(
+        assertEquals("neutral", emotionService.classifyKeywords(
                 "after treatment my skin sensitive, redness"));
     }
 
@@ -49,5 +50,33 @@ class EmotionServiceTest {
     @Test
     void detectsAnxiousWorry() {
         assertEquals("anxious", emotionService.classify("I'm scared about side effects"));
+    }
+
+    @Test
+    void eagerBookingIntentIsExcited() {
+        assertEquals("excited", emotionService.classifyKeywords("I want to book, when can I come?"));
+        assertEquals("excited", emotionService.classifyKeywords("nak book appointment, tak sabar"));
+        assertEquals("excited", emotionService.classifyKeywords("想预约，尽快"));
+    }
+
+    @Test
+    void coldInterestIsDisinterested() {
+        assertEquals("disinterested", emotionService.classifyKeywords("not interested, maybe later"));
+        assertEquals("disinterested", emotionService.classifyKeywords("tak minat, tengok dulu"));
+        assertEquals("disinterested", emotionService.classifyKeywords("没兴趣，看看而已"));
+    }
+
+    @Test
+    void withoutLlmNeutralStaysNeutral() {
+        assertEquals("neutral", emotionService.classify("hi what treatments do you have"));
+    }
+
+    @Test
+    void parseLabelAcceptsKnownLabelsOnly() {
+        assertEquals("excited", EmotionService.parseLabel("excited"));
+        assertEquals("price_sensitive", EmotionService.parseLabel("price_sensitive!"));
+        assertEquals("disinterested", EmotionService.parseLabel("  Disinterested\n"));
+        assertNull(EmotionService.parseLabel("happy"));
+        assertNull(EmotionService.parseLabel(""));
     }
 }
