@@ -51,7 +51,10 @@ public class TelemetryLog {
     @Column(name = "module", length = 32)
     private String module;
 
-    /** API name / operation, e.g. PUT /api/settings/... or POST graph.facebook.com/.../messages. */
+    /**
+     * API name / operation, e.g. PUT /api/settings/... or POST graph.facebook.com/.../comments.
+     * Created as varchar(64). {@code telemetry-action-width.sql} widens the live column to 128.
+     */
     @Column(nullable = false, length = 128)
     private String action;
 

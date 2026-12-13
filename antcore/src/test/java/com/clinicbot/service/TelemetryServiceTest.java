@@ -64,6 +64,15 @@ class TelemetryServiceTest {
     }
 
     @Test
+    void facebookCommentReplyNameFitsTheWidenedActionColumn() {
+        String name = TelemetryService.externalApiName("POST",
+                "https://graph.facebook.com/v21.0/122100000000000000_122100000000000001/comments");
+        assertTrue(name.length() > 64, name);
+        assertTrue(name.length() <= 128, name);
+        assertEquals("POST graph.facebook.com/v21.0/122100000000000000_122100000000000001/comments", name);
+    }
+
+    @Test
     void sourceAndModuleFromExternalUrl() {
         assertEquals("meta", TelemetryService.sourceFromUrl("https://graph.facebook.com/v19.0/x/messages"));
         assertEquals("openai", TelemetryService.sourceFromUrl("https://api.openai.com/v1/chat/completions"));
