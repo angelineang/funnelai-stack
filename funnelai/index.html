@@ -12,6 +12,8 @@
           if (sessionStorage.getItem("token")) return;
           var path = location.pathname || "/";
           if (path === "/" || path === "/landing.html") return;
+          var q = location.search || "";
+          if (q.indexOf("google=") >= 0 || q.indexOf("google_error=") >= 0) return;
           var next = path + location.search;
           var safe = next.charAt(0) === "/" && next.charAt(1) !== "/" && next.charAt(1) !== "\\" ? next : "/login";
           location.replace("/landing.html?signin=1&next=" + encodeURIComponent(safe));
