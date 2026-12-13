@@ -4,6 +4,7 @@ import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
+import com.clinicbot.service.BookingAnswers;
 import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.RouteScoreService;
 import com.clinicbot.util.LeadFieldGuard;
@@ -82,6 +83,7 @@ final class LeadViews {
         row.put("createdAt", b.getCreatedAt());
         row.put("sentAt", b.getSentAt());
         row.put("remindedAt", b.getRemindedAt());
+        row.put("answers", BookingAnswers.read(b.getAnswers()));
         return row;
     }
 

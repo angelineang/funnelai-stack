@@ -309,6 +309,16 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 )}
               </div>
               <StoredAnswers lead={selected} title={t.answers} />
+              {Array.isArray(selected.booking?.answers) && selected.booking.answers.length > 0 && (
+                <dl className="mt-2 grid gap-1 text-xs text-slate-400 sm:grid-cols-2">
+                  {selected.booking.answers.map((row: any) => (
+                    <div key={row.field || row.question}>
+                      <dt className="text-slate-500">{row.question || row.field}</dt>
+                      <dd>{row.answer}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
               <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded bg-slate-900 p-3 text-sm">
                 {messages.map((m) => {
                   const promoMsg = m.question === "[promo]" || m.emotion === "promo";

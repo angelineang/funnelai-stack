@@ -888,9 +888,13 @@ public class ConversationService {
         if (blank(booking.getPreferredTime()) && !blank(lead.getPreferredTime())) {
             booking.setPreferredTime(lead.getPreferredTime());
         }
+        List<IntakeSettingsService.Question> questions = intakeSettings.questions(tenant);
+        Map<String, String> answers = answerValues(lead, questions);
+        applyKnownColumns(booking, answers);
+        booking.setAnswers(BookingAnswers.write(questions, answers));
         booking = bookingRequestRepository.save(booking);
 
-        if (missingBookingFields(booking).isEmpty() && BookingRequest.COLLECTING.equals(booking.getStatus())) {
+        if (bookingReady(questions, answers, booking) && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
             Instant slot = null;
             if (bookingAvailabilityService.autoConfirmEnabled(tenant)) {
@@ -913,10 +917,7 @@ public class ConversationService {
                             ? "existing customer" : "new customer") + linkedRecordNote(lead, booking) + "\n"
                     + "Name: " + safe(booking.getName()) + "\n"
                     + "Phone: " + safe(booking.getPhone()) + (ownNumber ? "" : " (typed in chat, not verified)") + "\n"
-                    + "Treatment: " + safe(booking.getTreatment()) + "\n"
-                    + "Date: " + safe(booking.getPreferredDate()) + "\n"
-                    + "Time: " + safe(booking.getPreferredTime()) + "\n"
-                    + "Visit: " + safe(booking.getVisitType());
+                    + answerLines(booking);
             if (sendReceptionistAlert(tenant, body)) {
                 booking.setNotifiedVia("whatsapp");
             } else {
@@ -1073,13 +1074,18 @@ public class ConversationService {
                     + "Still quote published menu / trial prices from CONTEXT when present.\n");
         }
         if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
-            List<String> missing = missingBookingFields(booking);
+            List<IntakeSettingsService.Question> questions = intakeSettings.questions(tenant);
+            Map<String, String> answers = answerValues(lead, questions);
+            List<String> missingIds = questions.isEmpty()
+                    ? missingBookingFields(booking)
+                    : BookingAnswers.missing(questions, answers);
+            List<String> missing = questionLabels(questions, missingIds);
             sb.append("Booking request in progress. ");
             if (missing.isEmpty()) {
                 sb.append(bookingReceivedMessage(tenant, locale)).append("\n");
             } else {
                 sb.append("Still need: ").append(join(missing)).append(". Ask for at most two of these now.\n");
-                if (missing.contains("name") || missing.contains("phone")) {
+                if (missingIds.contains("name") || missingIds.contains("phone")) {
                     sb.append("The request cannot be completed without the customer's name and a working phone number. "
                             + "Ask for those first. If a phone number they gave looks incomplete, ask them to send it again.\n");
                 }
@@ -1100,8 +1106,7 @@ public class ConversationService {
                     .append("and staff will confirm in this same chat.\n");
         } else if (leadQualifier.wantsBooking(lead.getPreferredSlot()) || lead.getStatus() != null
                 && "BOOKING_REQUESTED".equals(lead.getStatus().name())) {
-            sb.append("Customer wants an appointment. Collect name, phone, treatment, preferred date, "
-                    + "preferred time, and first/existing visit. ");
+            sb.append("Customer wants an appointment. Collect this company's booking questions. ");
             if (bookingAvailabilityService.autoConfirmEnabled(tenant)) {
                 sb.append("After details are complete the system reserves a free slot — do not invent availability.\n");
             } else {
@@ -1143,6 +1148,96 @@ public class ConversationService {
         if (!blank(extracted.get("preferredDate"))) booking.setPreferredDate(extracted.get("preferredDate"));
         if (!blank(extracted.get("preferredTime"))) booking.setPreferredTime(extracted.get("preferredTime"));
         if (!blank(extracted.get("visitType"))) booking.setVisitType(extracted.get("visitType"));
+    }
+
+    private Map<String, String> answerValues(Lead lead, List<IntakeSettingsService.Question> questions) {
+        Map<String, String> values = new LinkedHashMap<String, String>();
+        if (questions == null) {
+            return values;
+        }
+        for (int i = 0; i < questions.size(); i++) {
+            IntakeSettingsService.Question question = questions.get(i);
+            if (question == null || question.field == null) {
+                continue;
+            }
+            String value = intakeSettings.value(lead, question.field);
+            if (!blank(value)) {
+                values.put(question.field, value.trim());
+            }
+        }
+        return values;
+    }
+
+    /** Day, time, and phone stay in columns because the slot calendar reads them. */
+    private void applyKnownColumns(BookingRequest booking, Map<String, String> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        if (validName(values.get("name"))) {
+            booking.setName(values.get("name").trim());
+        }
+        String phone = PhoneNumbers.canonical(values.get("phone"));
+        if (phone != null) {
+            booking.setPhone(phone);
+        }
+        if (!blank(values.get("ic"))) {
+            booking.setIc(IntakeSettingsService.clipIc(values.get("ic")));
+        }
+        if (!blank(values.get("treatment"))) {
+            booking.setTreatment(values.get("treatment").trim());
+        }
+        if (!blank(values.get("preferredDay"))) {
+            booking.setPreferredDate(values.get("preferredDay").trim());
+        } else if (!blank(values.get("preferredDate"))) {
+            booking.setPreferredDate(values.get("preferredDate").trim());
+        }
+        if (!blank(values.get("preferredTime"))) {
+            booking.setPreferredTime(values.get("preferredTime").trim());
+        }
+        if (!blank(values.get("visitType"))) {
+            booking.setVisitType(values.get("visitType").trim());
+        }
+    }
+
+    private boolean bookingReady(List<IntakeSettingsService.Question> questions,
+                                 Map<String, String> values, BookingRequest booking) {
+        if (questions == null || questions.isEmpty()) {
+            return missingBookingFields(booking).isEmpty();
+        }
+        return BookingAnswers.missing(questions, values).isEmpty();
+    }
+
+    private static List<String> questionLabels(List<IntakeSettingsService.Question> questions, List<String> fieldIds) {
+        List<String> labels = new ArrayList<String>();
+        if (fieldIds == null) {
+            return labels;
+        }
+        for (int i = 0; i < fieldIds.size(); i++) {
+            String field = fieldIds.get(i);
+            String label = field;
+            if (questions != null) {
+                for (int q = 0; q < questions.size(); q++) {
+                    IntakeSettingsService.Question question = questions.get(q);
+                    if (question != null && field.equals(question.field) && !blank(question.label)) {
+                        label = question.label;
+                        break;
+                    }
+                }
+            }
+            labels.add(label);
+        }
+        return labels;
+    }
+
+    private static String answerLines(BookingRequest booking) {
+        String lines = BookingAnswers.lines(booking == null ? null : booking.getAnswers());
+        if (!lines.isEmpty()) {
+            return lines;
+        }
+        return "Treatment: " + safe(booking == null ? null : booking.getTreatment()) + "\n"
+                + "Date: " + safe(booking == null ? null : booking.getPreferredDate()) + "\n"
+                + "Time: " + safe(booking == null ? null : booking.getPreferredTime()) + "\n"
+                + "Visit: " + safe(booking == null ? null : booking.getVisitType());
     }
 
     private void mergeProfile(Lead lead, Map<String, String> extracted) {

@@ -362,6 +362,14 @@ function CapturedFacts({ session, t }: { session: any; t: Record<string, string>
     [t.bookingVisit, session.facts.visitType],
     [t.bookingPrevious, session.facts.previousTreatments]
   ].filter((pair) => shown(pair[1]) !== "");
+  const extra = Array.isArray(session.facts.answers) ? session.facts.answers : [];
+  extra.forEach((row: any) => {
+    const label = shown(row.question || row.field);
+    const value = shown(row.answer);
+    if (!label || !value) return;
+    if (facts.some((pair) => pair[0] === label)) return;
+    facts.push([label, value]);
+  });
   if (facts.length === 0) return null;
   return (
     <div className="shrink-0 px-4 pt-4">

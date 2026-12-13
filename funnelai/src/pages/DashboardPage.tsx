@@ -301,6 +301,16 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                 ×
               </button>
             </div>
+            {Array.isArray(person.answers) && person.answers.length > 0 ? (
+              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                {person.answers.map((row: any) => (
+                  <div key={row.field || row.question}>
+                    <dt className="text-xs text-slate-500">{shown(row.question || row.field)}</dt>
+                    <dd className="break-words">{shown(row.answer)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-xs text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(person.ic)}</dd></div>
               <div><dt className="text-xs text-slate-500">{t.bookingDate}</dt><dd className="break-words">{shown(person.preferredDate)}</dd></div>
@@ -311,6 +321,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
               <div><dt className="text-xs text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(person.visitType)}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(person.previousTreatments)}</dd></div>
             </dl>
+            )}
           </div>
         </div>
       )}

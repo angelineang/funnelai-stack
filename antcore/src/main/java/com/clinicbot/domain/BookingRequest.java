@@ -2,6 +2,8 @@ package com.clinicbot.domain;
 
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Type;
+
 import javax.persistence.*;
 import java.time.Instant;
 
@@ -61,6 +63,14 @@ public class BookingRequest {
 
     @Column(name = "visit_type", length = 16)
     private String visitType;
+
+    /**
+     * This company's questions and the customer's answers, as JSON.
+     * Day, time, and phone stay in their own columns because the calendar uses them.
+     */
+    @Type(type = "text")
+    @Column(name = "answers")
+    private String answers;
 
     @Column(nullable = false, length = 32)
     private String status = COLLECTING;
