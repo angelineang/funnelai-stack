@@ -42,4 +42,15 @@ public interface TelemetryLogRepository extends JpaRepository<TelemetryLog, Long
                                                 @Param("category") String category,
                                                 @Param("module") String module,
                                                 Pageable pageable);
+
+    /** Superuser feed: optional company filter matches tenant_code (contains, case-insensitive). */
+    @Query("SELECT t FROM TelemetryLog t WHERE "
+            + "(:company = '' OR (t.tenantCode IS NOT NULL AND LOWER(t.tenantCode) LIKE LOWER(CONCAT('%', :company, '%')))) "
+            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category)) "
+            + "AND (:module = '' OR LOWER(t.module) = LOWER(:module)) "
+            + "ORDER BY t.createdAt DESC")
+    List<TelemetryLog> findFilteredAll(@Param("company") String company,
+                                       @Param("category") String category,
+                                       @Param("module") String module,
+                                       Pageable pageable);
 }

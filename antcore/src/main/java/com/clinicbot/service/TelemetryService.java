@@ -185,6 +185,21 @@ public class TelemetryService {
         } else {
             rows = telemetryLogRepository.findFilteredByTenantCode(tenant.getCode(), cat, mod, page);
         }
+        return toMaps(rows);
+    }
+
+    /** Superuser: all companies, optional company text filter on tenant_code. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listAll(int limit, String companyFilter, String category, String module) {
+        int size = limit <= 0 ? 100 : Math.min(limit, 500);
+        String company = blankToEmpty(companyFilter);
+        String cat = blankToEmpty(category);
+        String mod = blankToEmpty(module);
+        PageRequest page = PageRequest.of(0, size);
+        return toMaps(telemetryLogRepository.findFilteredAll(company, cat, mod, page));
+    }
+
+    private List<Map<String, Object>> toMaps(List<TelemetryLog> rows) {
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         for (int i = 0; i < rows.size(); i++) {
             out.add(toMap(rows.get(i)));

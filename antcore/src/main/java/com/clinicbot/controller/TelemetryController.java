@@ -33,16 +33,32 @@ public class TelemetryController {
         this.telemetryService = telemetryService;
     }
 
+    /** All companies (superuser). Optional `company` filters tenant_code (contains). */
+    @GetMapping
+    public Map<String, Object> listAll(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
+                                       @RequestParam(value = "company", required = false) String company,
+                                       @RequestParam(value = "category", required = false) String category,
+                                       @RequestParam(value = "module", required = false) String module) {
+        requireSuperuser(authorization);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("tenantCode", "");
+        out.put("company", company == null ? "" : company);
+        out.put("categories", telemetryService.knownCategories());
+        out.put("modules", telemetryService.knownModules());
+        out.put("category", category == null ? "" : category);
+        out.put("module", module == null ? "" : module);
+        out.put("entries", telemetryService.listAll(limit, company, category, module));
+        return out;
+    }
+
     @GetMapping("/{tenantCode}")
     public Map<String, Object> list(@RequestHeader(value = "Authorization", required = false) String authorization,
                                     @PathVariable String tenantCode,
                                     @RequestParam(value = "limit", required = false, defaultValue = "100") int limit,
                                     @RequestParam(value = "category", required = false) String category,
                                     @RequestParam(value = "module", required = false) String module) {
-        PortalUser actor = portalAuthService.requireAdmin(authorization);
-        if (!portalAccessService.isSuperuser(actor)) {
-            throw new PortalForbiddenException("Only the platform superuser can open telemetry.");
-        }
+        requireSuperuser(authorization);
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("tenantCode", tenant.getCode());
@@ -52,5 +68,13 @@ public class TelemetryController {
         out.put("module", module == null ? "" : module);
         out.put("entries", telemetryService.listForTenant(tenant, limit, category, module));
         return out;
+    }
+
+    private PortalUser requireSuperuser(String authorization) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        if (!portalAccessService.isSuperuser(actor)) {
+            throw new PortalForbiddenException("Only the platform superuser can open telemetry.");
+        }
+        return actor;
     }
 }
