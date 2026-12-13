@@ -1,12 +1,20 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.TelemetryLog;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TelemetryServiceTest {
+
+    @AfterEach
+    void clearContext() {
+        TelemetryContext.clear();
+    }
 
     @Test
     void classifiesConfigAndEventPaths() {
@@ -23,16 +31,58 @@ class TelemetryServiceTest {
         assertNull(TelemetryService.classify("GET", "/api/settings/intake/nuvo"));
         assertNull(TelemetryService.classify("POST", "/api/ask"));
         assertNull(TelemetryService.classify("POST", "/api/telemetry/nuvo"));
-        assertNull(TelemetryService.classify("POST", "/webhooks/meta/whatsapp"));
+        assertEquals(TelemetryService.API_REQ, TelemetryService.classify("POST", "/webhooks/meta/whatsapp"));
+        assertEquals(TelemetryService.API_REQ, TelemetryService.classify("GET", "/webhooks/meta/whatsapp"));
     }
 
     @Test
     void moduleFromPath() {
         assertEquals(TelemetryService.MODULE_WHATSAPP, TelemetryService.moduleFromPath("/api/channels/nuvo/whatsapp"));
+        assertEquals(TelemetryService.MODULE_WHATSAPP, TelemetryService.moduleFromPath("/webhooks/meta/whatsapp"));
         assertEquals(TelemetryService.MODULE_SOCIAL, TelemetryService.moduleFromPath("/api/social/schedule"));
         assertEquals(TelemetryService.MODULE_PAYMENT, TelemetryService.moduleFromPath("/api/billing/checkout"));
         assertEquals(TelemetryService.MODULE_SETTINGS, TelemetryService.moduleFromPath("/api/settings/intake/nuvo"));
         assertEquals(TelemetryService.MODULE_INBOX, TelemetryService.moduleFromPath("/api/inbox/nuvo/reply"));
+    }
+
+    @Test
+    void apiNameIsMethodPlusPath() {
+        assertEquals("PUT /api/settings/intake/nuvo", TelemetryService.apiName("PUT", "/api/settings/intake/nuvo"));
+        assertEquals("POST graph.facebook.com/v19.0/123/messages",
+                TelemetryService.externalApiName("POST", "https://graph.facebook.com/v19.0/123/messages"));
+    }
+
+    @Test
+    void sourceAndModuleFromExternalUrl() {
+        assertEquals("meta", TelemetryService.sourceFromUrl("https://graph.facebook.com/v19.0/x/messages"));
+        assertEquals("openai", TelemetryService.sourceFromUrl("https://api.openai.com/v1/chat/completions"));
+        assertEquals(TelemetryService.MODULE_LLM,
+                TelemetryService.moduleFromExternalUrl("https://api.openai.com/v1/chat/completions"));
+        assertEquals(TelemetryService.MODULE_WHATSAPP,
+                TelemetryService.moduleFromExternalUrl("https://graph.facebook.com/v19.0/123/messages"));
+    }
+
+    @Test
+    void parseErrorReadsCodeAndReason() {
+        TelemetryService.ParsedError parsed = TelemetryService.parseError(
+                "{\"error\":{\"message\":\"Invalid OAuth\",\"code\":190}}", 400);
+        assertEquals("190", parsed.code);
+        assertTrue(parsed.reason.contains("Invalid OAuth") || parsed.reason.contains("error"));
+    }
+
+    @Test
+    void applyHttpErrorSetsFields() {
+        TelemetryLog row = new TelemetryLog();
+        TelemetryService.applyHttpError(row, 500, "{\"error\":\"boom\"}", "meta");
+        assertEquals("500", row.getErrorCode());
+        assertNotNull(row.getErrorReason());
+        assertEquals("meta", row.getErrorSource());
+    }
+
+    @Test
+    void resolveDeviceIpPrefersForwardedFor() {
+        assertEquals("203.0.113.9", TelemetryContext.resolveDeviceIp("203.0.113.9, 10.0.0.1", "127.0.0.1"));
+        assertEquals("127.0.0.1", TelemetryContext.resolveDeviceIp(null, "127.0.0.1"));
     }
 
     @Test

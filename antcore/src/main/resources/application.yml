@@ -171,6 +171,16 @@ app:
   default-locale: en
   supported-locales: en,ms,zh
 
+# Browse all controllers: http://localhost:8080/swagger-ui.html  (JSON: /v3/api-docs)
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  show-actuator: false
+
 logging:
   level:
     com.clinicbot: INFO

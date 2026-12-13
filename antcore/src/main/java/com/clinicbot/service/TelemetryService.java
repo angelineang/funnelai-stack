@@ -28,9 +28,15 @@ public class TelemetryService {
 
     private static final Logger log = LoggerFactory.getLogger(TelemetryService.class);
 
+    public static final String API_REQ = "API_REQ";
+    public static final String API_RES = "API_RES";
+    /** @deprecated legacy rows; new writes use API_REQ / API_RES */
     public static final String CONFIG = "CONFIG";
+    /** @deprecated legacy rows; new writes use API_REQ / API_RES */
     public static final String EVENT = "EVENT";
+    /** @deprecated legacy rows; new writes use API_REQ / API_RES */
     public static final String OUTBOUND = "OUTBOUND";
+    /** @deprecated legacy rows; new writes use API_REQ / API_RES */
     public static final String INBOUND = "INBOUND";
 
     public static final String MODULE_SETTINGS = "settings";
@@ -45,18 +51,23 @@ public class TelemetryService {
     public static final String MODULE_PAYMENT = "payment";
     public static final String MODULE_ADMIN = "admin";
     public static final String MODULE_PORTAL = "portal";
+    public static final String MODULE_LLM = "llm";
+    public static final String MODULE_EXTERNAL = "external";
+
+    public static final String SOURCE_ANTCORE = "antcore";
 
     private static final List<String> KNOWN_CATEGORIES = Collections.unmodifiableList(Arrays.asList(
-            CONFIG, EVENT, OUTBOUND, INBOUND
+            API_REQ, API_RES, CONFIG, EVENT, OUTBOUND, INBOUND
     ));
 
     private static final List<String> KNOWN_MODULES = Collections.unmodifiableList(Arrays.asList(
             MODULE_SETTINGS, MODULE_CHANNEL, MODULE_SOCIAL, MODULE_WHATSAPP, MODULE_MESSENGER,
             MODULE_TELEGRAM, MODULE_INBOX, MODULE_BOOKING, MODULE_FUNNEL, MODULE_PAYMENT,
-            MODULE_ADMIN, MODULE_PORTAL
+            MODULE_ADMIN, MODULE_PORTAL, MODULE_LLM, MODULE_EXTERNAL
     ));
 
     private static final int MAX_DETAIL = 4000;
+    private static final int MAX_ACTION = 128;
     private static final Pattern TENANT_IN_PATH = Pattern.compile(
             "/(?:settings/[^/]+|engine|channels|child|inbox|leads|knowledge|promotions|promo-schedules|routing|admin|billing|social)/([^/]+)",
             Pattern.CASE_INSENSITIVE);
@@ -74,81 +85,101 @@ public class TelemetryService {
         this.portalAuthService = portalAuthService;
     }
 
-    /** Persist one telemetry row in its own transaction so a log failure never rolls back the business call. */
+    /**
+     * Antcore HTTP hop: one API_REQ or API_RES row.
+     * Operation name ({@code action}) is the API name: {@code METHOD /path}.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void record(String category, String httpMethod, String path, String rawDetail,
-                       int statusCode, String authorization) {
+    public void recordAntcoreHop(String phase, String httpMethod, String path, String rawDetail,
+                                  int statusCode, String authorization) {
+        String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
+        String apiName = apiName(method, path);
+        String category = API_RES.equals(phase) ? API_RES : API_REQ;
         try {
-            TelemetryLog row = new TelemetryLog();
-            row.setCategory(category == null ? CONFIG : category);
-            row.setModule(moduleFromPath(path));
-            row.setHttpMethod(httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT));
-            row.setResource(clip(path, 512));
-            row.setAction(clip(row.getHttpMethod() + " " + shortPath(path), 64));
-            row.setDetail(redact(rawDetail));
-            row.setStatusCode(Integer.valueOf(statusCode));
-
-            PortalUser actor = portalAuthService.findSessionUser(authorization);
-            if (actor != null) {
-                row.setActor(actorLabel(actor));
-                if (actor.getTenant() != null) {
-                    row.setTenantId(actor.getTenant().getId());
-                    row.setTenantCode(actor.getTenant().getCode());
-                }
-            }
-            String pathTenant = tenantCodeFromPath(path);
-            if (pathTenant == null) {
-                pathTenant = tenantCodeFromDetail(rawDetail);
-            }
-            if (pathTenant != null) {
-                row.setTenantCode(pathTenant);
-                Tenant tenant = tenantRepository.findByCodeIgnoreCase(pathTenant).orElse(null);
-                if (tenant != null) {
-                    row.setTenantId(tenant.getId());
-                }
-            }
-            if (row.getActor() == null || row.getActor().isEmpty()) {
-                row.setActor("system");
+            TelemetryLog row = newBaseRow(category, moduleFromPath(path), method, path, apiName, rawDetail, statusCode);
+            row.setMessageId(TelemetryContext.getOrCreateMessageId());
+            applyActor(row, authorization);
+            applyTenantFromPathOrDetail(row, path, rawDetail);
+            if (API_RES.equals(category) && statusCode >= 400) {
+                applyHttpError(row, statusCode, rawDetail, SOURCE_ANTCORE);
             }
             telemetryLogRepository.save(row);
         } catch (RuntimeException ex) {
-            log.warn("Telemetry write failed: {}", ex.getMessage());
+            log.warn("Telemetry antcore {} write failed: {}", category, ex.getMessage());
         }
+    }
+
+    /**
+     * Third-party HTTP hop via RestTemplate (Meta, OpenAI, Runway, …).
+     * Operation name is {@code METHOD host/path}.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordExternalHop(String phase, String httpMethod, String url, String rawDetail,
+                                  int statusCode, String errorSource) {
+        String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
+        String apiName = externalApiName(method, url);
+        String category = API_RES.equals(phase) ? API_RES : API_REQ;
+        String source = errorSource == null || errorSource.trim().isEmpty()
+                ? sourceFromUrl(url) : errorSource.trim();
+        try {
+            TelemetryLog row = newBaseRow(category, moduleFromExternalUrl(url), method,
+                    clip(url, 512), apiName, rawDetail, statusCode);
+            row.setMessageId(TelemetryContext.getOrCreateMessageId());
+            row.setActor("system");
+            if (API_RES.equals(category) && statusCode >= 400) {
+                applyHttpError(row, statusCode, rawDetail, source);
+            }
+            telemetryLogRepository.save(row);
+        } catch (RuntimeException ex) {
+            log.warn("Telemetry external {} write failed: {}", category, ex.getMessage());
+        }
+    }
+
+    /** @deprecated Prefer {@link #recordAntcoreHop}; kept for older call sites. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void record(String category, String httpMethod, String path, String rawDetail,
+                       int statusCode, String authorization) {
+        String phase = API_RES.equals(category) || EVENT.equals(category) || CONFIG.equals(category)
+                ? API_RES : API_REQ;
+        if (CONFIG.equals(category) || EVENT.equals(category)) {
+            // Historical filter wrote one row after success; emit RES so UI shows API_RES.
+            phase = API_RES;
+        }
+        recordAntcoreHop(phase, httpMethod, path, rawDetail, statusCode, authorization);
     }
 
     /** Channel Graph/API send (WhatsApp, Messenger, Telegram, social publish). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordOutbound(String module, String action, String resource, String rawDetail,
                                Long tenantId, String tenantCode, int statusCode) {
-        recordChannel(OUTBOUND, "OUT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode);
+        recordChannel(API_RES, "OUT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
+                statusCode >= 400 ? module : null);
     }
 
     /** Inbound webhook message accepted for a company. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordInbound(String module, String action, String resource, String rawDetail,
                               Long tenantId, String tenantCode, int statusCode) {
-        recordChannel(INBOUND, "IN", module, action, resource, rawDetail, tenantId, tenantCode, statusCode);
+        recordChannel(API_REQ, "IN", module, action, resource, rawDetail, tenantId, tenantCode, statusCode, null);
     }
 
     /** Non-HTTP business event (payment, comment sync, etc.). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordEvent(String module, String action, String resource, String rawDetail,
                             Long tenantId, String tenantCode, int statusCode) {
-        recordChannel(EVENT, "EVT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode);
+        recordChannel(API_RES, "EVT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
+                statusCode >= 400 ? module : null);
     }
 
     private void recordChannel(String category, String httpMethod, String module, String action,
-                               String resource, String rawDetail, Long tenantId, String tenantCode, int statusCode) {
+                               String resource, String rawDetail, Long tenantId, String tenantCode,
+                               int statusCode, String errorSource) {
         try {
-            TelemetryLog row = new TelemetryLog();
-            row.setCategory(category);
-            row.setModule(module == null || module.trim().isEmpty()
-                    ? MODULE_PORTAL : module.trim().toLowerCase(Locale.ROOT));
-            row.setHttpMethod(httpMethod);
-            row.setResource(clip(resource == null ? action : resource, 512));
-            row.setAction(clip(action == null ? category.toLowerCase(Locale.ROOT) : action, 64));
-            row.setDetail(redact(rawDetail));
-            row.setStatusCode(Integer.valueOf(statusCode));
+            String apiName = action == null || action.trim().isEmpty()
+                    ? (httpMethod + " " + (resource == null ? "" : resource))
+                    : action.trim();
+            TelemetryLog row = newBaseRow(category, module, httpMethod, resource, apiName, rawDetail, statusCode);
+            row.setMessageId(TelemetryContext.getOrCreateMessageId());
             row.setActor("system");
             row.setTenantId(tenantId);
             if (tenantCode != null && !tenantCode.trim().isEmpty()) {
@@ -159,10 +190,204 @@ public class TelemetryService {
                     row.setTenantCode(tenant.getCode());
                 }
             }
+            if (errorSource != null && statusCode >= 400) {
+                applyHttpError(row, statusCode, rawDetail, errorSource);
+            }
             telemetryLogRepository.save(row);
         } catch (RuntimeException ex) {
             log.warn("Telemetry {} write failed: {}", category, ex.getMessage());
         }
+    }
+
+    private TelemetryLog newBaseRow(String category, String module, String httpMethod, String resource,
+                                    String apiName, String rawDetail, int statusCode) {
+        TelemetryLog row = new TelemetryLog();
+        row.setCategory(category == null ? API_REQ : category);
+        row.setModule(module == null || module.trim().isEmpty()
+                ? MODULE_PORTAL : module.trim().toLowerCase(Locale.ROOT));
+        row.setHttpMethod(httpMethod == null ? "" : httpMethod);
+        row.setResource(clip(resource == null ? apiName : resource, 512));
+        row.setAction(clip(apiName == null ? row.getResource() : apiName, MAX_ACTION));
+        row.setDetail(redact(rawDetail));
+        row.setStatusCode(Integer.valueOf(statusCode));
+        String deviceIp = TelemetryContext.peekDeviceIp();
+        if (deviceIp != null && !deviceIp.isEmpty()) {
+            row.setDeviceIp(deviceIp);
+        }
+        return row;
+    }
+
+    private void applyActor(TelemetryLog row, String authorization) {
+        PortalUser actor = portalAuthService.findSessionUser(authorization);
+        if (actor != null) {
+            row.setActor(actorLabel(actor));
+            if (actor.getTenant() != null) {
+                row.setTenantId(actor.getTenant().getId());
+                row.setTenantCode(actor.getTenant().getCode());
+            }
+        }
+        if (row.getActor() == null || row.getActor().isEmpty()) {
+            row.setActor("system");
+        }
+    }
+
+    private void applyTenantFromPathOrDetail(TelemetryLog row, String path, String rawDetail) {
+        String pathTenant = tenantCodeFromPath(path);
+        if (pathTenant == null) {
+            pathTenant = tenantCodeFromDetail(rawDetail);
+        }
+        if (pathTenant != null) {
+            row.setTenantCode(pathTenant);
+            Tenant tenant = tenantRepository.findByCodeIgnoreCase(pathTenant).orElse(null);
+            if (tenant != null) {
+                row.setTenantId(tenant.getId());
+            }
+        }
+    }
+
+    static void applyHttpError(TelemetryLog row, int statusCode, String rawDetail, String errorSource) {
+        ParsedError parsed = parseError(rawDetail, statusCode);
+        row.setErrorCode(clip(parsed.code, 64));
+        row.setErrorReason(clip(parsed.reason, 512));
+        row.setErrorSource(clip(errorSource == null ? SOURCE_ANTCORE : errorSource, 64));
+    }
+
+    /** Operation / API name shown in the UI. */
+    public static String apiName(String method, String path) {
+        String m = method == null ? "" : method.trim().toUpperCase(Locale.ROOT);
+        String p = path == null ? "" : path.trim();
+        if (p.isEmpty()) {
+            return m.isEmpty() ? "unknown" : m;
+        }
+        int q = p.indexOf('?');
+        if (q >= 0) {
+            p = p.substring(0, q);
+        }
+        if (m.isEmpty()) {
+            return clip(p, MAX_ACTION);
+        }
+        return clip(m + " " + p, MAX_ACTION);
+    }
+
+    public static String externalApiName(String method, String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return apiName(method, "");
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(url.trim());
+            String host = uri.getHost() == null ? "" : uri.getHost();
+            String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
+            String target = host.isEmpty() ? path : host + path;
+            return apiName(method, target);
+        } catch (RuntimeException ex) {
+            return apiName(method, url);
+        }
+    }
+
+    public static String sourceFromUrl(String url) {
+        if (url == null) {
+            return MODULE_EXTERNAL;
+        }
+        String u = url.toLowerCase(Locale.ROOT);
+        if (u.contains("graph.facebook.com") || u.contains("facebook.com") || u.contains("whatsapp")) {
+            return "meta";
+        }
+        if (u.contains("api.openai.com") || u.contains("openai")) {
+            return "openai";
+        }
+        if (u.contains("api.anthropic.com") || u.contains("anthropic")) {
+            return "anthropic";
+        }
+        if (u.contains("googleapis.com") || u.contains("generativelanguage")) {
+            return "google";
+        }
+        if (u.contains("api.x.ai") || u.contains("x.ai")) {
+            return "grok";
+        }
+        if (u.contains("dashscope") || u.contains("aliyun") || u.contains("qwen")) {
+            return "qwen";
+        }
+        if (u.contains("deepseek")) {
+            return "deepseek";
+        }
+        if (u.contains("runway") || u.contains("api.dev.runwayml.com")) {
+            return "runway";
+        }
+        if (u.contains("api.telegram.org")) {
+            return "telegram";
+        }
+        if (u.contains("stripe.com")) {
+            return "stripe";
+        }
+        try {
+            String host = java.net.URI.create(url).getHost();
+            if (host != null && !host.isEmpty()) {
+                return clip(host, 64);
+            }
+        } catch (RuntimeException ignored) {
+            // fall through
+        }
+        return MODULE_EXTERNAL;
+    }
+
+    public static String moduleFromExternalUrl(String url) {
+        String source = sourceFromUrl(url);
+        if ("meta".equals(source) || "whatsapp".equals(source)) {
+            if (url != null && url.toLowerCase(Locale.ROOT).contains("messenger")) {
+                return MODULE_MESSENGER;
+            }
+            return MODULE_WHATSAPP;
+        }
+        if ("telegram".equals(source)) {
+            return MODULE_TELEGRAM;
+        }
+        if ("stripe".equals(source)) {
+            return MODULE_PAYMENT;
+        }
+        if ("openai".equals(source) || "anthropic".equals(source) || "google".equals(source)
+                || "grok".equals(source) || "qwen".equals(source) || "deepseek".equals(source)
+                || "runway".equals(source)) {
+            return MODULE_LLM;
+        }
+        return MODULE_EXTERNAL;
+    }
+
+    static final class ParsedError {
+        final String code;
+        final String reason;
+
+        ParsedError(String code, String reason) {
+            this.code = code;
+            this.reason = reason;
+        }
+    }
+
+    static ParsedError parseError(String rawDetail, int statusCode) {
+        String fallbackCode = String.valueOf(statusCode);
+        String fallbackReason = "HTTP " + statusCode;
+        if (rawDetail == null || rawDetail.trim().isEmpty()) {
+            return new ParsedError(fallbackCode, fallbackReason);
+        }
+        String text = rawDetail.trim();
+        Matcher codeM = Pattern.compile("\"(?:code|error_code|errorCode)\"\\s*:\\s*\"?([^\",}]+)\"?",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        Matcher msgM = Pattern.compile("\"(?:message|error_message|errorMessage|error_reason|errorReason|error)\"\\s*:\\s*\"([^\"]+)\"",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        String code = codeM.find() ? codeM.group(1).trim() : fallbackCode;
+        String reason = msgM.find() ? msgM.group(1).trim() : null;
+        if (reason == null) {
+            Matcher errObj = Pattern.compile("\"error\"\\s*:\\s*\"([^\"]+)\"", Pattern.CASE_INSENSITIVE).matcher(text);
+            if (errObj.find()) {
+                reason = errObj.group(1).trim();
+            }
+        }
+        if (reason == null || reason.isEmpty()) {
+            reason = preview(text, 180);
+            if (reason.isEmpty()) {
+                reason = fallbackReason;
+            }
+        }
+        return new ParsedError(code, reason);
     }
 
     @Transactional(readOnly = true)
@@ -218,36 +443,52 @@ public class TelemetryService {
     public static Map<String, Object> toMap(TelemetryLog row) {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("id", row.getId());
+        m.put("messageId", row.getMessageId());
         m.put("tenantCode", row.getTenantCode());
         m.put("actor", row.getActor());
         m.put("category", row.getCategory());
         m.put("module", row.getModule());
         m.put("action", row.getAction());
+        m.put("operationName", row.getAction());
         m.put("resource", row.getResource());
         m.put("httpMethod", row.getHttpMethod());
         m.put("detail", row.getDetail());
         m.put("statusCode", row.getStatusCode());
+        m.put("errorCode", row.getErrorCode());
+        m.put("errorReason", row.getErrorReason());
+        m.put("errorSource", row.getErrorSource());
+        m.put("deviceIp", row.getDeviceIp());
         m.put("createdAt", row.getCreatedAt() == null ? null : row.getCreatedAt().toString());
         return m;
     }
 
-    /** True when this mutating API call should be stored as a settings/config or portal event. */
+    /**
+     * Whether this antcore HTTP call should emit API_REQ + API_RES.
+     * Returns a legacy category hint (CONFIG/EVENT) or API_REQ for webhooks; null = skip.
+     */
     public static String classify(String method, String path) {
         if (path == null || method == null) {
             return null;
         }
         String m = method.toUpperCase(Locale.ROOT);
+        String p = path.toLowerCase(Locale.ROOT);
+        // Channel webhooks: always hop-trace (GET verify + POST inbound).
+        if (p.startsWith("/webhooks/")) {
+            if ("GET".equals(m) || "POST".equals(m)) {
+                return API_REQ;
+            }
+            return null;
+        }
         if ("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m)) {
             return null;
         }
-        String p = path.toLowerCase(Locale.ROOT);
         if (!p.startsWith("/api/")) {
             return null;
         }
-        // Auth noise, telemetry itself, ask chat, Meta/Telegram webhooks (logged as INBOUND in services).
+        // Auth noise, telemetry itself, ask chat, suggest endpoints.
         if (p.startsWith("/api/auth/login") || p.startsWith("/api/auth/touch") || p.startsWith("/api/auth/logout")
                 || p.startsWith("/api/telemetry") || p.startsWith("/api/ask")
-                || p.startsWith("/webhooks") || p.contains("/suggest")) {
+                || p.contains("/suggest")) {
             return null;
         }
         if (p.contains("/funnel/") && (p.endsWith("/aware") || p.endsWith("/convert"))) {
@@ -270,13 +511,14 @@ public class TelemetryService {
         if (p.contains("/billing") || p.contains("/payment") || p.contains("/checkout") || p.contains("/stripe")) {
             return MODULE_PAYMENT;
         }
-        if (p.contains("/whatsapp") || p.contains("/wa/")) {
+        if (p.contains("/webhooks/meta/whatsapp") || p.contains("/whatsapp") || p.contains("/wa/")) {
             return MODULE_WHATSAPP;
         }
-        if (p.contains("/messenger") || p.contains("/facebook/page") || p.contains("/fb/")) {
+        if (p.contains("/webhooks/meta/messenger") || p.contains("/messenger")
+                || p.contains("/facebook/page") || p.contains("/fb/")) {
             return MODULE_MESSENGER;
         }
-        if (p.contains("/telegram")) {
+        if (p.contains("/webhooks/telegram") || p.contains("/telegram")) {
             return MODULE_TELEGRAM;
         }
         if (p.contains("/social")) {
@@ -405,13 +647,6 @@ public class TelemetryService {
             }
         }
         return null;
-    }
-
-    private static String shortPath(String path) {
-        if (path == null) {
-            return "";
-        }
-        return path.length() > 48 ? path.substring(0, 48) : path;
     }
 
     private static String clip(String value, int max) {
