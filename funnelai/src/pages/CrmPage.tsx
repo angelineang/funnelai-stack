@@ -23,6 +23,8 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [card, setCard] = useState<any>(null);
+  const [programs, setPrograms] = useState<any[]>([]);
+  const [stampForm, setStampForm] = useState({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
   const [caller, setCaller] = useState("");
   const [transcript, setTranscript] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
@@ -59,8 +61,10 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     Promise.all([loadLeads(), loadPromos(), loadTags()]).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
-  async function loadCard(waUser: string) {
-    const data = await api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser));
+  async function loadCard(waUser: string, programId?: string) {
+    const query = "?waUser=" + encodeURIComponent(waUser) + (programId ? "&programId=" + encodeURIComponent(programId) : "");
+    const data = await api("/api/loyalty/" + company + query);
+    setPrograms((data.program && data.program.programs) || []);
     setCard(data.card || null);
   }
 
@@ -84,12 +88,56 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
       const next = await api("/api/loyalty/" + company + "/" + kind, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ waUser: selected.waUser, notify: true })
+        body: JSON.stringify({ waUser: selected.waUser, programId: card && card.id, notify: true })
       });
       setCard(next);
       setNote(next.message || t.saved);
       if (next.notifyError) setError(String(next.notifyError));
       await loadLeads();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function addCollection() {
+    const event = stampForm.event.trim();
+    if (!event) return;
+    if (!action.start("collection")) return;
+    setError("");
+    try {
+      const goal = Number(stampForm.goal);
+      const next = programs.concat([{
+        id: "",
+        name: event,
+        event,
+        goal: Number.isFinite(goal) ? goal : 10,
+        reward: "",
+        month: stampForm.month,
+        promotionId: stampForm.promotionId
+      }]);
+      const data = await api("/api/loyalty/" + company, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          programs: next.map((row) => ({
+            id: row.id || "",
+            name: row.name || row.event,
+            event: row.event || row.name,
+            goal: row.goal,
+            reward: row.reward || "",
+            month: row.month || "",
+            promotionId: row.promotionId || ""
+          }))
+        })
+      });
+      const saved = (data.program && data.program.programs) || [];
+      setPrograms(saved);
+      setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
+      const added = saved[saved.length - 1];
+      if (selected) await loadCard(selected.waUser, added && added.id);
+      setNote(t.saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -350,12 +398,55 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               {(action.busy === "reply" || action.busy === "resume") && <BusyLine label={t.actionWorking} />}
               {card && (
                 <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900 p-3">
-                  <div className="text-sm text-slate-200">{card.name || t.stampCard}</div>
-                  <div className="mt-1 text-sm text-slate-400">{card.stamps} / {card.goal}</div>
+                  {programs.length > 1 && (
+                    <select
+                      className="mb-2 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
+                      value={card.id || ""}
+                      onChange={(e) => { if (selected) void loadCard(selected.waUser, e.target.value); }}
+                    >
+                      {programs.map((program) => (
+                        <option key={program.id} value={program.id}>
+                          {(program.event || program.name) + " · " + program.goal}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <div className="text-sm text-slate-200">{card.event || card.name || t.stampCard}</div>
+                  <div className="mt-1 text-sm text-slate-400">{card.stamps} / {card.goal}{card.month ? " · " + card.month : ""}</div>
                   <div className="mt-2 flex gap-2">
                     <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={action.busy !== "" || card.full} onClick={() => { void changeStamp("stamp"); }}>{t.addStamp}</button>
                     <button type="button" className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !card.full} onClick={() => { void changeStamp("redeem"); }}>{t.redeemStamp}</button>
                   </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <select
+                      className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+                      value={stampForm.promotionId}
+                      onChange={(e) => {
+                        const promo = promos.find((row) => String(row.id) === e.target.value);
+                        setStampForm({
+                          ...stampForm,
+                          promotionId: e.target.value,
+                          event: promo ? String(promo.title || stampForm.event) : stampForm.event
+                        });
+                      }}
+                    >
+                      <option value="">{t.stampEvent}</option>
+                      {promos.map((promo) => (
+                        <option key={promo.id} value={promo.id}>{promo.title}</option>
+                      ))}
+                    </select>
+                    <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" placeholder={t.stampEvent} value={stampForm.event} onChange={(e) => setStampForm({ ...stampForm, event: e.target.value, promotionId: "" })} />
+                    <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" placeholder={t.stampGoal} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
+                    <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" type="month" title={t.stampMonth} value={stampForm.month} onChange={(e) => setStampForm({ ...stampForm, month: e.target.value })} />
+                  </div>
+                  <button
+                    type="button"
+                    className={"mt-2 rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate}
+                    disabled={action.busy !== "" || !stampForm.event.trim()}
+                    onClick={() => { void addCollection(); }}
+                  >
+                    {t.stampAdd}
+                  </button>
                 </div>
               )}
             </>

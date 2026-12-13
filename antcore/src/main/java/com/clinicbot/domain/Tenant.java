@@ -63,6 +63,11 @@ public class Tenant {
     @Column(name = "loyalty_reward", length = 160)
     private String loyaltyReward;
 
+    /** JSON list of stamp collections. Empty means the single card above. */
+    @Type(type = "text")
+    @Column(name = "loyalty_programs")
+    private String loyaltyPrograms;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "llm_mode", nullable = false, length = 16)
     private LlmMode llmMode = LlmMode.PLATFORM;

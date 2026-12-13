@@ -37,7 +37,8 @@ public class LoyaltyController {
     @GetMapping("/{tenantCode}")
     public Map<String, Object> get(@RequestHeader(value = "Authorization", required = false) String authorization,
                                    @PathVariable String tenantCode,
-                                   @RequestParam(value = "waUser", required = false) String waUser) {
+                                   @RequestParam(value = "waUser", required = false) String waUser,
+                                   @RequestParam(value = "programId", required = false) String programId) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("program", loyaltyService.program(tenant));
@@ -46,7 +47,7 @@ public class LoyaltyController {
             if (lead == null) {
                 throw new IllegalArgumentException("Lead not found");
             }
-            out.put("card", loyaltyService.card(tenant, lead));
+            out.put("card", loyaltyService.card(tenant, lead, programId));
         }
         return out;
     }
@@ -56,10 +57,15 @@ public class LoyaltyController {
                                     @PathVariable String tenantCode,
                                     @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        Object programs = body == null ? null : body.get("programs");
+        if (programs instanceof java.util.List) {
+            out.put("program", loyaltyService.savePrograms(tenant, (java.util.List<?>) programs));
+            return out;
+        }
         String name = body == null ? null : text(body.get("name"));
         Integer goal = body == null ? null : integer(body.get("goal"));
         String reward = body == null ? null : text(body.get("reward"));
-        Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("program", loyaltyService.saveProgram(tenant, name, goal, reward));
         return out;
     }
@@ -70,8 +76,9 @@ public class LoyaltyController {
                                      @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String waUser = body == null ? "" : text(body.get("waUser"));
+        String programId = body == null ? "" : text(body.get("programId"));
         boolean notify = body == null || body.get("notify") == null || Boolean.parseBoolean(String.valueOf(body.get("notify")));
-        return loyaltyService.stamp(tenant, waUser, notify);
+        return loyaltyService.stamp(tenant, waUser, programId, notify);
     }
 
     @PostMapping("/{tenantCode}/redeem")
@@ -80,8 +87,9 @@ public class LoyaltyController {
                                       @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String waUser = body == null ? "" : text(body.get("waUser"));
+        String programId = body == null ? "" : text(body.get("programId"));
         boolean notify = body == null || body.get("notify") == null || Boolean.parseBoolean(String.valueOf(body.get("notify")));
-        return loyaltyService.redeem(tenant, waUser, notify);
+        return loyaltyService.redeem(tenant, waUser, programId, notify);
     }
 
     private static String text(Object value) {

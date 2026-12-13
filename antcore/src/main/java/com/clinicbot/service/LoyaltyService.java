@@ -1,15 +1,20 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LoyaltyCard;
 import com.clinicbot.domain.LoyaltyStamp;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.LoyaltyCardRepository;
 import com.clinicbot.repository.LoyaltyStampRepository;
 import com.clinicbot.repository.TenantRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Stamp card on a customer record. A full card is redeemed by staff, then starts again. */
@@ -22,28 +27,56 @@ public class LoyaltyService {
 
     private final LeadRepository leadRepository;
     private final LoyaltyStampRepository loyaltyStampRepository;
+    private final LoyaltyCardRepository loyaltyCardRepository;
     private final TenantRepository tenantRepository;
     private final ConversationService conversationService;
+    private final TransactionTemplate tx;
 
     public LoyaltyService(LeadRepository leadRepository,
                           LoyaltyStampRepository loyaltyStampRepository,
+                          LoyaltyCardRepository loyaltyCardRepository,
                           TenantRepository tenantRepository,
-                          ConversationService conversationService) {
+                          ConversationService conversationService,
+                          PlatformTransactionManager transactionManager) {
         this.leadRepository = leadRepository;
         this.loyaltyStampRepository = loyaltyStampRepository;
+        this.loyaltyCardRepository = loyaltyCardRepository;
         this.tenantRepository = tenantRepository;
         this.conversationService = conversationService;
+        this.tx = new TransactionTemplate(transactionManager);
     }
 
     public Map<String, Object> program(Tenant tenant) {
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        List<LoyaltyPrograms.Program> programs = programsOf(tenant);
+        LoyaltyPrograms.Program selected = LoyaltyPrograms.select(programs, null, month);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("name", cardName(tenant));
-        out.put("goal", Integer.valueOf(goal(tenant)));
-        out.put("reward", reward(tenant));
+        out.put("programs", LoyaltyPrograms.view(programs, month));
+        if (selected != null) {
+            out.put("name", selected.name);
+            out.put("goal", Integer.valueOf(selected.goal));
+            out.put("reward", selected.reward);
+            out.put("id", selected.id);
+            out.put("month", selected.month == null ? "" : selected.month);
+        }
         return out;
     }
 
-    @Transactional
+    public Map<String, Object> savePrograms(Tenant tenant, List<?> raw) {
+        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.parseSave(raw);
+        String json = LoyaltyPrograms.write(programs);
+        tx.execute(status -> {
+            tenant.setLoyaltyPrograms(json);
+            LoyaltyPrograms.Program first = programs.get(0);
+            tenant.setLoyaltyCardName(first.name);
+            tenant.setLoyaltyGoal(Integer.valueOf(first.goal));
+            tenant.setLoyaltyReward(first.reward);
+            tenantRepository.save(tenant);
+            return null;
+        });
+        return program(tenant);
+    }
+
     public Map<String, Object> saveProgram(Tenant tenant, String name, Integer goal, String rewardText) {
         if (name != null && !name.trim().isEmpty()) {
             String trimmed = name.trim();
@@ -71,53 +104,74 @@ public class LoyaltyService {
     }
 
     public Map<String, Object> card(Tenant tenant, Lead lead) {
-        int stamps = stampsOf(lead);
-        int goal = goal(tenant);
-        Map<String, Object> out = program(tenant);
+        return card(tenant, lead, null);
+    }
+
+    public Map<String, Object> card(Tenant tenant, Lead lead, String programId) {
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
+        int stamps = balance(tenant, lead, program, month);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("id", program.id);
+        out.put("name", program.name);
+        out.put("event", program.event == null || program.event.isEmpty() ? program.name : program.event);
+        out.put("promotionId", program.promotionId == null ? "" : program.promotionId);
+        out.put("goal", Integer.valueOf(program.goal));
+        out.put("reward", program.reward);
+        out.put("month", cardMonth(program, month));
+        out.put("open", Boolean.valueOf(LoyaltyPrograms.openIn(program, month)));
         out.put("stamps", Integer.valueOf(stamps));
-        out.put("full", Boolean.valueOf(stamps >= goal));
+        out.put("full", Boolean.valueOf(stamps >= program.goal));
         return out;
     }
 
-    @Transactional
-    public Map<String, Object> stamp(Tenant tenant, String waUser, boolean notify) {
+    /**
+     * The stamp row is saved on its own. The customer note is sent after that,
+     * so a WhatsApp failure cannot roll the stamp back or turn into a 500.
+     */
+    public Map<String, Object> stamp(Tenant tenant, String waUser, String programId, boolean notify) {
         Lead lead = requireLead(tenant, waUser);
-        int goal = goal(tenant);
-        int next = addStamp(stampsOf(lead), goal);
-        lead.setLoyaltyStamps(Integer.valueOf(next));
-        leadRepository.save(lead);
-        LoyaltyStamp event = new LoyaltyStamp();
-        event.setTenantId(tenant.getId());
-        event.setWaUser(lead.getWaUser());
-        event.setStampsAfter(next);
-        loyaltyStampRepository.save(event);
-        String message = stampMessage(cardName(tenant), next, goal, reward(tenant));
-        String notifyError = notify ? notifyCustomer(tenant, lead.getWaUser(), message) : "";
-        Map<String, Object> out = card(tenant, lead);
-        out.put("message", message);
-        if (!notifyError.isEmpty()) {
-            out.put("notifyError", notifyError);
-        }
-        return out;
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
+        requireOpen(program, month);
+        int next = tx.execute(status -> {
+            LoyaltyCard card = cardRow(tenant, lead, program, month);
+            int updated = addStamp(card.getStamps(), program.goal);
+            card.setStamps(updated);
+            loyaltyCardRepository.save(card);
+            lead.setLoyaltyStamps(Integer.valueOf(updated));
+            leadRepository.save(lead);
+            LoyaltyStamp event = new LoyaltyStamp();
+            event.setTenantId(tenant.getId());
+            event.setWaUser(lead.getWaUser());
+            event.setStampsAfter(updated);
+            event.setProgramId(program.id);
+            event.setYearMonth(cardMonth(program, month));
+            loyaltyStampRepository.save(event);
+            return Integer.valueOf(updated);
+        }).intValue();
+        String message = stampMessage(label(program), next, program.goal, program.reward);
+        return finish(tenant, lead, program.id, message, notify);
     }
 
-    @Transactional
-    public Map<String, Object> redeem(Tenant tenant, String waUser, boolean notify) {
+    public Map<String, Object> redeem(Tenant tenant, String waUser, String programId, boolean notify) {
         Lead lead = requireLead(tenant, waUser);
-        int goal = goal(tenant);
-        if (stampsOf(lead) < goal) {
-            throw new IllegalArgumentException("The card is not full yet.");
-        }
-        lead.setLoyaltyStamps(Integer.valueOf(0));
-        leadRepository.save(lead);
-        String message = cardName(tenant) + " reward used. The card starts again at 0/" + goal + ".";
-        String notifyError = notify ? notifyCustomer(tenant, lead.getWaUser(), message) : "";
-        Map<String, Object> out = card(tenant, lead);
-        out.put("message", message);
-        if (!notifyError.isEmpty()) {
-            out.put("notifyError", notifyError);
-        }
-        return out;
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
+        requireOpen(program, month);
+        tx.execute(status -> {
+            LoyaltyCard card = cardRow(tenant, lead, program, month);
+            if (card.getStamps() < program.goal) {
+                throw new IllegalArgumentException("The card is not full yet.");
+            }
+            card.setStamps(0);
+            loyaltyCardRepository.save(card);
+            lead.setLoyaltyStamps(Integer.valueOf(0));
+            leadRepository.save(lead);
+            return null;
+        });
+        String message = label(program) + " reward used. The card starts again at 0/" + program.goal + ".";
+        return finish(tenant, lead, program.id, message, notify);
     }
 
     static int addStamp(int current, int goal) {
@@ -132,6 +186,13 @@ public class LoyaltyService {
             return name + " is full (" + goal + "/" + goal + "). " + reward + " is ready.";
         }
         return name + ": " + stamps + " of " + goal + ".";
+    }
+
+    private static String label(LoyaltyPrograms.Program program) {
+        if (program.event != null && !program.event.trim().isEmpty()) {
+            return program.event.trim();
+        }
+        return program.name;
     }
 
     static String cardName(Tenant tenant) {
@@ -157,6 +218,70 @@ public class LoyaltyService {
             return DEFAULT_REWARD;
         }
         return tenant.getLoyaltyReward().trim();
+    }
+
+    private List<LoyaltyPrograms.Program> programsOf(Tenant tenant) {
+        return LoyaltyPrograms.read(tenant == null ? null : tenant.getLoyaltyPrograms(), tenant);
+    }
+
+    private LoyaltyPrograms.Program requireProgram(Tenant tenant, String programId, String month) {
+        LoyaltyPrograms.Program program = LoyaltyPrograms.select(programsOf(tenant), programId, month);
+        if (program == null) {
+            throw new IllegalArgumentException("Choose a stamp collection.");
+        }
+        return program;
+    }
+
+    private static void requireOpen(LoyaltyPrograms.Program program, String month) {
+        if (!LoyaltyPrograms.openIn(program, month)) {
+            throw new IllegalArgumentException("This stamp collection is for " + program.month + ".");
+        }
+    }
+
+    private static String cardMonth(LoyaltyPrograms.Program program, String currentMonth) {
+        if (program.month != null && !program.month.trim().isEmpty()) {
+            return program.month.trim();
+        }
+        return currentMonth;
+    }
+
+    private int balance(Tenant tenant, Lead lead, LoyaltyPrograms.Program program, String month) {
+        if (lead == null || lead.getWaUser() == null) {
+            return 0;
+        }
+        LoyaltyCard card = loyaltyCardRepository
+                .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
+                        tenant.getId(), lead.getWaUser(), program.id, cardMonth(program, month))
+                .orElse(null);
+        return card == null ? 0 : Math.max(0, card.getStamps());
+    }
+
+    private LoyaltyCard cardRow(Tenant tenant, Lead lead, LoyaltyPrograms.Program program, String month) {
+        String yearMonth = cardMonth(program, month);
+        LoyaltyCard card = loyaltyCardRepository
+                .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
+                        tenant.getId(), lead.getWaUser(), program.id, yearMonth)
+                .orElse(null);
+        if (card != null) {
+            return card;
+        }
+        card = new LoyaltyCard();
+        card.setTenantId(tenant.getId());
+        card.setWaUser(lead.getWaUser());
+        card.setProgramId(program.id);
+        card.setYearMonth(yearMonth);
+        card.setStamps(0);
+        return card;
+    }
+
+    private Map<String, Object> finish(Tenant tenant, Lead lead, String programId, String message, boolean notify) {
+        String notifyError = notify ? notifyCustomer(tenant, lead.getWaUser(), message) : "";
+        Map<String, Object> out = card(tenant, lead, programId);
+        out.put("message", message);
+        if (!notifyError.isEmpty()) {
+            out.put("notifyError", notifyError);
+        }
+        return out;
     }
 
     private static int stampsOf(Lead lead) {

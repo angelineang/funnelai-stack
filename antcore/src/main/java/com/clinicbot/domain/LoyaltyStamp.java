@@ -31,6 +31,14 @@ public class LoyaltyStamp {
     @Column(name = "stamps_after", nullable = false)
     private int stampsAfter;
 
+    /** Which collection this stamp belongs to. Null on rows from the single-card version. */
+    @Column(name = "program_id", length = 32)
+    private String programId;
+
+    /** YYYY-MM in Asia/Kuala_Lumpur. */
+    @Column(name = "year_month", length = 7)
+    private String yearMonth;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 }
