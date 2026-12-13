@@ -184,6 +184,7 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.ensureAntcoreLogo(antcore);
         portalAuthService.ensureAccount(antcore, "darryllim", "Darryl Lim", "password@123");
         portalAuthService.ensureAccount(antcore, "angelineang", "Angeline Ang", "password@123");
+        portalAuthService.linkGoogleEmail("angelineang", "angelineang1308@gmail.com");
         portalAuthService.assignRole("darryllim", "owner");
         portalAuthService.assignRole("angelineang", "admin");
         portalAuthService.ensureSiteOwners();

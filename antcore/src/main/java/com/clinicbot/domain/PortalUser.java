@@ -27,6 +27,10 @@ public class PortalUser {
     @Column(name = "username", unique = true, length = 255)
     private String username;
 
+    /** Google address allowed to open this same account. Blank means Google sign-in uses email only. */
+    @Column(name = "google_email", unique = true, length = 255)
+    private String googleEmail;
+
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 

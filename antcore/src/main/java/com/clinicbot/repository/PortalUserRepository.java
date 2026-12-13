@@ -12,6 +12,10 @@ public interface PortalUserRepository extends JpaRepository<PortalUser, Long> {
     @Query("select u from PortalUser u where lower(u.email) = lower(:email)")
     Optional<PortalUser> findByEmailIgnoreCase(@Param("email") String email);
 
+    /** Whole Google address only. A shorter string is not a match. */
+    @Query("select u from PortalUser u where u.googleEmail is not null and lower(u.googleEmail) = lower(:email)")
+    Optional<PortalUser> findByGoogleEmailIgnoreCase(@Param("email") String email);
+
     /** Whole username only. A shorter string is not a match. */
     @Query("select u from PortalUser u where u.username is not null and lower(u.username) = lower(:username)")
     Optional<PortalUser> findByUsernameIgnoreCase(@Param("username") String username);

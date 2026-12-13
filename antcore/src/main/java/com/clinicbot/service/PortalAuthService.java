@@ -198,16 +198,56 @@ public class PortalAuthService {
         return issueSession(userForEmail(email));
     }
 
+    /**
+     * Lets this existing sign-in also open with a Google address.
+     * The username and password stay as they are. Unknown people are not created.
+     */
+    @Transactional
+    public void linkGoogleEmail(String login, String googleEmail) {
+        if (login == null || googleEmail == null) {
+            return;
+        }
+        String key = login.trim();
+        String google = googleEmail.trim();
+        if (key.isEmpty() || google.indexOf('@') < 1) {
+            return;
+        }
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(key).orElse(null);
+        if (user == null) {
+            user = portalUserRepository.findByUsernameIgnoreCase(key).orElse(null);
+        }
+        if (user == null) {
+            return;
+        }
+        PortalUser taken = portalUserRepository.findByGoogleEmailIgnoreCase(google).orElse(null);
+        if (taken != null && !sameUser(taken, user)) {
+            return;
+        }
+        PortalUser takenEmail = portalUserRepository.findByEmailIgnoreCase(google).orElse(null);
+        if (takenEmail != null && !sameUser(takenEmail, user)) {
+            return;
+        }
+        if (exactText(user.getGoogleEmail(), google)) {
+            return;
+        }
+        user.setGoogleEmail(google);
+        portalUserRepository.save(user);
+    }
+
     private PortalUser userForEmail(String email) {
         String key = email == null ? "" : email.trim();
         if (key.isEmpty()) {
             return null;
         }
-        PortalUser user = portalUserRepository.findByEmailIgnoreCase(key).orElse(null);
-        if (!exactText(user == null ? null : user.getEmail(), key)) {
-            return null;
+        PortalUser byEmail = portalUserRepository.findByEmailIgnoreCase(key).orElse(null);
+        if (exactText(byEmail == null ? null : byEmail.getEmail(), key)) {
+            return byEmail;
         }
-        return user;
+        PortalUser byGoogle = portalUserRepository.findByGoogleEmailIgnoreCase(key).orElse(null);
+        if (exactText(byGoogle == null ? null : byGoogle.getGoogleEmail(), key)) {
+            return byGoogle;
+        }
+        return null;
     }
 
     @Transactional
