@@ -2,6 +2,7 @@ package com.clinicbot.service;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SiteGuideServiceTest {
@@ -32,6 +33,23 @@ class SiteGuideServiceTest {
     void unknownQuestionStaysOnTheSite() {
         String answer = guide.answer("What is the weather in Penang?");
         assertTrue(answer.contains("how to use this site"));
+    }
+
+    @Test
+    void trainTheBotGivesEnglishClicks() {
+        String answer = guide.answer("how to train the bot here");
+        assertTrue(answer.contains("Train the bot"));
+        assertTrue(answer.contains("Save text"));
+        assertTrue(answer.contains("Upload file"));
+        assertFalse(answer.contains("Latih"));
+        assertFalse(answer.contains("peribadi"));
+    }
+
+    @Test
+    void malayTrainingQuestionStaysMalay() {
+        String answer = guide.answer("macam mana nak latih bot");
+        assertTrue(answer.contains("Simpan teks"));
+        assertTrue(answer.contains("Muat naik fail"));
     }
 
     @Test

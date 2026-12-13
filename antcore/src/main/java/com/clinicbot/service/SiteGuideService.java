@@ -21,6 +21,9 @@ public class SiteGuideService {
             return greeting(lang);
         }
         String lower = raw.toLowerCase(Locale.ROOT);
+        if (asksForEnglish(lower)) {
+            return "I'll answer in English. Ask how to train the bot, how to sign in, or how booking works.";
+        }
         Topic best = null;
         int bestScore = 0;
         for (int i = 0; i < TOPICS.length; i++) {
@@ -47,10 +50,21 @@ public class SiteGuideService {
             }
         }
         String lower = raw.toLowerCase(Locale.ROOT);
-        if (containsAny(lower, "bagaimana", "macam mana", "di mana", "tempah", "setem", "masuk", "serahan", "laman", "kad ", "bot ")) {
+        if (asksForEnglish(lower)) {
+            return "en";
+        }
+        if (containsAny(lower, "bagaimana", "macam mana", "di mana", "tempah", "setem", "masuk", "serahan", "laman", "latih", "muat naik", "kad ")) {
             return "ms";
         }
         return "en";
+    }
+
+    /** An English request stays English. The word "bot" alone is not Malay. */
+    private static boolean asksForEnglish(String lower) {
+        if (lower.contains("english")) {
+            return true;
+        }
+        return lower.contains("malay") && (lower.contains("understand") || lower.contains("dont") || lower.contains("don't"));
     }
 
     private static String greeting(String lang) {
@@ -148,10 +162,10 @@ public class SiteGuideService {
                     "在 CRM 里，「用通话预约」填写来电号码和对方说的话，包括日期和时间。这段文字可以订一个空档。网站不会接听或拨出电话。",
                     "phone", "call", "caller", "transcript", "panggilan", "电话", "来电"),
             new Topic(
-                    "Train the bot is where you upload prices, services, and the questions customers ask. Replies use that private memory. Personal numbers are masked before a public model sees them.",
-                    "Latih bot ialah tempat muat naik harga, perkhidmatan, dan soalan pelanggan. Jawapan menggunakan memori peribadi itu.",
-                    "知识库用来上传价格、服务和客户常问的问题。回复使用这份私有记忆。个人号码在送到公开模型之前会被遮住。",
-                    "knowledge", "train", "upload", "faq", "price", "harga", "知识", "上传", "训练"),
+                    "Click Train the bot in the left menu. To type it: click Save text, fill in Title, type the prices, services, or questions, then click Save text again. To add a file: click Upload file, choose a PDF, Word file, JPG, PNG, or .txt, then click Upload file. The text is saved for this company. The original file is not kept.",
+                    "Klik Pengetahuan di menu kiri. Untuk taip: klik Simpan teks, isi Tajuk, taip harga, perkhidmatan, atau soalan, kemudian klik Simpan teks lagi. Untuk fail: klik Muat naik fail, pilih PDF, Word, JPG, PNG, atau .txt, kemudian klik Muat naik fail. Teks disimpan untuk syarikat ini. Fail asal tidak disimpan.",
+                    "在左侧菜单点击知识库。要自己输入：点击保存文字，填写标题，输入价格、服务或问题，再点一次保存文字。要加文件：点击上传文件，选择 PDF、Word、JPG、PNG 或 .txt，再点上传文件。文字会存入这家公司。原始文件不会保留。",
+                    "knowledge", "train", "upload", "faq", "price", "harga", "latih", "知识", "上传", "训练"),
             new Topic(
                     "Connect WhatsApp and Messenger for the workspace. The same bot answers both. Staff read and reply in Chatbot. A handover stays with staff until Resume bot.",
                     "Sambungkan WhatsApp dan Messenger untuk ruang kerja. Bot yang sama menjawab kedua-duanya. Staf membaca dan membalas dalam Chatbot.",
