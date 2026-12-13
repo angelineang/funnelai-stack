@@ -113,8 +113,8 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
   }
 
   return (
-    <div className="space-y-4">
-      <div>
+    <section className="flex h-full min-h-0 flex-col gap-4">
+      <div className="shrink-0">
         <h2 className="text-lg font-semibold text-white">{t.modelsTitle || "LLM models"}</h2>
         <p className="mt-1 text-sm text-slate-400">
           {t.modelsHint || "Pick a chat model for each platform LLM. Leave as env default to keep the server setting."}
@@ -124,85 +124,87 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
         </p>
       </div>
 
-      {error && <p className="text-sm text-red-300">{error}</p>}
-      {note && <p className="text-sm text-emerald-300">{note}</p>}
+      {error && <p className="shrink-0 text-sm text-red-300">{error}</p>}
+      {note && <p className="shrink-0 text-sm text-emerald-300">{note}</p>}
 
-      <div className="overflow-x-auto rounded-lg border border-slate-800">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-slate-900/80 text-xs uppercase tracking-wide text-slate-400">
-            <tr>
-              <th className="px-3 py-2 font-medium">{t.modelsProvider || "Provider"}</th>
-              <th className="px-3 py-2 font-medium">{t.modelsDbModel || "Database model"}</th>
-              <th className="px-3 py-2 font-medium">{t.modelsPrice || "Price"}</th>
-              <th className="px-3 py-2 font-medium">{t.modelsEnv || "Env default"}</th>
-              <th className="px-3 py-2 font-medium">{t.modelsEffective || "Effective"}</th>
-              <th className="px-3 py-2 font-medium">{t.modelsSource || "Source"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const value = drafts[row.provider] ?? "";
-              const choices = optionsFor(row.provider, value);
-              const selected = findOption(row.provider, value);
-              const tip = priceTooltip(selected, row.envDefault);
-              return (
-                <tr key={row.provider} className="border-t border-slate-800 align-top">
-                  <td className="px-3 py-2 text-slate-100">{LABELS[row.provider] || row.provider}</td>
-                  <td className="px-3 py-2">
-                    <div className="group relative min-w-[16rem]">
-                      <select
-                        className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-teal-600"
-                        value={value}
-                        title={tip}
-                        aria-label={(LABELS[row.provider] || row.provider) + " model"}
-                        onChange={(e) =>
-                          setDrafts((current) => ({ ...current, [row.provider]: e.target.value }))
-                        }
-                      >
-                        <option value="" title={priceTooltip(null, row.envDefault)}>
-                          {t.modelsUseEnv || "Env default"}
-                          {row.envDefault ? " (" + row.envDefault + ")" : ""}
-                        </option>
-                        {choices.map((option) => (
-                          <option key={option.id} value={option.id} title={priceTooltip(option)}>
-                            {optionLabel(option)}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#101624]">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
+              <tr>
+                <th className="px-3 py-2 font-medium">{t.modelsProvider || "Provider"}</th>
+                <th className="px-3 py-2 font-medium">{t.modelsDbModel || "Database model"}</th>
+                <th className="px-3 py-2 font-medium">{t.modelsPrice || "Price"}</th>
+                <th className="px-3 py-2 font-medium">{t.modelsEnv || "Env default"}</th>
+                <th className="px-3 py-2 font-medium">{t.modelsEffective || "Effective"}</th>
+                <th className="px-3 py-2 font-medium">{t.modelsSource || "Source"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const value = drafts[row.provider] ?? "";
+                const choices = optionsFor(row.provider, value);
+                const selected = findOption(row.provider, value);
+                const tip = priceTooltip(selected, row.envDefault);
+                return (
+                  <tr key={row.provider} className="border-t border-slate-800 align-top">
+                    <td className="px-3 py-2 text-slate-100">{LABELS[row.provider] || row.provider}</td>
+                    <td className="px-3 py-2">
+                      <div className="group relative min-w-[16rem]">
+                        <select
+                          className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-teal-600"
+                          value={value}
+                          title={tip}
+                          aria-label={(LABELS[row.provider] || row.provider) + " model"}
+                          onChange={(e) =>
+                            setDrafts((current) => ({ ...current, [row.provider]: e.target.value }))
+                          }
+                        >
+                          <option value="" title={priceTooltip(null, row.envDefault)}>
+                            {t.modelsUseEnv || "Env default"}
+                            {row.envDefault ? " (" + row.envDefault + ")" : ""}
                           </option>
-                        ))}
-                      </select>
-                      <span
-                        role="tooltip"
-                        className="pointer-events-none absolute left-0 top-full z-20 mt-1 hidden w-max max-w-[22rem] rounded-md border border-slate-600 bg-slate-900 px-2 py-1.5 text-left text-xs leading-snug text-slate-100 shadow-lg group-hover:block group-focus-within:block"
-                      >
-                        {tip}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2 text-xs text-amber-200/90">
-                    {selected && selected.input != null && selected.output != null ? (
-                      <span title={tip}>
-                        ${selected.input} / ${selected.output}
-                        <span className="ml-1 text-slate-500">{t.modelsPerMillion || "/1M"}</span>
-                      </span>
-                    ) : (
-                      <span className="text-slate-500" title={tip}>
-                        {value ? (t.modelsPriceUnknown || "see provider") : (t.modelsEnvPrice || "env")}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs text-slate-400">{row.envDefault || "—"}</td>
-                  <td className="px-3 py-2 font-mono text-xs text-teal-300">{row.effective || "—"}</td>
-                  <td className="px-3 py-2 text-xs text-slate-400">
-                    {row.source === "database" ? (t.modelsSourceDb || "database") : (t.modelsSourceEnv || "env")}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                          {choices.map((option) => (
+                            <option key={option.id} value={option.id} title={priceTooltip(option)}>
+                              {optionLabel(option)}
+                            </option>
+                          ))}
+                        </select>
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute left-0 top-full z-20 mt-1 hidden w-max max-w-[22rem] rounded-md border border-slate-600 bg-slate-900 px-2 py-1.5 text-left text-xs leading-snug text-slate-100 shadow-lg group-hover:block group-focus-within:block"
+                        >
+                          {tip}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-amber-200/90">
+                      {selected && selected.input != null && selected.output != null ? (
+                        <span title={tip}>
+                          ${selected.input} / ${selected.output}
+                          <span className="ml-1 text-slate-500">{t.modelsPerMillion || "/1M"}</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-500" title={tip}>
+                          {value ? (t.modelsPriceUnknown || "see provider") : (t.modelsEnvPrice || "env")}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-xs text-slate-400">{row.envDefault || "—"}</td>
+                    <td className="px-3 py-2 font-mono text-xs text-teal-300">{row.effective || "—"}</td>
+                    <td className="px-3 py-2 text-xs text-slate-400">
+                      {row.source === "database" ? (t.modelsSourceDb || "database") : (t.modelsSourceEnv || "env")}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {dirtyPrices.length > 0 && (
-        <div className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100/90">
+        <div className="shrink-0 rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100/90">
           <p className="font-medium text-amber-200">{t.modelsSavePriceHint || "Prices before save"}</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">
             {dirtyPrices.map((line) => (
@@ -212,7 +214,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
         </div>
       )}
 
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <button
           type="button"
           className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 " + hoverTeal}
@@ -245,6 +247,6 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           {t.cancel || "Cancel"}
         </button>
       </div>
-    </div>
+    </section>
   );
 }

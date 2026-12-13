@@ -2547,7 +2547,7 @@ export default function App() {
       <main
         className={
           "min-h-0 min-w-0 flex-1 p-4 md:p-6 "
-          + (screen === "telemetry"
+          + (screen === "telemetry" || screen === "models"
             ? "flex flex-col overflow-hidden"
             : "overflow-y-auto")
         }
