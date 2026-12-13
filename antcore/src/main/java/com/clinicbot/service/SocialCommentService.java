@@ -140,10 +140,10 @@ public class SocialCommentService {
     }
 
     /**
-     * Every 1 minute: pull Page comments for every Facebook-connected company.
+     * Every 30 seconds: pull Page comments for every Facebook-connected company.
      * AI replies run only when that company turned on auto-reply.
      */
-    @Scheduled(fixedDelay = 60000L, initialDelay = 45000L)
+    @Scheduled(fixedDelay = 30000L, initialDelay = 30000L)
     public void syncAndAutoReplyDue() {
         List<CompanyChannel> channels = companyChannelRepository.findByPlatform("facebook");
         for (int i = 0; i < channels.size(); i++) {
