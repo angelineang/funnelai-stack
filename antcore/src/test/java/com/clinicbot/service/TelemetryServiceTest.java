@@ -1,13 +1,24 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.TelemetryLog;
+import com.clinicbot.repository.TelemetryLogRepository;
+import com.clinicbot.repository.TenantRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class TelemetryServiceTest {
 
@@ -104,5 +115,24 @@ class TelemetryServiceTest {
     void previewClips() {
         assertEquals("hello", TelemetryService.preview("hello", 10));
         assertTrue(TelemetryService.preview("abcdefghijklmnop", 8).endsWith("…"));
+    }
+
+    @Test
+    void aFailedLogWriteDoesNotEscape() {
+        TelemetryLogRepository logs = mock(TelemetryLogRepository.class);
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        TransactionStatus status = mock(TransactionStatus.class);
+        when(transactions.getTransaction(any())).thenReturn(status);
+        doThrow(new DataIntegrityViolationException("value too long")).when(logs).save(any(TelemetryLog.class));
+        TelemetryService service = new TelemetryService(logs, mock(TenantRepository.class), null, transactions);
+
+        assertDoesNotThrow(new org.junit.jupiter.api.function.Executable() {
+            @Override
+            public void execute() {
+                service.recordExternalHop("API_REQ", "POST",
+                        "https://graph.facebook.com/v21.0/1/comments", "message=hi", 0, "meta");
+            }
+        });
+        verify(transactions).rollback(status);
     }
 }

@@ -2,6 +2,8 @@ package com.clinicbot.config;
 
 import com.clinicbot.service.TelemetryContext;
 import com.clinicbot.service.TelemetryService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
@@ -17,6 +19,8 @@ import java.nio.charset.StandardCharsets;
  */
 public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
 
+    private static final Logger log = LoggerFactory.getLogger(TelemetryRestInterceptor.class);
+
     private final TelemetryService telemetryService;
 
     public TelemetryRestInterceptor(TelemetryService telemetryService) {
@@ -31,7 +35,7 @@ public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
         String source = TelemetryService.sourceFromUrl(url);
         String reqBody = body == null || body.length == 0 ? null : new String(body, StandardCharsets.UTF_8);
         TelemetryContext.getOrCreateMessageId();
-        telemetryService.recordExternalHop(TelemetryService.API_REQ, method, url, reqBody, 0, source);
+        record(TelemetryService.API_REQ, method, url, reqBody, 0, source);
         ClientHttpResponse response = null;
         byte[] responseBytes = new byte[0];
         int status = 0;
@@ -40,16 +44,25 @@ public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
             status = response.getRawStatusCode();
             responseBytes = StreamUtils.copyToByteArray(response.getBody());
             String resBody = responseBytes.length == 0 ? null : new String(responseBytes, StandardCharsets.UTF_8);
-            telemetryService.recordExternalHop(TelemetryService.API_RES, method, url, resBody, status, source);
+            record(TelemetryService.API_RES, method, url, resBody, status, source);
             return new BufferingClientHttpResponse(response, responseBytes);
         } catch (IOException ex) {
-            telemetryService.recordExternalHop(TelemetryService.API_RES, method, url,
+            record(TelemetryService.API_RES, method, url,
                     "{\"error\":\"" + safe(ex.getMessage()) + "\"}", status > 0 ? status : 500, source);
             throw ex;
         } catch (RuntimeException ex) {
-            telemetryService.recordExternalHop(TelemetryService.API_RES, method, url,
+            record(TelemetryService.API_RES, method, url,
                     "{\"error\":\"" + safe(ex.getMessage()) + "\"}", status > 0 ? status : 500, source);
             throw ex;
+        }
+    }
+
+    /** A failed log row must not replace the provider error or skip the HTTP call. */
+    private void record(String phase, String method, String url, String body, int status, String source) {
+        try {
+            telemetryService.recordExternalHop(phase, method, url, body, status, source);
+        } catch (RuntimeException ex) {
+            log.warn("Telemetry hop was not stored: {}", ex.getMessage());
         }
     }
 

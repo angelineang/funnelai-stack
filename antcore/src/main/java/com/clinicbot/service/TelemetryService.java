@@ -10,8 +10,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionCallbackWithoutResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -75,68 +79,91 @@ public class TelemetryService {
     private final TelemetryLogRepository telemetryLogRepository;
     private final TenantRepository tenantRepository;
     private final PortalAuthService portalAuthService;
+    private final TransactionTemplate requiresNew;
 
     public TelemetryService(TelemetryLogRepository telemetryLogRepository,
                             TenantRepository tenantRepository,
-                            @Lazy PortalAuthService portalAuthService) {
+                            @Lazy PortalAuthService portalAuthService,
+                            PlatformTransactionManager transactionManager) {
         // @Lazy: PortalAuth depends on billing, which records payment telemetry.
         this.telemetryLogRepository = telemetryLogRepository;
         this.tenantRepository = tenantRepository;
         this.portalAuthService = portalAuthService;
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.requiresNew = template;
+    }
+
+    /**
+     * A failed log row must not escape. Catching inside {@code @Transactional} marks that
+     * transaction rollback-only, and the commit then throws
+     * "Transaction silently rolled back because it has been marked as rollback-only",
+     * which was aborting Facebook comment replies.
+     */
+    private void writeNew(String label, Runnable body) {
+        try {
+            requiresNew.execute(new TransactionCallbackWithoutResult() {
+                @Override
+                protected void doInTransactionWithoutResult(TransactionStatus status) {
+                    body.run();
+                }
+            });
+        } catch (RuntimeException ex) {
+            log.warn("Telemetry {} write failed: {}", label, ex.getMessage());
+        }
     }
 
     /**
      * Antcore HTTP hop: one API_REQ or API_RES row.
      * Operation name ({@code action}) is the API name: {@code METHOD /path}.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordAntcoreHop(String phase, String httpMethod, String path, String rawDetail,
                                   int statusCode, String authorization) {
-        String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
-        String apiName = apiName(method, path);
-        String category = API_RES.equals(phase) ? API_RES : API_REQ;
-        try {
-            TelemetryLog row = newBaseRow(category, moduleFromPath(path), method, path, apiName, rawDetail, statusCode);
-            row.setMessageId(TelemetryContext.getOrCreateMessageId());
-            applyActor(row, authorization);
-            applyTenantFromPathOrDetail(row, path, rawDetail);
-            if (API_RES.equals(category) && statusCode >= 400) {
-                applyHttpError(row, statusCode, rawDetail, SOURCE_ANTCORE);
+        final String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
+        final String apiName = apiName(method, path);
+        final String category = API_RES.equals(phase) ? API_RES : API_REQ;
+        writeNew("antcore " + category, new Runnable() {
+            @Override
+            public void run() {
+                TelemetryLog row = newBaseRow(category, moduleFromPath(path), method, path, apiName, rawDetail, statusCode);
+                row.setMessageId(TelemetryContext.getOrCreateMessageId());
+                applyActor(row, authorization);
+                applyTenantFromPathOrDetail(row, path, rawDetail);
+                if (API_RES.equals(category) && statusCode >= 400) {
+                    applyHttpError(row, statusCode, rawDetail, SOURCE_ANTCORE);
+                }
+                telemetryLogRepository.save(row);
             }
-            telemetryLogRepository.save(row);
-        } catch (RuntimeException ex) {
-            log.warn("Telemetry antcore {} write failed: {}", category, ex.getMessage());
-        }
+        });
     }
 
     /**
      * Third-party HTTP hop via RestTemplate (Meta, OpenAI, Runway, …).
      * Operation name is {@code METHOD host/path}.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordExternalHop(String phase, String httpMethod, String url, String rawDetail,
                                   int statusCode, String errorSource) {
-        String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
-        String apiName = externalApiName(method, url);
-        String category = API_RES.equals(phase) ? API_RES : API_REQ;
-        String source = errorSource == null || errorSource.trim().isEmpty()
+        final String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
+        final String apiName = externalApiName(method, url);
+        final String category = API_RES.equals(phase) ? API_RES : API_REQ;
+        final String source = errorSource == null || errorSource.trim().isEmpty()
                 ? sourceFromUrl(url) : errorSource.trim();
-        try {
-            TelemetryLog row = newBaseRow(category, moduleFromExternalUrl(url), method,
-                    clip(url, 512), apiName, rawDetail, statusCode);
-            row.setMessageId(TelemetryContext.getOrCreateMessageId());
-            row.setActor("system");
-            if (API_RES.equals(category) && statusCode >= 400) {
-                applyHttpError(row, statusCode, rawDetail, source);
+        writeNew("external " + category, new Runnable() {
+            @Override
+            public void run() {
+                TelemetryLog row = newBaseRow(category, moduleFromExternalUrl(url), method,
+                        clip(url, 512), apiName, rawDetail, statusCode);
+                row.setMessageId(TelemetryContext.getOrCreateMessageId());
+                row.setActor("system");
+                if (API_RES.equals(category) && statusCode >= 400) {
+                    applyHttpError(row, statusCode, rawDetail, source);
+                }
+                telemetryLogRepository.save(row);
             }
-            telemetryLogRepository.save(row);
-        } catch (RuntimeException ex) {
-            log.warn("Telemetry external {} write failed: {}", category, ex.getMessage());
-        }
+        });
     }
 
     /** @deprecated Prefer {@link #recordAntcoreHop}; kept for older call sites. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String category, String httpMethod, String path, String rawDetail,
                        int statusCode, String authorization) {
         String phase = API_RES.equals(category) || EVENT.equals(category) || CONFIG.equals(category)
@@ -149,7 +176,6 @@ public class TelemetryService {
     }
 
     /** Channel Graph/API send (WhatsApp, Messenger, Telegram, social publish). */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordOutbound(String module, String action, String resource, String rawDetail,
                                Long tenantId, String tenantCode, int statusCode) {
         recordChannel(API_RES, "OUT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
@@ -157,55 +183,54 @@ public class TelemetryService {
     }
 
     /** Inbound webhook message accepted for a company. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordInbound(String module, String action, String resource, String rawDetail,
                               Long tenantId, String tenantCode, int statusCode) {
         recordChannel(API_REQ, "IN", module, action, resource, rawDetail, tenantId, tenantCode, statusCode, null);
     }
 
     /** Non-HTTP business event (payment, comment sync, etc.). */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordEvent(String module, String action, String resource, String rawDetail,
                             Long tenantId, String tenantCode, int statusCode) {
         recordChannel(API_RES, "EVT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
                 statusCode >= 400 ? module : null);
     }
 
-    private void recordChannel(String category, String httpMethod, String module, String action,
-                               String resource, String rawDetail, Long tenantId, String tenantCode,
-                               int statusCode, String errorSource) {
-        try {
-            String apiName = action == null || action.trim().isEmpty()
-                    ? (httpMethod + " " + (resource == null ? "" : resource))
-                    : action.trim();
-            TelemetryLog row = newBaseRow(category, module, httpMethod, resource, apiName, rawDetail, statusCode);
-            row.setMessageId(TelemetryContext.getOrCreateMessageId());
-            row.setActor("system");
-            row.setTenantId(tenantId);
-            if (tenantCode != null && !tenantCode.trim().isEmpty()) {
-                row.setTenantCode(tenantCode.trim());
-            } else if (tenantId != null) {
-                Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
-                if (tenant != null) {
-                    row.setTenantCode(tenant.getCode());
+    private void recordChannel(final String category, final String httpMethod, final String module, final String action,
+                               final String resource, final String rawDetail, final Long tenantId, final String tenantCode,
+                               final int statusCode, final String errorSource) {
+        writeNew(category, new Runnable() {
+            @Override
+            public void run() {
+                String apiName = action == null || action.trim().isEmpty()
+                        ? (httpMethod + " " + (resource == null ? "" : resource))
+                        : action.trim();
+                TelemetryLog row = newBaseRow(category, module, httpMethod, resource, apiName, rawDetail, statusCode);
+                row.setMessageId(TelemetryContext.getOrCreateMessageId());
+                row.setActor("system");
+                row.setTenantId(tenantId);
+                if (tenantCode != null && !tenantCode.trim().isEmpty()) {
+                    row.setTenantCode(tenantCode.trim());
+                } else if (tenantId != null) {
+                    Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+                    if (tenant != null) {
+                        row.setTenantCode(tenant.getCode());
+                    }
                 }
+                if (errorSource != null && statusCode >= 400) {
+                    applyHttpError(row, statusCode, rawDetail, errorSource);
+                }
+                telemetryLogRepository.save(row);
             }
-            if (errorSource != null && statusCode >= 400) {
-                applyHttpError(row, statusCode, rawDetail, errorSource);
-            }
-            telemetryLogRepository.save(row);
-        } catch (RuntimeException ex) {
-            log.warn("Telemetry {} write failed: {}", category, ex.getMessage());
-        }
+        });
     }
 
     private TelemetryLog newBaseRow(String category, String module, String httpMethod, String resource,
                                     String apiName, String rawDetail, int statusCode) {
         TelemetryLog row = new TelemetryLog();
         row.setCategory(category == null ? API_REQ : category);
-        row.setModule(module == null || module.trim().isEmpty()
-                ? MODULE_PORTAL : module.trim().toLowerCase(Locale.ROOT));
-        row.setHttpMethod(httpMethod == null ? "" : httpMethod);
+        row.setModule(clip(module == null || module.trim().isEmpty()
+                ? MODULE_PORTAL : module.trim().toLowerCase(Locale.ROOT), 32));
+        row.setHttpMethod(clip(httpMethod == null ? "" : httpMethod, 16));
         row.setResource(clip(resource == null ? apiName : resource, 512));
         row.setAction(clip(apiName == null ? row.getResource() : apiName, MAX_ACTION));
         row.setDetail(redact(rawDetail));

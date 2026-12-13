@@ -123,7 +123,10 @@ public class SocialCommentService {
         return out;
     }
 
-    @Transactional
+    /**
+     * Not one long transaction. The model call and the Graph post must not share a
+     * transaction that a failed log write has already marked rollback-only.
+     */
     public Map<String, Object> replyToComment(Tenant tenant, Long commentId, String overrideText) {
         SocialComment comment = socialCommentRepository.findByIdAndTenantId(commentId, tenant.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Comment not found."));
@@ -167,7 +170,6 @@ public class SocialCommentService {
         }
     }
 
-    @Transactional
     public int autoReplyPending(Tenant tenant, int limit) {
         int size = limit <= 0 ? 10 : Math.min(limit, 25);
         List<SocialComment> pending = socialCommentRepository
