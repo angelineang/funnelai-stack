@@ -1,19 +1,24 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.Tenant;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Customer-answer chat. Embeddings stay on the platform OpenAI key.
  * Claude, Gemini, DeepSeek, Qwen, or Llama on the chat role wins, then the brain role.
  * openai or empty uses OpenAI. A company key for that provider is used when one is saved.
- * Failures do not fall back to another key or provider.
+ * If the first model does not answer, the next model on that same route is tried.
  */
 @Service
 public class LlmChatService {
+
+    private static final Logger log = LoggerFactory.getLogger(LlmChatService.class);
 
     private final EngineStackService engineStackService;
     private final OpenAiClientService openAiClientService;
@@ -120,14 +125,26 @@ public class LlmChatService {
                 ? routeScoreService.bookFor(industry, questionVector)
                 : RouteScoreBook.EMPTY;
         ModelRuleEngine.Choice choice = ruleEngine.choose(question, enabled, industry, scores);
-        String engine = choice.getModel();
+        List<String> engines = new ArrayList<String>(choice.getModels());
         if (!enabled.isEmpty()) {
             String named = providerEngine(pinned);
             if (enabled.contains(named)) {
-                engine = named;
+                engines.remove(named);
+                engines.add(0, named);
             }
         }
-        return chat(tenant, systemPrompt, userPrompt, engine).withRoute(engine, choice.getStage());
+        OpenAiClientService.LlmResult last = null;
+        for (int i = 0; i < engines.size(); i++) {
+            String engine = engines.get(i);
+            last = chat(tenant, systemPrompt, userPrompt, engine).withRoute(engine, choice.getStage());
+            if (last == null || !last.isError()) {
+                return last;
+            }
+            if (i + 1 < engines.size()) {
+                log.warn("Route {} did not answer ({}); trying {}", engine, last.getContent(), engines.get(i + 1));
+            }
+        }
+        return last;
     }
 
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt) {

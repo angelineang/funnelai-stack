@@ -70,33 +70,81 @@ public class GeminiClientService {
             turn.put("role", "user");
             turn.putArray("parts").addObject().put("text", userPrompt == null ? "" : userPrompt);
             int maxTokens = properties.getMaxTokens() > 0 ? properties.getMaxTokens() : 1024;
-            body.putObject("generationConfig").put("maxOutputTokens", maxTokens);
+            ObjectNode generation = body.putObject("generationConfig");
+            // gemini-3.8-flash thinks at MEDIUM unless told otherwise, and
+            // maxOutputTokens includes those thought tokens. A comment reply
+            // then runs until the read timeout: "the provider did not respond."
+            boolean thinking = usesThinkingLevel(model);
+            if (thinking) {
+                generation.putObject("thinkingConfig").put("thinkingLevel", "LOW");
+                if (maxTokens < 2048) {
+                    maxTokens = 2048;
+                }
+            }
+            generation.put("maxOutputTokens", maxTokens);
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set("x-goog-api-key", key);
 
             String url = GENERATE_URL + model + ":generateContent";
-            ResponseEntity<String> response = restTemplate.exchange(
-                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
-            if (root.hasNonNull("error")) {
-                log.error("Gemini chat failed: response error object");
-                return failed("Gemini chat failed: the provider rejected the request.");
+            try {
+                return readResult(send(url, headers, body));
+            } catch (HttpStatusCodeException ex) {
+                if (thinking && ex.getRawStatusCode() == 400 && mentionsThinking(ex)) {
+                    generation.remove("thinkingConfig");
+                    return readResult(send(url, headers, body));
+                }
+                log.error("Gemini chat failed, HTTP {}", ex.getRawStatusCode());
+                return failed("Gemini chat failed: HTTP " + ex.getRawStatusCode() + ".");
             }
-            String text = readText(root.path("candidates").path(0).path("content").path("parts"));
-            if (!hasText(text)) {
-                return failed("Gemini chat failed: the response had no text.");
-            }
-            int tokens = root.path("usageMetadata").path("totalTokenCount").asInt(0);
-            return new OpenAiClientService.LlmResult(text, tokens);
         } catch (HttpStatusCodeException ex) {
             log.error("Gemini chat failed, HTTP {}", ex.getRawStatusCode());
             return failed("Gemini chat failed: HTTP " + ex.getRawStatusCode() + ".");
         } catch (Exception ex) {
-            log.error("Gemini chat failed: {}", ex.getClass().getSimpleName());
+            log.error("Gemini chat failed: {} {}", ex.getClass().getSimpleName(), ex.getMessage());
+            String reason = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase();
+            if (reason.contains("timed out") || reason.contains("timeout")) {
+                return failed("Gemini chat failed: the provider timed out.");
+            }
             return failed("Gemini chat failed: the provider did not respond.");
         }
+    }
+
+    /** Gemini 3 and 4 take thinkingLevel. Earlier models reject that field. */
+    static boolean usesThinkingLevel(String model) {
+        if (model == null) {
+            return false;
+        }
+        String id = model.trim().toLowerCase();
+        return id.startsWith("gemini-3") || id.startsWith("gemini-4");
+    }
+
+    private ResponseEntity<String> send(String url, HttpHeaders headers, ObjectNode body) {
+        return restTemplate.exchange(
+                url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+    }
+
+    private OpenAiClientService.LlmResult readResult(ResponseEntity<String> response) throws Exception {
+        if (response.getBody() == null || response.getBody().trim().isEmpty()) {
+            return failed("Gemini chat failed: the response had no text.");
+        }
+        JsonNode root = objectMapper.readTree(response.getBody());
+        if (root.hasNonNull("error")) {
+            log.error("Gemini chat failed: response error object");
+            return failed("Gemini chat failed: the provider rejected the request.");
+        }
+        String text = readText(root.path("candidates").path(0).path("content").path("parts"));
+        if (!hasText(text)) {
+            return failed("Gemini chat failed: the response had no text.");
+        }
+        int tokens = root.path("usageMetadata").path("totalTokenCount").asInt(0);
+        return new OpenAiClientService.LlmResult(text, tokens);
+    }
+
+    private static boolean mentionsThinking(HttpStatusCodeException ex) {
+        String body = ex.getResponseBodyAsString();
+        return body != null && body.toLowerCase().contains("thinking");
     }
 
     private static String readText(JsonNode parts) {

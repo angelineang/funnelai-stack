@@ -51,4 +51,25 @@ class AgentModelChatTest {
         verify(openai).chat("system", "user", "sk-company-openai");
         verify(stack, never()).completionEngine(any(Tenant.class));
     }
+
+    @Test
+    void nextRouteModelAnswersWhenGeminiDoesNot() {
+        EngineStackService stack = mock(EngineStackService.class);
+        OpenAiClientService openai = mock(OpenAiClientService.class);
+        AnthropicClientService anthropic = mock(AnthropicClientService.class);
+        GeminiClientService gemini = mock(GeminiClientService.class);
+        when(gemini.chat("system", "user")).thenReturn(new OpenAiClientService.LlmResult(
+                "Gemini chat failed: the provider did not respond.", 0, true));
+        when(anthropic.chat("system", "user")).thenReturn(new OpenAiClientService.LlmResult("from claude", 2));
+
+        LlmChatService chat = new LlmChatService(stack, openai, anthropic, gemini,
+                mock(DeepSeekClientService.class), mock(LlamaClientService.class),
+                mock(QwenClientService.class));
+        OpenAiClientService.LlmResult result = chat.chatRouted(
+                new Tenant(), "system", "user", null, "[image] hello", null);
+
+        assertEquals("from claude", result.getContent());
+        assertEquals("claude", result.getProvider());
+        verify(openai, never()).chat(anyString(), anyString());
+    }
 }

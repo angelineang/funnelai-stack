@@ -321,11 +321,16 @@ public final class ModelRuleEngine {
     /** The rule one message fell under and the model picked for it. */
     public static final class Choice {
         private final String stage;
-        private final String model;
+        private final List<String> models;
 
         Choice(String stage, String model) {
             this.stage = stage;
-            this.model = model;
+            this.models = java.util.Collections.singletonList(model);
+        }
+
+        Choice(String stage, List<String> models) {
+            this.stage = stage;
+            this.models = models;
         }
 
         /** PHOTO, CHINESE, TECHNICAL, or GENERAL. The industry stage reports TECHNICAL or GENERAL. */
@@ -334,7 +339,12 @@ public final class ModelRuleEngine {
         }
 
         public String getModel() {
-            return model;
+            return models.isEmpty() ? "" : models.get(0);
+        }
+
+        /** Route order for this question. The first entry is the live pick. */
+        public List<String> getModels() {
+            return models;
         }
     }
 
@@ -421,7 +431,7 @@ public final class ModelRuleEngine {
             }
         }
         return new Choice(stage,
-                book.thompsonOrder(RouteScoreBook.industryKey(industry), stage, candidates).get(0));
+                book.thompsonOrder(RouteScoreBook.industryKey(industry), stage, candidates));
     }
 
     public List<RoutingRule> getRules() {
