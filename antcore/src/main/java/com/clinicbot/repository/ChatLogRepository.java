@@ -20,6 +20,7 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     List<ChatLog> findByTenantIdAndWaUserAndReplyModelIsNotNullAndCacheHitFalseOrderByIdDesc(
             Long tenantId, String waUser, Pageable pageable);
     long countByTenantIdAndCreatedAtGreaterThanEqual(Long tenantId, Instant createdAt);
+    long countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(Long tenantId, Instant start, Instant end);
     long countByTenantIdAndCreatedAtGreaterThanEqualAndCacheHit(Long tenantId, Instant createdAt, boolean cacheHit);
 
     /** Null when this company has no chat rows in the window. */

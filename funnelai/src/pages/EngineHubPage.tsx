@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { BusyLine } from "../components/Busy";
 import { useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
@@ -10,32 +10,12 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
   const [pickingRole, setPickingRole] = useState<{ id: string; label: string; choices: any[] } | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [videoTitle, setVideoTitle] = useState("");
-  const [videoPrompt, setVideoPrompt] = useState("");
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [videoNote, setVideoNote] = useState("");
-  const [voiceTitle, setVoiceTitle] = useState("");
-  const [voicePrompt, setVoicePrompt] = useState("");
-  const [voiceJobs, setVoiceJobs] = useState<any[]>([]);
-  const [voiceNote, setVoiceNote] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const action = useActionLock();
   const confirm = useConfirm(t.cancel || "Cancel");
 
   useEffect(() => {
     api("/api/engines/" + company).then(setData).catch((err) => setError(String(err.message || err)));
-    api("/api/video/" + company)
-      .then((body) => {
-        setJobs(body.jobs || []);
-        if (body.note) setVideoNote(String(body.note));
-      })
-      .catch(() => setJobs([]));
-    api("/api/voice/" + company)
-      .then((body) => {
-        setVoiceJobs(body.jobs || []);
-        if (body.note) setVoiceNote(String(body.note));
-      })
-      .catch(() => setVoiceJobs([]));
   }, [company]);
 
   async function assign(role: string, engineId: string) {
@@ -310,162 +290,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
         <EngineList title="Video generation engines" engines={engines.filter((e: any) => e.group === "video")} onConnect={setNote} />
         <EngineList title="Voice & audio engines" engines={engines.filter((e: any) => e.group === "voice")} onConnect={setNote} />
       </div>
-
-      {/* ── Video job form ── */}
-      <form
-        className="mt-4 max-w-xl space-y-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (videoTitle.trim() === "" && videoPrompt.trim() === "") return;
-          if (!action.start("video")) return;
-          setError("");
-          try {
-            const saved = await api("/api/video", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ tenantCode: company, title: videoTitle, prompt: videoPrompt })
-            });
-            setJobs((rows) => [saved, ...rows.filter((row: any) => row.id !== saved.id)]);
-            setVideoTitle("");
-            setVideoPrompt("");
-            setVideoNote(saved.note || t.videoNote);
-            setNote(saved.note || t.videoNote);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Cannot save video job");
-          } finally {
-            action.finish();
-          }
-        }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg">{t.videoJobs}</h2>
-          <button
-            type="button"
-            className={"rounded bg-slate-800 px-3 py-1 text-xs " + hoverSlate}
-            disabled={action.busy !== ""}
-            onClick={async () => {
-              if (!action.start("video-refresh")) return;
-              try {
-                const body = await api("/api/video/" + company);
-                setJobs(body.jobs || []);
-                if (body.note) setVideoNote(String(body.note));
-              } catch (err) {
-                setError(err instanceof Error ? err.message : "Cannot refresh video jobs");
-              } finally {
-                action.finish();
-              }
-            }}
-          >
-            Refresh
-          </button>
-        </div>
-        <p className="text-sm text-slate-400">{videoNote || t.videoNote}</p>
-        <input className="w-full rounded bg-slate-900 p-2" placeholder={t.videoTitle} value={videoTitle} onChange={(e) => setVideoTitle(e.target.value)} />
-        <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.videoPrompt} value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} />
-        <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={(videoTitle.trim() === "" && videoPrompt.trim() === "") || action.busy !== ""}>
-          {action.busy === "video" && <BusySpinner onDark />}
-          {action.busy === "video" ? t.knowledgeSaving : t.createVideo}
-          {action.busy === "video" && <SavingDots />}
-        </button>
-        {action.busy === "video" && <BusyLine label={t.knowledgeSaving} />}
-      </form>
-      <ul className="mt-3 max-w-xl space-y-2 text-sm">
-        {jobs.map((job: any) => (
-          <li key={job.id} className="rounded bg-slate-900 p-3">
-            <div>{job.title}</div>
-            <div className="text-slate-400">{job.prompt}</div>
-            <div className="text-amber-200">
-              {job.provider ? String(job.provider) + " · " : ""}
-              {job.status || t.notConnected}
-            </div>
-            {job.failureMessage ? <div className="text-red-300">{job.failureMessage}</div> : null}
-            {job.outputUrl ? (
-              <a className="text-teal-300 underline" href={job.outputUrl} target="_blank" rel="noreferrer">
-                Open video
-              </a>
-            ) : null}
-          </li>
-        ))}
-        {jobs.length === 0 && <li className="text-slate-500">0</li>}
-      </ul>
-
-      {/* ── Voice job form ── */}
-      <form
-        className="mt-6 max-w-xl space-y-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (voiceTitle.trim() === "" && voicePrompt.trim() === "") return;
-          if (!action.start("voice")) return;
-          setError("");
-          try {
-            const saved = await api("/api/voice", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ tenantCode: company, title: voiceTitle, prompt: voicePrompt })
-            });
-            setVoiceJobs((rows) => [saved, ...rows.filter((row: any) => row.id !== saved.id)]);
-            setVoiceTitle("");
-            setVoicePrompt("");
-            setVoiceNote(saved.note || t.voiceNote || "");
-            setNote(saved.note || t.voiceNote || "");
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Cannot save voice job");
-          } finally {
-            action.finish();
-          }
-        }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg">{t.voiceJobs || "Voice jobs"}</h2>
-          <button
-            type="button"
-            className={"rounded bg-slate-800 px-3 py-1 text-xs " + hoverSlate}
-            disabled={action.busy !== ""}
-            onClick={async () => {
-              if (!action.start("voice-refresh")) return;
-              try {
-                const body = await api("/api/voice/" + company);
-                setVoiceJobs(body.jobs || []);
-                if (body.note) setVoiceNote(String(body.note));
-              } catch (err) {
-                setError(err instanceof Error ? err.message : "Cannot refresh voice jobs");
-              } finally {
-                action.finish();
-              }
-            }}
-          >
-            Refresh
-          </button>
-        </div>
-        <p className="text-sm text-slate-400">{voiceNote || t.voiceNote || "Set RUNWAY_API_KEY and assign Voice & audio, then create a speech job."}</p>
-        <input className="w-full rounded bg-slate-900 p-2" placeholder={t.voiceTitle || "Voice title"} value={voiceTitle} onChange={(e) => setVoiceTitle(e.target.value)} />
-        <textarea className="w-full rounded bg-slate-900 p-2" placeholder={t.voicePrompt || "Script to speak"} value={voicePrompt} onChange={(e) => setVoicePrompt(e.target.value)} />
-        <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={(voiceTitle.trim() === "" && voicePrompt.trim() === "") || action.busy !== ""}>
-          {action.busy === "voice" && <BusySpinner onDark />}
-          {action.busy === "voice" ? t.knowledgeSaving : (t.createVoice || "Create speech")}
-          {action.busy === "voice" && <SavingDots />}
-        </button>
-        {action.busy === "voice" && <BusyLine label={t.knowledgeSaving} />}
-      </form>
-      <ul className="mt-3 max-w-xl space-y-2 text-sm">
-        {voiceJobs.map((job: any) => (
-          <li key={job.id} className="rounded bg-slate-900 p-3">
-            <div>{job.title}</div>
-            <div className="text-slate-400">{job.prompt}</div>
-            <div className="text-amber-200">
-              {job.provider ? String(job.provider) + " · " : ""}
-              {job.status || t.notConnected}
-            </div>
-            {job.failureMessage ? <div className="text-red-300">{job.failureMessage}</div> : null}
-            {job.outputUrl ? (
-              <a className="text-teal-300 underline" href={job.outputUrl} target="_blank" rel="noreferrer">
-                Open audio
-              </a>
-            ) : null}
-          </li>
-        ))}
-        {voiceJobs.length === 0 && <li className="text-slate-500">0</li>}
-      </ul>
+      <p className="mt-3 text-sm text-slate-400">{t.engineJobsMoved || "Video jobs and voice jobs are the tabs in Social Publisher."}</p>
 
       {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}

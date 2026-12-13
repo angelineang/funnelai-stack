@@ -14,6 +14,7 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     List<SocialPost> findByStatusAndScheduledAtLessThanEqual(SocialPostStatus status, Instant when);
 
     boolean existsByTenantIdAndUtmCampaign(Long tenantId, String utmCampaign);
+    long countByTenantIdAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(Long tenantId, Instant start, Instant end);
 
     @Query("select p.platform, count(p) from SocialPost p where p.tenantId = :tenantId group by p.platform")
     List<Object[]> countByPlatform(@Param("tenantId") Long tenantId);

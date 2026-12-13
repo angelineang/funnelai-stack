@@ -15,5 +15,7 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
     List<BookingRequest> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<BookingRequest> findByTenantIdAndStatusAndSlotStartGreaterThanEqualAndSlotStartLessThan(
             Long tenantId, String status, Instant fromInclusive, Instant toExclusive);
+    long countByTenantIdAndStatusAndSlotStartGreaterThanEqualAndSlotStartLessThan(
+            Long tenantId, String status, Instant fromInclusive, Instant toExclusive);
     long countByTenantIdAndStatusAndCreatedAtGreaterThanEqual(Long tenantId, String status, Instant from);
 }

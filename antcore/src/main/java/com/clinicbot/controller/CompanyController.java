@@ -7,11 +7,14 @@ import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.LoyaltyStampRepository;
 import com.clinicbot.repository.SocialPostRepository;
+import com.clinicbot.repository.VideoJobRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.FunnelTrackingService;
@@ -54,6 +57,9 @@ public class CompanyController {
     private final CompanyChannelRepository companyChannelRepository;
     private final GoogleSearchConsoleService googleSearchConsoleService;
     private final WhatsAppInboundService whatsAppInboundService;
+    private final BookingRequestRepository bookingRequestRepository;
+    private final LoyaltyStampRepository loyaltyStampRepository;
+    private final VideoJobRepository videoJobRepository;
 
     public CompanyController(PortalAuthService portalAuthService,
                              TenantService tenantService,
@@ -65,7 +71,10 @@ public class CompanyController {
                              FunnelEventRepository funnelEventRepository,
                              CompanyChannelRepository companyChannelRepository,
                              GoogleSearchConsoleService googleSearchConsoleService,
-                             WhatsAppInboundService whatsAppInboundService) {
+                             WhatsAppInboundService whatsAppInboundService,
+                             BookingRequestRepository bookingRequestRepository,
+                             LoyaltyStampRepository loyaltyStampRepository,
+                             VideoJobRepository videoJobRepository) {
         this.portalAuthService = portalAuthService;
         this.tenantService = tenantService;
         this.leadRepository = leadRepository;
@@ -77,6 +86,9 @@ public class CompanyController {
         this.companyChannelRepository = companyChannelRepository;
         this.googleSearchConsoleService = googleSearchConsoleService;
         this.whatsAppInboundService = whatsAppInboundService;
+        this.bookingRequestRepository = bookingRequestRepository;
+        this.loyaltyStampRepository = loyaltyStampRepository;
+        this.videoJobRepository = videoJobRepository;
     }
 
     @GetMapping("/leads/{tenantCode}")
@@ -130,6 +142,7 @@ public class CompanyController {
         out.put("funnel", funnel);
         out.put("platforms", platforms(tenant, chatCount));
         out.put("serverNow", serverNow.toString());
+        out.put("today", todayOps(tenant, leads));
         out.put("activity", activity(tenant, leads));
         out.put("funnelPeople", funnelPeople(tenant, leads));
         return out;
@@ -209,6 +222,34 @@ public class CompanyController {
         out.put("voiceKeyStored", Boolean.FALSE);
         out.put("voiceNote", "No voice provider key is stored. A call is not sent.");
         return out;
+    }
+
+    private Map<String, Object> todayOps(Tenant tenant, List<Lead> leads) {
+        ZoneId zone = ZoneId.of("Asia/Kuala_Lumpur");
+        LocalDate day = LocalDate.now(zone);
+        Instant start = day.atStartOfDay(zone).toInstant();
+        Instant end = day.plusDays(1).atStartOfDay(zone).toInstant();
+        long handovers = 0L;
+        for (Lead lead : leads) {
+            if (lead.isHandover()) {
+                handovers++;
+            }
+        }
+        Map<String, Object> today = new LinkedHashMap<String, Object>();
+        today.put("zone", "Asia/Kuala_Lumpur");
+        today.put("bookings", Long.valueOf(bookingRequestRepository
+                .countByTenantIdAndStatusAndSlotStartGreaterThanEqualAndSlotStartLessThan(
+                        tenant.getId(), BookingRequest.CONFIRMED, start, end)));
+        today.put("openHandovers", Long.valueOf(handovers));
+        today.put("postsScheduled", Long.valueOf(socialPostRepository
+                .countByTenantIdAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(tenant.getId(), start, end)));
+        today.put("videoJobs", Long.valueOf(videoJobRepository
+                .countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(tenant.getId(), start, end)));
+        today.put("stamps", Long.valueOf(loyaltyStampRepository
+                .countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(tenant.getId(), start, end)));
+        today.put("aiActions", Long.valueOf(chatLogRepository
+                .countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(tenant.getId(), start, end)));
+        return today;
     }
 
     @SuppressWarnings("unchecked")

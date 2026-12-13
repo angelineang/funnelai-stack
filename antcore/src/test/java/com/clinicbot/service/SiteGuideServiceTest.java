@@ -53,6 +53,21 @@ class SiteGuideServiceTest {
     }
 
     @Test
+    void oneCommandNamesFacebookAndTen() {
+        String answer = guide.answer("15s video and post Monday to Wednesday");
+        assertTrue(answer.contains("Facebook"));
+        assertTrue(answer.contains("10:00"));
+        assertTrue(answer.contains("not attached"));
+    }
+
+    @Test
+    void todayStripNamesKualaLumpur() {
+        String answer = guide.answer("what is on the dashboard today");
+        assertTrue(answer.contains("Asia/Kuala Lumpur"));
+        assertTrue(answer.contains("Revenue stays 0"));
+    }
+
+    @Test
     void chineseQuestionStaysChinese() {
         String answer = guide.answer("怎么登录？");
         assertTrue(answer.contains("仪表板") || answer.contains("登录"));

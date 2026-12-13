@@ -177,15 +177,20 @@ public class SiteGuideService {
                     "机器人会读客户的情绪，并且只改变语气。难过的话会保持温和。很想预约的人会得到一个明确的下一步。情绪不会改变它使用的事实。",
                     "mood", "emotion", "tone", "angry", "sad", "心情", "情绪", "语气"),
             new Topic(
-                    "Social Publisher is where you write a caption and set a date and time for a post. A video job is created separately in AI Engine Hub. Those two steps are not one command yet.",
-                    "Penerbit sosial ialah tempat tulis kapsyen dan tetapkan tarikh serta masa siaran. Kerja video dibuat berasingan di Enjin AI. Dua langkah ini belum menjadi satu arahan.",
-                    "社交发布用来写文案并设定发帖时间。视频任务要另外在 AI 引擎中心创建。这两步还不是一条指令。",
-                    "social", "post", "caption", "facebook", "instagram", "视频", "发帖", "社交"),
+                    "Social Publisher has Posts, Video jobs, and Voice jobs. One line such as 15s video and post Monday to Wednesday saves one video job and schedules a Facebook post for each of those days at 10:00 Asia/Kuala Lumpur. The length stays in the prompt. The video file is not attached to the posts. You can also write a caption and pick a date yourself.",
+                    "Penerbit sosial ada Siaran, Kerja video, dan Kerja suara. Satu ayat seperti 15s video and post Monday to Wednesday menyimpan satu kerja video dan menjadualkan siaran Facebook untuk setiap hari itu pada 10:00 Asia/Kuala Lumpur. Panjang kekal dalam arahan. Fail video tidak dilampirkan pada siaran. Anda juga boleh tulis kapsyen dan pilih tarikh sendiri.",
+                    "社交发布有帖子、视频任务和语音任务。一行如 15s video and post Monday to Wednesday 会保存一个视频任务，并在吉隆坡时间每天 10:00 为这些日子各排一条 Facebook 帖。时长写在提示里。视频文件不会附在帖子上。也可以自己写文案并选日期。",
+                    "social", "post", "caption", "facebook", "instagram", "video", "voice", "command", "schedule", "视频", "发帖", "社交", "声音"),
             new Topic(
-                    "AI Engine Hub is where you assign the chat, video, and voice engines, and where you create a video job. Refresh the job list to see whether it finished.",
-                    "Enjin AI ialah tempat tetapkan enjin sembang, video, dan suara, serta cipta kerja video. Segar semula senarai untuk lihat sama ada ia siap.",
-                    "AI 引擎中心用来指定聊天、视频和语音引擎，也可以创建视频任务。刷新列表可以看到是否完成。",
-                    "engine", "video", "voice", "runway", "enjin", "引擎"),
+                    "On Dashboard, Today in Asia/Kuala Lumpur counts confirmed bookings, open handovers, posts scheduled today, video jobs created today, stamps added today, and AI replies today. Revenue stays 0 because no revenue is stored.",
+                    "Pada Papan pemuka, Hari ini dalam Asia/Kuala Lumpur mengira tempahan disahkan, serahan yang masih terbuka, siaran dijadualkan hari ini, kerja video dicipta hari ini, setem ditambah hari ini, dan balasan AI hari ini. Hasil kekal 0 kerana tiada hasil disimpan.",
+                    "仪表板上，今天（吉隆坡时间）统计已确认预约、仍开放的转人工、今天排期的帖子、今天创建的视频任务、今天加的印章，以及今天的 AI 回复。收入保持 0，因为没有存储收入。",
+                    "today", "dashboard", "ops", "papan", "仪表", "今天"),
+            new Topic(
+                    "AI Engine Hub is where you assign the chat, video, and voice engines. Video jobs and voice jobs are created on the tabs in Social Publisher.",
+                    "Enjin AI ialah tempat tetapkan enjin sembang, video, dan suara. Kerja video dan kerja suara dicipta pada tab dalam Penerbit sosial.",
+                    "AI 引擎中心用来指定聊天、视频和语音引擎。视频任务和语音任务在社交发布的标签里创建。",
+                    "engine", "runway", "enjin", "引擎"),
             new Topic(
                     "Write to admin@antcore.ai. The privacy note is at /privacy and the terms are at /terms.",
                     "Tulis kepada admin@antcore.ai. Nota privasi ada di /privacy dan terma di /terms.",

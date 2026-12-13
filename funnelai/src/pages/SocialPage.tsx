@@ -3,7 +3,8 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
-import { hoverSlate, hoverSlateMid, hoverTeal } from "../lib/hover";
+import { hoverSlate, hoverSlateMid, hoverTeal, hoverTealChip } from "../lib/hover";
+import { MediaJobs } from "./MediaJobs";
 import { platformLabel } from "../lib/platforms";
 import type { Lang } from "../lib/types";
 
@@ -19,6 +20,10 @@ const fallbackPlatforms = [
   { id: "youtube-shorts", code: "YOUTUBE_SHORTS", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true },
   { id: "google-business", code: "GOOGLE_BUSINESS", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true }
 ];
+
+function socialTabClass(on: boolean) {
+  return "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+}
 
 function canConnectAccounts() {
   try {
@@ -51,6 +56,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [autoPostWeek, setAutoPostWeek] = useState<any[]>([]);
   const [autoPostHour, setAutoPostHour] = useState(9);
   const [facebookConnected, setFacebookConnected] = useState(false);
+  const [tab, setTab] = useState<"posts" | "video" | "voice">("posts");
+  const [commandText, setCommandText] = useState("");
+  const [commandNote, setCommandNote] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState("");
@@ -202,6 +210,29 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setError(err instanceof Error ? err.message : "Cannot disconnect this channel");
     } finally {
       setChannelBusy("");
+    }
+  }
+
+  async function runCommand(event: FormEvent) {
+    event.preventDefault();
+    const text = commandText.trim();
+    if (!text) return;
+    setError("");
+    if (!action.start("command")) return;
+    try {
+      const saved = await api("/api/social/" + company + "/command", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      const parts = [saved.note, saved.video && saved.video.note].filter((part) => part);
+      setCommandNote(parts.join(" "));
+      setCommandText("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That command did not run");
+    } finally {
+      action.finish();
     }
   }
 
@@ -422,6 +453,29 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
       </header>
+      <div className="flex flex-wrap gap-2" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "posts"} className={socialTabClass(tab === "posts")} onClick={() => setTab("posts")}>{t.socialTabPosts || "Posts"}</button>
+        <button type="button" role="tab" aria-selected={tab === "video"} className={socialTabClass(tab === "video")} onClick={() => setTab("video")}>{t.videoJobs}</button>
+        <button type="button" role="tab" aria-selected={tab === "voice"} className={socialTabClass(tab === "voice")} onClick={() => setTab("voice")}>{t.voiceJobs || "Voice jobs"}</button>
+      </div>
+      {tab === "video" && <MediaJobs kind="video" company={company} t={t} />}
+      {tab === "voice" && <MediaJobs kind="voice" company={company} t={t} />}
+      {tab === "posts" && <>
+      <form onSubmit={runCommand} className="rounded-2xl border border-slate-800 bg-[#101624] p-5">
+        <h2 className="text-base font-medium text-slate-100">{t.oneCommand || "One command"}</h2>
+        <label className="mt-4 block">
+          <span className={labelClass}>{t.oneCommand || "One command"}</span>
+          <input className={fieldClass} value={commandText} placeholder={t.oneCommandHint || "15s video and post Monday to Wednesday"} onChange={(e) => setCommandText(e.target.value)} />
+        </label>
+        <div className="mt-4 flex justify-end">
+          <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={commandText.trim() === "" || action.busy !== ""}>
+            {action.busy === "command" && <BusySpinner onDark />}
+            {action.busy === "command" ? t.actionWorking : (t.oneCommandRun || "Run")}
+            {action.busy === "command" && <SavingDots />}
+          </button>
+        </div>
+        {commandNote && <p className="mt-3 text-sm text-slate-400">{commandNote}</p>}
+      </form>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(22rem,0.95fr)]">
         <form onSubmit={schedule} className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <h2 className="text-base font-medium text-slate-100">{t.schedule}</h2>
@@ -750,6 +804,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           )}
         </ul>
       </section>
+      </>}
       {selectedPost && (
         <div
           className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"

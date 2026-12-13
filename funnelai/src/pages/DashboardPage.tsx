@@ -191,6 +191,16 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
         />
         <Card label={t.aiToday} value={data.aiActionsToday == null ? 0 : data.aiActionsToday} />
       </div>
+      <h2 className="mt-6 text-lg">{t.todayOps || "Today"}</h2>
+      <p className="mt-1 text-xs text-slate-500">{(data.today && data.today.zone) || t.todayZone || "Asia/Kuala Lumpur"}</p>
+      <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <Card label={t.todayBookings || "Bookings today"} value={data.today ? data.today.bookings : 0} />
+        <Card label={t.todayHandovers || "Open handovers"} value={data.today ? data.today.openHandovers : 0} hint={t.todayHandoverHint || "Open now"} />
+        <Card label={t.todayPosts || "Posts scheduled today"} value={data.today ? data.today.postsScheduled : 0} />
+        <Card label={t.todayVideos || "Video jobs today"} value={data.today ? data.today.videoJobs : 0} />
+        <Card label={t.todayStamps || "Stamps today"} value={data.today ? data.today.stamps : 0} />
+        <Card label={t.todayAi || "AI replies today"} value={data.today ? data.today.aiActions : 0} />
+      </div>
       <h2 className="mt-6 text-lg">{t.funnelPerformance}</h2>
       <div className="mt-2 grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
         {Object.keys(counts).map((id) => (

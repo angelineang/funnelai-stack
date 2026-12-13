@@ -9,6 +9,7 @@ import com.clinicbot.service.SocialAutoPostService;
 import com.clinicbot.service.SocialAutoPosterService;
 import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SubscriptionBillingService;
+import com.clinicbot.service.WeekdayPlanService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,19 +31,40 @@ public class SocialController {
     private final SocialAutoPostService socialAutoPostService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
+    private final WeekdayPlanService weekdayPlanService;
 
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
                             SocialCommentService socialCommentService,
                             SocialAutoPostService socialAutoPostService,
                             SubscriptionBillingService subscriptionBillingService,
-                            RagService ragService) {
+                            RagService ragService,
+                            WeekdayPlanService weekdayPlanService) {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
         this.socialAutoPostService = socialAutoPostService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
+        this.weekdayPlanService = weekdayPlanService;
+    }
+
+    @PostMapping("/{tenantCode}/command")
+    public ResponseEntity<?> command(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable String tenantCode,
+                                     @RequestBody Map<String, String> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            if (!subscriptionBillingService.canUseBot(tenant)) {
+                throw new IllegalStateException("Subscription is not active");
+            }
+            String text = body == null ? null : body.get("text");
+            return ResponseEntity.ok(weekdayPlanService.run(tenant, text));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        }
     }
 
     @PostMapping("/schedule")
