@@ -7,22 +7,63 @@ const FALLBACK_MODULES = [
   "inbox", "booking", "funnel", "payment", "admin", "portal"
 ];
 
+type CompanyOption = { code: string; name?: string };
+
 export function Telemetry({ company, t }: { company: string; t: Record<string, string> }) {
   const [telemetry, setTelemetry] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>(FALLBACK_CATEGORIES);
   const [modules, setModules] = useState<string[]>(FALLBACK_MODULES);
+  const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [tenant, setTenant] = useState(company || "");
   const [category, setCategory] = useState("all");
   const [module, setModule] = useState("all");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (company && !tenant) {
+      setTenant(company);
+    }
+  }, [company, tenant]);
+
+  useEffect(() => {
+    api("/api/admin/directory")
+      .then((body: any) => {
+        const rows = Array.isArray(body?.companies) ? body.companies : [];
+        const options: CompanyOption[] = rows
+          .map((row: any) => ({
+            code: String(row.code || "").trim(),
+            name: row.name ? String(row.name) : undefined
+          }))
+          .filter((row: CompanyOption) => row.code.length > 0);
+        setCompanies(options);
+        setTenant((current) => {
+          if (current && options.some((o) => o.code === current)) {
+            return current;
+          }
+          if (company && options.some((o) => o.code === company)) {
+            return company;
+          }
+          return options.length > 0 ? options[0].code : (company || current);
+        });
+      })
+      .catch(() => {
+        // Keep session company only.
+      });
+  }, [company]);
+
+  useEffect(() => {
+    if (!tenant) {
+      setTelemetry([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     const params = new URLSearchParams({ limit: "100" });
     if (category && category !== "all") params.set("category", category);
     if (module && module !== "all") params.set("module", module);
-    api("/api/telemetry/" + company + "?" + params.toString())
+    api("/api/telemetry/" + encodeURIComponent(tenant) + "?" + params.toString())
       .then((body: any) => {
         setTelemetry(Array.isArray(body?.entries) ? body.entries : []);
         if (Array.isArray(body?.categories) && body.categories.length) setCategories(body.categories);
@@ -33,9 +74,12 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         setError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => setLoading(false));
-  }, [company, category, module]);
+  }, [tenant, category, module]);
 
   const fieldClass = "rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-700";
+  const companyChoices = companies.length > 0
+    ? companies
+    : (tenant ? [{ code: tenant }] : (company ? [{ code: company }] : []));
 
   return (
     <section className="space-y-4">
@@ -46,6 +90,16 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         </p>
       </div>
       <div className="flex flex-wrap gap-3">
+        <label className="text-sm text-slate-400">
+          <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryCompany || "Company"}</span>
+          <select className={fieldClass} value={tenant} onChange={(e) => setTenant(e.target.value)}>
+            {companyChoices.map((row) => (
+              <option key={row.code} value={row.code}>
+                {row.name ? row.name + " (" + row.code + ")" : row.code}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="text-sm text-slate-400">
           <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryEventType || "Event type"}</span>
           <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -69,7 +123,10 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         {error && <p className="text-sm text-red-300">{error}</p>}
         {loading && !error && <p className="text-sm text-slate-500">Loading…</p>}
         {!loading && !error && telemetry.length === 0 && (
-          <p className="text-sm text-slate-500">{t.telemetryEmpty || "No telemetry entries yet."}</p>
+          <p className="text-sm text-slate-500">
+            {(t.telemetryEmpty || "No telemetry entries yet.")
+              + (tenant ? " (" + tenant + ")" : "")}
+          </p>
         )}
         {!loading && telemetry.length > 0 && (
           <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
