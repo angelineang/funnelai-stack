@@ -142,6 +142,33 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
 
   useEffect(() => {
+    if (tab !== "posts" || !facebookConnected || !company) return;
+    let stopped = false;
+    let inflight = false;
+    async function pollComments() {
+      if (stopped || inflight || document.hidden) return;
+      inflight = true;
+      try {
+        const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
+        if (stopped) return;
+        setComments(Array.isArray(body?.comments) ? body.comments : []);
+        setAutoReply(String(body?.autoReply || "not-connected"));
+        setAutoReplyEnabled(body?.autoReplyEnabled === true);
+      } catch {
+        /* the next poll tries again */
+      } finally {
+        inflight = false;
+      }
+    }
+    pollComments();
+    const timer = window.setInterval(pollComments, 30000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [company, tab, facebookConnected]);
+
+  useEffect(() => {
     if (!openMenu) return;
     function close(event: MouseEvent) {
       const target = event.target;
