@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "public");
 const landingFile = path.join(publicDir, "landing.html");
 const privacyFile = path.join(publicDir, "privacy.html");
+const termsFile = path.join(publicDir, "terms.html");
 
 function pathnameOf(req: Connect.IncomingMessage) {
   const raw = req.url || "/";
@@ -53,15 +54,33 @@ function sendPrivacy(req: Connect.IncomingMessage, res: Connect.ServerResponse, 
   fs.createReadStream(privacyFile).pipe(res);
 }
 
+function sendTerms(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
+  const pathname = pathnameOf(req);
+  if (pathname === "/terms.html") {
+    res.statusCode = 301;
+    res.setHeader("Location", "/terms");
+    res.end();
+    return;
+  }
+  if (pathname !== "/terms") {
+    next();
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  fs.createReadStream(termsFile).pipe(res);
+}
+
 function marketingRoutes(): Plugin {
   return {
     name: "antcore-marketing-routes",
     configureServer(server) {
       server.middlewares.use(sendPrivacy);
+      server.middlewares.use(sendTerms);
       server.middlewares.use(sendLanding);
     },
     configurePreviewServer(server) {
       server.middlewares.use(sendPrivacy);
+      server.middlewares.use(sendTerms);
       server.middlewares.use(sendLanding);
     }
   };
