@@ -176,6 +176,45 @@ public class PortalAuthService {
         if (user == null || !encoder.matches(password, user.getPasswordHash())) {
             return null;
         }
+        return issueSession(user);
+    }
+
+    /** True when this exact email is an active user of an active company. Does not open a session. */
+    public boolean canSignInWithEmail(String email) {
+        PortalUser user = userForEmail(email);
+        if (user == null || !user.isActive()) {
+            return false;
+        }
+        Tenant tenant = user.getTenant();
+        return tenant != null && tenant.isActive();
+    }
+
+    /**
+     * Opens the same portal session a password login would, for a Google account
+     * whose email is already a workspace user. Unknown emails are not created.
+     */
+    @Transactional
+    public Map<String, Object> issueSessionForEmail(String email) {
+        return issueSession(userForEmail(email));
+    }
+
+    private PortalUser userForEmail(String email) {
+        String key = email == null ? "" : email.trim();
+        if (key.isEmpty()) {
+            return null;
+        }
+        PortalUser user = portalUserRepository.findByEmailIgnoreCase(key).orElse(null);
+        if (!exactText(user == null ? null : user.getEmail(), key)) {
+            return null;
+        }
+        return user;
+    }
+
+    @Transactional
+    public Map<String, Object> issueSession(PortalUser user) {
+        if (user == null) {
+            return null;
+        }
         Tenant tenant = user.getTenant();
         if (tenant == null || !tenant.isActive() || !user.isActive()) {
             return null;

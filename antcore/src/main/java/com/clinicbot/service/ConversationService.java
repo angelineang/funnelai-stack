@@ -64,6 +64,7 @@ public class ConversationService {
     private final RagService ragService;
     private final TenantRepository tenantRepository;
     private final RouteScoreService routeScoreService;
+    private final BookingAvailabilityService bookingAvailabilityService;
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -80,7 +81,8 @@ public class ConversationService {
                                ChatbotAgentRepository chatbotAgentRepository,
                                RagService ragService,
                                TenantRepository tenantRepository,
-                               RouteScoreService routeScoreService) {
+                               RouteScoreService routeScoreService,
+                               BookingAvailabilityService bookingAvailabilityService) {
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
@@ -97,6 +99,7 @@ public class ConversationService {
         this.ragService = ragService;
         this.tenantRepository = tenantRepository;
         this.routeScoreService = routeScoreService;
+        this.bookingAvailabilityService = bookingAvailabilityService;
     }
 
     /**
@@ -300,26 +303,13 @@ public class ConversationService {
     }
 
     /**
-     * Clears handover when the customer has been silent long enough.
-     * @return true when the human session ended
+     * Handover stays with staff until they press Resume bot.
+     * Customer silence does not hand the chat back to the bot.
+     * @return false always — idle time no longer ends a human session
      */
     @Transactional
     public boolean endIdleHandover(Tenant tenant, Lead lead, Instant now) {
-        if (tenant == null || lead == null || !lead.isHandover()) {
-            return false;
-        }
-        Instant lastCustomer = lastCustomerMessageAt(tenant.getId(), lead.getWaUser());
-        if (!handoverIdleExpired(lastCustomer, lead.getHandoverAt(), now, chatMinutes(tenant))) {
-            return false;
-        }
-        lead.setHandover(false);
-        lead.setHandoverReason(null);
-        lead.setHandoverAt(null);
-        if (lead.getId() != null) {
-            leadRepository.save(lead);
-        }
-        log.info("Handover idle ended for tenant {} waUser {}", tenant.getCode(), lead.getWaUser());
-        return true;
+        return false;
     }
 
     /** Ends idle human sessions for one company's leads (dashboard refresh). */
@@ -805,6 +795,24 @@ public class ConversationService {
         return line;
     }
 
+    /** Short clock label for a confirmed slot, or null when the booking is not booked. */
+    public String bookedSlotLabel(BookingRequest booking) {
+        if (booking == null || !BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+            return null;
+        }
+        String label = bookingAvailabilityService.formatSlot(booking.getSlotStart());
+        return label == null || label.isEmpty() ? null : label;
+    }
+
+    public String bookingConfirmedMessage(Tenant tenant, String locale, Instant slotStart) {
+        String when = bookingAvailabilityService.formatSlot(slotStart);
+        String line = localeService.msg("booking.confirmed", localeCode(tenant, locale));
+        if (line == null || line.equals("booking.confirmed")) {
+            line = "Sure! {slot} is free. Booked for you.";
+        }
+        return line.replace("{slot}", when);
+    }
+
     public boolean skipCache(boolean asksPromo, boolean bookingInPlay, Lead lead) {
         if (asksPromo || bookingInPlay) {
             return true;
@@ -837,7 +845,9 @@ public class ConversationService {
         BookingRequest booking = bookingRequestRepository
                 .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), lead.getWaUser())
                 .orElse(null);
-        if (booking == null || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
+        if (booking == null
+                || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
+                || BookingRequest.CONFIRMED.equals(booking.getStatus())) {
             if (!leadQualifier.wantsBooking(question)) {
                 return booking;
             }
@@ -882,7 +892,22 @@ public class ConversationService {
 
         if (missingBookingFields(booking).isEmpty() && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
-            String body = "Booking request (not confirmed)\n"
+            Instant slot = null;
+            if (bookingAvailabilityService.autoConfirmEnabled(tenant)) {
+                slot = bookingAvailabilityService.resolveSlot(
+                        tenant, booking.getPreferredDate(), booking.getPreferredTime());
+            }
+            boolean confirmed = slot != null;
+            if (confirmed) {
+                booking.setSlotStart(slot);
+                booking.setStatus(BookingRequest.CONFIRMED);
+            } else {
+                booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+            }
+            String headline = confirmed
+                    ? "CONFIRMED booking · " + bookingAvailabilityService.formatSlot(slot) + "\n"
+                    : "Booking request (not confirmed)\n";
+            String body = headline
                     + "Customer: " + lead.getWaUser() + "\n"
                     + "Record: " + (BookingRequest.CUSTOMER_EXISTING.equals(booking.getCustomerType())
                             ? "existing customer" : "new customer") + linkedRecordNote(lead, booking) + "\n"
@@ -897,7 +922,6 @@ public class ConversationService {
             } else {
                 booking.setNotifiedVia("dashboard");
             }
-            booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
             booking.setSentAt(Instant.now());
             booking = bookingRequestRepository.save(booking);
             routeScoreService.recordBookingWin(tenant, lead.getWaUser());
@@ -1050,23 +1074,39 @@ public class ConversationService {
         }
         if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             List<String> missing = missingBookingFields(booking);
-            sb.append("Booking request in progress. Never tell the customer the slot is confirmed. ");
+            sb.append("Booking request in progress. ");
             if (missing.isEmpty()) {
                 sb.append(bookingReceivedMessage(tenant, locale)).append("\n");
             } else {
                 sb.append("Still need: ").append(join(missing)).append(". Ask for at most two of these now.\n");
                 if (missing.contains("name") || missing.contains("phone")) {
-                    sb.append("The request cannot be sent without the customer's name and a working phone number. "
+                    sb.append("The request cannot be completed without the customer's name and a working phone number. "
                             + "Ask for those first. If a phone number they gave looks incomplete, ask them to send it again.\n");
                 }
+                if (bookingAvailabilityService.autoConfirmEnabled(tenant)) {
+                    sb.append("When day and time are known, the system will reserve a free slot — do not invent a time.\n");
+                } else {
+                    sb.append("Never tell the customer the slot is confirmed yourself.\n");
+                }
             }
+        } else if (booking != null && BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+            sb.append("The appointment is CONFIRMED for ")
+                    .append(bookingAvailabilityService.formatSlot(booking.getSlotStart()))
+                    .append(". Tell them clearly it is booked (e.g. \"Booked · ")
+                    .append(bookingAvailabilityService.formatSlot(booking.getSlotStart()))
+                    .append("\"). Do not ask them to wait for staff confirmation.\n");
         } else if (booking != null && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
             sb.append("A booking request was sent to the receptionist. Remind them the appointment is not confirmed yet ")
                     .append("and staff will confirm in this same chat.\n");
         } else if (leadQualifier.wantsBooking(lead.getPreferredSlot()) || lead.getStatus() != null
                 && "BOOKING_REQUESTED".equals(lead.getStatus().name())) {
             sb.append("Customer wants an appointment. Collect name, phone, treatment, preferred date, "
-                    + "preferred time, and first/existing visit. Never confirm a slot yourself.\n");
+                    + "preferred time, and first/existing visit. ");
+            if (bookingAvailabilityService.autoConfirmEnabled(tenant)) {
+                sb.append("After details are complete the system reserves a free slot — do not invent availability.\n");
+            } else {
+                sb.append("Never confirm a slot yourself.\n");
+            }
         }
         if (booking != null && BookingRequest.CUSTOMER_EXISTING.equals(booking.getCustomerType())
                 && "existing".equalsIgnoreCase(lead.getVisitType())) {

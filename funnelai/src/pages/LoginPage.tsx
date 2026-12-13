@@ -20,6 +20,63 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
 
   const loginReady = login.trim() !== "" && password.trim() !== "";
 
+  function applySession(session: any, fallbackEmail: string) {
+    const nextLogo = session.logo || "";
+    const nextPages = Array.isArray(session.pages)
+      ? nav.map((item) => item.id).filter((id) => session.pages.indexOf(id) >= 0)
+      : nav.map((item) => item.id);
+    sessionStorage.setItem("company", session.company);
+    sessionStorage.setItem("companyName", session.name || "");
+    sessionStorage.setItem("token", session.token || "");
+    sessionStorage.setItem("logo", nextLogo);
+    if (String(session.company || "").trim().toLowerCase() === "antcore" && nextLogo) sessionStorage.setItem("logoCustom", "1");
+    else sessionStorage.removeItem("logoCustom");
+    sessionStorage.setItem("email", session.email || fallbackEmail);
+    sessionStorage.setItem("displayName", typeof session.displayName === "string" ? session.displayName : "");
+    sessionStorage.setItem("username", typeof session.username === "string" ? session.username : "");
+    sessionStorage.setItem("roles", JSON.stringify(Array.isArray(session.roles) ? session.roles : []));
+    sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
+    sessionStorage.setItem("pages", JSON.stringify(nextPages));
+    sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 5 ? session.idleMinutes : 10));
+    sessionStorage.setItem("colony", colonyCode(session.colony, session.company));
+    sessionStorage.setItem("industry", typeof session.industry === "string" ? session.industry : "");
+    sessionStorage.setItem("subscriptionExpired", session.subscriptionExpired === true ? "1" : "0");
+    sessionStorage.removeItem("idleNotice");
+    return { code: session.company, name: session.name || "", logo: nextLogo, pages: nextPages };
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const googleError = params.get("google_error");
+    const ticket = params.get("google");
+    if (!googleError && !ticket) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    if (googleError) {
+      const messages: Record<string, string> = {
+        not_configured: "Google sign-in is not set up on this server yet.",
+        unknown: "No Antcore workspace uses this Google email. Ask an admin to invite it.",
+        denied: "Google sign-in was cancelled.",
+        failed: "Google sign-in did not finish. Try again."
+      };
+      setError(messages[googleError] || messages.failed);
+      return;
+    }
+    let stopped = false;
+    api("/api/auth/google/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket })
+    }).then((session) => {
+      if (stopped) return;
+      const next = applySession(session, session.email || "");
+      onIn(next.code, next.name, next.logo, next.pages);
+    }).catch((err) => {
+      if (stopped) return;
+      setError(err instanceof Error ? err.message : "Google sign-in did not finish. Try again.");
+    });
+    return () => { stopped = true; };
+  }, []);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!loginReady) return;
@@ -31,30 +88,10 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: login, password })
       });
-      const nextLogo = session.logo || "";
-      const nextPages = Array.isArray(session.pages)
-        ? nav.map((item) => item.id).filter((id) => session.pages.indexOf(id) >= 0)
-        : nav.map((item) => item.id);
-      sessionStorage.setItem("company", session.company);
-      sessionStorage.setItem("companyName", session.name || "");
-      sessionStorage.setItem("token", session.token || "");
-      sessionStorage.setItem("logo", nextLogo);
-      if (String(session.company || "").trim().toLowerCase() === "antcore" && nextLogo) sessionStorage.setItem("logoCustom", "1");
-      else sessionStorage.removeItem("logoCustom");
-      sessionStorage.setItem("email", session.email || login.trim());
-      sessionStorage.setItem("displayName", typeof session.displayName === "string" ? session.displayName : "");
-      sessionStorage.setItem("username", typeof session.username === "string" ? session.username : "");
-      sessionStorage.setItem("roles", JSON.stringify(Array.isArray(session.roles) ? session.roles : []));
-      sessionStorage.setItem("tokenLabel", session.tokenLabel || "platform_tokens");
-      sessionStorage.setItem("pages", JSON.stringify(nextPages));
-      sessionStorage.setItem("idleMinutes", String(Number(session.idleMinutes) >= 5 ? session.idleMinutes : 10));
-      sessionStorage.setItem("colony", colonyCode(session.colony, session.company));
-      sessionStorage.setItem("industry", typeof session.industry === "string" ? session.industry : "");
-      sessionStorage.setItem("subscriptionExpired", session.subscriptionExpired === true ? "1" : "0");
-      sessionStorage.removeItem("idleNotice");
       if (remember) localStorage.setItem("antcoreEmail", login.trim());
       else localStorage.removeItem("antcoreEmail");
-      onIn(session.company, session.name || "", nextLogo, nextPages);
+      const next = applySession(session, login.trim());
+      onIn(next.code, next.name, next.logo, next.pages);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot reach antcore");
     } finally {
@@ -69,6 +106,11 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
         <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">Welcome back</h1>
         <p className="mb-6 mt-2 text-center text-sm text-[#a9b0bf]">Sign in to your Antcore workspace</p>
         {idle && <p className="mb-3 text-center text-sm text-amber-200">{t.idleSignedOut}</p>}
+        {error && <p className="mb-3 min-h-[1.3em] text-center text-sm text-[#f0a08c]" role="alert">{error}</p>}
+        <a href="/api/auth/google/start" className="mb-3 flex w-full items-center justify-center gap-2 rounded-full border border-[#d8b46a]/40 bg-transparent px-4 py-3 text-sm font-semibold text-[#f4eee2] transition hover:border-[#f1dba4]">
+          Continue with Google
+        </a>
+        <p className="mb-4 text-center text-xs text-[#a9b0bf]">or use email and password</p>
         <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="signin-email">Email or username</label>
         <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="text" autoComplete="username" placeholder="you@company.com or username" value={login} onChange={(e) => setLogin(e.target.value)} />
         <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="signin-password">Password</label>
@@ -113,7 +155,6 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
           {action.busy === "login" ? t.actionSigningIn : "Sign in"}
           {action.busy === "login" && <SavingDots />}
         </button>
-        {error && <p className="mt-3 min-h-[1.3em] text-center text-sm text-[#f0a08c]" role="alert">{error}</p>}
       </form>
     </div>
   );

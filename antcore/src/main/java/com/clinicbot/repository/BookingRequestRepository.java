@@ -3,6 +3,7 @@ package com.clinicbot.repository;
 import com.clinicbot.domain.BookingRequest;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -12,4 +13,7 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
     long countByTenantIdAndStatusAndPhoneIn(Long tenantId, String status, Collection<String> phones);
     Optional<BookingRequest> findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(Long tenantId, String waUser);
     List<BookingRequest> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
+    List<BookingRequest> findByTenantIdAndStatusAndSlotStartGreaterThanEqualAndSlotStartLessThan(
+            Long tenantId, String status, Instant fromInclusive, Instant toExclusive);
+    long countByTenantIdAndStatusAndCreatedAtGreaterThanEqual(Long tenantId, String status, Instant from);
 }

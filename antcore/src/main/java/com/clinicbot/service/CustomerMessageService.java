@@ -255,7 +255,8 @@ public class CustomerMessageService {
 
         boolean bookingInPlay = booking != null
                 && (BookingRequest.COLLECTING.equals(booking.getStatus())
-                || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus()));
+                || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
+                || BookingRequest.CONFIRMED.equals(booking.getStatus()));
         boolean allowCache = !conversationService.skipCache(asksPromo, bookingInPlay, lead);
         String extra = conversationService.buildExtraInstructions(
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
@@ -263,6 +264,16 @@ public class CustomerMessageService {
         // Company persona only — no chatbot-agent pick or introduction.
         AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, null, false, turn);
         String answer = result.getAnswer();
+        if (booking != null && BookingRequest.CONFIRMED.equals(booking.getStatus())
+                && booking.getSlotStart() != null) {
+            String confirmed = conversationService.bookingConfirmedMessage(
+                    tenant, answerLocale, booking.getSlotStart());
+            if (answer == null || answer.trim().isEmpty()) {
+                answer = confirmed;
+            } else if (!answer.toLowerCase().contains("booked")) {
+                answer = confirmed + "\n\n" + answer;
+            }
+        }
         if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
             ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),

@@ -18,7 +18,9 @@ const LEAD_KEYS = [
   "visitType",
   "previousTreatments",
   "who",
-  "type"
+  "type",
+  "bookingStatus",
+  "bookedSlot"
 ];
 
 export function messageId(row: any): number | null {

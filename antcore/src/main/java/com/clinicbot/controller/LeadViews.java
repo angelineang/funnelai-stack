@@ -34,6 +34,7 @@ final class LeadViews {
         row.put("status", lead.getStatus() == null ? null : lead.getStatus().name());
         row.put("leadType", lead.getLeadType() == null ? null : lead.getLeadType().name());
         row.put("tags", tags(lead.getCrmTags()));
+        row.put("loyaltyStamps", Integer.valueOf(lead.getLoyaltyStamps() == null ? 0 : lead.getLoyaltyStamps().intValue()));
         row.put("handover", lead.isHandover());
         row.put("handoverReason", lead.getHandoverReason());
         row.put("handoverAt", lead.getHandoverAt());
@@ -73,6 +74,8 @@ final class LeadViews {
         row.put("preferredTime", b.getPreferredTime());
         row.put("visitType", b.getVisitType());
         row.put("status", b.getStatus());
+        row.put("slotStart", b.getSlotStart());
+        row.put("booked", Boolean.valueOf(BookingRequest.CONFIRMED.equals(b.getStatus())));
         row.put("notifiedVia", b.getNotifiedVia());
         row.put("customerType", b.getCustomerType());
         row.put("leadId", b.getLeadId());

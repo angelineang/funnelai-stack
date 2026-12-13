@@ -1,6 +1,7 @@
 package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.GoogleSignInService;
 import com.clinicbot.service.PortalAuthService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,9 +26,28 @@ import java.util.Map;
 public class AuthController {
 
     private final PortalAuthService portalAuthService;
+    private final GoogleSignInService googleSignInService;
 
-    public AuthController(PortalAuthService portalAuthService) {
+    public AuthController(PortalAuthService portalAuthService, GoogleSignInService googleSignInService) {
         this.portalAuthService = portalAuthService;
+        this.googleSignInService = googleSignInService;
+    }
+
+    /** Sends the browser to Google. The callback returns to the sign-in page with a one-time ticket. */
+    @GetMapping("/google/start")
+    public void googleStart(HttpServletResponse response) throws IOException {
+        response.sendRedirect(googleSignInService.startRedirect());
+    }
+
+    /** Body: ticket. Returns the same session as password login. */
+    @PostMapping("/google/exchange")
+    public ResponseEntity<Map<String, Object>> googleExchange(@RequestBody Map<String, String> body) {
+        String ticket = body == null ? null : body.get("ticket");
+        Map<String, Object> session = googleSignInService.exchange(ticket);
+        if (session == null) {
+            return ResponseEntity.badRequest().body(error("Google sign-in expired. Try again."));
+        }
+        return ResponseEntity.ok(session);
     }
 
     @PostMapping("/login")

@@ -22,6 +22,9 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "" });
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [card, setCard] = useState<any>(null);
+  const [caller, setCaller] = useState("");
+  const [transcript, setTranscript] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
   const [tagSnap, setTagSnap] = useState("");
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -56,13 +59,61 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     Promise.all([loadLeads(), loadPromos(), loadTags()]).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
+  async function loadCard(waUser: string) {
+    const data = await api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser));
+    setCard(data.card || null);
+  }
+
   async function chooseLead(lead: any) {
     setSelected(lead);
+    setCard(null);
+    setCaller(lead.phone || "");
     setError("");
     try {
-      await loadInbox(lead.waUser);
+      await Promise.all([loadInbox(lead.waUser), loadCard(lead.waUser)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function changeStamp(kind: "stamp" | "redeem") {
+    if (!selected) return;
+    if (!action.start(kind)) return;
+    setError("");
+    try {
+      const next = await api("/api/loyalty/" + company + "/" + kind, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selected.waUser, notify: true })
+      });
+      setCard(next);
+      setNote(next.message || t.saved);
+      if (next.notifyError) setError(String(next.notifyError));
+      await loadLeads();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function bookCall() {
+    if (!caller.trim() || !transcript.trim()) return;
+    if (!action.start("phone")) return;
+    setError("");
+    try {
+      const result = await api("/api/phone/" + company + "/calls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caller: caller.trim(), transcript: transcript.trim() })
+      });
+      setNote(result.reply || t.saved);
+      setTranscript("");
+      await loadLeads();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
     }
   }
 
@@ -221,6 +272,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium">{lead.name || lead.waUser}</span>
                     {lead.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}</span>}
+                    {lead.booking?.booked && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{t.bookedChip}</span>}
                   </div>
                   <div className="mt-1 text-xs text-slate-400">{t.leadType}: {lead.leadType || "—"} · {lead.status}</div>
                   {(lead.tags || []).length > 0 && (
@@ -244,7 +296,9 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             <>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                 <span>{selected.name || selected.waUser}</span>
+                {selected.booking?.booked && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{t.bookedChip}{selected.booking.slotLabel ? ": " + selected.booking.slotLabel : ""}</span>}
                 {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
+                {selected.handover && <span className="text-xs text-amber-100/80">{t.handoverStays}</span>}
                 {selected.handover && (
                   <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={resumeBot}>
                     {action.busy === "resume" && <BusySpinner />}
@@ -281,8 +335,24 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 </button>
               </div>
               {(action.busy === "reply" || action.busy === "resume") && <BusyLine label={t.actionWorking} />}
+              {card && (
+                <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900 p-3">
+                  <div className="text-sm text-slate-200">{card.name || t.stampCard}</div>
+                  <div className="mt-1 text-sm text-slate-400">{card.stamps} / {card.goal}</div>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={action.busy !== "" || card.full} onClick={() => { void changeStamp("stamp"); }}>{t.addStamp}</button>
+                    <button type="button" className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !card.full} onClick={() => { void changeStamp("redeem"); }}>{t.redeemStamp}</button>
+                  </div>
+                </div>
+              )}
             </>
           )}
+          <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900 p-3">
+            <div className="text-sm text-slate-200">{t.phoneBook}</div>
+            <input className="mt-2 w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder={t.phoneCaller} value={caller} onChange={(e) => setCaller(e.target.value)} />
+            <textarea className="mt-2 w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm" rows={3} placeholder={t.phoneTranscript} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
+            <button type="button" className={"mt-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !caller.trim() || !transcript.trim()} onClick={() => { void bookCall(); }}>{t.phoneBook}</button>
+          </div>
         </div>
       </div>}
 

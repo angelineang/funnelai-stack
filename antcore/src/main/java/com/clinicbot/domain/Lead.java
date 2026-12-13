@@ -132,6 +132,10 @@ public class Lead {
     @Column(name = "chatbot_agent_introduced")
     private Boolean chatbotAgentIntroduced;
 
+    /** Stamps on this customer's card. Null means zero. */
+    @Column(name = "loyalty_stamps")
+    private Integer loyaltyStamps;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 

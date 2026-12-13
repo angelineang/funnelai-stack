@@ -51,6 +51,18 @@ public class Tenant {
     @Column(name = "emotion_enabled", nullable = false)
     private boolean emotionEnabled = true;
 
+    /** Stamp card title. Null means "Stamp card". */
+    @Column(name = "loyalty_card_name", length = 64)
+    private String loyaltyCardName;
+
+    /** Stamps required for the reward. Null means 10. */
+    @Column(name = "loyalty_goal")
+    private Integer loyaltyGoal;
+
+    /** What a full card is worth. Null means a reward chosen by the clinic. */
+    @Column(name = "loyalty_reward", length = 160)
+    private String loyaltyReward;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "llm_mode", nullable = false, length = 16)
     private LlmMode llmMode = LlmMode.PLATFORM;
@@ -199,6 +211,15 @@ public class Tenant {
     @Column(name = "social_auto_post_hour")
     private Integer socialAutoPostHour;
 
+    /**
+     * When true (default), a complete booking request reserves a free clinic slot and
+     * is marked CONFIRMED. Null means on. Set false to keep receptionist-only confirm.
+     */
+    @Column(name = "booking_auto_confirm")
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Boolean bookingAutoConfirm = Boolean.TRUE;
+
     /** JSON list of intake questions. Null means the Nuvo default list. */
     @Column(name = "intake_questions", columnDefinition = "text")
     private String intakeQuestions;
@@ -338,6 +359,15 @@ public class Tenant {
     }
     public boolean isGoogleConnected() {
         return googleRefreshToken != null && !googleRefreshToken.isEmpty();
+    }
+
+    /** Null means on — live slot confirm is the default for new and existing clinics. */
+    public boolean isBookingAutoConfirm() {
+        return bookingAutoConfirm == null || bookingAutoConfirm.booleanValue();
+    }
+
+    public void setBookingAutoConfirm(boolean bookingAutoConfirm) {
+        this.bookingAutoConfirm = Boolean.valueOf(bookingAutoConfirm);
     }
 
     public boolean hasActiveSubscription() {

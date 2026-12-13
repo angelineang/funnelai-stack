@@ -1030,6 +1030,9 @@ export function Child({
                   {row.handover && row.facts?.handoverReason && (
                     <div className="mt-1 truncate rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">{row.facts.handoverReason}</div>
                   )}
+                  {row.facts?.bookingStatus === "CONFIRMED" && row.facts?.bookedSlot && (
+                    <div className="mt-1 inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">{t.bookedChip} · {row.facts.bookedSlot}</div>
+                  )}
                 </button>
                 );
               })}
@@ -1037,11 +1040,19 @@ export function Child({
           </div>
           <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
             <CapturedFacts session={selected} t={t} />
+            {selected.facts?.bookingStatus === "CONFIRMED" && selected.facts?.bookedSlot && (
+              <div className="shrink-0 px-4 pt-2">
+                <span className="inline-flex rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300">{t.bookedChip} · {selected.facts.bookedSlot}</span>
+              </div>
+            )}
             {selected.handover && selected.facts?.handoverReason && (
               <div className="shrink-0 px-4 pt-2">
-                <div className="flex items-center gap-2 rounded-xl border border-amber-700/40 bg-amber-500/10 px-3 py-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-amber-400">{t.handoverBadge}</span>
-                  <span className="text-sm text-amber-200">{selected.facts.handoverReason}</span>
+                <div className="rounded-xl border border-amber-700/40 bg-amber-500/10 px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-amber-400">{t.handoverBadge}</span>
+                    <span className="text-sm text-amber-200">{selected.facts.handoverReason}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-amber-100/80">{t.handoverStays}</p>
                 </div>
               </div>
             )}

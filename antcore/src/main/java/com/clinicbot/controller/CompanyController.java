@@ -88,7 +88,9 @@ public class CompanyController {
             Map<String, Object> row = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
             BookingRequest booking = conversationService.latestBooking(tenant, lead.getWaUser());
             if (booking != null) {
-                row.put("booking", LeadViews.booking(booking));
+                Map<String, Object> bookingRow = LeadViews.booking(booking);
+                bookingRow.put("slotLabel", conversationService.bookedSlotLabel(booking));
+                row.put("booking", bookingRow);
             }
             rows.add(row);
         }
@@ -407,8 +409,20 @@ public class CompanyController {
             }
         });
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        Map<String, BookingRequest> latestBooking = new HashMap<String, BookingRequest>();
         for (ChatLog chat : recent) {
-            rows.add(LeadViews.chatActivity(chat, byWa.get(chat.getWaUser())));
+            Map<String, Object> row = LeadViews.chatActivity(chat, byWa.get(chat.getWaUser()));
+            String waUser = chat.getWaUser();
+            if (waUser != null && !latestBooking.containsKey(waUser)) {
+                latestBooking.put(waUser, conversationService.latestBooking(tenant, waUser));
+            }
+            BookingRequest booking = waUser == null ? null : latestBooking.get(waUser);
+            String slotLabel = conversationService.bookedSlotLabel(booking);
+            if (slotLabel != null) {
+                row.put("bookingStatus", BookingRequest.CONFIRMED);
+                row.put("bookedSlot", slotLabel);
+            }
+            rows.add(row);
         }
         return rows;
     }

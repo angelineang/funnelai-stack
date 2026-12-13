@@ -4,6 +4,7 @@ import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.ChannelConnectService;
 import com.clinicbot.service.GoogleOAuthService;
+import com.clinicbot.service.GoogleSignInService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,13 +24,16 @@ public class GoogleOAuthController {
     private final GoogleOAuthService googleOAuthService;
     private final TenantRepository tenantRepository;
     private final ChannelConnectService channelConnectService;
+    private final GoogleSignInService googleSignInService;
 
     public GoogleOAuthController(GoogleOAuthService googleOAuthService,
                                  TenantRepository tenantRepository,
-                                 ChannelConnectService channelConnectService) {
+                                 ChannelConnectService channelConnectService,
+                                 GoogleSignInService googleSignInService) {
         this.googleOAuthService = googleOAuthService;
         this.tenantRepository = tenantRepository;
         this.channelConnectService = channelConnectService;
+        this.googleSignInService = googleSignInService;
     }
 
     /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
@@ -47,6 +51,14 @@ public class GoogleOAuthController {
                          @RequestParam(value = "state", required = false) String state,
                          @RequestParam(value = "error", required = false) String error,
                          HttpServletResponse response) throws IOException {
+        if (GoogleSignInService.isPortalState(state)) {
+            if (error != null) {
+                response.sendRedirect("/login?google_error=denied");
+                return;
+            }
+            response.sendRedirect(googleSignInService.finish(code, state));
+            return;
+        }
         if (error != null) {
             response.setContentType("text/html");
             response.getWriter().write(errorPage("Google OAuth denied: " + error));

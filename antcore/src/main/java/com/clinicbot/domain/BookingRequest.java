@@ -5,10 +5,14 @@ import lombok.Setter;
 import javax.persistence.*;
 import java.time.Instant;
 
-/** A request for a slot. The receptionist confirms it; the bot never does. */
+/**
+ * A request for a slot. When auto-confirm finds a free slot the status becomes CONFIRMED;
+ * otherwise it is sent to the receptionist as SENT_TO_RECEPTIONIST.
+ */
 @Entity
 @Table(name = "booking_request", indexes = {
-        @Index(name = "idx_booking_tenant_wa", columnList = "tenant_id,wa_user")
+        @Index(name = "idx_booking_tenant_wa", columnList = "tenant_id,wa_user"),
+        @Index(name = "idx_booking_tenant_slot", columnList = "tenant_id,status,slot_start")
 })
 @Getter
 @Setter
@@ -16,6 +20,8 @@ public class BookingRequest {
 
     public static final String COLLECTING = "COLLECTING";
     public static final String SENT_TO_RECEPTIONIST = "SENT_TO_RECEPTIONIST";
+    /** Bot reserved a free clinic slot (live booking confirm). */
+    public static final String CONFIRMED = "CONFIRMED";
     public static final String CUSTOMER_EXISTING = "existing";
     public static final String CUSTOMER_NEW = "new";
 
@@ -47,6 +53,10 @@ public class BookingRequest {
 
     @Column(name = "preferred_time", length = 64)
     private String preferredTime;
+
+    /** Concrete reserved start when status is CONFIRMED (Asia/Kuala_Lumpur clinic clock). */
+    @Column(name = "slot_start")
+    private Instant slotStart;
 
     @Column(name = "visit_type", length = 16)
     private String visitType;

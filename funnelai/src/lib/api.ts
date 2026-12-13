@@ -18,7 +18,7 @@ export async function api(path: string, options?: RequestInit) {
     }
   }
   if (!response.ok) {
-    if (response.status === 401 && path.indexOf("/api/auth/login") !== 0) {
+    if (response.status === 401 && path.indexOf("/api/auth/") !== 0) {
       window.dispatchEvent(new Event("funnelai-session-end"));
     }
     throw new Error(body.message || body.error || response.statusText || "Request failed");
