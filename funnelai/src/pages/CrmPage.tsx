@@ -6,7 +6,7 @@ import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
 import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
-import { moveItem } from "../lib/moveItem";
+import { reorderItem } from "../lib/moveItem";
 
 function tagKey(rows: any[]) {
   return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
@@ -24,6 +24,8 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [note, setNote] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
   const [tagSnap, setTagSnap] = useState("");
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
   const action = useActionLock();
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const tagDirty = tagKey(tagRows) !== tagSnap;
@@ -304,10 +306,52 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           </div>
         </div>
         <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>
+        <p className="mt-1 text-xs text-slate-500">{t.crmTagsDragHint || "Drag the handle to change tag order."}</p>
         {tagRows.length === 0 && <p className="mt-3 text-sm text-slate-500">{t.crmTagsEmpty}</p>}
         <ul className="mt-3 space-y-2">
           {tagRows.map((row, index) => (
-            <li key={"tag-" + index} className="flex flex-wrap items-center gap-2 rounded bg-slate-900 p-2 text-sm">
+            <li
+              key={"tag-" + index}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dragOver !== index) setDragOver(index);
+              }}
+              onDragLeave={() => {
+                if (dragOver === index) setDragOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const from = dragFrom ?? Number(e.dataTransfer.getData("text/plain"));
+                if (Number.isFinite(from)) {
+                  setTagRows((rows) => reorderItem(rows, from, index));
+                }
+                setDragFrom(null);
+                setDragOver(null);
+              }}
+              className={
+                "flex flex-wrap items-center gap-2 rounded bg-slate-900 p-2 text-sm " +
+                (dragOver === index ? "ring-1 ring-teal-500/70 " : "") +
+                (dragFrom === index ? "opacity-60 " : "")
+              }
+            >
+              <span
+                draggable
+                onDragStart={(e) => {
+                  setDragFrom(index);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", String(index));
+                }}
+                onDragEnd={() => {
+                  setDragFrom(null);
+                  setDragOver(null);
+                }}
+                className="cursor-grab select-none px-1 text-slate-500 active:cursor-grabbing"
+                title={t.crmTagsDragHint || "Drag to reorder"}
+                aria-label={t.crmTagsDragHint || "Drag to reorder"}
+              >
+                ⋮⋮
+              </span>
               <input type="checkbox" checked={!!row.selected} aria-label={t.deleteSelected} onChange={(e) => patchTag(index, { selected: e.target.checked })} />
               <input className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.tagLabel} value={row.label || ""} onChange={(e) => patchTag(index, { label: e.target.value })} />
               <input className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1" placeholder={t.phrases} value={row.phrases || ""} onChange={(e) => patchTag(index, { phrases: e.target.value })} />
@@ -315,8 +359,6 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 <input type="checkbox" checked={!!row.explicitOnly} onChange={(e) => patchTag(index, { explicitOnly: e.target.checked })} />
                 {t.explicitOnly}
               </label>
-              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(moveItem(tagRows, index, -1))}>{t.moveUp}</button>
-              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setTagRows(moveItem(tagRows, index, 1))}>{t.moveDown}</button>
             </li>
           ))}
         </ul>

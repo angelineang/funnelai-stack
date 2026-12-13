@@ -178,11 +178,20 @@ function RevenueChart({ points, emptyLabel }: { points: RevenuePoint[] | null; e
   );
 }
 
+function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z" />
+    </svg>
+  );
+}
+
 export function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
@@ -208,6 +217,19 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         api("/api/analytics/" + company).then(setData).catch(() => {});
       }
     }, 1000);
+  };
+
+  const handleDisconnectGoogle = async () => {
+    setGoogleBusy(true);
+    try {
+      await api("/api/oauth/google/disconnect?company=" + company, { method: "POST" });
+      setGoogleConnected(false);
+      api("/api/analytics/" + company).then(setData).catch(() => {});
+    } catch {
+      // ignore
+    } finally {
+      setGoogleBusy(false);
+    }
   };
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
@@ -261,7 +283,51 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
-          <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {googleConnected === true && (
+                <span className="rounded-full bg-emerald-900/50 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
+                  {t.analyticsGoogleConnected || "Google connected"}
+                </span>
+              )}
+              {googleConnected === false && (
+                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">
+                  {t.analyticsGoogleOff || "Google not connected"}
+                </span>
+              )}
+              {googleConnected === false && (
+                <button
+                  type="button"
+                  onClick={handleConnectGoogle}
+                  className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-teal-400"
+                >
+                  <GoogleIcon />
+                  {t.analyticsConnectGoogle || "Connect Google"}
+                </button>
+              )}
+              {googleConnected === true && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleConnectGoogle}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400"
+                  >
+                    <GoogleIcon />
+                    {t.analyticsReconnectGoogle || "Reconnect"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDisconnectGoogle}
+                    disabled={googleBusy}
+                    className="inline-flex items-center gap-2 rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50"
+                  >
+                    {googleBusy ? (t.actionWorking || "Working…") : (t.analyticsDisconnectGoogle || "Disconnect")}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
           {reports.length === 0 ? (
             <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
           ) : (
@@ -309,24 +375,10 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                 <span className="text-xl font-semibold tabular-nums text-white">0</span>
               </div>
               {!seo.connected && (
-                <div className="mt-3 flex flex-col gap-2">
-                  <p className="text-sm text-slate-500">{t.analyticsSeoOff}</p>
-                  {googleConnected === false && (
-                    <button
-                      type="button"
-                      onClick={handleConnectGoogle}
-                      className="mt-1 inline-flex w-fit items-center gap-2 rounded-lg bg-teal-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-teal-400"
-                    >
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
-                      </svg>
-                      Connect Google
-                    </button>
-                  )}
-                  {googleConnected === true && (
-                    <span className="text-sm text-emerald-400">&#10003; Google connected — data will appear shortly</span>
-                  )}
-                </div>
+                <p className="mt-3 text-sm text-slate-500">{t.analyticsSeoOff}</p>
+              )}
+              {seo.connected && googleConnected === true && (
+                <p className="mt-3 text-sm text-emerald-400">{t.analyticsGoogleWaiting || "Google connected — keyword data will appear shortly"}</p>
               )}
             </div>
           )}
