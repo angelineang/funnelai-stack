@@ -53,6 +53,21 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "llm_models", columnDefinition = "TEXT")
     private String llmModels;
 
+    /**
+     * JSON map of video engine id → Runway Dev model id
+     * (e.g. {"kling":"kling_4","seedance":"seedance2_5"}).
+     * Null / missing key means use the code default for that engine.
+     */
+    @Column(name = "video_models", columnDefinition = "TEXT")
+    private String videoModels;
+
+    /**
+     * JSON map of voice engine id → Runway Dev speech model id
+     * (e.g. {"eleven":"eleven_v4","seed-audio":"seed_audio"}).
+     */
+    @Column(name = "voice_models", columnDefinition = "TEXT")
+    private String voiceModels;
+
     @Override
     public boolean isNew() {
         return isNew;

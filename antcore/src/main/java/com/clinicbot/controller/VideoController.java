@@ -33,7 +33,8 @@ public class VideoController {
                                     @RequestBody Map<String, String> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
         try {
-            return ResponseEntity.ok(videoJobService.create(tenant, body.get("title"), body.get("prompt")));
+            return ResponseEntity.ok(videoJobService.create(
+                    tenant, body.get("title"), body.get("prompt"), body.get("engineId")));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }

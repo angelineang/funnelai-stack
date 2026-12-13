@@ -117,6 +117,7 @@ class CompanyModelKeyTest {
         assertEquals(Boolean.FALSE, engine(stack.stack("other", true), "llama").get("connected"));
         assertEquals(Boolean.FALSE, engine(stack.stack("acme", true), "runway").get("connected"));
         assertEquals(Boolean.FALSE, engine(stack.stack("acme", true), "kling").get("connected"));
+        assertEquals(Boolean.FALSE, engine(stack.stack("acme", true), "seedance").get("connected"));
 
         stack.clearCompanyKey("acme", "claude");
         assertEquals(Boolean.FALSE, engine(stack.stack("acme", true), "claude").get("connected"));

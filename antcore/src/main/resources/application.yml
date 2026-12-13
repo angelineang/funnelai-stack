@@ -79,6 +79,15 @@ llama:
   base-url: ${LLAMA_BASE_URL:https://openrouter.ai/api/v1/chat/completions}
   max-tokens: ${LLAMA_MAX_TOKENS:1024}
 
+# Video via Runway Dev (hosts Runway gen4.5, Seedance, Kling). Prefer RUNWAY_API_KEY; RUNWAYML_API_SECRET also works.
+runway:
+  api-key: ${RUNWAY_API_KEY:${RUNWAYML_API_SECRET:}}
+  base-url: ${RUNWAY_BASE_URL:https://api.dev.runwayml.com}
+  model: ${RUNWAY_MODEL:gen4.5}
+  ratio: ${RUNWAY_RATIO:1280:720}
+  duration: ${RUNWAY_DURATION:5}
+  version: ${RUNWAY_VERSION:2024-11-06}
+
 azure:
   search:
     # Prefer free Azure AI Search tier OR in-app/pgvector mock for $50 budget

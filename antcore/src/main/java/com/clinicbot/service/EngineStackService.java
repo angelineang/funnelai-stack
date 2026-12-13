@@ -8,6 +8,7 @@ import com.clinicbot.config.GrokProperties;
 import com.clinicbot.config.LlamaProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.QwenProperties;
+import com.clinicbot.config.RunwayProperties;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -47,6 +48,7 @@ public class EngineStackService {
     private final QwenProperties qwenProperties;
     private final GrokProperties grokProperties;
     private final CompanyModelKeyService companyModelKeyService;
+    private final RunwayProperties runwayProperties;
 
     public EngineStackService(TenantRepository tenantRepository,
                               TenantService tenantService,
@@ -60,7 +62,7 @@ public class EngineStackService {
                               LlamaProperties llamaProperties,
                               QwenProperties qwenProperties) {
         this(tenantRepository, tenantService, openAiClientService, openAiProperties, objectMapper, appProperties,
-                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null, null);
+                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null, null, null);
     }
 
     public EngineStackService(TenantRepository tenantRepository,
@@ -77,7 +79,25 @@ public class EngineStackService {
                               CompanyModelKeyService companyModelKeyService) {
         this(tenantRepository, tenantService, openAiClientService, openAiProperties, objectMapper, appProperties,
                 anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties, null,
-                companyModelKeyService);
+                companyModelKeyService, null);
+    }
+
+    public EngineStackService(TenantRepository tenantRepository,
+                              TenantService tenantService,
+                              OpenAiClientService openAiClientService,
+                              OpenAiProperties openAiProperties,
+                              ObjectMapper objectMapper,
+                              AppProperties appProperties,
+                              AnthropicProperties anthropicProperties,
+                              GeminiProperties geminiProperties,
+                              DeepSeekProperties deepSeekProperties,
+                              LlamaProperties llamaProperties,
+                              QwenProperties qwenProperties,
+                              GrokProperties grokProperties,
+                              CompanyModelKeyService companyModelKeyService) {
+        this(tenantRepository, tenantService, openAiClientService, openAiProperties, objectMapper, appProperties,
+                anthropicProperties, geminiProperties, deepSeekProperties, llamaProperties, qwenProperties,
+                grokProperties, companyModelKeyService, null);
     }
 
     @Autowired
@@ -93,7 +113,8 @@ public class EngineStackService {
                               LlamaProperties llamaProperties,
                               QwenProperties qwenProperties,
                               GrokProperties grokProperties,
-                              CompanyModelKeyService companyModelKeyService) {
+                              CompanyModelKeyService companyModelKeyService,
+                              RunwayProperties runwayProperties) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.openAiClientService = openAiClientService;
@@ -107,6 +128,23 @@ public class EngineStackService {
         this.qwenProperties = qwenProperties;
         this.grokProperties = grokProperties;
         this.companyModelKeyService = companyModelKeyService;
+        this.runwayProperties = runwayProperties;
+    }
+
+    /** Engine id assigned to the Video generation role (runway, seedance, …). */
+    public String videoEngine(Tenant tenant) {
+        if (tenant == null) {
+            return "";
+        }
+        return readStack(tenant).path("video").asText("").trim();
+    }
+
+    /** Engine id assigned to the Voice & audio role (eleven, seed-audio, …). */
+    public String voiceEngine(Tenant tenant) {
+        if (tenant == null) {
+            return "";
+        }
+        return readStack(tenant).path("voice").asText("").trim();
     }
 
     /**
@@ -283,13 +321,25 @@ public class EngineStackService {
         engines.add(engine("llama", "Llama", "Meta", "llm", llamaOn, llamaOn
                 ? liveNote(llamaPlatform, llamaCompany, llamaProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
-        engines.add(engine("gemini-omni-1.2-flash", "Gemini Omni 1.2 Flash", "Google", "video", false, "Key is not stored yet."));
-        engines.add(engine("runway", "Runway", "Runway", "video", false, "Key is not stored yet."));
-        engines.add(engine("kling", "Kling", "Kuaishou", "video", false, "Key is not stored yet."));
-        engines.add(engine("sora", "Sora", "OpenAI", "video", false, "Key is not stored yet."));
-        engines.add(engine("eleven", "ElevenLabs", "ElevenLabs", "voice", false, "Key is not stored yet."));
-        engines.add(engine("openai-tts", "OpenAI TTS", "OpenAI", "voice", false, "Key is not stored yet."));
-        engines.add(engine("google-tts", "Google Cloud TTS", "Google", "voice", false, "Key is not stored yet."));
+        boolean runwayOn = !mockOn && runwayProperties != null && hasText(runwayProperties.getApiKey());
+        String runwayKeyHint = "Set RUNWAY_API_KEY from https://dev.runway.com (prepaid API credits).";
+        for (VideoModelCatalog.EngineDef def : VideoModelCatalog.engines()) {
+            if (!def.runwayHosted) {
+                engines.add(engine(def.id, def.name, def.vendor, "video", false,
+                        "Sora Videos API is retired; not available."));
+                continue;
+            }
+            String note = runwayOn
+                    ? ("Live via RUNWAY_API_KEY (model " + def.defaultModel + " on Runway Dev).")
+                    : runwayKeyHint;
+            engines.add(engine(def.id, def.name, def.vendor, "video", runwayOn, note));
+        }
+        for (VoiceModelCatalog.EngineDef def : VoiceModelCatalog.engines()) {
+            String note = runwayOn
+                    ? ("Live via RUNWAY_API_KEY (model " + def.defaultModel + " on Runway Dev).")
+                    : runwayKeyHint;
+            engines.add(engine(def.id, def.name, def.vendor, "voice", runwayOn, note));
+        }
         return engines;
     }
 
