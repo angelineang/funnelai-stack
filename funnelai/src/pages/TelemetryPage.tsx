@@ -39,11 +39,13 @@ function formatWhen(iso: string | null | undefined) {
   return date.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
 }
 
-/** Short line for the summary table — action only, truncated. */
-function summaryLine(row: TelemetryRow) {
+/** RHB-style operation name on the summary row (module · short action). */
+function operationName(row: TelemetryRow) {
+  const module = String(row.module || "").trim();
   const action = String(row.action || "").trim();
-  if (!action) return "—";
-  return action.length > 72 ? action.slice(0, 69) + "…" : action;
+  const short = action.length > 48 ? action.slice(0, 45) + "…" : action;
+  if (module && short) return module + " · " + short;
+  return module || short || "—";
 }
 
 function statusTone(code: number | null | undefined) {
@@ -221,7 +223,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
           {t.telemetryIntro || "Config, portal events, and channel inbound/outbound on antcore."}
         </p>
         <p className="mt-1 text-xs text-slate-500">
-          {t.telemetrySummaryHint || "Summary list — click a row for full detail."}
+          {t.telemetrySummaryHint || "Summary list (RHB Investigation style) — click a row for payload detail."}
         </p>
       </div>
 
@@ -315,14 +317,15 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         )}
         {!loading && telemetry.length > 0 && (
           <div className="min-h-0 flex-1 overflow-auto">
-            <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
+            <table className="w-full min-w-[56rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
                 <tr>
                   <th className={thClass}>{t.telemetryWhen || "When"}</th>
+                  <th className={thClass}>{t.telemetryId || "Id"}</th>
                   <th className={thClass}>{t.telemetryCompany || "Company"}</th>
+                  <th className={thClass}>{t.telemetryActor || "Actor"}</th>
                   <th className={thClass}>{t.telemetryEventType || "Event type"}</th>
-                  <th className={thClass}>{t.telemetryModule || "Module"}</th>
-                  <th className={thClass}>{t.telemetrySummary || "Summary"}</th>
+                  <th className={thClass}>{t.telemetryOperation || "Operation"}</th>
                   <th className={thClass}>{t.telemetryStatus || "Status"}</th>
                 </tr>
               </thead>
@@ -344,13 +347,18 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                     <td className={tdClass + " whitespace-nowrap text-xs text-slate-400"}>
                       {formatWhen(row.createdAt)}
                     </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
+                      {cell(row.id)}
+                    </td>
                     <td className={tdClass + " whitespace-nowrap font-mono text-xs text-teal-200/90"}>
                       {cell(row.tenantCode)}
                     </td>
+                    <td className={tdClass + " whitespace-nowrap text-slate-300"}>
+                      {cell(row.actor || "system")}
+                    </td>
                     <td className={tdClass + " whitespace-nowrap text-teal-200"}>{cell(row.category)}</td>
-                    <td className={tdClass + " whitespace-nowrap text-slate-300"}>{cell(row.module)}</td>
-                    <td className={tdClass + " max-w-[28rem] truncate text-slate-100"}>
-                      {summaryLine(row)}
+                    <td className={tdClass + " max-w-[24rem] truncate text-slate-100"}>
+                      {operationName(row)}
                     </td>
                     <td className={tdClass + " whitespace-nowrap tabular-nums " + statusTone(row.statusCode)}>
                       {cell(row.statusCode)}
@@ -399,24 +407,31 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
 
             <dl className="mt-4 space-y-3 text-sm">
               <div className="grid gap-3 sm:grid-cols-2">
+                <DetailField label={t.telemetryId || "Id"} value={selected.id} mono />
                 <DetailField label={t.telemetryWhen || "When"} value={formatWhen(selected.createdAt)} />
-                <DetailField label={t.telemetryStatus || "Status"} value={selected.statusCode} />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DetailField label={t.telemetryEventType || "Event type"} value={selected.category} />
+                <DetailField label={t.telemetryOperation || "Operation"} value={selected.module} />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <DetailField label={t.telemetryCompany || "Company"} value={selected.tenantCode} mono />
                 <DetailField label={t.telemetryActor || "Actor"} value={selected.actor || "system"} />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <DetailField label={t.telemetryEventType || "Event type"} value={selected.category} />
-                <DetailField label={t.telemetryModule || "Module"} value={selected.module} />
+                <DetailField label={t.telemetryMethod || "Method"} value={selected.httpMethod} mono />
+                <DetailField label={t.telemetryStatus || "Status"} value={selected.statusCode} />
               </div>
               <DetailField label={t.telemetryAction || "Action"} value={selected.action} />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DetailField label={t.telemetryMethod || "Method"} value={selected.httpMethod} mono />
-                <DetailField label={t.telemetryId || "Id"} value={selected.id} mono />
-              </div>
               <DetailField label={t.telemetryResource || "Resource"} value={selected.resource} mono />
-              <DetailField label={t.telemetryDetail || "Detail"} value={selected.detail} pre />
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">
+                  {t.telemetryPayload || "Payload"}
+                </dt>
+                <dd className="mt-1 max-h-[40vh] overflow-auto rounded-lg border border-slate-800 bg-[#080d18] p-3 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
+                  {cell(selected.detail)}
+                </dd>
+              </div>
             </dl>
           </div>
         </div>
