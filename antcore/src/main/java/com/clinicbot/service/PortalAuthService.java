@@ -180,6 +180,7 @@ public class PortalAuthService {
     }
 
     /** True when this exact email is an active user of an active company. Does not open a session. */
+    @Transactional(readOnly = true)
     public boolean canSignInWithEmail(String email) {
         PortalUser user = userForEmail(email);
         if (user == null || !user.isActive()) {
