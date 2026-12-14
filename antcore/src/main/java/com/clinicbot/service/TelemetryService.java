@@ -512,6 +512,7 @@ public class TelemetryService {
         }
         // Auth noise, telemetry itself, ask chat, suggest endpoints.
         if (p.startsWith("/api/auth/login") || p.startsWith("/api/auth/touch") || p.startsWith("/api/auth/logout")
+                || p.startsWith("/api/auth/forgot") || p.startsWith("/api/auth/reset")
                 || p.startsWith("/api/telemetry") || p.startsWith("/api/ask")
                 || p.contains("/suggest")) {
             return null;

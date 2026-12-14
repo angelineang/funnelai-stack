@@ -2,6 +2,7 @@ package com.clinicbot.controller;
 
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.GoogleSignInService;
+import com.clinicbot.service.PasswordResetService;
 import com.clinicbot.service.PortalAuthService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -27,10 +28,14 @@ public class AuthController {
 
     private final PortalAuthService portalAuthService;
     private final GoogleSignInService googleSignInService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(PortalAuthService portalAuthService, GoogleSignInService googleSignInService) {
+    public AuthController(PortalAuthService portalAuthService,
+                          GoogleSignInService googleSignInService,
+                          PasswordResetService passwordResetService) {
         this.portalAuthService = portalAuthService;
         this.googleSignInService = googleSignInService;
+        this.passwordResetService = passwordResetService;
     }
 
     /** Sends the browser to Google. The callback returns to the sign-in page with a one-time ticket. */
@@ -62,6 +67,30 @@ public class AuthController {
             return ResponseEntity.status(401).body(error("Email, username, or password is wrong."));
         }
         return ResponseEntity.ok(session);
+    }
+
+    /** Body: email. The reply is the same when the account is missing. */
+    @PostMapping("/forgot")
+    public Map<String, Object> forgot(@RequestBody Map<String, String> body) {
+        String email = body == null ? null : body.get("email");
+        passwordResetService.request(email);
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("ok", Boolean.TRUE);
+        out.put("message", "If that account has an email, a reset link is on its way. It expires in 30 minutes.");
+        return out;
+    }
+
+    /** Body: token, password, confirm. The token comes from the emailed link. */
+    @PostMapping("/reset")
+    public Map<String, Object> reset(@RequestBody Map<String, String> body) {
+        String token = body == null ? null : body.get("token");
+        String password = body == null ? null : body.get("password");
+        String confirm = body == null ? null : body.get("confirm");
+        passwordResetService.reset(token, password, confirm);
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("ok", Boolean.TRUE);
+        out.put("message", "Password updated. Sign in with the new one.");
+        return out;
     }
 
     @GetMapping("/session")

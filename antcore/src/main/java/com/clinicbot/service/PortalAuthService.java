@@ -421,6 +421,60 @@ public class PortalAuthService {
     }
 
     /**
+     * Active user of an active company, plus the mailbox a reset link can use.
+     * Unknown logins and accounts with no real email return null.
+     */
+    @Transactional(readOnly = true)
+    public PasswordResetAddresses.Target matchForReset(String login) {
+        PortalUser user = matchLogin(login);
+        if (user == null || !user.isActive() || user.getId() == null) {
+            return null;
+        }
+        Tenant tenant = user.getTenant();
+        if (tenant == null || !tenant.isActive()) {
+            return null;
+        }
+        String to = PasswordResetAddresses.deliverable(user.getEmail(), user.getUsername(), user.getGoogleEmail());
+        if (to == null) {
+            return null;
+        }
+        return new PasswordResetAddresses.Target(user.getId().longValue(), to);
+    }
+
+    @Transactional
+    public void saveResetToken(long userId, String hash, Instant expires) {
+        PortalUser user = portalUserRepository.findById(Long.valueOf(userId)).orElse(null);
+        if (user == null) {
+            return;
+        }
+        user.setPasswordResetHash(hash);
+        user.setPasswordResetExpires(expires);
+        portalUserRepository.save(user);
+    }
+
+    /** Replaces the password when the link is still fresh, then signs that user out. */
+    @Transactional
+    public void completeReset(String token, String password, String confirm) {
+        if (token == null || token.trim().isEmpty()) {
+            throw new IllegalArgumentException("This reset link is missing. Ask for a new one.");
+        }
+        if (password == null || confirm == null || !password.equals(confirm)) {
+            throw new IllegalArgumentException("The two passwords do not match.");
+        }
+        String hash = PasswordResetAddresses.hash(token.trim());
+        PortalUser user = portalUserRepository.findByPasswordResetHash(hash).orElse(null);
+        if (user == null || !PasswordResetAddresses.usable(user.getPasswordResetExpires(), Instant.now())) {
+            throw new IllegalArgumentException("This reset link has expired. Ask for a new one.");
+        }
+        replacePassword(user, password);
+        user.setPasswordResetHash(null);
+        user.setPasswordResetExpires(null);
+        user.setSessionToken(null);
+        user.setSessionSeenAt(null);
+        portalUserRepository.save(user);
+    }
+
+    /**
      * Minutes with no portal use before this sign-in is cleared.
      * Uses that user's company. A user with no company keeps the 10-minute fallback.
      */

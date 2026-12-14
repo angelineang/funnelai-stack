@@ -12,6 +12,11 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(() => !!localStorage.getItem("antcoreEmail"));
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const resetToken = new URLSearchParams(window.location.search).get("reset") || "";
+  const [mode, setMode] = useState<"sign" | "forgot" | "reset">(resetToken ? "reset" : "sign");
   const action = useActionLock();
   const [idle] = useState(sessionStorage.getItem("idleNotice") === "1");
   useEffect(() => { sessionStorage.removeItem("idleNotice"); }, []);
@@ -78,8 +83,79 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
     return () => { stopped = true; };
   }, []);
 
+  function backToSign() {
+    setMode("sign");
+    setError("");
+    setNotice("");
+    setNextPassword("");
+    setConfirmPassword("");
+    if (window.location.search.indexOf("reset=") >= 0) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }
+
+  async function sendReset() {
+    if (login.trim() === "") {
+      setError("Enter the email or username for this account.");
+      return;
+    }
+    if (!action.start("forgot")) return;
+    setError("");
+    setNotice("");
+    try {
+      const body = await api("/api/auth/forgot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: login.trim() })
+      });
+      setNotice(typeof body.message === "string" ? body.message : "If that account has an email, a reset link is on its way.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot reach antcore");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function savePassword() {
+    if (nextPassword.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (nextPassword !== confirmPassword) {
+      setError("The two passwords do not match.");
+      return;
+    }
+    if (!action.start("reset")) return;
+    setError("");
+    setNotice("");
+    try {
+      const body = await api("/api/auth/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: resetToken, password: nextPassword, confirm: confirmPassword })
+      });
+      setNextPassword("");
+      setConfirmPassword("");
+      setMode("sign");
+      setNotice(typeof body.message === "string" ? body.message : "Password updated. Sign in with the new one.");
+      window.history.replaceState({}, "", window.location.pathname);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot reach antcore");
+    } finally {
+      action.finish();
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (mode === "forgot") {
+      await sendReset();
+      return;
+    }
+    if (mode === "reset") {
+      await savePassword();
+      return;
+    }
     if (!loginReady) return;
     if (!action.start("login")) return;
     setError("");
@@ -109,16 +185,27 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
       <form onSubmit={submit} className="relative max-h-[calc(100vh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-3xl border border-[#d8b46a]/20 bg-gradient-to-b from-[#101c35] to-[#081022] px-8 py-9 shadow-[0_40px_80px_-20px_rgba(0,0,0,.7)]">
         <button type="button" aria-label="Close" className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-2xl leading-none text-[#a9b0bf] transition hover:bg-white/5 hover:text-[#f1dba4]" onClick={closeSignIn}>×</button>
         <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto mb-6 h-8" />
-        <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">Welcome back</h1>
-        <p className="mb-6 mt-2 text-center text-sm text-[#a9b0bf]">Sign in to your Antcore workspace</p>
-        {idle && <p className="mb-3 text-center text-sm text-amber-200">{t.idleSignedOut}</p>}
+        <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">{mode === "reset" ? "New password" : mode === "forgot" ? "Forgot password" : "Welcome back"}</h1>
+        <p className="mb-6 mt-2 text-center text-sm text-[#a9b0bf]">{mode === "reset" ? "Choose a password of at least 8 characters." : mode === "forgot" ? "We email a link when this account has one. It lasts 30 minutes." : "Sign in to your Antcore workspace"}</p>
+        {idle && mode === "sign" && <p className="mb-3 text-center text-sm text-amber-200">{t.idleSignedOut}</p>}
+        {notice && <p className="mb-3 text-center text-sm text-[#f1dba4]">{notice}</p>}
         {error && <p className="mb-3 min-h-[1.3em] text-center text-sm text-[#f0a08c]" role="alert">{error}</p>}
-        <a href="/api/auth/google/start" className="mb-3 flex w-full items-center justify-center gap-2 rounded-full border border-[#d8b46a]/40 bg-transparent px-4 py-3 text-sm font-semibold text-[#f4eee2] transition hover:border-[#f1dba4]">
-          Continue with Google
-        </a>
-        <p className="mb-4 text-center text-xs text-[#a9b0bf]">or use email and password</p>
-        <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="signin-email">Email or username</label>
-        <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="text" autoComplete="username" placeholder="you@company.com or username" value={login} onChange={(e) => setLogin(e.target.value)} />
+        {mode === "sign" && (
+          <>
+            <a href="/api/auth/google/start" className="mb-3 flex w-full items-center justify-center gap-2 rounded-full border border-[#d8b46a]/40 bg-transparent px-4 py-3 text-sm font-semibold text-[#f4eee2] transition hover:border-[#f1dba4]">
+              Continue with Google
+            </a>
+            <p className="mb-4 text-center text-xs text-[#a9b0bf]">or use email and password</p>
+          </>
+        )}
+        {mode !== "reset" && (
+          <>
+            <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="signin-email">Email or username</label>
+            <input id="signin-email" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type="text" autoComplete="username" placeholder="you@company.com or username" value={login} onChange={(e) => setLogin(e.target.value)} />
+          </>
+        )}
+        {mode === "sign" && (
+          <>
         <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="signin-password">Password</label>
         <div className="relative">
           <input
@@ -154,13 +241,28 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
             <input type="checkbox" className="h-4 w-4 accent-[#d8b46a]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             Remember me
           </label>
-          <a className="text-[#f1dba4]" href="/landing.html#access">No account?</a>
+          <button type="button" className="text-[#f1dba4]" onClick={() => { setMode("forgot"); setError(""); setNotice(""); }}>Forgot password?</button>
         </div>
-        <button className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-br from-[#f6e2ad] via-[#d8b46a] to-[#9c7838] px-4 py-3 text-sm font-semibold text-[#1a1206] transition hover:brightness-110 disabled:opacity-70" type="submit" disabled={!loginReady || action.busy !== ""}>
-          {action.busy === "login" && <BusySpinner />}
-          {action.busy === "login" ? t.actionSigningIn : "Sign in"}
-          {action.busy === "login" && <SavingDots />}
+          </>
+        )}
+        {mode === "reset" && (
+          <>
+            <label className="mb-1.5 block text-sm text-[#a9b0bf]" htmlFor="reset-password">New password</label>
+            <input id="reset-password" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="At least 8 characters" value={nextPassword} onChange={(e) => setNextPassword(e.target.value)} />
+            <label className="mb-1.5 mt-3.5 block text-sm text-[#a9b0bf]" htmlFor="reset-confirm">Confirm password</label>
+            <input id="reset-confirm" className="w-full rounded-xl border border-white/10 bg-transparent px-3 py-2.5 text-[#f4eee2] outline-none focus:border-[#d8b46a]" type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Repeat the new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+            <button type="button" className="mt-2 text-sm text-[#f1dba4]" onClick={() => setShowPassword((current) => !current)}>{showPassword ? "Hide password" : "Show password"}</button>
+          </>
+        )}
+        {mode !== "sign" && (
+          <button type="button" className="mt-3 block text-sm text-[#f1dba4]" onClick={backToSign}>Back to sign in</button>
+        )}
+        <button className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-br from-[#f6e2ad] via-[#d8b46a] to-[#9c7838] px-4 py-3 text-sm font-semibold text-[#1a1206] transition hover:brightness-110 disabled:opacity-70" type="submit" disabled={action.busy !== "" || (mode === "sign" && !loginReady) || (mode === "forgot" && login.trim() === "") || (mode === "reset" && (nextPassword.length < 8 || nextPassword !== confirmPassword))}>
+          {action.busy !== "" && <BusySpinner />}
+          {mode === "forgot" ? (action.busy === "forgot" ? "Sending" : "Send reset link") : mode === "reset" ? (action.busy === "reset" ? "Saving" : "Save password") : (action.busy === "login" ? t.actionSigningIn : "Sign in")}
+          {action.busy !== "" && <SavingDots />}
         </button>
+        {mode === "sign" && <a className="mt-3 block text-center text-sm text-[#f1dba4]" href="/landing.html#access">No account?</a>}
       </form>
     </div>
   );

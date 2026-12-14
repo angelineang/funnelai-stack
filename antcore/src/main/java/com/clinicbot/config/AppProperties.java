@@ -19,6 +19,7 @@ public class AppProperties {
     private String publicBaseUrl = "http://localhost:8080";
     private String defaultLocale = "en";
     private String supportedLocales = "en,ms,zh";
+    private final Mail mail = new Mail();
 
     @Getter
     @Setter
@@ -54,5 +55,16 @@ public class AppProperties {
     @Setter
     public static class MockSocial {
         private boolean enabled = true;
+    }
+
+    /** SMTP for the sign-in forgot-password link. Blank host means reset email is off. */
+    @Getter
+    @Setter
+    public static class Mail {
+        private String host = "";
+        private int port = 587;
+        private String username = "";
+        private String password = "";
+        private String from = "admin@antcore.ai";
     }
 }

@@ -10,6 +10,13 @@ class SiteGuideServiceTest {
     private final SiteGuideService guide = new SiteGuideService();
 
     @Test
+    void forgotPasswordSendsALink() {
+        String answer = guide.answer("I forgot my password");
+        assertTrue(answer.contains("Forgot password"));
+        assertTrue(answer.contains("30 minutes"));
+    }
+
+    @Test
     void googleSignInStaysInviteOnly() {
         String answer = guide.answer("How do I use Google sign in?");
         assertTrue(answer.contains("Continue with Google"));

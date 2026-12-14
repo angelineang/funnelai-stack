@@ -51,6 +51,14 @@ public class PortalUser {
     @Column(name = "session_seen_at")
     private Instant sessionSeenAt;
 
+    /** SHA-256 of the current forgot-password link. Blank when no reset is waiting. */
+    @Column(name = "password_reset_hash", unique = true, length = 64)
+    private String passwordResetHash;
+
+    /** The forgot-password link stops working after this moment. */
+    @Column(name = "password_reset_expires")
+    private Instant passwordResetExpires;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

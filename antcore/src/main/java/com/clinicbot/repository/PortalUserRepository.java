@@ -25,5 +25,7 @@ public interface PortalUserRepository extends JpaRepository<PortalUser, Long> {
     Optional<Long> findTenantIdByUsernameIgnoreCase(@Param("username") String username);
 
     Optional<PortalUser> findBySessionToken(String sessionToken);
+
+    Optional<PortalUser> findByPasswordResetHash(String passwordResetHash);
     java.util.List<PortalUser> findByTenant_Id(Long tenantId);
 }

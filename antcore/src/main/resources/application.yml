@@ -170,6 +170,12 @@ app:
   public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
   default-locale: en
   supported-locales: en,ms,zh
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:admin@antcore.ai}
 
 # Browse all controllers: http://localhost:8080/swagger-ui.html  (JSON: /v3/api-docs)
 springdoc:

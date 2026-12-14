@@ -137,6 +137,11 @@ public class SiteGuideService {
                     "登录框里、邮箱上方有「Continue with Google」。只有这个 Google 邮箱已经是工作区用户时才能进入。新的 Google 邮箱不会自动开户。邮箱和密码仍然可用。",
                     "google", "sso", "gmail"),
             new Topic(
+                    "Forgot password is on the sign-in box, under the password field. Enter the email or username, then open the link in that email. The link lasts 30 minutes. Choose a new password of at least 8 characters and sign in again.",
+                    "Lupa kata laluan ada di kotak log masuk, di bawah medan kata laluan. Masukkan e-mel atau nama pengguna, kemudian buka pautan dalam e-mel itu. Pautan itu kekal 30 minit. Pilih kata laluan baharu sekurang-kurangnya 8 aksara dan log masuk semula.",
+                    "登录框里、密码下方有 Forgot password。填邮箱或用户名，然后打开邮件里的链接。链接 30 分钟内有效。设置至少 8 位的新密码后再登录。",
+                    "forgot", "reset password", "lupa", "忘记"),
+            new Topic(
                     "Press Sign in. Use Continue with Google if that email is already on the workspace, or the email and password saved for the company. After that, Dashboard is the first page. The left menu opens Chatbot, CRM, Train the bot, Social Publisher, and AI Engine Hub.",
                     "Tekan Log masuk. Guna Teruskan dengan Google jika e-mel itu sudah ada dalam ruang kerja, atau e-mel dan kata laluan syarikat. Selepas itu, Papan pemuka ialah halaman pertama.",
                     "点 Sign in。如果该邮箱已是工作区用户，用 Continue with Google，否则用公司保存的邮箱和密码。进入后第一页是仪表板。",
