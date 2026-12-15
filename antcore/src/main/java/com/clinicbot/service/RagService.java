@@ -879,11 +879,9 @@ public class RagService {
         if (tenant == null) {
             return null;
         }
-        String clinic = tenant.getName() == null || tenant.getName().trim().isEmpty()
-                ? "our clinic" : tenant.getName().trim();
         String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
         String emotionLabel = emotion == null ? "neutral" : emotion;
-        String system = "You are the WhatsApp receptionist for " + clinic + "."
+        String system = businessRole(tenant)
                 + "\n" + languageLine
                 + "\nEmotion=" + emotionLabel
                 + "\nTone: very warm, friendly, and welcoming — like a kind front-desk host who is genuinely glad they messaged."
@@ -891,9 +889,9 @@ public class RagService {
                 + "\nThe customer only sent a greeting. Write a short, very warm WhatsApp hello (1-2 lines)."
                 + " Open with a cheerful hello that matches their language, then one gentle invite to share what they need."
                 + " Invent fresh wording every time — never reuse a fixed template, saved greeting, or canned FAQ line."
-                + " Do not look up or quote knowledge-base text. Do not name treatments, lasers, products, or prices."
+                + " Do not look up or quote knowledge-base text. Do not name products, menu items, or prices."
                 + " Do not ask for name, phone, IC, occupation, location, or booking details."
-                + " If the greeting word is also a treatment name (for example Halo), still treat it only as hello."
+                + " If the greeting word is also a product or treatment name, still treat it only as hello."
                 + " Never reply with low-confidence or \"I'm not sure\" fallback copy — this is only a warm hello.";
         try {
             // Cheap creative model first so greetings are not answered from QA cache / canned copy.
@@ -934,7 +932,9 @@ public class RagService {
                         + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
                         + "or policies. Do not reply with only \"I'm not sure\". After the helpful answer, offer to check with the team."
                 : "Use CONTEXT only. Keep 2-5 WhatsApp lines.";
-        String prompt = persona
+        String prompt = businessRole(tenant)
+                + "\nFollow this company's industry. Do not assume a clinic, a medical treatment, or a skin concern unless the notes or the industry say so."
+                + "\n" + persona
                 + "\nEmotion=" + emotion
                 + toneInstruction(emotion)
                 + "\n" + languageLine
@@ -957,6 +957,51 @@ public class RagService {
             return false;
         }
         return true;
+    }
+
+    /** Front-desk role from the company name and its saved industry template. */
+    static String businessRole(Tenant tenant) {
+        String name = tenant == null || tenant.getName() == null || tenant.getName().trim().isEmpty()
+                ? "this business" : tenant.getName().trim();
+        return "You are the WhatsApp receptionist for " + name + ", " + industryPhrase(tenant == null ? "" : tenant.getIndustryTemplate()) + ".";
+    }
+
+    static String industryPhrase(String industry) {
+        String key = industry == null ? "" : industry.trim().toLowerCase(Locale.ROOT);
+        if ("healthcare".equals(key)) {
+            return "a healthcare practice";
+        }
+        if ("beauty".equals(key)) {
+            return "a beauty business";
+        }
+        if ("fnb".equals(key)) {
+            return "a restaurant or cafe";
+        }
+        if ("ecommerce".equals(key)) {
+            return "an online shop";
+        }
+        if ("realestate".equals(key)) {
+            return "a property business";
+        }
+        if ("education".equals(key)) {
+            return "an education business";
+        }
+        if ("law".equals(key)) {
+            return "a law practice";
+        }
+        if ("professional".equals(key)) {
+            return "a professional service";
+        }
+        if ("automotive".equals(key)) {
+            return "an automotive business";
+        }
+        if ("technology".equals(key)) {
+            return "a technology business";
+        }
+        if ("advertising".equals(key)) {
+            return "an advertising business";
+        }
+        return "a local business";
     }
 
     static boolean looksLikeBookingAsk(String question) {
@@ -1015,8 +1060,8 @@ public class RagService {
     static String toneInstruction(String emotion) {
         String e = emotion == null ? "neutral" : emotion.trim().toLowerCase();
         if ("angry".equals(e)) {
-            return "\nTone: short and calm. Apologize once. No sales pitch and no extra treatment suggestion. "
-                    + "Ask one question so the clinic can follow up. Do not promise a medical result.";
+            return "\nTone: short and calm. Apologize once. No sales pitch and no extra product suggestion. "
+                    + "Ask one question so the team can follow up. Do not promise a result the notes do not support.";
         }
         if ("frustrated".equals(e)) {
             return "\nTone: be patient. Offer one option. Acknowledge the wait or the repeat problem. "
@@ -1024,12 +1069,12 @@ public class RagService {
         }
         if ("sad".equals(e) || "insecure".equals(e)) {
             return "\nTone: very warm, sweet, and comforting. Acknowledge their feelings first with kindness. "
-                    + "Give gentle confidence that the clinic can help look after their skin. "
-                    + "Do not dismiss them, joke, or sound clinical. Soften worry; do not diagnose. "
+                    + "Give gentle confidence that the team can help. "
+                    + "Do not dismiss them or joke. Soften worry. "
                     + "Keep 2-4 short WhatsApp lines and invite one gentle next step.";
         }
         if ("anxious".equals(e)) {
-            return "\nTone: calm, warm, and reassuring. Soften worry about skin, pain, side effects, or safety. "
+            return "\nTone: calm, warm, and reassuring. Soften worry. "
                     + "Do not scare them. Keep it short and invite one gentle question.";
         }
         if ("excited".equals(e)) {
@@ -1040,7 +1085,7 @@ public class RagService {
         if ("disinterested".equals(e) || "neutral".equals(e)) {
             return "\nTone: warm and friendly soft push. Keep it light — no hard sell. "
                     + "Share one helpful benefit or popular option from CONTEXT, then invite a low-friction next step "
-                    + "(e.g. ask what concern they want to improve, or offer a consult/booking). "
+                    + "(e.g. ask what they need, or offer a booking). "
                     + "Quote prices from CONTEXT only when asked; do not invent a price or discount.";
         }
         // price_sensitive, confused, and other everyday emotions — warm receptionist voice.

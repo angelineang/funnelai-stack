@@ -178,7 +178,7 @@ public class CustomerMessageService {
                     || "bot.fallback".equals(rescue) || rescue.startsWith("bot.greeting")) {
                 rescue = greeting
                         ? "Hi! So glad you reached out — how can I help you today?"
-                        : "I'm not sure about that yet. Would you like me to connect you with our clinic team?";
+                        : "I'm not sure about that yet. Would you like me to connect you with our team?";
             }
             // If greet/ask already wrote a real answer, keep it in the UI instead of overwriting.
             String existing = held.getAnswer();

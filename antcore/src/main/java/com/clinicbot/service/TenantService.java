@@ -42,7 +42,7 @@ public class TenantService {
         t.setLocale(locale == null ? "en" : locale);
         t.setBillingEmail(billingEmail);
         t.setPersonaPrompt(personaPrompt == null
-                ? "You are a warm aesthetic clinic WhatsApp consultant. Be short and kind."
+                ? "You are a warm WhatsApp receptionist for this business. Be short and kind. Answer from the company notes."
                 : personaPrompt);
         t.setKbIndex("kb-" + code);
         t.setQaIndex("qa-" + code);
