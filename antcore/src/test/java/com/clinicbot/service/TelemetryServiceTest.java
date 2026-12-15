@@ -53,6 +53,11 @@ class TelemetryServiceTest {
         assertEquals("RPO", TelemetryService.auditType("API_RES"));
         assertEquals("RPO", TelemetryService.auditType("RPO"));
         assertEquals("CONFIG", TelemetryService.auditType("CONFIG"));
+        assertEquals("HTTP_REQ", TelemetryService.externalAuditType("API_REQ"));
+        assertEquals("HTTP_RES", TelemetryService.externalAuditType("API_RES"));
+        assertEquals("HTTP_REQ", TelemetryService.displayAuditType("RQI", "https://graph.facebook.com/v19.0/1/messages", "POST"));
+        assertEquals("HTTP_RES", TelemetryService.displayAuditType("RPO", "phone-id", "OUT"));
+        assertEquals("RQI", TelemetryService.displayAuditType("API_REQ", "/api/settings/intake/nuvo", "PUT"));
     }
 
     @Test

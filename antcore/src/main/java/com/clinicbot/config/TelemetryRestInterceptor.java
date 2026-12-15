@@ -15,7 +15,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Logs every RestTemplate call as API_REQ + API_RES under the current messageId.
+ * Logs every RestTemplate call as HTTP_REQ + HTTP_RES under the current messageId.
  */
 public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
 

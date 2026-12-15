@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
-const FALLBACK_CATEGORIES = ["RQI", "RPO", "CONFIG", "EVENT", "OUTBOUND", "INBOUND"];
+const FALLBACK_CATEGORIES = ["RQI", "RPO", "HTTP_REQ", "HTTP_RES", "CONFIG", "EVENT", "OUTBOUND", "INBOUND"];
 const FALLBACK_MODULES = [
   "settings", "channel", "social", "whatsapp", "messenger", "telegram",
   "inbox", "booking", "funnel", "payment", "admin", "portal", "llm", "external"
@@ -28,13 +28,9 @@ type TelemetryRow = {
   deviceIp?: string | null;
   createdAt?: string | null;
   auditParam?: string;
-  hostname?: string;
   remoteAddress?: string;
-  cisNumber?: string;
   username?: string;
   userId?: string;
-  deviceId?: string;
-  quickLogin?: number | string;
   referenceId?: string;
 };
 
@@ -82,6 +78,8 @@ function auditType(category: string | undefined) {
   const c = String(category || "").toUpperCase();
   if (c === "API_REQ" || c === "RQI") return "RQI";
   if (c === "API_RES" || c === "RPO") return "RPO";
+  if (c === "HTTP_REQ") return "HTTP_REQ";
+  if (c === "HTTP_RES") return "HTTP_RES";
   return c || "—";
 }
 
@@ -89,6 +87,8 @@ function eventTone(category: string | undefined) {
   const c = auditType(category);
   if (c === "RQI") return "text-sky-300";
   if (c === "RPO") return "text-violet-300";
+  if (c === "HTTP_REQ") return "text-amber-300";
+  if (c === "HTTP_RES") return "text-emerald-300";
   return "text-teal-200";
 }
 
@@ -262,7 +262,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       <div className="shrink-0">
         <h1 className="text-2xl font-semibold text-white">{t.telemetryTitle || "Telemetry log"}</h1>
         <p className="mt-1 text-sm text-slate-400">
-          {t.telemetryIntro || "RQI is the API request. RPO is the API response. Rows that share a message id are one call."}
+          {t.telemetryIntro || "RQI and RPO are our own API. HTTP_REQ and HTTP_RES are a call to an external API. Operation name is the API name."}
         </p>
         <p className="mt-1 text-xs text-slate-500">
           {t.telemetrySummaryHint || "Summary list — click a row for payload detail."}
@@ -359,7 +359,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         )}
         {!loading && telemetry.length > 0 && (
           <div className="min-h-0 flex-1 overflow-auto">
-            <table className="w-full min-w-[110rem] border-collapse text-left text-sm">
+            <table className="w-full min-w-[80rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
                 <tr>
                   <th className={thClass}>MESSAGE_ID</th>
@@ -368,13 +368,9 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                   <th className={thClass}>AUDIT_DATE_TIME</th>
                   <th className={thClass}>AUDIT_PARAM</th>
                   <th className={thClass}>PAYLOAD</th>
-                  <th className={thClass}>HOSTNAME</th>
                   <th className={thClass}>REMOTE_ADDRESS</th>
-                  <th className={thClass}>DEVICE_ID</th>
-                  <th className={thClass}>CIS_NUMBER</th>
                   <th className={thClass}>USERNAME</th>
                   <th className={thClass}>USERID</th>
-                  <th className={thClass}>IS_QUICK_LOGIN</th>
                   <th className={thClass}>REFERENCE_ID</th>
                 </tr>
               </thead>
@@ -412,25 +408,13 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                       {payloadPreview(row.detail)}
                     </td>
                     <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
-                      {cell(row.hostname)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
                       {cell(row.remoteAddress || row.deviceIp)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-500"}>
-                      {cell(row.deviceId)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-teal-200/90"}>
-                      {cell(row.cisNumber || row.tenantCode)}
                     </td>
                     <td className={tdClass + " whitespace-nowrap text-xs text-slate-200"}>
                       {cell(row.username || row.actor)}
                     </td>
                     <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-500"}>
                       {cell(row.userId)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap text-xs text-slate-400"}>
-                      {row.quickLogin == null ? "0" : cell(row.quickLogin)}
                     </td>
                     <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-500"}>
                       {cell(row.referenceId)}
