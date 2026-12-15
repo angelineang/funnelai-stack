@@ -18,7 +18,7 @@ export function MediaJobs({ kind, company, t }: { kind: Kind; company: string; t
   const heading = kind === "video" ? t.videoJobs : (t.voiceJobs || "Voice jobs");
   const titleLabel = kind === "video" ? t.videoTitle : (t.voiceTitle || "Voice title");
   const promptLabel = kind === "video" ? t.videoPrompt : (t.voicePrompt || "Script to speak");
-  const saveLabel = kind === "video" ? t.createVideo : (t.createVoice || "Save voice job");
+  const saveLabel = kind === "video" ? (t.createVideo || "Create Video Job") : (t.createVoice || "Save voice job");
   const emptyNote = kind === "video"
     ? t.videoNote
     : (t.voiceNote || "Connect the platform voice key, assign Voice & audio, then create a speech job.");
