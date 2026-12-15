@@ -144,6 +144,9 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
   const [module, setModule] = useState("all");
   const [fromLocal, setFromLocal] = useState("");
   const [toLocal, setToLocal] = useState("");
+  const [usernameQuery, setUsernameQuery] = useState("");
+  const [usernameFilter, setUsernameFilter] = useState("");
+  const usernameDebounceRef = useRef<number | null>(null);
   const [selected, setSelected] = useState<TelemetryRow | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -202,6 +205,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
     const to = malaysiaInstant(toLocal, true);
     if (from) params.set("from", from);
     if (to) params.set("to", to);
+    if (usernameFilter.trim()) params.set("username", usernameFilter.trim());
     return params;
   }
 
@@ -234,7 +238,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       .finally(() => {
         if (requestId === requestRef.current) setLoading(false);
       });
-  }, [companyFilter, category, module, fromLocal, toLocal]);
+  }, [companyFilter, category, module, fromLocal, toLocal, usernameFilter]);
 
   const loadMore = useCallback(() => {
     if (loadingMoreRef.current || !hasMore) return;
@@ -263,7 +267,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         loadingMoreRef.current = false;
         if (requestId === requestRef.current) setLoadingMore(false);
       });
-  }, [hasMore, companyFilter, category, module, fromLocal, toLocal]);
+  }, [hasMore, companyFilter, category, module, fromLocal, toLocal, usernameFilter]);
 
   useEffect(() => {
     const root = scrollRef.current;
@@ -411,6 +415,24 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
               </ul>
             )}
           </div>
+          <label className="text-sm text-slate-400">
+            <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryUsername || "Username"}</span>
+            <input
+              className={fieldClass}
+              type="search"
+              autoComplete="off"
+              placeholder={t.telemetryUsernamePlaceholder || "Filter username"}
+              value={usernameQuery}
+              onChange={(e) => {
+                const value = e.target.value;
+                setUsernameQuery(value);
+                if (usernameDebounceRef.current != null) window.clearTimeout(usernameDebounceRef.current);
+                usernameDebounceRef.current = window.setTimeout(() => {
+                  setUsernameFilter(value.trim());
+                }, 300);
+              }}
+            />
+          </label>
           <label className="text-sm text-slate-400">
             <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryEventType || "Event type"}</span>
             <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value)}>

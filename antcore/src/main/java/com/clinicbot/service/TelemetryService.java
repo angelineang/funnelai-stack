@@ -462,7 +462,7 @@ public class TelemetryService {
     /** Superuser: all companies, optional company text filter on tenant_code. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAll(int limit, String companyFilter, String category, String module) {
-        return listAll(limit, 0, companyFilter, category, module, null, null);
+        return listAll(limit, 0, companyFilter, category, module, null, null, null);
     }
 
     /**
@@ -472,16 +472,17 @@ public class TelemetryService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAll(int limit, int offset, String companyFilter, String category, String module,
-                                             String from, String to) {
+                                             String from, String to, String username) {
         int size = 50;
         int start = Math.max(0, offset);
         int pageIndex = start / size;
         String company = blankToEmpty(companyFilter);
         String cat = blankToEmpty(category);
         String mod = blankToEmpty(module);
+        String user = blankToEmpty(username);
         PageRequest page = PageRequest.of(pageIndex, size);
         return toMaps(telemetryLogRepository.findFilteredAll(
-                company, cat, mod, rangeStart(from), rangeEnd(to), page));
+                company, cat, mod, user, rangeStart(from), rangeEnd(to), page));
     }
 
     /** Inclusive start. A minute with no seconds starts at :00. Blank is unbounded. */

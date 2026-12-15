@@ -42,7 +42,8 @@ public class TelemetryController {
                                        @RequestParam(value = "category", required = false) String category,
                                        @RequestParam(value = "module", required = false) String module,
                                        @RequestParam(value = "from", required = false) String from,
-                                       @RequestParam(value = "to", required = false) String to) {
+                                       @RequestParam(value = "to", required = false) String to,
+                                       @RequestParam(value = "username", required = false) String username) {
         requireSuperuser(authorization);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("tenantCode", "");
@@ -51,7 +52,7 @@ public class TelemetryController {
         out.put("modules", telemetryService.knownModules());
         out.put("category", category == null ? "" : category);
         out.put("module", module == null ? "" : module);
-        out.put("entries", telemetryService.listAll(limit, offset, company, category, module, from, to));
+        out.put("entries", telemetryService.listAll(limit, offset, company, category, module, from, to, username));
         return out;
     }
 
