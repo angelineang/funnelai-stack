@@ -186,6 +186,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
       : t.modelsNoChanges || "No changes to save.";
 
   async function saveChat() {
+    if (dirtyPrices.length === 0) return;
     if (!action.start("save-models")) return;
     setError("");
     setNote("");
@@ -207,6 +208,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
   }
 
   async function saveVideo() {
+    if (dirtyVideoPrices.length === 0) return;
     if (!action.start("save-video-models")) return;
     setError("");
     setNote("");
@@ -228,6 +230,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
   }
 
   async function saveVoice() {
+    if (dirtyVoicePrices.length === 0) return;
     if (!action.start("save-voice-models")) return;
     setError("");
     setNote("");
@@ -397,8 +400,8 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 " + hoverTeal}
-              disabled={action.busy !== ""}
+              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 " + hoverTeal}
+              disabled={action.busy !== "" || dirtyPrices.length === 0}
               title={saveTitle}
               onClick={() => saveChat()}
             >
@@ -519,8 +522,8 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 " + hoverTeal}
-              disabled={action.busy !== ""}
+              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 " + hoverTeal}
+              disabled={action.busy !== "" || dirtyVideoPrices.length === 0}
               title={videoSaveTitle}
               onClick={() => saveVideo()}
             >
@@ -634,8 +637,8 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 " + hoverTeal}
-              disabled={action.busy !== ""}
+              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 " + hoverTeal}
+              disabled={action.busy !== "" || dirtyVoicePrices.length === 0}
               title={voiceSaveTitle}
               onClick={() => saveVoice()}
             >
