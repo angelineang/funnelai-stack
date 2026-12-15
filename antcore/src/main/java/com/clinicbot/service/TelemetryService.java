@@ -466,14 +466,14 @@ public class TelemetryService {
     }
 
     /**
-     * One page of the superuser log. {@code offset} is a multiple of the page size,
-     * counted from the newest row. {@code from} and {@code to} are inclusive instants
-     * (or a Malaysia wall-clock time). Blank means no bound.
+     * One page of the superuser log. Every page is 50 rows. {@code offset} is a multiple
+     * of 50, counted from the newest row. {@code from} and {@code to} are inclusive
+     * instants (or a Malaysia wall-clock time). Blank means no bound.
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAll(int limit, int offset, String companyFilter, String category, String module,
                                              String from, String to) {
-        int size = limit <= 0 ? 50 : Math.min(limit, 200);
+        int size = 50;
         int start = Math.max(0, offset);
         int pageIndex = start / size;
         String company = blankToEmpty(companyFilter);

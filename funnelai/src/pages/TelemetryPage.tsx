@@ -267,13 +267,15 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
 
   useEffect(() => {
     const root = scrollRef.current;
-    const target = sentinelRef.current;
-    if (!root || !target || !hasMore || loading) return;
-    const observer = new IntersectionObserver((observed) => {
-      if (observed.some((entry) => entry.isIntersecting)) loadMore();
-    }, { root, rootMargin: "160px" });
-    observer.observe(target);
-    return () => observer.disconnect();
+    if (!root || !hasMore || loading) return;
+    function onScroll() {
+      const node = scrollRef.current;
+      if (!node || loadingMoreRef.current) return;
+      const remaining = node.scrollHeight - node.scrollTop - node.clientHeight;
+      if (node.scrollTop > 24 && remaining < 48) loadMore();
+    }
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => root.removeEventListener("scroll", onScroll);
   }, [hasMore, loading, loadMore, telemetry.length]);
 
   const suggestions = useMemo(() => {
