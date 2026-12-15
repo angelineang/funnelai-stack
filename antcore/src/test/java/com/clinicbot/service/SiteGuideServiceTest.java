@@ -10,6 +10,20 @@ class SiteGuideServiceTest {
     private final SiteGuideService guide = new SiteGuideService();
 
     @Test
+    void facebookPostIsNotABooking() {
+        String answer = guide.answer("how do I post on facebook");
+        assertTrue(answer.contains("Facebook"));
+        assertFalse(answer.contains("Monday to Saturday"));
+    }
+
+    @Test
+    void twoQuestionsAreBothAnswered() {
+        String answer = guide.answer("how do I book a slot and where is the stamp card?");
+        assertTrue(answer.contains("Monday to Saturday"));
+        assertTrue(answer.contains("stamp"));
+    }
+
+    @Test
     void forgotPasswordSendsALink() {
         String answer = guide.answer("I forgot my password");
         assertTrue(answer.contains("Forgot password"));

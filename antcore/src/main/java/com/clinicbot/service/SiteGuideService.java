@@ -2,11 +2,15 @@ package com.clinicbot.service;
 
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Answers how to use the Antcore site. The replies are the real steps.
  * This does not call a model and does not open a customer workspace.
+ * Words are matched whole, so "facebook" is not a booking. A question that
+ * asks two things gets both answers.
  */
 @Service
 public class SiteGuideService {
@@ -24,19 +28,31 @@ public class SiteGuideService {
         if (asksForEnglish(lower)) {
             return "I'll answer in English. Ask how to train the bot, how to sign in, or how booking works.";
         }
-        Topic best = null;
-        int bestScore = 0;
+        List<String> tokens = tokens(lower);
+        Topic first = null;
+        Topic second = null;
+        int firstScore = 0;
+        int secondScore = 0;
         for (int i = 0; i < TOPICS.length; i++) {
-            int score = TOPICS[i].score(lower, raw);
-            if (score > bestScore) {
-                bestScore = score;
-                best = TOPICS[i];
+            int score = TOPICS[i].score(lower, raw, tokens);
+            if (score > firstScore) {
+                second = first;
+                secondScore = firstScore;
+                first = TOPICS[i];
+                firstScore = score;
+            } else if (score > secondScore) {
+                second = TOPICS[i];
+                secondScore = score;
             }
         }
-        if (best == null) {
+        if (first == null) {
             return fallback(lang);
         }
-        return best.text(lang);
+        String text = first.text(lang);
+        if (second != null && secondScore >= 4 && asksTwoThings(lower, raw)) {
+            text = text + "\n\n" + second.text(lang);
+        }
+        return text;
     }
 
     static String language(String raw) {
@@ -96,6 +112,90 @@ public class SiteGuideService {
         return false;
     }
 
+    /** "book and stamp" is two questions. "video and post" is one command unless a second topic also matches. */
+    private static boolean asksTwoThings(String lower, String raw) {
+        return lower.contains(" and ") || lower.contains(" dan ") || lower.contains(" serta ")
+                || raw.contains("以及") || raw.contains("和");
+    }
+
+    private static List<String> tokens(String lower) {
+        List<String> out = new ArrayList<String>();
+        StringBuilder word = new StringBuilder();
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+                word.append(c);
+            } else if (word.length() > 0) {
+                out.add(word.toString());
+                word.setLength(0);
+            }
+        }
+        if (word.length() > 0) {
+            out.add(word.toString());
+        }
+        return out;
+    }
+
+    private static boolean cjk(String key) {
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c >= 0x4E00 && c <= 0x9FFF) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A distinctive word outweighs a generic one such as "password" or "appointment". */
+    private static int weight(String key) {
+        int bonus = key.indexOf(' ') >= 0 ? 12 : 0;
+        if (isAnchor(key)) {
+            bonus += 20;
+        }
+        return key.length() + bonus;
+    }
+
+    private static boolean isAnchor(String key) {
+        return "forgot".equals(key) || "forget".equals(key) || "forgotten".equals(key)
+                || "google".equals(key) || "gmail".equals(key)
+                || "reminder".equals(key) || "stamp".equals(key) || "loyalty".equals(key)
+                || "handover".equals(key) || "mood".equals(key) || "emotion".equals(key)
+                || "dashboard".equals(key) || "latih".equals(key) || "train".equals(key);
+    }
+
+    private static boolean sameWord(String token, String word) {
+        if (token.equals(word)) {
+            return true;
+        }
+        if (word.length() < 4 || token.length() <= word.length() || !token.startsWith(word)) {
+            return false;
+        }
+        String rest = token.substring(word.length());
+        return "s".equals(rest) || "es".equals(rest) || "ed".equals(rest) || "ing".equals(rest) || "d".equals(rest);
+    }
+
+    private static boolean keyHits(String lower, String raw, List<String> tokens, String key) {
+        if (cjk(key)) {
+            return lower.contains(key) || raw.contains(key);
+        }
+        String[] words = key.toLowerCase(Locale.ROOT).split("\\s+");
+        int from = 0;
+        for (int w = 0; w < words.length; w++) {
+            int at = -1;
+            for (int i = from; i < tokens.size(); i++) {
+                if (sameWord(tokens.get(i), words[w])) {
+                    at = i;
+                    break;
+                }
+            }
+            if (at < 0) {
+                return false;
+            }
+            from = at + 1;
+        }
+        return true;
+    }
+
     private static final class Topic {
         private final String[] keys;
         private final String en;
@@ -109,11 +209,29 @@ public class SiteGuideService {
             this.keys = keys;
         }
 
-        private int score(String lower, String raw) {
+        private int score(String lower, String raw, List<String> tokens) {
             int score = 0;
+            String[] kept = new String[keys.length];
+            int n = 0;
             for (int i = 0; i < keys.length; i++) {
-                if (lower.contains(keys[i]) || raw.contains(keys[i])) {
-                    score++;
+                if (!keyHits(lower, raw, tokens, keys[i])) {
+                    continue;
+                }
+                boolean covered = false;
+                for (int k = 0; k < n; k++) {
+                    if (kept[k].contains(keys[i]) || keys[i].contains(kept[k])) {
+                        if (keys[i].length() > kept[k].length()) {
+                            score -= weight(kept[k]);
+                            score += weight(keys[i]);
+                            kept[k] = keys[i];
+                        }
+                        covered = true;
+                        break;
+                    }
+                }
+                if (!covered) {
+                    kept[n++] = keys[i];
+                    score += weight(keys[i]);
                 }
             }
             return score;
@@ -135,12 +253,12 @@ public class SiteGuideService {
                     "Continue with Google is on the sign-in box, above the email field. It opens a workspace only when that Google email is already a user. A new Google address is not turned into an account. Email and password still work.",
                     "Butang Teruskan dengan Google ada di kotak log masuk, di atas e-mel. Ia hanya membuka ruang kerja jika e-mel Google itu sudah pun seorang pengguna. E-mel dan kata laluan masih boleh digunakan.",
                     "登录框里、邮箱上方有「Continue with Google」。只有这个 Google 邮箱已经是工作区用户时才能进入。新的 Google 邮箱不会自动开户。邮箱和密码仍然可用。",
-                    "google", "sso", "gmail"),
+                    "google", "google sign", "sso", "gmail"),
             new Topic(
                     "Forgot password is on the sign-in box, under the password field. Enter the email or username, then open the link in that email. The link lasts 30 minutes. Choose a new password of at least 8 characters and sign in again.",
                     "Lupa kata laluan ada di kotak log masuk, di bawah medan kata laluan. Masukkan e-mel atau nama pengguna, kemudian buka pautan dalam e-mel itu. Pautan itu kekal 30 minit. Pilih kata laluan baharu sekurang-kurangnya 8 aksara dan log masuk semula.",
                     "登录框里、密码下方有 Forgot password。填邮箱或用户名，然后打开邮件里的链接。链接 30 分钟内有效。设置至少 8 位的新密码后再登录。",
-                    "forgot", "reset password", "lupa", "忘记"),
+                    "forgot", "forget", "forgotten", "forgot my password", "reset password", "lupa", "忘记"),
             new Topic(
                     "Press Sign in. Use Continue with Google if that email is already on the workspace, or the email and password saved for the company. After that, Dashboard is the first page. The left menu opens Chatbot, CRM, Train the bot, Social Publisher, and AI Engine Hub.",
                     "Tekan Log masuk. Guna Teruskan dengan Google jika e-mel itu sudah ada dalam ruang kerja, atau e-mel dan kata laluan syarikat. Selepas itu, Papan pemuka ialah halaman pertama.",
@@ -150,7 +268,7 @@ public class SiteGuideService {
                     "One reminder goes out in the same chat during the 24 hours before a confirmed slot, on WhatsApp, Messenger, or Telegram. It names the appointment time. WhatsApp can still block that text when the customer has been quiet for 24 hours.",
                     "Satu peringatan dihantar dalam sembang yang sama dalam 24 jam sebelum slot yang disahkan, di WhatsApp, Messenger, atau Telegram. Ia menyebut masa temujanji. WhatsApp masih boleh sekat teks itu jika pelanggan diam selama 24 jam.",
                     "确认的预约会在开始前 24 小时内，在同一个对话里发一条提醒，走 WhatsApp、Messenger 或 Telegram。提醒里有预约时间。如果客户已经 24 小时没说话，WhatsApp 仍可能拦下这条文字。",
-                    "reminder", "reminders", "remind", "peringatan", "提醒"),
+                    "reminder", "reminders", "remind", "appointment reminder", "peringatan", "提醒"),
             new Topic(
                     "A customer can name a day and time on WhatsApp or Messenger. Free slots are Monday to Saturday, 10:00 to 18:00, Asia/Kuala Lumpur, every 30 minutes. Sunday is closed. A free slot is confirmed and shown as a green Booked chip in Chatbot and CRM. The WhatsApp confirmation can still fail to reach the phone.",
                     "Pelanggan boleh sebut hari dan masa di WhatsApp atau Messenger. Slot kosong ialah Isnin hingga Sabtu, 10:00 hingga 18:00, Asia/Kuala Lumpur, setiap 30 minit. Ahad tutup. Slot yang kosong disahkan dan dipaparkan sebagai cip Ditempah berwarna hijau.",
