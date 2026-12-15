@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
-const FALLBACK_CATEGORIES = ["API_REQ", "API_RES", "CONFIG", "EVENT", "OUTBOUND", "INBOUND"];
+const FALLBACK_CATEGORIES = ["RQI", "RPO", "CONFIG", "EVENT", "OUTBOUND", "INBOUND"];
 const FALLBACK_MODULES = [
   "settings", "channel", "social", "whatsapp", "messenger", "telegram",
   "inbox", "booking", "funnel", "payment", "admin", "portal", "llm", "external"
@@ -27,6 +27,15 @@ type TelemetryRow = {
   errorSource?: string | null;
   deviceIp?: string | null;
   createdAt?: string | null;
+  auditParam?: string;
+  hostname?: string;
+  remoteAddress?: string;
+  cisNumber?: string;
+  username?: string;
+  userId?: string;
+  deviceId?: string;
+  quickLogin?: number | string;
+  referenceId?: string;
 };
 
 function companyLabel(row: CompanyOption) {
@@ -42,7 +51,21 @@ function formatWhen(iso: string | null | undefined) {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
+  const parts: Record<string, string> = {};
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kuala_Lumpur",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date).forEach((part) => {
+    parts[part.type] = part.value;
+  });
+  const ms = String(date.getMilliseconds()).padStart(3, "0");
+  return parts.year + "-" + parts.month + "-" + parts.day + " " + parts.hour + ":" + parts.minute + ":" + parts.second + "." + ms;
 }
 
 /** Operation name is the API name (METHOD path / host+path). */
@@ -55,19 +78,24 @@ function operationName(row: TelemetryRow) {
   return resource || method || "—";
 }
 
-function statusTone(code: number | null | undefined) {
-  if (code == null || code === 0) return "text-slate-400";
-  if (code >= 500) return "text-red-300";
-  if (code >= 400) return "text-amber-300";
-  if (code >= 200 && code < 300) return "text-emerald-300";
-  return "text-slate-300";
+function auditType(category: string | undefined) {
+  const c = String(category || "").toUpperCase();
+  if (c === "API_REQ" || c === "RQI") return "RQI";
+  if (c === "API_RES" || c === "RPO") return "RPO";
+  return c || "—";
 }
 
 function eventTone(category: string | undefined) {
-  const c = String(category || "").toUpperCase();
-  if (c === "API_REQ") return "text-sky-300";
-  if (c === "API_RES") return "text-violet-300";
+  const c = auditType(category);
+  if (c === "RQI") return "text-sky-300";
+  if (c === "RPO") return "text-violet-300";
   return "text-teal-200";
+}
+
+function payloadPreview(value: unknown) {
+  const text = cell(value);
+  if (text === "—") return text;
+  return text.length > 80 ? text.slice(0, 77) + "…" : text;
 }
 
 function DetailField({ label, value, mono, pre }: {
@@ -234,7 +262,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       <div className="shrink-0">
         <h1 className="text-2xl font-semibold text-white">{t.telemetryTitle || "Telemetry log"}</h1>
         <p className="mt-1 text-sm text-slate-400">
-          {t.telemetryIntro || "API REQ/RES hops on antcore and third-party calls, grouped by message id."}
+          {t.telemetryIntro || "RQI is the API request. RPO is the API response. Rows that share a message id are one call."}
         </p>
         <p className="mt-1 text-xs text-slate-500">
           {t.telemetrySummaryHint || "Summary list — click a row for payload detail."}
@@ -331,19 +359,23 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         )}
         {!loading && telemetry.length > 0 && (
           <div className="min-h-0 flex-1 overflow-auto">
-            <table className="w-full min-w-[72rem] border-collapse text-left text-sm">
+            <table className="w-full min-w-[110rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
                 <tr>
-                  <th className={thClass}>{t.telemetryWhen || "When"}</th>
-                  <th className={thClass}>{t.telemetryMessageId || "Message id"}</th>
-                  <th className={thClass}>{t.telemetryCompany || "Company"}</th>
-                  <th className={thClass}>{t.telemetryDeviceIp || "Device IP"}</th>
-                  <th className={thClass}>{t.telemetryEventType || "Event type"}</th>
-                  <th className={thClass}>{t.telemetryOperation || "Operation"}</th>
-                  <th className={thClass}>{t.telemetryStatus || "Status"}</th>
-                  <th className={thClass}>{t.telemetryErrorCode || "Error code"}</th>
-                  <th className={thClass}>{t.telemetryErrorReason || "Error reason"}</th>
-                  <th className={thClass}>{t.telemetryErrorSource || "Error source"}</th>
+                  <th className={thClass}>MESSAGE_ID</th>
+                  <th className={thClass}>OPERATION_NAME</th>
+                  <th className={thClass}>AUDIT_TYPE</th>
+                  <th className={thClass}>AUDIT_DATE_TIME</th>
+                  <th className={thClass}>AUDIT_PARAM</th>
+                  <th className={thClass}>PAYLOAD</th>
+                  <th className={thClass}>HOSTNAME</th>
+                  <th className={thClass}>REMOTE_ADDRESS</th>
+                  <th className={thClass}>DEVICE_ID</th>
+                  <th className={thClass}>CIS_NUMBER</th>
+                  <th className={thClass}>USERNAME</th>
+                  <th className={thClass}>USERID</th>
+                  <th className={thClass}>IS_QUICK_LOGIN</th>
+                  <th className={thClass}>REFERENCE_ID</th>
                 </tr>
               </thead>
               <tbody>
@@ -361,35 +393,47 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                     tabIndex={0}
                     title={t.telemetryOpenDetail || "Open detail"}
                   >
-                    <td className={tdClass + " whitespace-nowrap text-xs text-slate-400"}>
-                      {formatWhen(row.createdAt)}
-                    </td>
                     <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-300"}>
                       {cell(row.messageId)}
                     </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-teal-200/90"}>
-                      {cell(row.tenantCode)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
-                      {cell(row.deviceIp)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs " + eventTone(row.category)}>
-                      {cell(row.category)}
-                    </td>
-                    <td className={tdClass + " max-w-[28rem] truncate font-mono text-xs text-slate-100"}>
+                    <td className={tdClass + " max-w-[18rem] truncate font-mono text-xs text-slate-100"}>
                       {operationName(row)}
                     </td>
-                    <td className={tdClass + " whitespace-nowrap tabular-nums " + statusTone(row.statusCode)}>
-                      {row.statusCode == null || row.statusCode === 0 ? "—" : cell(row.statusCode)}
-                    </td>
-                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-amber-200/90"}>
-                      {cell(row.errorCode)}
-                    </td>
-                    <td className={tdClass + " max-w-[14rem] truncate text-xs text-slate-300"}>
-                      {cell(row.errorReason)}
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs " + eventTone(row.category)}>
+                      {auditType(row.category)}
                     </td>
                     <td className={tdClass + " whitespace-nowrap text-xs text-slate-400"}>
-                      {cell(row.errorSource)}
+                      {formatWhen(row.createdAt)}
+                    </td>
+                    <td className={tdClass + " max-w-[16rem] truncate font-mono text-xs text-slate-300"}>
+                      {cell(row.auditParam)}
+                    </td>
+                    <td className={tdClass + " max-w-[20rem] truncate font-mono text-xs text-slate-400"}>
+                      {payloadPreview(row.detail)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
+                      {cell(row.hostname)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-400"}>
+                      {cell(row.remoteAddress || row.deviceIp)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-500"}>
+                      {cell(row.deviceId)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-teal-200/90"}>
+                      {cell(row.cisNumber || row.tenantCode)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap text-xs text-slate-200"}>
+                      {cell(row.username || row.actor)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-500"}>
+                      {cell(row.userId)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap text-xs text-slate-400"}>
+                      {row.quickLogin == null ? "0" : cell(row.quickLogin)}
+                    </td>
+                    <td className={tdClass + " whitespace-nowrap font-mono text-xs text-slate-500"}>
+                      {cell(row.referenceId)}
                     </td>
                   </tr>
                 ))}
@@ -417,7 +461,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                   {t.telemetryDetailTitle || "Telemetry detail"}
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  {cell(selected.category)
+                  {auditType(selected.category)
                     + " · "
                     + operationName(selected)
                     + (selected.tenantCode ? " · " + selected.tenantCode : "")}
@@ -439,7 +483,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                 <DetailField label={t.telemetryWhen || "When"} value={formatWhen(selected.createdAt)} />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <DetailField label={t.telemetryEventType || "Event type"} value={selected.category} />
+                <DetailField label="AUDIT_TYPE" value={auditType(selected.category)} />
                 <DetailField label={t.telemetryOperation || "Operation"} value={operationName(selected)} mono />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">

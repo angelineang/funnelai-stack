@@ -47,6 +47,15 @@ class TelemetryServiceTest {
     }
 
     @Test
+    void requestIsRqiAndResponseIsRpo() {
+        assertEquals("RQI", TelemetryService.auditType("API_REQ"));
+        assertEquals("RQI", TelemetryService.auditType("rqi"));
+        assertEquals("RPO", TelemetryService.auditType("API_RES"));
+        assertEquals("RPO", TelemetryService.auditType("RPO"));
+        assertEquals("CONFIG", TelemetryService.auditType("CONFIG"));
+    }
+
+    @Test
     void moduleFromPath() {
         assertEquals(TelemetryService.MODULE_WHATSAPP, TelemetryService.moduleFromPath("/api/channels/nuvo/whatsapp"));
         assertEquals(TelemetryService.MODULE_WHATSAPP, TelemetryService.moduleFromPath("/webhooks/meta/whatsapp"));

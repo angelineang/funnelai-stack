@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionCallbackWithoutResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -32,7 +33,13 @@ public class TelemetryService {
 
     private static final Logger log = LoggerFactory.getLogger(TelemetryService.class);
 
+    /** API request. Same role as RQI on the RHB audit log. */
+    public static final String RQI = "RQI";
+    /** API response. Same role as RPO on the RHB audit log. */
+    public static final String RPO = "RPO";
+    /** Older name for {@link #RQI}. New rows are stored as RQI. */
     public static final String API_REQ = "API_REQ";
+    /** Older name for {@link #RPO}. New rows are stored as RPO. */
     public static final String API_RES = "API_RES";
     /** @deprecated legacy rows; new writes use API_REQ / API_RES */
     public static final String CONFIG = "CONFIG";
@@ -61,8 +68,10 @@ public class TelemetryService {
     public static final String SOURCE_ANTCORE = "antcore";
 
     private static final List<String> KNOWN_CATEGORIES = Collections.unmodifiableList(Arrays.asList(
-            API_REQ, API_RES, CONFIG, EVENT, OUTBOUND, INBOUND
+            RQI, RPO, CONFIG, EVENT, OUTBOUND, INBOUND
     ));
+
+    private static final String HOSTNAME = resolveHost();
 
     private static final List<String> KNOWN_MODULES = Collections.unmodifiableList(Arrays.asList(
             MODULE_SETTINGS, MODULE_CHANNEL, MODULE_SOCIAL, MODULE_WHATSAPP, MODULE_MESSENGER,
@@ -121,7 +130,7 @@ public class TelemetryService {
                                   int statusCode, String authorization) {
         final String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
         final String apiName = apiName(method, path);
-        final String category = API_RES.equals(phase) ? API_RES : API_REQ;
+        final String category = auditType(phase);
         writeNew("antcore " + category, new Runnable() {
             @Override
             public void run() {
@@ -129,7 +138,7 @@ public class TelemetryService {
                 row.setMessageId(TelemetryContext.getOrCreateMessageId());
                 applyActor(row, authorization);
                 applyTenantFromPathOrDetail(row, path, rawDetail);
-                if (API_RES.equals(category) && statusCode >= 400) {
+                if (RPO.equals(category) && statusCode >= 400) {
                     applyHttpError(row, statusCode, rawDetail, SOURCE_ANTCORE);
                 }
                 telemetryLogRepository.save(row);
@@ -145,7 +154,7 @@ public class TelemetryService {
                                   int statusCode, String errorSource) {
         final String method = httpMethod == null ? "" : httpMethod.toUpperCase(Locale.ROOT);
         final String apiName = externalApiName(method, url);
-        final String category = API_RES.equals(phase) ? API_RES : API_REQ;
+        final String category = auditType(phase);
         final String source = errorSource == null || errorSource.trim().isEmpty()
                 ? sourceFromUrl(url) : errorSource.trim();
         writeNew("external " + category, new Runnable() {
@@ -155,7 +164,7 @@ public class TelemetryService {
                         clip(url, 512), apiName, rawDetail, statusCode);
                 row.setMessageId(TelemetryContext.getOrCreateMessageId());
                 row.setActor("system");
-                if (API_RES.equals(category) && statusCode >= 400) {
+                if (RPO.equals(category) && statusCode >= 400) {
                     applyHttpError(row, statusCode, rawDetail, source);
                 }
                 telemetryLogRepository.save(row);
@@ -166,7 +175,7 @@ public class TelemetryService {
     /** @deprecated Prefer {@link #recordAntcoreHop}; kept for older call sites. */
     public void record(String category, String httpMethod, String path, String rawDetail,
                        int statusCode, String authorization) {
-        String phase = API_RES.equals(category) || EVENT.equals(category) || CONFIG.equals(category)
+        String phase = API_RES.equals(category) || RPO.equals(category) || EVENT.equals(category) || CONFIG.equals(category)
                 ? API_RES : API_REQ;
         if (CONFIG.equals(category) || EVENT.equals(category)) {
             // Historical filter wrote one row after success; emit RES so UI shows API_RES.
@@ -178,20 +187,20 @@ public class TelemetryService {
     /** Channel Graph/API send (WhatsApp, Messenger, Telegram, social publish). */
     public void recordOutbound(String module, String action, String resource, String rawDetail,
                                Long tenantId, String tenantCode, int statusCode) {
-        recordChannel(API_RES, "OUT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
+        recordChannel(RPO, "OUT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
                 statusCode >= 400 ? module : null);
     }
 
     /** Inbound webhook message accepted for a company. */
     public void recordInbound(String module, String action, String resource, String rawDetail,
                               Long tenantId, String tenantCode, int statusCode) {
-        recordChannel(API_REQ, "IN", module, action, resource, rawDetail, tenantId, tenantCode, statusCode, null);
+        recordChannel(RQI, "IN", module, action, resource, rawDetail, tenantId, tenantCode, statusCode, null);
     }
 
     /** Non-HTTP business event (payment, comment sync, etc.). */
     public void recordEvent(String module, String action, String resource, String rawDetail,
                             Long tenantId, String tenantCode, int statusCode) {
-        recordChannel(API_RES, "EVT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
+        recordChannel(RPO, "EVT", module, action, resource, rawDetail, tenantId, tenantCode, statusCode,
                 statusCode >= 400 ? module : null);
     }
 
@@ -227,7 +236,7 @@ public class TelemetryService {
     private TelemetryLog newBaseRow(String category, String module, String httpMethod, String resource,
                                     String apiName, String rawDetail, int statusCode) {
         TelemetryLog row = new TelemetryLog();
-        row.setCategory(category == null ? API_REQ : category);
+        row.setCategory(category == null ? RQI : auditType(category));
         row.setModule(clip(module == null || module.trim().isEmpty()
                 ? MODULE_PORTAL : module.trim().toLowerCase(Locale.ROOT), 32));
         row.setHttpMethod(clip(httpMethod == null ? "" : httpMethod, 16));
@@ -465,13 +474,72 @@ public class TelemetryService {
         return KNOWN_MODULES;
     }
 
+    /** RQI is an API request. RPO is an API response. Older API_REQ / API_RES rows use the same names. */
+    public static String auditType(String phase) {
+        if (phase == null) {
+            return RQI;
+        }
+        String value = phase.trim();
+        if (API_RES.equalsIgnoreCase(value) || RPO.equalsIgnoreCase(value)) {
+            return RPO;
+        }
+        if (API_REQ.equalsIgnoreCase(value) || RQI.equalsIgnoreCase(value)) {
+            return RQI;
+        }
+        return value;
+    }
+
+    static String auditParam(TelemetryLog row) {
+        if (row == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        if (row.getStatusCode() != null && row.getStatusCode().intValue() != 0) {
+            out.append("op_status_code=").append(row.getStatusCode().intValue());
+        }
+        if (row.getModule() != null && !row.getModule().trim().isEmpty()) {
+            if (out.length() > 0) {
+                out.append(", ");
+            }
+            out.append("module=").append(row.getModule().trim());
+        }
+        if (row.getErrorCode() != null && !row.getErrorCode().trim().isEmpty()) {
+            if (out.length() > 0) {
+                out.append(", ");
+            }
+            out.append("error_code=").append(row.getErrorCode().trim());
+        }
+        if (out.length() == 0) {
+            return "";
+        }
+        return "{" + out.toString() + "}";
+    }
+
+    private static String resolveHost() {
+        try {
+            String name = InetAddress.getLocalHost().getHostName();
+            return name == null ? "" : name;
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
     public static Map<String, Object> toMap(TelemetryLog row) {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("id", row.getId());
         m.put("messageId", row.getMessageId());
         m.put("tenantCode", row.getTenantCode());
         m.put("actor", row.getActor());
-        m.put("category", row.getCategory());
+        m.put("category", auditType(row.getCategory()));
+        m.put("auditParam", auditParam(row));
+        m.put("hostname", HOSTNAME);
+        m.put("remoteAddress", row.getDeviceIp() == null ? "" : row.getDeviceIp());
+        m.put("cisNumber", row.getTenantCode() == null ? "" : row.getTenantCode());
+        m.put("username", row.getActor() == null ? "" : row.getActor());
+        m.put("userId", "");
+        m.put("deviceId", "");
+        m.put("quickLogin", Integer.valueOf(0));
+        m.put("referenceId", "");
         m.put("module", row.getModule());
         m.put("action", row.getAction());
         m.put("operationName", row.getAction());

@@ -16,7 +16,7 @@ public interface TelemetryLogRepository extends JpaRepository<TelemetryLog, Long
 
     @Query("SELECT t FROM TelemetryLog t WHERE "
             + "(t.tenantId = :tenantId OR (:tenantCode <> '' AND LOWER(t.tenantCode) = LOWER(:tenantCode))) "
-            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category)) "
+            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category) OR (:category = 'RQI' AND LOWER(t.category) = 'api_req') OR (:category = 'RPO' AND LOWER(t.category) = 'api_res')) "
             + "AND (:module = '' OR LOWER(t.module) = LOWER(:module)) "
             + "ORDER BY t.createdAt DESC")
     List<TelemetryLog> findFilteredForTenant(@Param("tenantId") Long tenantId,
@@ -26,7 +26,7 @@ public interface TelemetryLogRepository extends JpaRepository<TelemetryLog, Long
                                              Pageable pageable);
 
     @Query("SELECT t FROM TelemetryLog t WHERE t.tenantId = :tenantId "
-            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category)) "
+            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category) OR (:category = 'RQI' AND LOWER(t.category) = 'api_req') OR (:category = 'RPO' AND LOWER(t.category) = 'api_res')) "
             + "AND (:module = '' OR LOWER(t.module) = LOWER(:module)) "
             + "ORDER BY t.createdAt DESC")
     List<TelemetryLog> findFilteredByTenantId(@Param("tenantId") Long tenantId,
@@ -35,7 +35,7 @@ public interface TelemetryLogRepository extends JpaRepository<TelemetryLog, Long
                                               Pageable pageable);
 
     @Query("SELECT t FROM TelemetryLog t WHERE LOWER(t.tenantCode) = LOWER(:tenantCode) "
-            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category)) "
+            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category) OR (:category = 'RQI' AND LOWER(t.category) = 'api_req') OR (:category = 'RPO' AND LOWER(t.category) = 'api_res')) "
             + "AND (:module = '' OR LOWER(t.module) = LOWER(:module)) "
             + "ORDER BY t.createdAt DESC")
     List<TelemetryLog> findFilteredByTenantCode(@Param("tenantCode") String tenantCode,
@@ -46,7 +46,7 @@ public interface TelemetryLogRepository extends JpaRepository<TelemetryLog, Long
     /** Superuser feed: optional company filter matches tenant_code (contains, case-insensitive). */
     @Query("SELECT t FROM TelemetryLog t WHERE "
             + "(:company = '' OR (t.tenantCode IS NOT NULL AND LOWER(t.tenantCode) LIKE LOWER(CONCAT('%', :company, '%')))) "
-            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category)) "
+            + "AND (:category = '' OR LOWER(t.category) = LOWER(:category) OR (:category = 'RQI' AND LOWER(t.category) = 'api_req') OR (:category = 'RPO' AND LOWER(t.category) = 'api_res')) "
             + "AND (:module = '' OR LOWER(t.module) = LOWER(:module)) "
             + "ORDER BY t.createdAt DESC")
     List<TelemetryLog> findFilteredAll(@Param("company") String company,
