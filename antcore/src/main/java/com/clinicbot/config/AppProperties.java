@@ -28,7 +28,7 @@ public class AppProperties {
         private double cacheMinScore = 0.92d;
         private boolean hybrid = true;
         private boolean keywordRetrieval = true;
-        private boolean multiQuery = false;
+        private boolean multiQuery = true;
         private double multiQueryWeakCosine = 0.35d;
         private int multiQueryVariants = 3;
     }

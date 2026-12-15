@@ -155,7 +155,7 @@ app:
     # multi-query-weak-cosine (or nothing qualified), the platform model rewrites the question into
     # multi-query-variants alternatives, each is retrieved, and all lists are merged by RRF.
     # Off by default: it adds one platform LLM call plus one embedding per variant on weak questions.
-    multi-query: ${RAG_MULTI_QUERY:false}
+    multi-query: ${RAG_MULTI_QUERY:true}
     multi-query-weak-cosine: 0.35
     multi-query-variants: 3
   # All mocks ON by default = $0 local demo

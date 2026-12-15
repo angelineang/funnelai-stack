@@ -231,14 +231,9 @@ public class RagService {
         }
 
         List<String> chunks = topChunks(tenant.getId(), vector, question);
-        // "I have dark spot" does not share words with "pigmentation / sun spots" in the menu.
-        String concernQuery = concernSearchQuery(question);
-        if (!concernQuery.isEmpty()) {
-            chunks = mergeChunkLists(chunks, topChunks(tenant.getId(), openAiClientService.embed(concernQuery), concernQuery));
-        }
-        // Vague "how much / price for all" often misses the Price line — pull menu fee chunks too.
+        // Vague "how much / price for all" often misses the price line — pull priced chunks too.
         if (FollowUpSearch.needsPlanner(question) && looksLikePriceAsk(question) && !chunksMentionPrice(chunks)) {
-            String feeQuery = question + " First Trial price RM";
+            String feeQuery = question + " price";
             chunks = mergeChunkLists(chunks, topChunks(tenant.getId(), openAiClientService.embed(feeQuery), feeQuery));
         }
         int plannedTokens = 0;
@@ -254,8 +249,8 @@ public class RagService {
         boolean allowGeneral = emptyKb && allowsGeneralKnowledgeAnswer(question);
         String system = buildSystemPrompt(tenant, emotion, locale, agent, allowGeneral);
         if (followUp && !allowGeneral) {
-            system = system + "\nFor a suggestion or comparison, use only treatments and prices that appear in CONTEXT. "
-                    + "If a price is missing, say it is not in the menu. Do not invent a price.";
+            system = system + "\nFor a suggestion or comparison, use only items and prices that appear in CONTEXT. "
+                    + "If a price is missing, say it is not listed. Do not invent a price.";
         }
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
@@ -935,11 +930,9 @@ public class RagService {
         String persona = agent == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(agent);
         String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
         String knowledgeLine = allowGeneralKnowledge
-                ? "Clinic CONTEXT is empty for this question. Answer helpfully from general treatment/product knowledge "
-                        + "in 2-5 WhatsApp lines. Name what kind of treatment usually helps this concern. "
-                        + "Do not invent this clinic's prices, discounts, packages, or promotions. "
-                        + "Do not diagnose or prescribe. Do not reply with only \"I'm not sure\". "
-                        + "Offer a consultation with the clinic team after the helpful answer."
+                ? "Company notes are empty for this question. Answer helpfully in 2-5 WhatsApp lines from general knowledge "
+                        + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
+                        + "or policies. Do not reply with only \"I'm not sure\". After the helpful answer, offer to check with the team."
                 : "Use CONTEXT only. Keep 2-5 WhatsApp lines.";
         String prompt = persona
                 + "\nEmotion=" + emotion
@@ -953,53 +946,27 @@ public class RagService {
     }
 
     /**
-     * When the knowledge base has no hit, still let the LLM explain "what is X" / how treatments
-     * differ — not prices, booking slots, or clinic-specific packages.
+     * When this company's notes have no hit, still answer the question.
+     * Prices and bookings stay on the notes, so a clinic and a restaurant do not invent a fee or a slot.
      */
     static boolean allowsGeneralKnowledgeAnswer(String question) {
         if (question == null || question.trim().isEmpty()) {
             return false;
         }
-        if (looksLikePriceAsk(question)) {
+        if (looksLikePriceAsk(question) || looksLikeBookingAsk(question)) {
             return false;
         }
-        if (isSkinConcern(question)) {
-            return true;
-        }
-        return SemanticHandoverService.looksLikeTreatmentInfoQuestion(question);
+        return true;
     }
 
-    /**
-     * Extra menu search for a skin concern whose words are not the menu's words.
-     * Empty for prices, so a price question cannot pull a general treatment page and invent a fee.
-     */
-    static String concernSearchQuery(String question) {
-        if (question == null || looksLikePriceAsk(question) || !isSkinConcern(question)) {
-            return "";
-        }
-        String t = question.toLowerCase(Locale.ROOT);
-        if (Keywords.any(t,
-                "dark spot", "dark spots", "sun spot", "sun spots", "pigment", "pigmentation",
-                "melasma", "freckle", "freckles", "jeragat", "tompok", "黑斑", "色斑")) {
-            return "pigmentation sun spots freckles brightening laser";
-        }
-        if (Keywords.any(t, "acne", "pimple", "pimples", "breakout", "jerawat", "痘")) {
-            return "acne laser acne marks chemical peel";
-        }
-        return "skin treatment consultation";
-    }
-
-    static boolean isSkinConcern(String question) {
-        if (question == null || question.trim().isEmpty()) {
+    static boolean looksLikeBookingAsk(String question) {
+        if (question == null) {
             return false;
         }
         String t = question.toLowerCase(Locale.ROOT);
         return Keywords.any(t,
-                "dark spot", "dark spots", "sun spot", "sun spots", "pigment", "pigmentation",
-                "melasma", "freckle", "freckles", "jeragat", "tompok", "uneven skin",
-                "acne", "pimple", "pimples", "breakout", "scar", "scars", "pore", "pores",
-                "dull", "wrinkle", "wrinkles", "redness", "rosacea", "jerawat",
-                "黑斑", "色斑", "暗沉", "痘");
+                "book", "booking", "appointment", "reserve", "reservation", "slot",
+                "tempah", "预约", "預訂");
     }
 
     /** The agent's saved language, including Cantonese. */
