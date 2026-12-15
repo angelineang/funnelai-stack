@@ -1,8 +1,10 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.impl.CompanyVoiceServiceImpl;
+import com.clinicbot.service.impl.RagServiceImpl;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,30 +12,42 @@ class RagGeneralKnowledgeTest {
 
     @Test
     void whatIsAndDifferenceAllowGeneralLlmWhenKbEmpty() {
-        assertTrue(RagService.allowsGeneralKnowledgeAnswer("What is Rejuran HB?"));
-        assertTrue(RagService.allowsGeneralKnowledgeAnswer("Can u tell me the difference?"));
-        assertTrue(RagService.allowsGeneralKnowledgeAnswer("How does Halo laser work?"));
+        assertTrue(RagServiceImpl.allowsGeneralKnowledgeAnswer("What is Rejuran HB?"));
+        assertTrue(RagServiceImpl.allowsGeneralKnowledgeAnswer("Can u tell me the difference?"));
+        assertTrue(RagServiceImpl.allowsGeneralKnowledgeAnswer("How does Halo laser work?"));
     }
 
     @Test
     void priceAsksDoNotAllowInventedGeneralAnswers() {
-        assertFalse(RagService.allowsGeneralKnowledgeAnswer("How much is Rejuran?"));
-        assertFalse(RagService.allowsGeneralKnowledgeAnswer("Rejuran price?"));
-        assertFalse(RagService.allowsGeneralKnowledgeAnswer("How much is the set lunch?"));
+        assertFalse(RagServiceImpl.allowsGeneralKnowledgeAnswer("How much is Rejuran?"));
+        assertFalse(RagServiceImpl.allowsGeneralKnowledgeAnswer("Rejuran price?"));
+        assertFalse(RagServiceImpl.allowsGeneralKnowledgeAnswer("How much is the set lunch?"));
     }
 
     @Test
     void aNeedIsAnsweredForAClinicOrARestaurant() {
-        assertTrue(RagService.allowsGeneralKnowledgeAnswer("I have dark spot"));
-        assertTrue(RagService.allowsGeneralKnowledgeAnswer("Do you have vegetarian options?"));
-        assertFalse(RagService.allowsGeneralKnowledgeAnswer("Can I book a table tomorrow?"));
+        assertTrue(RagServiceImpl.allowsGeneralKnowledgeAnswer("I have dark spot"));
+        assertTrue(RagServiceImpl.allowsGeneralKnowledgeAnswer("Do you have vegetarian options?"));
+        assertFalse(RagServiceImpl.allowsGeneralKnowledgeAnswer("Can I book a table tomorrow?"));
     }
 
     @Test
-    void theReceptionistFollowsTheCompanyIndustry() {
-        assertEquals("a restaurant or cafe", RagService.industryPhrase("fnb"));
-        assertEquals("a healthcare practice", RagService.industryPhrase("healthcare"));
-        assertEquals("a beauty business", RagService.industryPhrase("beauty"));
-        assertEquals("a local business", RagService.industryPhrase("other"));
+    void theReceptionistUsesTheIndustrySavedOnTheCompany() {
+        CompanyVoiceService voice = new CompanyVoiceServiceImpl();
+        Tenant law = new Tenant();
+        law.setName("Tan & Co");
+        law.setIndustryTemplate("law");
+        String lawRole = voice.role(law);
+        assertTrue(lawRole.contains("Tan & Co"));
+        assertTrue(lawRole.contains("Law / Legal"));
+
+        Tenant shop = new Tenant();
+        shop.setName("Ah Seng Motor");
+        shop.setIndustryTemplate("car repair shop");
+        String shopRole = voice.role(shop);
+        assertTrue(shopRole.contains("Ah Seng Motor"));
+        assertTrue(shopRole.contains("car repair shop"));
+        assertFalse(shopRole.toLowerCase().contains("clinic"));
+        assertFalse(voice.industryGuard().toLowerCase().contains("clinic"));
     }
 }

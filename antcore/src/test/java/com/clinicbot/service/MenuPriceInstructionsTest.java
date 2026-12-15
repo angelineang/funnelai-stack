@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.service.impl.RagServiceImpl;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -12,14 +13,14 @@ class MenuPriceInstructionsTest {
 
     @Test
     void priceAskDetection() {
-        assertTrue(RagService.looksLikePriceAsk("How much the price for all?"));
-        assertTrue(RagService.looksLikePriceAsk("berapa harga rejuran"));
-        assertFalse(RagService.looksLikePriceAsk("What time do you open?"));
+        assertTrue(RagServiceImpl.looksLikePriceAsk("How much the price for all?"));
+        assertTrue(RagServiceImpl.looksLikePriceAsk("berapa harga rejuran"));
+        assertFalse(RagServiceImpl.looksLikePriceAsk("What time do you open?"));
     }
 
     @Test
     void chunksMentionPublishedFee() {
-        assertFalse(RagService.chunksMentionPrice(Collections.singletonList("Rejuran Healer improves skin")));
-        assertTrue(RagService.chunksMentionPrice(Collections.singletonList("Price\nFirst Trial from RM299")));
+        assertFalse(RagServiceImpl.chunksMentionPrice(Collections.singletonList("Rejuran Healer improves skin")));
+        assertTrue(RagServiceImpl.chunksMentionPrice(Collections.singletonList("Price\nFirst Trial from RM299")));
     }
 }
