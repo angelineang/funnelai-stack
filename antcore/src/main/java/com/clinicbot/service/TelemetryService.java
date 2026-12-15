@@ -17,6 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionCallbackWithoutResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -69,6 +74,12 @@ public class TelemetryService {
     public static final String MODULE_EXTERNAL = "external";
 
     public static final String SOURCE_ANTCORE = "antcore";
+
+    private static final ZoneId MALAYSIA = ZoneId.of("Asia/Kuala_Lumpur");
+    /** Used when the log has no start filter. */
+    static final Instant OPEN_START = Instant.parse("1970-01-01T00:00:00Z");
+    /** Used when the log has no end filter. */
+    static final Instant OPEN_END = Instant.parse("9999-12-31T23:59:59Z");
 
     private static final List<String> KNOWN_CATEGORIES = Collections.unmodifiableList(Arrays.asList(
             RQI, RPO, HTTP_REQ, HTTP_RES, CONFIG, EVENT, OUTBOUND, INBOUND
@@ -451,12 +462,65 @@ public class TelemetryService {
     /** Superuser: all companies, optional company text filter on tenant_code. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAll(int limit, String companyFilter, String category, String module) {
-        int size = limit <= 0 ? 100 : Math.min(limit, 500);
+        return listAll(limit, 0, companyFilter, category, module, null, null);
+    }
+
+    /**
+     * One page of the superuser log. {@code offset} is a multiple of the page size,
+     * counted from the newest row. {@code from} and {@code to} are inclusive instants
+     * (or a Malaysia wall-clock time). Blank means no bound.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listAll(int limit, int offset, String companyFilter, String category, String module,
+                                             String from, String to) {
+        int size = limit <= 0 ? 50 : Math.min(limit, 200);
+        int start = Math.max(0, offset);
+        int pageIndex = start / size;
         String company = blankToEmpty(companyFilter);
         String cat = blankToEmpty(category);
         String mod = blankToEmpty(module);
-        PageRequest page = PageRequest.of(0, size);
-        return toMaps(telemetryLogRepository.findFilteredAll(company, cat, mod, page));
+        PageRequest page = PageRequest.of(pageIndex, size);
+        return toMaps(telemetryLogRepository.findFilteredAll(
+                company, cat, mod, rangeStart(from), rangeEnd(to), page));
+    }
+
+    /** Inclusive start. A minute with no seconds starts at :00. Blank is unbounded. */
+    public static Instant rangeStart(String raw) {
+        Instant parsed = parseFilterTime(raw, false);
+        return parsed == null ? OPEN_START : parsed;
+    }
+
+    /** Inclusive end. A minute with no seconds includes through :59. Blank is unbounded. */
+    public static Instant rangeEnd(String raw) {
+        Instant parsed = parseFilterTime(raw, true);
+        return parsed == null ? OPEN_END : parsed;
+    }
+
+    static Instant parseFilterTime(String raw, boolean end) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        boolean minuteOnly = value.length() == 16 && value.charAt(10) == 'T' && value.indexOf(':') == value.lastIndexOf(':');
+        if (minuteOnly) {
+            value = value + (end ? ":59" : ":00");
+        }
+        try {
+            return Instant.parse(value);
+        } catch (DateTimeException ignored) {
+            try {
+                return OffsetDateTime.parse(value).toInstant();
+            } catch (DateTimeException offsetMiss) {
+                try {
+                    return LocalDateTime.parse(value).atZone(MALAYSIA).toInstant();
+                } catch (DateTimeException again) {
+                    return null;
+                }
+            }
+        }
     }
 
     private List<Map<String, Object>> toMaps(List<TelemetryLog> rows) {

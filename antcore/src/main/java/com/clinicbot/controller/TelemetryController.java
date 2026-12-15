@@ -36,10 +36,13 @@ public class TelemetryController {
     /** All companies (superuser). Optional `company` filters tenant_code (contains). */
     @GetMapping
     public Map<String, Object> listAll(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                       @RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
+                                       @RequestParam(value = "limit", required = false, defaultValue = "50") int limit,
+                                       @RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
                                        @RequestParam(value = "company", required = false) String company,
                                        @RequestParam(value = "category", required = false) String category,
-                                       @RequestParam(value = "module", required = false) String module) {
+                                       @RequestParam(value = "module", required = false) String module,
+                                       @RequestParam(value = "from", required = false) String from,
+                                       @RequestParam(value = "to", required = false) String to) {
         requireSuperuser(authorization);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("tenantCode", "");
@@ -48,7 +51,7 @@ public class TelemetryController {
         out.put("modules", telemetryService.knownModules());
         out.put("category", category == null ? "" : category);
         out.put("module", module == null ? "" : module);
-        out.put("entries", telemetryService.listAll(limit, company, category, module));
+        out.put("entries", telemetryService.listAll(limit, offset, company, category, module, from, to));
         return out;
     }
 

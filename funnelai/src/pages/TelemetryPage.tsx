@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
+const PAGE_SIZE = 50;
 const FALLBACK_CATEGORIES = ["RQI", "RPO", "HTTP_REQ", "HTTP_RES", "CONFIG", "EVENT", "OUTBOUND", "INBOUND"];
 const FALLBACK_MODULES = [
   "settings", "channel", "social", "whatsapp", "messenger", "telegram",
@@ -36,6 +37,15 @@ type TelemetryRow = {
 
 function companyLabel(row: CompanyOption) {
   return row.name ? row.name + " (" + row.code + ")" : row.code;
+}
+
+/** datetime-local is a Malaysia wall clock. End of a minute includes :59. */
+function malaysiaInstant(value: string, end: boolean) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  let local = trimmed;
+  if (local.length === 16) local += end ? ":59" : ":00";
+  return local + "+08:00";
 }
 
 function cell(value: unknown) {
@@ -132,11 +142,20 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
   const [highlight, setHighlight] = useState(0);
   const [category, setCategory] = useState("all");
   const [module, setModule] = useState("all");
+  const [fromLocal, setFromLocal] = useState("");
+  const [toLocal, setToLocal] = useState("");
   const [selected, setSelected] = useState<TelemetryRow | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLTableRowElement | null>(null);
   const debounceRef = useRef<number | null>(null);
+  const requestRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const loadedRef = useRef(0);
 
   useEffect(() => {
     api("/api/admin/directory")
@@ -174,25 +193,88 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
     return () => window.removeEventListener("keydown", onKey as any);
   }, [selected]);
 
-  useEffect(() => {
-    setLoading(true);
-    setError("");
-    const params = new URLSearchParams({ limit: "200" });
+  function pageParams(offset: number) {
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
     if (companyFilter.trim()) params.set("company", companyFilter.trim());
     if (category && category !== "all") params.set("category", category);
     if (module && module !== "all") params.set("module", module);
-    api("/api/telemetry?" + params.toString())
+    const from = malaysiaInstant(fromLocal, false);
+    const to = malaysiaInstant(toLocal, true);
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    return params;
+  }
+
+  useEffect(() => {
+    const requestId = requestRef.current + 1;
+    requestRef.current = requestId;
+    loadingMoreRef.current = false;
+    loadedRef.current = 0;
+    setLoading(true);
+    setLoadingMore(false);
+    setHasMore(false);
+    setError("");
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    api("/api/telemetry?" + pageParams(0).toString())
       .then((body: any) => {
-        setTelemetry(Array.isArray(body?.entries) ? body.entries : []);
+        if (requestId !== requestRef.current) return;
+        const entries = Array.isArray(body?.entries) ? body.entries : [];
+        loadedRef.current = entries.length;
+        setTelemetry(entries);
+        setHasMore(entries.length >= PAGE_SIZE);
         if (Array.isArray(body?.categories) && body.categories.length) setCategories(body.categories);
         if (Array.isArray(body?.modules) && body.modules.length) setModules(body.modules);
       })
       .catch((err) => {
+        if (requestId !== requestRef.current) return;
         setTelemetry([]);
+        setHasMore(false);
         setError(err instanceof Error ? err.message : String(err));
       })
-      .finally(() => setLoading(false));
-  }, [companyFilter, category, module]);
+      .finally(() => {
+        if (requestId === requestRef.current) setLoading(false);
+      });
+  }, [companyFilter, category, module, fromLocal, toLocal]);
+
+  const loadMore = useCallback(() => {
+    if (loadingMoreRef.current || !hasMore) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const requestId = requestRef.current;
+    const offset = loadedRef.current;
+    api("/api/telemetry?" + pageParams(offset).toString())
+      .then((body: any) => {
+        if (requestId !== requestRef.current) return;
+        const entries: TelemetryRow[] = Array.isArray(body?.entries) ? body.entries : [];
+        loadedRef.current = offset + entries.length;
+        setTelemetry((prev) => {
+          const seen = new Set(prev.map((row) => String(row.id ?? "")));
+          const extra = entries.filter((row) => !seen.has(String(row.id ?? "")));
+          return extra.length > 0 ? prev.concat(extra) : prev;
+        });
+        setHasMore(entries.length >= PAGE_SIZE);
+      })
+      .catch((err) => {
+        if (requestId !== requestRef.current) return;
+        setHasMore(false);
+        setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        loadingMoreRef.current = false;
+        if (requestId === requestRef.current) setLoadingMore(false);
+      });
+  }, [hasMore, companyFilter, category, module, fromLocal, toLocal]);
+
+  useEffect(() => {
+    const root = scrollRef.current;
+    const target = sentinelRef.current;
+    if (!root || !target || !hasMore || loading) return;
+    const observer = new IntersectionObserver((observed) => {
+      if (observed.some((entry) => entry.isIntersecting)) loadMore();
+    }, { root, rootMargin: "160px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadMore, telemetry.length]);
 
   const suggestions = useMemo(() => {
     const q = companyQuery.trim().toLowerCase();
@@ -337,6 +419,24 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
             </select>
           </label>
           <label className="text-sm text-slate-400">
+            <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryFrom || "Start"}</span>
+            <input
+              className={fieldClass + " [color-scheme:dark]"}
+              type="datetime-local"
+              value={fromLocal}
+              onChange={(e) => setFromLocal(e.target.value)}
+            />
+          </label>
+          <label className="text-sm text-slate-400">
+            <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryTo || "End"}</span>
+            <input
+              className={fieldClass + " [color-scheme:dark]"}
+              type="datetime-local"
+              value={toLocal}
+              onChange={(e) => setToLocal(e.target.value)}
+            />
+          </label>
+          <label className="text-sm text-slate-400">
             <span className="mb-1 block text-[11px] uppercase tracking-wide text-slate-500">{t.telemetryModule || "Module"}</span>
             <select className={fieldClass} value={module} onChange={(e) => setModule(e.target.value)}>
               <option value="all">{t.telemetryAll || "All"}</option>
@@ -358,7 +458,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
           </p>
         )}
         {!loading && telemetry.length > 0 && (
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
             <table className="w-full min-w-[80rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
                 <tr>
@@ -421,6 +521,13 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
                     </td>
                   </tr>
                 ))}
+                {hasMore && (
+                  <tr ref={sentinelRef}>
+                    <td className="px-3 py-3 text-center text-xs text-slate-500" colSpan={10}>
+                      {loadingMore ? (t.telemetryLoadingMore || "Loading more…") : ""}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

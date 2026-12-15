@@ -9,6 +9,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 
+import java.time.Instant;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -58,6 +60,15 @@ class TelemetryServiceTest {
         assertEquals("HTTP_REQ", TelemetryService.displayAuditType("RQI", "https://graph.facebook.com/v19.0/1/messages", "POST"));
         assertEquals("HTTP_RES", TelemetryService.displayAuditType("RPO", "phone-id", "OUT"));
         assertEquals("RQI", TelemetryService.displayAuditType("API_REQ", "/api/settings/intake/nuvo", "PUT"));
+    }
+
+    @Test
+    void timeFilterIsInclusiveMalaysiaTime() {
+        assertEquals(TelemetryService.OPEN_START, TelemetryService.rangeStart(""));
+        assertEquals(TelemetryService.OPEN_END, TelemetryService.rangeEnd(null));
+        assertEquals(Instant.parse("2026-12-15T21:27:00Z"), TelemetryService.rangeStart("2026-12-16T05:27"));
+        assertEquals(Instant.parse("2026-12-15T21:27:59Z"), TelemetryService.rangeEnd("2026-12-16T05:27"));
+        assertEquals(Instant.parse("2026-12-15T21:27:00Z"), TelemetryService.rangeStart("2026-12-16T05:27:00+08:00"));
     }
 
     @Test
