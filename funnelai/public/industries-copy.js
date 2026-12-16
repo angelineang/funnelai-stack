@@ -76,7 +76,15 @@
         slotLead: "Choose a table time. Your team still confirms it.",
         picked: "Table request for {time} is with your team.",
         hands: ["Reservation request", "Menu question", "Front of house"],
-        caution: "A free slot is a request. Antcore does not promise a table that is not on your calendar."
+        caution: "A free slot is a request. Antcore does not promise a table that is not on your calendar.",
+        journeyTitle: "The guest journey, connected.",
+        journey: [
+          { k: "search", h: "Discover", p: "Find your restaurant on chat channels." },
+          { k: "chat", h: "Ask", p: "Send enquiries and get answers." },
+          { k: "cal", h: "Reserve", p: "Book a table in chat." },
+          { k: "dine", h: "Visit", p: "Enjoy a great dining experience." },
+          { k: "back", h: "Return", p: "Stay in touch with campaigns and loyalty." }
+        ]
       },
       ms: {
         h1: "Hos yang menjawab sebelum waktu sibuk",
@@ -88,7 +96,15 @@
         slotLead: "Pilih masa meja. Pasukan anda masih mengesahkannya.",
         picked: "Permintaan meja untuk {time} ada pada pasukan anda.",
         hands: ["Permintaan tempahan", "Soalan menu", "Kaunter depan"],
-        caution: "Slot kosong ialah permintaan. Antcore tidak menjanjikan meja yang tiada pada kalendar anda."
+        caution: "Slot kosong ialah permintaan. Antcore tidak menjanjikan meja yang tiada pada kalendar anda.",
+        journeyTitle: "Perjalanan tetamu, bersambung.",
+        journey: [
+          { k: "search", h: "Temui", p: "Temui restoran anda di saluran sembang." },
+          { k: "chat", h: "Tanya", p: "Hantar pertanyaan dan dapatkan jawapan." },
+          { k: "cal", h: "Tempah", p: "Tempah meja dalam sembang." },
+          { k: "dine", h: "Lawat", p: "Nikmati hidangan di restoran." },
+          { k: "back", h: "Kembali", p: "Kekal berhubung melalui kempen dan kesetiaan." }
+        ]
       },
       zh: {
         h1: "高峰前就先回答的前台",
@@ -100,7 +116,15 @@
         slotLead: "选择一个订位时间。仍由您的团队确认。",
         picked: "{time} 的订位请求已交给您的团队。",
         hands: ["订位请求", "菜单问题", "前台"],
-        caution: "空档只是请求。日历上没有的桌子，Antcore 不会答应。"
+        caution: "空档只是请求。日历上没有的桌子，Antcore 不会答应。",
+        journeyTitle: "客人旅程，连在一起。",
+        journey: [
+          { k: "search", h: "发现", p: "在聊天渠道找到您的餐厅。" },
+          { k: "chat", h: "询问", p: "发出问题并得到回答。" },
+          { k: "cal", h: "订位", p: "在对话里订一张桌子。" },
+          { k: "dine", h: "到店", p: "享受一顿好的用餐。" },
+          { k: "back", h: "再来", p: "用活动和会员保持联系。" }
+        ]
       }
     },
     {

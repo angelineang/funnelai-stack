@@ -40,6 +40,15 @@ h1{font:500 52px/1.05 "Cormorant Garamond",Georgia,serif;margin:10px 0 12px}
 .lede{color:var(--mute);font-size:17px;max-width:40rem}
 .kicker{display:inline-block;color:var(--gold2);letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:700}
 .flow{display:grid;gap:22px;padding:10px 0 48px}
+.journey{padding:12px 0 56px;text-align:center}
+.journey h2{font:500 clamp(32px,4vw,44px)/1.15 "Cormorant Garamond",Georgia,serif;margin:0 0 28px}
+.journey-row{display:flex;align-items:flex-start;justify-content:center;gap:6px}
+.j-step{width:150px}
+.j-ico{width:72px;height:72px;margin:0 auto 12px;border-radius:18px;background:rgba(216,180,106,.1);border:1px solid var(--line);display:grid;place-items:center}
+.j-ico svg{width:28px;height:28px}
+.j-step strong{display:block;font-size:16px;margin-bottom:6px}
+.j-step p{margin:0;font-size:13px;color:var(--mute)}
+.j-arrow{color:var(--gold);font-size:22px;line-height:1;padding-top:24px}
 .step{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.85fr);gap:28px;align-items:center;border:1px solid var(--line);border-radius:22px;padding:22px;background:rgba(12,18,32,.72)}
 .step h2{font:500 32px/1.15 "Cormorant Garamond",Georgia,serif;margin:0 0 8px}
 .step p{margin:0;color:var(--mute)}
@@ -82,7 +91,7 @@ footer{border-top:1px solid var(--line);padding:22px 0 36px;color:var(--mute);fo
 footer .wrap{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center}
 footer a{color:var(--gold2);text-decoration:none}
 footer a:hover{text-decoration:underline}
-@media(max-width:860px){.hero,.step,.grid{grid-template-columns:minmax(0,1fr)}h1{font-size:40px}.nav{flex-wrap:wrap;gap:8px;padding:12px}.nav .links a.navlink,.indrop-btn{font-size:13px;padding:8px 8px}.loop-steps{grid-template-columns:1fr 1fr}.arrow{display:none}.loop-bar{flex-wrap:wrap}}
+@media(max-width:860px){.hero,.step,.grid{grid-template-columns:minmax(0,1fr)}h1{font-size:40px}.nav{flex-wrap:wrap;gap:8px;padding:12px}.nav .links a.navlink,.indrop-btn{font-size:13px;padding:8px 8px}.loop-steps{grid-template-columns:1fr 1fr}.arrow{display:none}.loop-bar{flex-wrap:wrap}.journey-row{flex-direction:column;align-items:center}.j-arrow{padding-top:0;transform:rotate(90deg)}}
 </style>
 </head>
 <body>
@@ -313,6 +322,28 @@ footer a:hover{text-decoration:underline}
     return '<div class="loop"><div class="loop-head"><strong>Antcore</strong><span class="pill">' + esc(ui.kicker) + '</span></div><div class="loop-steps">' + bits.join("") + '</div><div class="loop-bar"><span>' + esc(ui.contact) + '</span><span class="grow">' + esc(ui.appt) + ' <b id="appt">' + esc(ui.apptIdle) + '</b></span><span class="badge" id="badge">' + esc(ui.badge) + "</span></div></div>";
   }
 
+  function journeyIcon(kind) {
+    var paths = {
+      search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+      chat: '<path d="M5 6h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-4 3v-3H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"/>',
+      cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>',
+      dine: '<path d="M8 3v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M10 12v9M16 3v18"/>',
+      back: '<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="#d8b46a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[kind] || paths.search) + "</svg>";
+  }
+
+  function journeyCard(copy) {
+    var steps = copy.journey || [];
+    var bits = [];
+    for (var i = 0; i < steps.length; i++) {
+      if (i) bits.push('<span class="j-arrow" aria-hidden="true">→</span>');
+      var step = steps[i];
+      bits.push('<div class="j-step"><div class="j-ico">' + journeyIcon(step.k) + '</div><strong>' + esc(step.h) + '</strong><p>' + esc(step.p) + '</p></div>');
+    }
+    return '<section class="journey"><h2>' + esc(copy.journeyTitle) + '</h2><div class="journey-row">' + bits.join("") + '</div></section>';
+  }
+
   function phone(ui, incoming, outgoing) {
     return '<div class="phone" aria-hidden="true"><div class="bar"></div><div class="tag">' + esc(ui.kicker) + '</div>' +
       '<div class="bubble in"><span class="who">' + esc(ui.customer) + '</span>' + esc(incoming) + '</div>' +
@@ -373,14 +404,18 @@ footer a:hover{text-decoration:underline}
     var buttons = (row.slots || []).map(function (time) {
       return '<button type="button" data-time="' + esc(time) + '">' + esc(time) + '</button>';
     }).join("");
-    app.innerHTML =
-      '<section class="hero"><div><p class="kicker">' + esc(row.name[lang] || row.name.en) + '</p><h1>' + esc(copy.h1) + '</h1><p class="lede">' + esc(copy.lede) + '</p><p class="caution">' + esc(copy.caution) + '</p></div>' + phone(ui, copy.inn, copy.out) + '</section>' +
+    var guestJourney = row.id === "fnb" && copy.journey;
+    var flow = guestJourney ? journeyCard(copy) :
       '<section class="flow">' +
         '<article class="step"><div><p class="num">01</p><h2>' + esc(ui.qh) + '</h2><p>' + esc(copy.qOut) + '</p></div>' + phone(ui, copy.qIn, copy.qOut) + '</article>' +
         '<article class="step"><div><p class="num">02</p><h2>' + esc(ui.sh) + '</h2><p>' + esc(copy.slotLead) + '</p><div class="slots">' + buttons + '</div></div><div class="remind" id="remind"><strong>' + esc(ui.reminder) + '</strong><span>' + esc(ui.idle) + '</span></div></article>' +
         '<article class="step"><div><p class="num">03</p><h2>' + esc(ui.hh) + '</h2><p>' + esc(ui.loopNote) + '</p></div>' + loopCard(ui) + '</article>' +
       '</section>';
+    app.innerHTML =
+      '<section class="hero"><div><p class="kicker">' + esc(row.name[lang] || row.name.en) + '</p><h1>' + esc(copy.h1) + '</h1><p class="lede">' + esc(copy.lede) + '</p><p class="caution">' + esc(copy.caution) + '</p></div>' + phone(ui, copy.inn, copy.out) + '</section>' +
+      flow;
     var remind = document.getElementById("remind");
+    if (!remind) return;
     app.querySelectorAll(".slots button").forEach(function (button) {
       button.addEventListener("click", function () {
         app.querySelectorAll(".slots button").forEach(function (other) { other.classList.remove("on"); });
