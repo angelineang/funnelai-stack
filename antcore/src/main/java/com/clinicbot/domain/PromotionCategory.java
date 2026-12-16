@@ -27,4 +27,23 @@ public final class PromotionCategory {
         }
         return key;
     }
+
+    /** A stamp card promo keeps a counter from 2 to 24. Other categories do not. */
+    public static Integer stampGoal(String category, String raw) {
+        if (!STAMP.equals(category)) {
+            return null;
+        }
+        int value = 10;
+        if (raw != null && !raw.trim().isEmpty()) {
+            try {
+                value = Integer.parseInt(raw.trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Stamp goal must be from 2 to 24.");
+            }
+        }
+        if (value < 2 || value > 24) {
+            throw new IllegalArgumentException("Stamp goal must be from 2 to 24.");
+        }
+        return Integer.valueOf(value);
+    }
 }

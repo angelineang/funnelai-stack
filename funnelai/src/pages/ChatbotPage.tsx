@@ -1409,12 +1409,17 @@ export function Child({
                 <select
                   className="w-full rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
                   value={stampPromoId}
-                  onChange={(event) => setStampPromoId(event.target.value)}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    setStampPromoId(id);
+                    const promo = stampPromos.find((row) => String(row.id) === id);
+                    if (promo && promo.stampGoal) setStampGoal(String(promo.stampGoal));
+                  }}
                 >
                   <option value="">{t.stampEvent || "Event"}</option>
                   {stampPromos.filter((promo) => promo.category === "stamp").map((promo) => (
                     <option key={promo.id} value={promo.id}>
-                      {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
+                      {promo.title}{promo.stampGoal ? " · " + promo.stampGoal : ""}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
                     </option>
                   ))}
                 </select>

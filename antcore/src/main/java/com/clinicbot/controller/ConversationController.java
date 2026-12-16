@@ -6,6 +6,7 @@ import com.clinicbot.domain.KnowledgeChunk;
 import com.clinicbot.domain.KnowledgeDocument;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
+import com.clinicbot.domain.PromotionCategory;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
@@ -260,6 +261,7 @@ public class ConversationController {
         p.setTitle(title.trim());
         p.setDetails(body.get("details"));
         p.setCategory(body.get("category"));
+        p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), body.get("stampGoal")));
         p.setStartsOn(date(body.get("startsOn")));
         p.setEndsOn(date(body.get("endsOn")));
         if (p.getStartsOn() != null && p.getEndsOn() != null && p.getEndsOn().isBefore(p.getStartsOn())) {
@@ -290,6 +292,10 @@ public class ConversationController {
         }
         if (body.containsKey("category")) {
             p.setCategory(body.get("category") == null ? "" : String.valueOf(body.get("category")));
+        }
+        if (body.containsKey("category") || body.containsKey("stampGoal")) {
+            Object rawGoal = body.get("stampGoal");
+            p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), rawGoal == null ? "" : String.valueOf(rawGoal)));
         }
         return LeadViews.promotion(promotionRepository.save(p));
     }

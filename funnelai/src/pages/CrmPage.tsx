@@ -29,6 +29,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [card, setCard] = useState<any>(null);
+  const [customerCards, setCustomerCards] = useState<any[]>([]);
   const [programs, setPrograms] = useState<any[]>([]);
   const [stampForm, setStampForm] = useState({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
   const [stampAdding, setStampAdding] = useState(false);
@@ -88,13 +89,20 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   async function loadCard(waUser: string, programId?: string) {
     const query = "?waUser=" + encodeURIComponent(waUser) + (programId ? "&programId=" + encodeURIComponent(programId) : "");
     const data = await api("/api/loyalty/" + company + query);
-    setPrograms((data.program && data.program.programs) || []);
-    setCard(data.card || null);
+    const saved = (data.program && data.program.programs) || [];
+    const enrolled = (Array.isArray(data.cards) ? data.cards : []).filter((row: any) => row && row.id && row.id !== "default");
+    setPrograms(saved);
+    setCustomerCards(enrolled);
+    const picked = programId
+      ? enrolled.find((row: any) => String(row.id) === programId) || enrolled[0]
+      : enrolled[0];
+    setCard(picked || null);
   }
 
   async function chooseLead(lead: any) {
     setSelected(lead);
     setCard(null);
+    setCustomerCards([]);
     setCaller(lead.phone || "");
     setError("");
     try {
@@ -162,7 +170,14 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
       setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
       setStampAdding(false);
       const added = saved[saved.length - 1];
-      if (selected) await loadCard(selected.waUser, added && added.id);
+      if (selected && added && added.id) {
+        await api("/api/loyalty/" + company + "/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ waUser: selected.waUser, programId: added.id })
+        });
+        await loadCard(selected.waUser, added.id);
+      }
       setNote(t.saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -469,15 +484,15 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 </button>
               </div>
               {(action.busy === "reply" || action.busy === "resume") && <BusyLine label={t.actionWorking} />}
-              {card && (
+              {card && customerCards.length > 0 && (
                 <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900 p-3">
-                  {programs.length > 1 && (
+                  {customerCards.length > 1 && (
                     <select
                       className="mb-2 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
                       value={card.id || ""}
                       onChange={(e) => { if (selected) void loadCard(selected.waUser, e.target.value); }}
                     >
-                      {programs.map((program) => (
+                      {customerCards.map((program) => (
                         <option key={program.id} value={program.id}>
                           {(program.event || program.name) + " · " + program.goal}
                         </option>
@@ -634,14 +649,15 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               setStampForm({
                 ...stampForm,
                 promotionId: e.target.value,
-                event: promo ? String(promo.title || "") : ""
+                event: promo ? String(promo.title || "") : "",
+                goal: promo && promo.stampGoal ? String(promo.stampGoal) : stampForm.goal
               });
             }}
           >
             <option value="">{t.stampEvent || "Event"}</option>
             {promos.filter((promo) => promo.category === "stamp").map((promo) => (
               <option key={promo.id} value={promo.id}>
-                {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
+                {promo.title}{promo.stampGoal ? " · " + promo.stampGoal : ""}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
               </option>
             ))}
           </select>

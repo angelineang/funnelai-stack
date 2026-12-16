@@ -17,7 +17,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   const [form, setForm] = useState(empty);
   const [scheduleSnap, setScheduleSnap] = useState(() => promoScheduleKey(empty));
   const scheduleDirty = form.promotionId !== "" && promoScheduleKey(form) !== scheduleSnap;
-  const emptyEvent = { title: "", details: "", startsOn: "", endsOn: "", category: "general" };
+  const emptyEvent = { title: "", details: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10" };
   const [eventForm, setEventForm] = useState(emptyEvent);
   const eventDirty = eventForm.title.trim() !== "";
   const [error, setError] = useState("");
@@ -175,6 +175,20 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={eventForm.details} onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={eventForm.startsOn} onChange={(e) => setEventForm({ ...eventForm, startsOn: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={eventForm.endsOn} onChange={(e) => setEventForm({ ...eventForm, endsOn: e.target.value })} />
+          {eventForm.category === "stamp" && (
+            <label className="flex items-center gap-2 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-300">
+              <span className="shrink-0">{t.stampGoal || "Stamps"}</span>
+              <input
+                className="w-16 bg-transparent text-slate-100 outline-none"
+                type="number"
+                min={2}
+                max={24}
+                aria-label={t.stampGoal || "Stamps"}
+                value={eventForm.stampGoal}
+                onChange={(e) => setEventForm({ ...eventForm, stampGoal: e.target.value })}
+              />
+            </label>
+          )}
         </div>
         <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
           {action.busy === "event" && <BusySpinner />}
@@ -197,7 +211,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
               <option value="">{t.promoSchedulePick}</option>
               {promos.map((promo) => (
                 <option key={promo.id} value={promo.id}>
-                  {promo.title}{" · " + (promo.category === "birthday" ? (t.promoBirthday || "Birthday promo") : promo.category === "stamp" ? (t.promoStamp || "Stamp card promo") : promo.category === "other" ? (t.promoOther || "Other") : (t.promoGeneral || "General promo"))}{promo.active ? "" : " (" + t.inactive + ")"}
+                  {promo.title}{" · " + (promo.category === "birthday" ? (t.promoBirthday || "Birthday promo") : promo.category === "stamp" ? (t.promoStamp || "Stamp card promo") + (promo.stampGoal ? " · " + promo.stampGoal : "") : promo.category === "other" ? (t.promoOther || "Other") : (t.promoGeneral || "General promo"))}{promo.active ? "" : " (" + t.inactive + ")"}
                 </option>
               ))}
             </select>

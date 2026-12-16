@@ -41,6 +41,10 @@ public class Promotion {
     @Column(name = "ends_on")
     private LocalDate endsOn;
 
+    /** How many stamps fill the card. Only a stamp card promo uses this. */
+    @Column(name = "stamp_goal")
+    private Integer stampGoal;
+
     @Column(name = "active")
     @Getter(AccessLevel.NONE)
     private Boolean active = Boolean.TRUE;
