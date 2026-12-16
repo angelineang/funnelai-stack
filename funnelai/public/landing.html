@@ -446,9 +446,9 @@ body.in #site{display:none}body.in #app{display:grid}
 <section class="band" id="plans" style="background-color:rgba(11,20,38,.28)"><div class="wrap">
   <div class="head center" style="text-align:center"><h2 data-i18n="plan.h">Choose your colony size</h2><p data-i18n="plan.p">Every plan includes the full funnel. Pricing is shared privately during early access.</p></div>
   <div class="plans">
-    <div class="plan"><h3>Sprout</h3><p class="for" data-i18n="plan.s.for">For solo founders and single outlets</p><ul><li data-i18n="plan.s.l1">1 AI chatbot</li><li data-i18n="plan.s.l2">2 connected channels</li><li data-i18n="plan.s.l3">Monthly content calendar</li><li data-i18n="plan.s.l4">Lead inbox and basic CRM</li></ul><a class="btn ghost" href="#access" data-i18n="plan.request">Request access</a></div>
-    <div class="plan pick"><span class="tag" data-i18n="plan.chosen">Most chosen</span><h3>Grove</h3><p class="for" data-i18n="plan.g.for">For growing brands with a small team</p><ul><li data-i18n="plan.g.l1">3 AI chatbots with distinct personalities</li><li data-i18n="plan.g.l2">All supported channels</li><li data-i18n="plan.g.l3">Funnel builder and follow-up automation</li><li data-i18n="plan.g.l4">Weekly performance reports</li></ul><a class="btn gold" href="#access" data-i18n="plan.request">Request access</a></div>
-    <div class="plan"><h3>Canopy</h3><p class="for" data-i18n="plan.c.for">For agencies and multi-outlet groups</p><ul><li data-i18n="plan.c.l1">Unlimited chatbots and workspaces</li><li data-i18n="plan.c.l2">Voice bot and human expert marketplace</li><li data-i18n="plan.c.l3">White-label client reporting</li><li data-i18n="plan.c.l4">Priority onboarding</li></ul><a class="btn ghost" href="#access" data-i18n="plan.talk">Talk to us</a></div>
+    <div class="plan"><h3>Sprout</h3><p class="for" data-i18n="plan.s.for">For solo founders and single outlets</p><ul><li data-i18n="plan.s.l1">1 AI chatbot</li><li data-i18n="plan.s.l2">2 connected channels</li><li data-i18n="plan.s.l3">Monthly content calendar</li><li data-i18n="plan.s.l4">Lead inbox and basic CRM</li></ul><a class="btn ghost" href="#access" data-plan="Sprout" data-i18n="plan.request">Request access</a></div>
+    <div class="plan pick"><span class="tag" data-i18n="plan.chosen">Most chosen</span><h3>Grove</h3><p class="for" data-i18n="plan.g.for">For growing brands with a small team</p><ul><li data-i18n="plan.g.l1">3 AI chatbots with distinct personalities</li><li data-i18n="plan.g.l2">All supported channels</li><li data-i18n="plan.g.l3">Funnel builder and follow-up automation</li><li data-i18n="plan.g.l4">Weekly performance reports</li></ul><a class="btn gold" href="#access" data-plan="Grove" data-i18n="plan.request">Request access</a></div>
+    <div class="plan"><h3>Canopy</h3><p class="for" data-i18n="plan.c.for">For agencies and multi-outlet groups</p><ul><li data-i18n="plan.c.l1">Unlimited chatbots and workspaces</li><li data-i18n="plan.c.l2">Voice bot and human expert marketplace</li><li data-i18n="plan.c.l3">White-label client reporting</li><li data-i18n="plan.c.l4">Priority onboarding</li></ul><a class="btn ghost" href="#access" data-plan="Canopy" data-i18n="plan.talk">Talk to us</a></div>
   </div>
 </div></section>
 
@@ -481,7 +481,7 @@ body.in #site{display:none}body.in #app{display:grid}
 <section class="band final hex" id="access"><div class="wrap">
   <h2 data-i18n="access.h">Join the colony</h2>
   <p class="note" style="font-size:17px;max-width:560px;margin:14px auto 0" data-i18n="access.note">Antcore is opening to a limited number of businesses. Leave your email and we will reach out personally.</p>
-  <form id="wl"><input type="email" id="wle" placeholder="you@company.com" required aria-label="Email address" data-i18n-placeholder="access.ph" data-i18n-aria="access.aria"><button class="btn gold" data-i18n="access.btn">Request access</button></form>
+  <form id="wl"><input type="email" id="wle" placeholder="you@company.com" required aria-label="Email address" data-i18n-placeholder="access.ph" data-i18n-aria="access.aria"><input type="hidden" id="wlp" name="plan" value=""><button class="btn gold" data-i18n="access.btn">Request access</button></form>
   <p class="note" id="wln" role="status"></p>
 </div></section>
 
@@ -643,7 +643,40 @@ window.syncLandingFlow=syncFlow;
 }
 
 const wl=document.getElementById('wl');
-wl.addEventListener('submit',e=>{e.preventDefault();const email=document.getElementById('wle').value;const msg=tx('access.thanks','Thank you. We will be in touch at {email}.');document.getElementById('wln').textContent=msg.replace('{email}', email);wl.reset();});
+document.querySelectorAll('[data-plan]').forEach(function(link){
+  link.addEventListener('click',function(){
+    const field=document.getElementById('wlp');
+    if(field) field.value=link.getAttribute('data-plan')||'';
+  });
+});
+wl.addEventListener('submit',function(e){
+  e.preventDefault();
+  const email=document.getElementById('wle').value.trim();
+  const planField=document.getElementById('wlp');
+  const plan=planField?planField.value:'';
+  const btn=wl.querySelector('button');
+  const note=document.getElementById('wln');
+  if(btn) btn.disabled=true;
+  note.textContent=tx('access.sending','Sending your request…');
+  fetch('/api/access-request',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:email,plan:plan})
+  }).then(function(res){
+    return res.json().catch(function(){return {};}).then(function(data){
+      if(!res.ok){
+        note.textContent=(data&&data.message)||tx('access.fail','We could not send that request. Write to admin@antcore.ai.');
+        return;
+      }
+      note.textContent=tx('access.thanks','Thank you. We will be in touch at {email}.').replace('{email}', email);
+      wl.reset();
+    });
+  }).catch(function(){
+    note.textContent=tx('access.fail','We could not send that request. Write to admin@antcore.ai.');
+  }).then(function(){
+    if(btn) btn.disabled=false;
+  });
+});
 } catch (e) { /* visuals must not block the sign-in screen */ }
 
 /* sign-in — portal session, then the existing dashboard */

@@ -152,6 +152,8 @@
         ph: "you@company.com",
         aria: "Email address",
         btn: "Request access",
+        sending: "Sending your request…",
+        fail: "We could not send that request. Write to admin@antcore.ai.",
         thanks: "Thank you. We will be in touch at {email}."
       },
       footer: {
@@ -357,6 +359,8 @@
         ph: "anda@syarikat.com",
         aria: "Alamat e-mel",
         btn: "Minta akses",
+        sending: "Menghantar permintaan anda…",
+        fail: "Permintaan itu tidak dapat dihantar. Tulis kepada admin@antcore.ai.",
         thanks: "Terima kasih. Kami akan menghubungi di {email}."
       },
       footer: {
@@ -562,6 +566,8 @@
         ph: "you@company.com",
         aria: "电子邮箱",
         btn: "申请开通",
+        sending: "正在发送您的申请…",
+        fail: "这份申请没有发出去。请写信给 admin@antcore.ai。",
         thanks: "谢谢。我们会通过 {email} 与您联系。"
       },
       footer: {
