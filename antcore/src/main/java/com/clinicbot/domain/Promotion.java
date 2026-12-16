@@ -29,6 +29,12 @@ public class Promotion {
     @Column(length = 1000)
     private String details;
 
+    /** birthday, general, stamp, or other. Blank on older rows means general. */
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    @Column(length = 16)
+    private String category;
+
     @Column(name = "starts_on")
     private LocalDate startsOn;
 
@@ -53,4 +59,12 @@ public class Promotion {
     }
 
     public boolean isActive() { return Boolean.TRUE.equals(active); }
+
+    public String getCategory() {
+        return PromotionCategory.known(category) ? category.trim().toLowerCase() : PromotionCategory.GENERAL;
+    }
+
+    public void setCategory(String category) {
+        this.category = PromotionCategory.require(category);
+    }
 }

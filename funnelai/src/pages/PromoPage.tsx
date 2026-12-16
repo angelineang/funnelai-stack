@@ -17,6 +17,9 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   const [form, setForm] = useState(empty);
   const [scheduleSnap, setScheduleSnap] = useState(() => promoScheduleKey(empty));
   const scheduleDirty = form.promotionId !== "" && promoScheduleKey(form) !== scheduleSnap;
+  const emptyEvent = { title: "", details: "", startsOn: "", endsOn: "", category: "general" };
+  const [eventForm, setEventForm] = useState(emptyEvent);
+  const eventDirty = eventForm.title.trim() !== "";
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const action = useActionLock();
@@ -47,6 +50,30 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     if (row.mode === "every-n-days") return t.promoScheduleEvery.replace("N", String(row.intervalDays || "—"));
     if (row.mode === "once") return (row.runOn || "—");
     return t.promoScheduleInterestHint;
+  }
+
+  async function createEvent() {
+    if (!eventDirty) return;
+    if (!action.start("event")) return;
+    setError("");
+    setNote("");
+    try {
+      const saved = await api("/api/promotions/" + company, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(eventForm)
+      });
+      setEventForm(emptyEvent);
+      setNote(t.saved);
+      await load();
+      if (saved && saved.id != null) {
+        setForm((current) => ({ ...current, promotionId: String(saved.id) }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
   }
 
   async function save() {
@@ -136,6 +163,28 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">{t.promoSchedulePick}</h2>
+        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+          <select className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100" aria-label={t.promoCategory || "Category"} value={eventForm.category} onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}>
+            <option value="birthday">{t.promoBirthday || "Birthday promo"}</option>
+            <option value="general">{t.promoGeneral || "General promo"}</option>
+            <option value="stamp">{t.promoStamp || "Stamp card promo"}</option>
+            <option value="other">{t.promoOther || "Other"}</option>
+          </select>
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoTitle} value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={eventForm.details} onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={eventForm.startsOn} onChange={(e) => setEventForm({ ...eventForm, startsOn: e.target.value })} />
+          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={eventForm.endsOn} onChange={(e) => setEventForm({ ...eventForm, endsOn: e.target.value })} />
+        </div>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
+          {action.busy === "event" && <BusySpinner />}
+          {action.busy === "event" ? t.actionWorking : t.addPromo}
+          {action.busy === "event" && <SavingDots />}
+        </button>
+        {action.busy === "event" && <BusyLine label={t.actionWorking} />}
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         {promos.length === 0 && <p className="mb-3 text-sm text-slate-500">{t.promoScheduleNone}</p>}
         <div className="grid gap-2 md:grid-cols-2">
           <label className="block text-sm text-slate-300">
@@ -148,7 +197,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
               <option value="">{t.promoSchedulePick}</option>
               {promos.map((promo) => (
                 <option key={promo.id} value={promo.id}>
-                  {promo.title}{promo.active ? "" : " (" + t.inactive + ")"}
+                  {promo.title}{" · " + (promo.category === "birthday" ? (t.promoBirthday || "Birthday promo") : promo.category === "stamp" ? (t.promoStamp || "Stamp card promo") : promo.category === "other" ? (t.promoOther || "Other") : (t.promoGeneral || "General promo"))}{promo.active ? "" : " (" + t.inactive + ")"}
                 </option>
               ))}
             </select>

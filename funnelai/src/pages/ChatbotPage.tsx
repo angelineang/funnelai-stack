@@ -1405,14 +1405,14 @@ export function Child({
           </button>
           {stampAdding && (
             <div className="mt-2 space-y-2">
-              {stampPromos.length > 0 && (
+              {stampPromos.some((promo) => promo.category === "stamp") && (
                 <select
                   className="w-full rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
                   value={stampPromoId}
                   onChange={(event) => setStampPromoId(event.target.value)}
                 >
                   <option value="">{t.stampEvent || "Event"}</option>
-                  {stampPromos.map((promo) => (
+                  {stampPromos.filter((promo) => promo.category === "stamp").map((promo) => (
                     <option key={promo.id} value={promo.id}>
                       {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
                     </option>

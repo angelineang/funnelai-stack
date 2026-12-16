@@ -259,6 +259,7 @@ public class ConversationController {
         p.setTenantId(tenant.getId());
         p.setTitle(title.trim());
         p.setDetails(body.get("details"));
+        p.setCategory(body.get("category"));
         p.setStartsOn(date(body.get("startsOn")));
         p.setEndsOn(date(body.get("endsOn")));
         if (p.getStartsOn() != null && p.getEndsOn() != null && p.getEndsOn().isBefore(p.getStartsOn())) {
@@ -286,6 +287,9 @@ public class ConversationController {
         }
         if (body.containsKey("details")) {
             p.setDetails(body.get("details") == null ? null : String.valueOf(body.get("details")));
+        }
+        if (body.containsKey("category")) {
+            p.setCategory(body.get("category") == null ? "" : String.valueOf(body.get("category")));
         }
         return LeadViews.promotion(promotionRepository.save(p));
     }

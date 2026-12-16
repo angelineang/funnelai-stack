@@ -8,6 +8,13 @@ import { fieldKey } from "../lib/fieldKey";
 import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
 
+function promoKind(t: Record<string, string>, category: unknown) {
+  if (category === "birthday") return t.promoBirthday || "Birthday promo";
+  if (category === "stamp") return t.promoStamp || "Stamp card promo";
+  if (category === "other") return t.promoOther || "Other";
+  return t.promoGeneral || "General promo";
+}
+
 function tagKey(rows: any[]) {
   return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
 }
@@ -20,7 +27,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [messages, setMessages] = useState<any[]>([]);
   const [reply, setReply] = useState("");
   const [promos, setPromos] = useState<any[]>([]);
-  const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "" });
+  const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "", category: "general" });
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [card, setCard] = useState<any>(null);
@@ -37,7 +44,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const tagDirty = tagKey(tagRows) !== tagSnap;
   const tagSelectedCount = tagRows.filter((row) => row.selected).length;
-  const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn]) !== fieldKey(["", "", "", ""]);
+  const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn, promoForm.category]) !== fieldKey(["", "", "", "", "general"]);
   const replyDirty = reply.trim() !== "";
 
   async function loadRequests() {
@@ -237,7 +244,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(promoForm)
       });
-      setPromoForm({ title: "", details: "", startsOn: "", endsOn: "" });
+      setPromoForm({ title: "", details: "", startsOn: "", endsOn: "", category: "general" });
       await loadPromos();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -415,7 +422,17 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 xl:col-span-2">
-          <h2 className="text-sm text-slate-300">{t.crmInbox}</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm text-slate-300">{t.crmInbox}</h2>
+            <button
+              type="button"
+              className="rounded bg-teal-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+              disabled={!selected || action.busy !== ""}
+              onClick={() => setStampAdding(true)}
+            >
+              {t.stampAddCard || "Add stamp card"}
+            </button>
+          </div>
           {!selected ? (
             <p className="mt-3 text-sm text-slate-500">{t.selectLead}</p>
           ) : (
@@ -495,65 +512,6 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                     <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={action.busy !== "" || card.full} onClick={() => { void changeStamp("stamp"); }}>{t.addStamp}</button>
                     <button type="button" className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !card.full} onClick={() => { void changeStamp("redeem"); }}>{t.redeemStamp}</button>
                   </div>
-                  {!stampAdding && (
-                    <button
-                      type="button"
-                      className={"mt-3 rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate}
-                      disabled={action.busy !== ""}
-                      onClick={() => setStampAdding(true)}
-                    >
-                      {t.stampAddCard || "Add stamp card"}
-                    </button>
-                  )}
-                  {stampAdding && (
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {promos.length > 0 && (
-                        <select
-                          className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
-                          value={stampForm.promotionId}
-                          onChange={(e) => {
-                            const promo = promos.find((row) => String(row.id) === e.target.value);
-                            setStampForm({
-                              ...stampForm,
-                              promotionId: e.target.value,
-                              event: promo ? String(promo.title || "") : ""
-                            });
-                          }}
-                        >
-                          <option value="">{t.stampEvent}</option>
-                          {promos.map((promo) => (
-                            <option key={promo.id} value={promo.id}>
-                              {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      {promos.length === 0 && (
-                        <p className="text-xs text-slate-500 sm:col-span-2">{t.stampNoEvent || "No stamp event yet."}</p>
-                      )}
-                      <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" placeholder={t.stampGoal} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
-                      <div className="flex gap-2 sm:col-span-2">
-                        <button
-                          type="button"
-                          className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate}
-                          disabled={action.busy !== "" || !stampForm.promotionId || !stampForm.event.trim()}
-                          onClick={() => { void addCollection(); }}
-                        >
-                          {t.stampAdd}
-                        </button>
-                        <button
-                          type="button"
-                          className={"rounded px-2 py-1 text-xs text-slate-400 " + hoverSlate}
-                          onClick={() => {
-                            setStampAdding(false);
-                            setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
-                          }}
-                        >
-                          {t.usersCancel || "Cancel"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </>
@@ -657,7 +615,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           {promos.map((promo) => (
             <li key={promo.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-900 px-3 py-2">
               <div>
-                <div className="font-medium">{promo.title} {!promo.active && <span className="text-xs text-slate-500">({t.inactive})</span>}</div>
+                <div className="font-medium">{promo.title} <span className="text-xs text-slate-500">· {promoKind(t, promo.category)}</span> {!promo.active && <span className="text-xs text-slate-500">({t.inactive})</span>}</div>
                 <div className="text-xs text-slate-400">{promo.details}</div>
                 <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.expired ? " · " + (t.promoExpired || "Expired") : promo.runningToday ? " · today" : ""}</div>
               </div>
@@ -671,7 +629,13 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             </li>
           ))}
         </ul>
-        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+          <select className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100" aria-label={t.promoCategory || "Category"} value={promoForm.category} onChange={(e) => setPromoForm({ ...promoForm, category: e.target.value })}>
+            <option value="birthday">{t.promoBirthday || "Birthday promo"}</option>
+            <option value="general">{t.promoGeneral || "General promo"}</option>
+            <option value="stamp">{t.promoStamp || "Stamp card promo"}</option>
+            <option value="other">{t.promoOther || "Other"}</option>
+          </select>
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoTitle} value={promoForm.title} onChange={(e) => setPromoForm({ ...promoForm, title: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={promoForm.details} onChange={(e) => setPromoForm({ ...promoForm, details: e.target.value })} />
           <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
@@ -685,6 +649,52 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
         {(action.busy === "promo" || action.busy.indexOf("off:") === 0) && <BusyLine label={t.actionWorking} />}
       </div>
       </div>}
+      {stampAdding && selected && (
+        <div className="fixed bottom-4 right-4 z-40 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-sm font-medium text-white">{t.stampAddCard || "Add stamp card"}</h2>
+            <button
+              type="button"
+              className="text-xs text-slate-400"
+              onClick={() => {
+                setStampAdding(false);
+                setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
+              }}
+            >
+              {t.usersCancel || "Cancel"}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">{selected.name || selected.waUser}</p>
+          <select
+            className="mt-3 w-full rounded border border-slate-700 bg-[#101624] px-2 py-2 text-sm text-slate-100"
+            value={stampForm.promotionId}
+            onChange={(e) => {
+              const promo = promos.find((row) => String(row.id) === e.target.value);
+              setStampForm({
+                ...stampForm,
+                promotionId: e.target.value,
+                event: promo ? String(promo.title || "") : ""
+              });
+            }}
+          >
+            <option value="">{t.stampEvent || "Event"}</option>
+            {promos.filter((promo) => promo.category === "stamp").map((promo) => (
+              <option key={promo.id} value={promo.id}>
+                {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
+              </option>
+            ))}
+          </select>
+          <input className="mt-2 w-full rounded border border-slate-700 bg-[#101624] px-2 py-2 text-sm text-slate-100" placeholder={t.stampGoal || "Stamps"} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
+          <button
+            type="button"
+            className={"mt-3 rounded bg-teal-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-60 " + hoverSlate}
+            disabled={action.busy !== "" || !stampForm.promotionId || !stampForm.event.trim()}
+            onClick={() => { void addCollection(); }}
+          >
+            {action.busy === "collection" ? (t.actionWorking || "Working") : (t.stampAdd || "Add collection")}
+          </button>
+        </div>
+      )}
       {confirmGate.dialog}
     </section>
   );

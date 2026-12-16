@@ -221,6 +221,7 @@ final class LeadViews {
         row.put("id", p.getId());
         row.put("title", p.getTitle());
         row.put("details", p.getDetails());
+        row.put("category", p.getCategory());
         row.put("startsOn", p.getStartsOn());
         row.put("endsOn", p.getEndsOn());
         row.put("active", p.isActive());
