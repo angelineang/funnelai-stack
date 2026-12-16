@@ -29,12 +29,26 @@ li+li{margin-top:8px}
 .ghost{border-color:var(--line);color:var(--ink);background:rgba(255,255,255,.02)}
 .ghost:hover{border-color:var(--gold);color:var(--ink)}
 header{position:sticky;top:0;z-index:20;background:rgba(6,11,22,.78);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-.nav{display:flex;align-items:center;gap:28px;padding:14px max(5vw,16px);max-width:1340px;margin:0 auto}
-.nav .logo img{height:34px;display:block}
-.nav .links{display:flex;gap:26px;margin-inline-start:auto;font-size:15px;color:var(--mute)}
-.nav .links a{color:inherit}
-.nav .links a:hover{color:var(--gold2);text-decoration:none}
-.nav .signin{margin-inline-start:8px}
+.nav{display:flex;align-items:center;gap:14px;padding:14px max(5vw,16px);max-width:1340px;margin:0 auto}
+.logo img{height:34px;width:auto;display:block}
+.nav .links{display:flex;align-items:center;gap:4px;margin-inline-start:auto}
+.nav .links a.navlink,.indrop-btn{display:inline-flex;align-items:center;background:transparent;border:0;color:var(--mute);font-family:Manrope,system-ui,sans-serif;font-size:15px;font-weight:600;line-height:1;letter-spacing:0;padding:8px 10px;border-radius:999px;cursor:pointer;text-decoration:none}
+.indrop-btn{gap:6px;appearance:none}
+.nav .links a.navlink:hover,.indrop-btn:hover,.indrop-btn[aria-expanded="true"]{color:var(--gold2);text-decoration:none}
+.indrop-btn::after{content:"";width:12px;height:12px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M3.7 5.7a.9.9 0 0 1 1.27 0L8 8.73l3.03-3.03a.9.9 0 1 1 1.27 1.27l-3.66 3.66a.9.9 0 0 1-1.27 0L3.7 6.97a.9.9 0 0 1 0-1.27z'/></svg>") center / contain no-repeat;mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M3.7 5.7a.9.9 0 0 1 1.27 0L8 8.73l3.03-3.03a.9.9 0 1 1 1.27 1.27l-3.66 3.66a.9.9 0 0 1-1.27 0L3.7 6.97a.9.9 0 0 1 0-1.27z'/></svg>") center / contain no-repeat;transition:transform .15s ease}
+.indrop-btn[aria-expanded="true"]::after{transform:rotate(180deg)}
+.indrop{position:relative;flex:none}
+.indrop .menu{position:absolute;top:calc(100% + 8px);inset-inline-start:0;z-index:40;min-width:220px;max-height:70vh;overflow:auto;background:#0c1220;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.indrop.menu-end .menu{inset-inline-start:auto;inset-inline-end:0}
+.indrop .menu a{display:block;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:500}
+.indrop .menu a:hover,.indrop .menu a[aria-current="page"]{background:rgba(216,180,106,.12);text-decoration:none;color:var(--ink)}
+#ind-menu a.all{color:var(--gold2);font-weight:700}
+.nav .signin{margin-inline-start:8px;text-decoration:none;color:#1a1206;background:var(--gold);border-radius:999px;padding:9px 16px;font-weight:700}
+.nav .signin:hover{text-decoration:none}
+.langs{display:flex;align-items:center;gap:2px;flex:none}
+.langs button{background:transparent;border:1px solid transparent;color:var(--mute);font:600 12px/1 inherit;letter-spacing:.04em;padding:7px 9px;border-radius:999px;cursor:pointer}
+.langs button.on{color:#1a1206;background:var(--gold);border-color:var(--gold)}
+@media(max-width:860px){.nav{flex-wrap:wrap;gap:8px;padding:12px}.nav .links a.navlink,.indrop-btn{font-size:13px;padding:8px 8px}}
 .hero{position:relative;text-align:center;padding:clamp(48px,8vw,88px) max(5vw,16px) 28px;overflow:hidden}
 .hero::before{content:"";position:absolute;left:50%;top:20%;width:min(720px,110vw);aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(216,180,106,.22) 0%,rgba(216,180,106,.06) 40%,transparent 68%);pointer-events:none}
 .hero .meta{position:relative;color:var(--mute);margin-top:14px;font-size:15px}
@@ -52,15 +66,39 @@ footer a:hover{color:var(--gold2)}
 <body>
 <header>
   <nav class="nav">
-    <a class="logo" href="/" aria-label="Antcore.ai home"><img src="/antcore-mark.png" alt="Antcore.ai"></a>
+    <a class="logo" href="/" aria-label="Antcore.ai home"><img src="/antcore-wordmark.webp" alt="Antcore.ai"></a>
     <div class="links">
-      <a href="/#funnel">Full funnel</a>
-      <a href="/#features">Platform</a>
-      <a href="/#plans">Plans</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/terms" aria-current="page">Terms</a>
+      <div class="indrop">
+        <button type="button" class="indrop-btn" data-nav="product" aria-expanded="false" aria-controls="product-menu">Product</button>
+        <div class="menu" id="product-menu" hidden>
+          <a href="/#funnel" data-nav="funnel">Full funnel</a>
+          <a href="/#emotion" data-nav="mood">Mood</a>
+          <a href="/#features" data-nav="platform">Platform</a>
+          <a href="/#how" data-nav="how">How it works</a>
+          <a href="/#engine" data-nav="engine">AI engine</a>
+          <a href="/ai-brain" data-nav="brain">How the AI brain works</a>
+        </div>
+      </div>
+      <div class="indrop">
+        <button type="button" class="indrop-btn" data-nav="menu" aria-expanded="false" aria-controls="ind-menu">Industries</button>
+        <div class="menu" id="ind-menu" hidden></div>
+      </div>
+      <a class="navlink" href="/#plans" data-nav="plans">Plans</a>
+      <div class="indrop menu-end">
+        <button type="button" class="indrop-btn" data-nav="more" aria-expanded="false" aria-controls="more-menu">More</button>
+        <div class="menu" id="more-menu" hidden>
+          <a href="/#faq" data-nav="faq">FAQ</a>
+          <a href="/#legal" data-nav="legal">Legal</a>
+          <a href="/terms" data-nav="terms" aria-current="page">Terms of service</a>
+        </div>
+      </div>
     </div>
-    <a class="btn gold signin" href="/login">Sign in</a>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="en" aria-pressed="true" title="English">EN</button>
+      <button type="button" data-lang="ms" aria-pressed="false" title="Bahasa Malaysia">BM</button>
+      <button type="button" data-lang="zh" aria-pressed="false" title="中文">中文</button>
+    </div>
+    <a class="signin" href="/login" data-nav="signin">Sign in</a>
   </nav>
 </header>
 
@@ -111,6 +149,53 @@ footer a:hover{color:var(--gold2)}
     <a href="/">Back to home</a>
   </div>
 </footer>
+<script src="/industries-copy.js"></script>
+<script>
+(function () {
+  var UI = {
+    en: { product: "Product", funnel: "Full funnel", mood: "Mood", platform: "Platform", how: "How it works", engine: "AI engine", brain: "How the AI brain works", menu: "Industries", plans: "Plans", more: "More", faq: "FAQ", legal: "Legal", terms: "Terms of service", signin: "Sign in", lang: "Language" },
+    ms: { product: "Produk", funnel: "Corong penuh", mood: "Emosi", platform: "Platform", how: "Cara ia berfungsi", engine: "Enjin AI", brain: "Cara otak AI berfungsi", menu: "Industri", plans: "Pelan", more: "Lagi", faq: "Soalan", legal: "Undang-undang", terms: "Terma perkhidmatan", signin: "Log masuk", lang: "Bahasa" },
+    zh: { product: "产品", funnel: "全流程", mood: "心情", platform: "平台", how: "运作方式", engine: "AI 引擎", brain: "AI 大脑如何工作", menu: "行业", plans: "方案", more: "更多", faq: "常见问题", legal: "法律", terms: "服务条款", signin: "登录", lang: "语言" }
+  };
+  function readLang() {
+    try {
+      var q = new URLSearchParams(location.search).get("lang");
+      if (q === "en" || q === "ms" || q === "zh") return q;
+      var saved = localStorage.getItem("antcoreLang");
+      if (saved === "en" || saved === "ms" || saved === "zh") return saved;
+    } catch (e) {}
+    return "en";
+  }
+  function paint(lang) {
+    var ui = UI[lang] || UI.en;
+    document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
+    document.querySelectorAll("[data-nav]").forEach(function (el) {
+      var key = el.getAttribute("data-nav");
+      if (ui[key]) el.textContent = ui[key];
+    });
+    var langs = document.querySelector(".langs");
+    if (langs) langs.setAttribute("aria-label", ui.lang);
+    document.querySelectorAll(".langs [data-lang]").forEach(function (btn) {
+      var on = btn.getAttribute("data-lang") === lang;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    if (window.paintIndustryMenu) window.paintIndustryMenu(lang);
+    var path = location.pathname.replace(/\/+$/, "");
+    document.querySelectorAll(".indrop .menu a").forEach(function (link) {
+      if (link.getAttribute("href") === path) link.setAttribute("aria-current", "page");
+    });
+  }
+  document.querySelectorAll(".langs [data-lang]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var lang = btn.getAttribute("data-lang");
+      try { localStorage.setItem("antcoreLang", lang); } catch (e) {}
+      paint(lang);
+    });
+  });
+  paint(readLang());
+})();
+</script>
 <script>document.getElementById('yr').textContent=new Date().getFullYear()</script>
 </body>
 </html>

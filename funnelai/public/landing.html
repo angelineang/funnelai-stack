@@ -38,8 +38,8 @@ header{position:sticky;top:0;z-index:20;background:rgba(6,11,22,.78);backdrop-fi
 .nav{display:flex;align-items:center;gap:14px;padding:14px max(5vw,16px);max-width:1340px;margin:0 auto}
 .nav .logo img{height:34px;display:block}
 .nav .links{display:flex;align-items:center;gap:4px;margin-inline-start:auto}
-.nav .links a.navlink,.indrop-btn{background:transparent;border:0;color:var(--mute);font:600 15px/1 inherit;padding:8px 10px;border-radius:999px;cursor:pointer;text-decoration:none}
-.indrop-btn{display:inline-flex;align-items:center;gap:6px}
+.nav .links a.navlink,.indrop-btn{display:inline-flex;align-items:center;background:transparent;border:0;color:var(--mute);font-family:Manrope,system-ui,sans-serif;font-size:15px;font-weight:600;line-height:1;letter-spacing:0;padding:8px 10px;border-radius:999px;cursor:pointer;text-decoration:none}
+.indrop-btn{gap:6px;appearance:none}
 .nav .links a.navlink:hover,.indrop-btn:hover,.indrop-btn[aria-expanded="true"]{color:var(--gold2)}
 .indrop-btn::after{content:"";width:12px;height:12px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M3.7 5.7a.9.9 0 0 1 1.27 0L8 8.73l3.03-3.03a.9.9 0 1 1 1.27 1.27l-3.66 3.66a.9.9 0 0 1-1.27 0L3.7 6.97a.9.9 0 0 1 0-1.27z'/></svg>") center / contain no-repeat;mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M3.7 5.7a.9.9 0 0 1 1.27 0L8 8.73l3.03-3.03a.9.9 0 1 1 1.27 1.27l-3.66 3.66a.9.9 0 0 1-1.27 0L3.7 6.97a.9.9 0 0 1 0-1.27z'/></svg>") center / contain no-repeat;transition:transform .15s ease}
 .indrop-btn[aria-expanded="true"]::after{transform:rotate(180deg)}
@@ -341,6 +341,7 @@ body.in #site{display:none}body.in #app{display:grid}
       <div class="menu" id="more-menu" hidden>
         <a href="#faq" data-i18n="nav.faq">FAQ</a>
         <a href="#legal" data-i18n="nav.legal">Legal</a>
+        <a href="/terms" data-i18n="nav.terms">Terms of service</a>
       </div>
     </div>
   </div>
