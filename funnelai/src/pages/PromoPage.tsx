@@ -132,24 +132,53 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     }
   }
 
-  function requestRemove(id: number) {
+  function requestDeactivate(id: number) {
     if (action.held()) return;
     confirmGate.ask({
-      ...confirmCopy(t, "delete", 1),
-      run: () => remove(id)
+      ...confirmCopy(t, "deactivate", 1),
+      run: () => deactivate(id)
     });
   }
 
-  async function remove(id: number) {
-    if (!action.start("delete:" + id)) return;
+  async function deactivate(id: number) {
+    if (!action.start("off:" + id)) return;
     setError("");
     setNote("");
     try {
-      const linked = rows.filter((row) => String(row.promotionId) === String(id));
+      await api("/api/promotions/" + company + "/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: false })
+      });
+      const linked = rows.filter((row) => String(row.promotionId) === String(id) && row.enabled !== false);
       for (let i = 0; i < linked.length; i++) {
-        await api("/api/promo-schedules/" + company + "/" + linked[i].id, { method: "DELETE" });
+        await api("/api/promo-schedules/" + company + "/" + linked[i].id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false })
+        });
       }
-      await api("/api/promotions/" + company + "/" + id, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function cancelSchedule(id: number) {
+    if (!action.start("cancel:" + id)) return;
+    setError("");
+    setNote("");
+    try {
+      const linked = rows.filter((row) => String(row.promotionId) === String(id) && row.enabled !== false);
+      for (let i = 0; i < linked.length; i++) {
+        await api("/api/promo-schedules/" + company + "/" + linked[i].id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false })
+        });
+      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -279,7 +308,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
         <h2 className="px-4 pt-4 text-sm text-slate-300">{t.promotions || "Promo events"}</h2>
-        {action.busy.indexOf("delete:") === 0 && <div className="px-4"><BusyLine label={t.knowledgeDeleting} /></div>}
+        {(action.busy.indexOf("off:") === 0 || action.busy.indexOf("cancel:") === 0) && <div className="px-4"><BusyLine label={t.actionWorking} /></div>}
         {promos.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">{t.promoScheduleNone || "No promo events yet."}</p>}
         {promos.length > 0 && (
           <table className="mt-3 w-full min-w-[880px] text-left text-sm">
@@ -306,13 +335,24 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
                     <td className="max-w-xs px-4 py-2 text-slate-500">{promo.remarks || "—"}</td>
                     <td className="px-4 py-2 text-slate-300">{promo.startsOn || "—"}</td>
                     <td className="px-4 py-2 text-slate-300">{promo.endsOn || "—"}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}{!promo.active ? " · " + t.inactive : ""}</td>
-                    <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row)).join(", ")}</td>
+                    <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", ")}</td>
                     <td className="px-4 py-2">
-                      <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestRemove(promo.id)}>
-                        {action.busy === "delete:" + promo.id && <BusySpinner onDark />}
-                        {action.busy === "delete:" + promo.id ? t.knowledgeDeleting : t.promoScheduleDelete}
-                        {action.busy === "delete:" + promo.id && <SavingDots />}
-                      </button>
+                      <div className="flex gap-2">
+                        {promo.active && (
+                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestDeactivate(promo.id)}>
+                            {action.busy === "off:" + promo.id && <BusySpinner onDark />}
+                            {action.busy === "off:" + promo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
+                            {action.busy === "off:" + promo.id && <SavingDots />}
+                          </button>
+                        )}
+                        {linked.some((row) => row.enabled !== false) && (
+                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => { void cancelSchedule(promo.id); }}>
+                            {action.busy === "cancel:" + promo.id && <BusySpinner onDark />}
+                            {action.busy === "cancel:" + promo.id ? t.actionWorking : (t.promoScheduleCancel || "Cancel")}
+                            {action.busy === "cancel:" + promo.id && <SavingDots />}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
