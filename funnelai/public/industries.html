@@ -404,8 +404,8 @@ footer a:hover{text-decoration:underline}
     var buttons = (row.slots || []).map(function (time) {
       return '<button type="button" data-time="' + esc(time) + '">' + esc(time) + '</button>';
     }).join("");
-    var guestJourney = row.id === "fnb" && copy.journey;
-    var flow = guestJourney ? journeyCard(copy) :
+    var guestJourney = row.id === "fnb" && copy.journey ? journeyCard(copy) : "";
+    var flow =
       '<section class="flow">' +
         '<article class="step"><div><p class="num">01</p><h2>' + esc(ui.qh) + '</h2><p>' + esc(copy.qOut) + '</p></div>' + phone(ui, copy.qIn, copy.qOut) + '</article>' +
         '<article class="step"><div><p class="num">02</p><h2>' + esc(ui.sh) + '</h2><p>' + esc(copy.slotLead) + '</p><div class="slots">' + buttons + '</div></div><div class="remind" id="remind"><strong>' + esc(ui.reminder) + '</strong><span>' + esc(ui.idle) + '</span></div></article>' +
@@ -413,7 +413,7 @@ footer a:hover{text-decoration:underline}
       '</section>';
     app.innerHTML =
       '<section class="hero"><div><p class="kicker">' + esc(row.name[lang] || row.name.en) + '</p><h1>' + esc(copy.h1) + '</h1><p class="lede">' + esc(copy.lede) + '</p><p class="caution">' + esc(copy.caution) + '</p></div>' + phone(ui, copy.inn, copy.out) + '</section>' +
-      flow;
+      guestJourney + flow;
     var remind = document.getElementById("remind");
     if (!remind) return;
     app.querySelectorAll(".slots button").forEach(function (button) {
