@@ -419,6 +419,7 @@ export function Child({
 }) {
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
   const [characters, setCharacters] = useState<string[]>([]);
+  const [savedCharacters, setSavedCharacters] = useState<string[]>([]);
   const [characterBusy, setCharacterBusy] = useState(false);
   const [characterNote, setCharacterNote] = useState("");
   const [error, setError] = useState("");
@@ -519,6 +520,7 @@ export function Child({
   const cacheHits = usage.cacheHitsMonth;
   const pct = quota > 0 ? Math.round((tokens / quota) * 100) : 0;
   const rate = messages > 0 ? Math.round((cacheHits / messages) * 100) : 0;
+  const characterDirty = characters.join(",") !== savedCharacters.join(",");
 
   useEffect(() => {
     let stopped = false;
@@ -533,7 +535,9 @@ export function Child({
           cacheHitsMonth: storedCount(month.cacheHitsMonth)
         });
         const next = rows[0];
-        setCharacters(personalityIds(next ? next.personality : ""));
+        const saved = personalityIds(next ? next.personality : "");
+        setCharacters(saved);
+        setSavedCharacters(saved);
         setCharacterNote("");
       })
       .catch((err) => {
@@ -1051,9 +1055,9 @@ export function Child({
             <button
               type="button"
               className="rounded bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-              disabled={characterBusy || characters.length === 0}
+              disabled={characterBusy || !characterDirty || characters.length === 0}
               onClick={() => {
-                if (characterBusy || characters.length === 0) return;
+                if (characterBusy || !characterDirty || characters.length === 0) return;
                 setCharacterBusy(true);
                 setCharacterNote("");
                 setError("");
@@ -1065,7 +1069,9 @@ export function Child({
                   .then((body) => {
                     const rows = Array.isArray(body.agents) ? body.agents : [];
                     const next = rows[0];
-                    setCharacters(personalityIds(next ? next.personality : characters.join(",")));
+                    const saved = personalityIds(next ? next.personality : characters.join(","));
+                    setCharacters(saved);
+                    setSavedCharacters(saved);
                     setCharacterNote(t.chatCharacterSaved || "Character saved. New replies use it.");
                   })
                   .catch((err) => setError(String(err.message || err)))
