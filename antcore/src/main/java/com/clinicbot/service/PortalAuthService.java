@@ -486,6 +486,14 @@ public class PortalAuthService {
         return tenant.getIdleMinutes();
     }
 
+    /** A website superuser stays signed in. Everyone else is cleared after the company idle limit. */
+    static boolean idleSignOut(boolean superuser, Instant seen, Instant now, int limitMinutes) {
+        if (superuser || limitMinutes <= 0 || seen == null || now == null) {
+            return false;
+        }
+        return now.isAfter(seen.plus(limitMinutes, ChronoUnit.MINUTES));
+    }
+
     /** Platform fallback when a sign-in has no company. Never shorter than 5 minutes. */
     public int idleMinutes() {
         return platformSettingService.idleMinutes();
@@ -584,7 +592,7 @@ public class PortalAuthService {
 
     /**
      * Accepts a live sign-in and records this use.
-     * An idle sign-in is cleared and rejected.
+     * An idle sign-in is cleared and rejected. A website superuser is never cleared for idle time.
      */
     @Transactional
     public boolean keepAlive(String authorization) {
@@ -606,7 +614,7 @@ public class PortalAuthService {
         int limit = idleMinutes(user);
         Instant seen = user.getSessionSeenAt();
         Instant now = Instant.now();
-        if (limit > 0 && seen != null && now.isAfter(seen.plus(limit, ChronoUnit.MINUTES))) {
+        if (idleSignOut(portalAccessService.isSuperuser(user), seen, now, limit)) {
             user.setSessionToken(null);
             user.setSessionSeenAt(null);
             portalUserRepository.save(user);

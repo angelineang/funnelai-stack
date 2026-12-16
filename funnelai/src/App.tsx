@@ -2497,6 +2497,7 @@ export default function App() {
     let lastTouch = 0;
     let stopped = false;
     function currentIdle() {
+      if (siteSuperuser) return 0;
       const raw = sessionStorage.getItem("idleMinutes");
       const next = Number(raw);
       if (raw == null || raw === "" || !Number.isFinite(next)) return 10;
@@ -2521,8 +2522,10 @@ export default function App() {
     }
     function check() {
       if (stopped) return;
+      const limit = currentIdle();
+      if (limit <= 0) return;
       const last = Number(sessionStorage.getItem("lastActivity") || Date.now());
-      if (Date.now() - last >= currentIdle() * 60 * 1000) kick();
+      if (Date.now() - last >= limit * 60 * 1000) kick();
     }
     async function bump() {
       if (stopped) return;
@@ -2631,7 +2634,7 @@ export default function App() {
       events.forEach((name) => window.removeEventListener(name, bump));
       window.removeEventListener("funnelai-session-end", onEnd);
     };
-  }, [company]);
+  }, [company, siteSuperuser]);
 
   if (!company) {
     return (
