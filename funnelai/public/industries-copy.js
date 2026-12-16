@@ -552,22 +552,30 @@
     };
   }
 
-  var btn = document.querySelector(".indrop-btn");
-  var menu = document.getElementById("ind-menu");
-  if (btn && menu) {
-    btn.addEventListener("click", function (event) {
+  function closeNavMenus() {
+    document.querySelectorAll(".indrop .menu").forEach(function (menu) { menu.hidden = true; });
+    document.querySelectorAll(".indrop-btn").forEach(function (button) {
+      button.setAttribute("aria-expanded", "false");
+    });
+  }
+  document.querySelectorAll(".indrop").forEach(function (drop) {
+    var button = drop.querySelector(".indrop-btn");
+    var menu = drop.querySelector(".menu");
+    if (!button || !menu) return;
+    button.addEventListener("click", function (event) {
       event.preventDefault();
       event.stopPropagation();
-      var open = menu.hidden;
-      menu.hidden = !open;
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      var willOpen = menu.hidden;
+      closeNavMenus();
+      if (willOpen) {
+        menu.hidden = false;
+        button.setAttribute("aria-expanded", "true");
+      }
     });
     menu.addEventListener("click", function (event) {
       event.stopPropagation();
+      if (event.target.closest("a")) closeNavMenus();
     });
-    document.addEventListener("click", function () {
-      menu.hidden = true;
-      btn.setAttribute("aria-expanded", "false");
-    });
-  }
+  });
+  document.addEventListener("click", closeNavMenus);
 })();

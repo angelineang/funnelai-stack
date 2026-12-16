@@ -2,7 +2,7 @@
   var copy = {
     en: {
       lang: { group: "Language" },
-      nav: { funnel: "Full funnel", mood: "Mood", platform: "Platform", how: "How it works", engine: "AI engine", faq: "FAQ", plans: "Plans", legal: "Legal", industries: "Industries", signin: "Sign in" },
+      nav: { product: "Product", funnel: "Full funnel", mood: "Mood", platform: "Platform", how: "How it works", engine: "AI engine", brain: "How the AI brain works", faq: "FAQ", plans: "Plans", legal: "Legal", more: "More", industries: "Industries", signin: "Sign in" },
       hero: {
         title: "The AI that <em>grows together</em> with your business",
         lede: "Antcore is the connected workspace for clinics, retailers and service teams in Kuala Lumpur, Selangor and across Malaysia. One private memory answers WhatsApp and Messenger, books the next visit, updates your CRM, and keeps social posts moving — in English, Bahasa Malaysia and 中文 — while your team can take over any chat. It reads the customer's mood and answers in that tone.",
@@ -207,7 +207,7 @@
     },
     ms: {
       lang: { group: "Bahasa" },
-      nav: { funnel: "Corong penuh", mood: "Emosi", platform: "Platform", how: "Cara ia berfungsi", engine: "Enjin AI", faq: "Soalan", plans: "Pelan", legal: "Undang-undang", industries: "Industri", signin: "Log masuk" },
+      nav: { product: "Produk", funnel: "Corong penuh", mood: "Emosi", platform: "Platform", how: "Cara ia berfungsi", engine: "Enjin AI", brain: "Cara otak AI berfungsi", faq: "Soalan", plans: "Pelan", legal: "Undang-undang", more: "Lagi", industries: "Industri", signin: "Log masuk" },
       hero: {
         title: "AI yang <em>tumbuh bersama</em> perniagaan anda",
         lede: "Antcore ialah ruang kerja berhubung untuk klinik, peruncit dan pasukan perkhidmatan di Kuala Lumpur, Selangor dan seluruh Malaysia. Satu memori peribadi menjawab WhatsApp dan Messenger, menempah lawatan seterusnya, mengemas kini CRM, dan meneruskan siaran sosial — dalam English, Bahasa Malaysia dan 中文 — sementara pasukan anda boleh mengambil alih mana-mana sembang. Ia membaca mood pelanggan dan menjawab dalam nada itu.",
@@ -412,7 +412,7 @@
     },
     zh: {
       lang: { group: "语言" },
-      nav: { funnel: "全流程", mood: "心情", platform: "平台", how: "运作方式", engine: "AI 引擎", faq: "常见问题", plans: "方案", legal: "法律", industries: "行业", signin: "登录" },
+      nav: { product: "产品", funnel: "全流程", mood: "心情", platform: "平台", how: "运作方式", engine: "AI 引擎", brain: "AI 大脑如何工作", faq: "常见问题", plans: "方案", legal: "法律", more: "更多", industries: "行业", signin: "登录" },
       hero: {
         title: "与生意<em>一同成长</em>的 AI",
         lede: "Antcore 是面向吉隆坡、雪兰莪及全马来西亚诊所、零售与服务团队的相连工作台。同一份私有记忆回答 WhatsApp 和 Messenger、预约下一次到访、更新 CRM，并持续推进社交帖文——支持 English、Bahasa Malaysia 与中文——团队可以随时接手任何对话。它会读懂顾客的心情，并用同样的语气回复。",

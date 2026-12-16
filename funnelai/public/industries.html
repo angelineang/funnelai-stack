@@ -14,17 +14,22 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,Segoe UI,sans-serif}
 a{color:inherit}
 img{max-width:100%;display:block}
-.nav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:14px 22px;background:rgba(6,11,22,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}
-.logo img{height:32px;width:auto}
-.nav .spacer{margin-inline-start:auto}
-.indrop{position:relative}
-.indrop-btn,.langs button,.signin{font:600 13px/1 inherit;cursor:pointer}
-.indrop-btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:999px}
-.indrop-btn[aria-expanded="true"]{border-color:var(--gold);color:var(--gold2)}
-#ind-menu{position:absolute;top:calc(100% + 8px);inset-inline-end:0;z-index:40;min-width:260px;max-height:70vh;overflow:auto;background:#0c1220;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
-#ind-menu a{display:block;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:13px}
-#ind-menu a:hover,#ind-menu a[aria-current="page"]{background:rgba(216,180,106,.12)}
+header{position:sticky;top:0;z-index:20;background:rgba(6,11,22,.78);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:14px;padding:14px max(5vw,16px);max-width:1340px;margin:0 auto}
+.logo img{height:34px;width:auto}
+.nav .links{display:flex;align-items:center;gap:4px;margin-inline-start:auto}
+.nav .links a.navlink,.indrop-btn{background:transparent;border:0;color:var(--mute);font:600 15px/1 inherit;padding:8px 10px;border-radius:999px;cursor:pointer;text-decoration:none}
+.indrop-btn{display:inline-flex;align-items:center;gap:6px}
+.nav .links a.navlink:hover,.indrop-btn:hover,.indrop-btn[aria-expanded="true"]{color:var(--gold2)}
+.indrop-btn::after{content:"";width:12px;height:12px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M3.7 5.7a.9.9 0 0 1 1.27 0L8 8.73l3.03-3.03a.9.9 0 1 1 1.27 1.27l-3.66 3.66a.9.9 0 0 1-1.27 0L3.7 6.97a.9.9 0 0 1 0-1.27z'/></svg>") center / contain no-repeat;mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M3.7 5.7a.9.9 0 0 1 1.27 0L8 8.73l3.03-3.03a.9.9 0 1 1 1.27 1.27l-3.66 3.66a.9.9 0 0 1-1.27 0L3.7 6.97a.9.9 0 0 1 0-1.27z'/></svg>") center / contain no-repeat;transition:transform .15s ease}
+.indrop-btn[aria-expanded="true"]::after{transform:rotate(180deg)}
+.indrop{position:relative;flex:none}
+.indrop .menu{position:absolute;top:calc(100% + 8px);inset-inline-start:0;z-index:40;min-width:220px;max-height:70vh;overflow:auto;background:#0c1220;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.indrop.menu-end .menu{inset-inline-start:auto;inset-inline-end:0}
+.indrop .menu a{display:block;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:500}
+.indrop .menu a:hover,.indrop .menu a[aria-current="page"]{background:rgba(216,180,106,.12);text-decoration:none;color:var(--ink)}
 #ind-menu a.all{color:var(--gold2);font-weight:700}
+.nav .signin{margin-inline-start:8px}
 .langs{display:flex;align-items:center;gap:2px}
 .langs button{background:transparent;border:1px solid transparent;color:var(--mute);letter-spacing:.04em;padding:7px 9px;border-radius:999px}
 .langs button.on{color:#1a1206;background:var(--gold);border-color:var(--gold)}
@@ -77,16 +82,37 @@ footer{border-top:1px solid var(--line);padding:22px 0 36px;color:var(--mute);fo
 footer .wrap{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center}
 footer a{color:var(--gold2);text-decoration:none}
 footer a:hover{text-decoration:underline}
-@media(max-width:860px){.hero,.step,.grid{grid-template-columns:minmax(0,1fr)}h1{font-size:40px}.nav{padding:12px}.loop-steps{grid-template-columns:1fr 1fr}.arrow{display:none}.loop-bar{flex-wrap:wrap}}
+@media(max-width:860px){.hero,.step,.grid{grid-template-columns:minmax(0,1fr)}h1{font-size:40px}.nav{flex-wrap:wrap;gap:8px;padding:12px}.nav .links a.navlink,.indrop-btn{font-size:13px;padding:8px 8px}.loop-steps{grid-template-columns:1fr 1fr}.arrow{display:none}.loop-bar{flex-wrap:wrap}}
 </style>
 </head>
 <body>
 <header>
 <nav class="nav">
-  <a class="logo" href="/" aria-label="Antcore.ai home"><img src="/antcore-mark.png" alt="Antcore.ai"></a>
-  <div class="indrop spacer">
-    <button type="button" class="indrop-btn" aria-expanded="false" aria-controls="ind-menu">Industries</button>
-    <div class="menu" id="ind-menu" hidden></div>
+  <a class="logo" href="/" aria-label="Antcore.ai home"><img src="/antcore-wordmark.webp" alt="Antcore.ai"></a>
+  <div class="links">
+    <div class="indrop">
+      <button type="button" class="indrop-btn" data-nav="product" aria-expanded="false" aria-controls="product-menu">Product</button>
+      <div class="menu" id="product-menu" hidden>
+        <a href="/#funnel" data-nav="funnel">Full funnel</a>
+        <a href="/#emotion" data-nav="mood">Mood</a>
+        <a href="/#features" data-nav="platform">Platform</a>
+        <a href="/#how" data-nav="how">How it works</a>
+        <a href="/#engine" data-nav="engine">AI engine</a>
+        <a href="/ai-brain" data-nav="brain">How the AI brain works</a>
+      </div>
+    </div>
+    <div class="indrop">
+      <button type="button" class="indrop-btn" data-nav="menu" aria-expanded="false" aria-controls="ind-menu">Industries</button>
+      <div class="menu" id="ind-menu" hidden></div>
+    </div>
+    <a class="navlink" href="/#plans" data-nav="plans">Plans</a>
+    <div class="indrop menu-end">
+      <button type="button" class="indrop-btn" data-nav="more" aria-expanded="false" aria-controls="more-menu">More</button>
+      <div class="menu" id="more-menu" hidden>
+        <a href="/#faq" data-nav="faq">FAQ</a>
+        <a href="/#legal" data-nav="legal">Legal</a>
+      </div>
+    </div>
   </div>
   <div class="langs" role="group" aria-label="Language">
     <button type="button" data-lang="en" aria-pressed="true" title="English">EN</button>
@@ -111,6 +137,16 @@ footer a:hover{text-decoration:underline}
   var UI = {
     en: {
       menu: "Industries",
+      product: "Product",
+      funnel: "Full funnel",
+      mood: "Mood",
+      platform: "Platform",
+      how: "How it works",
+      engine: "AI engine",
+      plans: "Plans",
+      more: "More",
+      faq: "FAQ",
+      legal: "Legal",
       signin: "Sign in",
       lang: "Language",
       kicker: "Illustrative workflow",
@@ -145,6 +181,16 @@ footer a:hover{text-decoration:underline}
     },
     ms: {
       menu: "Industri",
+      product: "Produk",
+      funnel: "Corong penuh",
+      mood: "Emosi",
+      platform: "Platform",
+      how: "Cara ia berfungsi",
+      engine: "Enjin AI",
+      plans: "Pelan",
+      more: "Lagi",
+      faq: "Soalan",
+      legal: "Undang-undang",
       signin: "Log masuk",
       lang: "Bahasa",
       kicker: "Aliran kerja ilustrasi",
@@ -179,6 +225,16 @@ footer a:hover{text-decoration:underline}
     },
     zh: {
       menu: "行业",
+      product: "产品",
+      funnel: "全流程",
+      mood: "心情",
+      platform: "平台",
+      how: "运作方式",
+      engine: "AI 引擎",
+      plans: "方案",
+      more: "更多",
+      faq: "常见问题",
+      legal: "法律",
       signin: "登录",
       lang: "语言",
       kicker: "示意流程",
@@ -265,7 +321,10 @@ footer a:hover{text-decoration:underline}
 
   function paintChrome(ui, lang) {
     document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
-    document.querySelector(".indrop-btn").textContent = ui.menu;
+    document.querySelectorAll("[data-nav]").forEach(function (el) {
+      var key = el.getAttribute("data-nav");
+      if (ui[key]) el.textContent = ui[key];
+    });
     document.querySelector(".signin").textContent = ui.signin;
     document.querySelector(".langs").setAttribute("aria-label", ui.lang);
     document.querySelectorAll(".langs [data-lang]").forEach(function (btn) {
