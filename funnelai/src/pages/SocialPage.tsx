@@ -63,6 +63,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState("");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [focusComment, setFocusComment] = useState<number | null>(null);
   const [channelBusy, setChannelBusy] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
@@ -466,19 +468,101 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   }
 
   useEffect(() => {
-    if (!selectedPost) return;
+    if (!selectedPost && !replyOpen) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelectedPost(null);
+      if (event.key !== "Escape") return;
+      if (selectedPost) setSelectedPost(null);
+      else setReplyOpen(false);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedPost]);
+  }, [selectedPost, replyOpen]);
+
+  useEffect(() => {
+    if (!replyOpen || focusComment == null) return;
+    const node = document.getElementById("comment-" + focusComment);
+    if (node) node.scrollIntoView({ block: "nearest" });
+  }, [replyOpen, focusComment, comments]);
+
+  function actionTime(value: unknown) {
+    const ms = Date.parse(value == null ? "" : String(value));
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  const latestActions = (() => {
+    const items: any[] = [];
+    posts.forEach((post) => {
+      items.push({
+        id: "post-" + post.id,
+        kind: "post",
+        at: post.postedAt || post.scheduledAt || post.createdAt || "",
+        title: platformName(post.platform),
+        detail: String(post.caption || "").trim() || post.utmCampaign || "—",
+        status: String(post.status || ""),
+        post
+      });
+    });
+    comments.forEach((row) => {
+      const status = String(row.replyStatus || "");
+      const hasReply = String(row.replyText || "").trim() !== "" || status === "REPLIED" || status === "FAILED";
+      if (row.fromPage || !hasReply) return;
+      items.push({
+        id: "reply-" + row.id,
+        kind: "reply",
+        at: row.repliedAt || row.commentedAt || "",
+        title: row.authorName || row.authorId || "—",
+        detail: String(row.replyText || row.message || "").trim() || "—",
+        status,
+        comment: row
+      });
+    });
+    items.sort((a, b) => actionTime(b.at) - actionTime(a.at));
+    return items.slice(0, 10);
+  })();
+
+  function openActivity(item: any) {
+    if (item.kind === "post") {
+      setSelectedPost(item.post);
+      return;
+    }
+    setFocusComment(Number(item.comment?.id));
+    setReplyOpen(true);
+  }
 
   return (
     <section className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
+        </div>
+        {tab === "posts" && (
+          <aside className="w-full shrink-0 rounded-2xl border border-slate-800 bg-[#101624] p-4 lg:w-[24rem]" aria-label={t.latestActions || "Latest 10"}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
+              <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => setReplyOpen(true)}>
+                {t.openReply || "Reply"}
+              </button>
+            </div>
+            <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto">
+              {latestActions.map((item) => (
+                <li key={item.id}>
+                  <button type="button" className={"flex w-full gap-2 rounded-lg px-2 py-1.5 text-left " + hoverSlate} onClick={() => openActivity(item)}>
+                    <span className={"mt-0.5 h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium " + (item.kind === "reply" ? "bg-teal-950 text-teal-200" : "bg-slate-800 text-slate-300")}>
+                      {item.kind === "reply" ? (t.aiReply || "AI reply") : (t.postAction || "Post")}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs text-slate-100">{item.title}</span>
+                      <span className="block truncate text-[11px] text-slate-400">{item.detail}</span>
+                      <span className="block text-[10px] text-slate-500">{postWhen(item.at)} · {item.status === "NOT_SENT" ? (t.notSent || "Not sent") : (String(item.status || "—").toLowerCase())}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
+            </ol>
+          </aside>
+        )}
       </header>
       <div className="flex flex-wrap gap-2" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "posts"} className={socialTabClass(tab === "posts")} onClick={() => setTab("posts")}>{t.socialTabPosts || "Posts"}</button>
@@ -673,8 +757,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           {posts.length === 0 && <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
       </section>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
             <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "bg-emerald-950 text-emerald-300" : "border border-slate-700 text-slate-400")}>
@@ -729,10 +812,21 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               );
             })}
           </div>
-        </section>
-        <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-base font-medium text-slate-100">{t.autoReply}</h2>
+      </section>
+      {replyOpen && (
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="social-reply-title"
+          className="fixed bottom-4 right-4 z-50 flex max-h-[min(36rem,62vh)] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#101624] shadow-[0_24px_80px_-24px_rgba(0,0,0,0.85)]"
+        >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+          <h2 id="social-reply-title" className="text-base font-medium text-slate-100">{t.autoReply}</h2>
+          <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label={t.close || "Close"} onClick={() => setReplyOpen(false)}>×</button>
+        </div>
+        <div className="overflow-y-auto px-4 py-4">
+        <section>
+          <div className="flex justify-end">
             <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + autoReplyBadge().tone}>{autoReplyBadge().label}</span>
           </div>
           <p className="mt-2 text-sm leading-6 text-slate-400">
@@ -781,8 +875,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             {reply && <p className="mt-3 rounded-xl border border-slate-800 bg-[#0c1220] px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
           </form>
         </section>
-      </div>
-      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <section className="mt-5 border-t border-slate-800 pt-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
           <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
@@ -799,7 +892,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   : "bg-teal-950/70 text-teal-200";
             const busyKey = "commentReply-" + row.id;
             return (
-              <li key={row.id} className="bg-[#0c1220] px-4 py-3">
+              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0c1220] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "")}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
@@ -831,6 +924,23 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           )}
         </ul>
       </section>
+        </div>
+        </div>
+      )}
+      {!replyOpen && (
+        <button
+          type="button"
+          className={"fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-teal-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg " + hoverTeal}
+          onClick={() => setReplyOpen(true)}
+        >
+          {t.openReply || "Reply"}
+          {comments.filter((row) => String(row.replyStatus || "PENDING") === "PENDING" && !row.fromPage).length > 0 && (
+            <span className="rounded-full bg-slate-950/40 px-1.5 text-xs">
+              {comments.filter((row) => String(row.replyStatus || "PENDING") === "PENDING" && !row.fromPage).length}
+            </span>
+          )}
+        </button>
+      )}
       </>}
       {selectedPost && (
         <div
