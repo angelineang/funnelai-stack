@@ -35,11 +35,10 @@ public class ChatbotAgentController {
         return chatbotAgentService.create(authorization, tenantCode, body);
     }
 
-    @PutMapping("/{agentId}/personality")
+    @PutMapping("/personality")
     public Map<String, Object> personality(@RequestHeader(value = "Authorization", required = false) String authorization,
                                            @PathVariable String tenantCode,
-                                           @PathVariable Long agentId,
                                            @RequestBody Map<String, Object> body) {
-        return chatbotAgentService.updatePersonality(authorization, tenantCode, agentId, body);
+        return chatbotAgentService.updatePersonality(authorization, tenantCode, body);
     }
 }

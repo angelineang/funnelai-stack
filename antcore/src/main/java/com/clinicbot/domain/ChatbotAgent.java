@@ -41,7 +41,7 @@ public class ChatbotAgent {
     @Column(length = 1000)
     private String greeting;
 
-    @Column(nullable = false, length = 32)
+    @Column(nullable = false, length = 128)
     private String personality;
 
     @Type(type = "text")

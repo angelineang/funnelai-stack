@@ -134,20 +134,24 @@ public class ChatbotAgentService {
     }
 
     @Transactional
-    public Map<String, Object> updatePersonality(String authorization, String tenantCode, Long agentId, Map<String, Object> body) {
+    public Map<String, Object> updatePersonality(String authorization, String tenantCode, Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        if (agentId == null) {
-            throw new IllegalArgumentException("Chatbot is required.");
-        }
-        ChatbotAgent agent = chatbotAgentRepository.findByIdAndTenantId(agentId, tenant.getId())
-                .orElseThrow(() -> new IllegalArgumentException("Chatbot was not found."));
-        String personality = text(body, "personality");
-        if (PERSONALITIES.get(personality) == null) {
+        List<String> keys = personalitiesFrom(body);
+        if (keys.isEmpty()) {
             throw new IllegalArgumentException("Choose one personality.");
         }
-        agent.setPersonality(personality);
-        chatbotAgentRepository.save(agent);
-        tenant.setPersonaPrompt(personaPrompt(agent));
+        String stored = String.join(",", keys);
+        List<ChatbotAgent> agents = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
+        for (int i = 0; i < agents.size(); i++) {
+            ChatbotAgent agent = agents.get(i);
+            agent.setPersonality(stored);
+            chatbotAgentRepository.save(agent);
+        }
+        if (agents.isEmpty()) {
+            tenant.setPersonaPrompt(personaText("the assistant", personalityLine(stored), "English", "", "", ""));
+        } else {
+            tenant.setPersonaPrompt(personaPrompt(agents.get(0)));
+        }
         tenantService.save(tenant);
         return listView(tenant);
     }
@@ -252,7 +256,7 @@ public class ChatbotAgentService {
         row.put("llmProvider", agent.getLlmProvider());
         row.put("greeting", agent.getGreeting() == null ? "" : agent.getGreeting());
         row.put("personality", agent.getPersonality());
-        row.put("personalityLabel", PERSONALITIES.get(agent.getPersonality()));
+        row.put("personalityLabel", personalityLine(agent.getPersonality()));
         row.put("context", agent.getBusinessContext() == null ? "" : agent.getBusinessContext());
         row.put("createdAt", agent.getCreatedAt() == null ? "" : agent.getCreatedAt().toString());
         long unanswered = card == null ? 0L : card.getUnanswered();
@@ -279,13 +283,76 @@ public class ChatbotAgentService {
         return row;
     }
 
+    /** Known style ids in display order. Unknown text is left as a single custom line. */
+    public static String personalityLine(String stored) {
+        List<String> keys = personalityKeys(stored);
+        if (keys.isEmpty()) {
+            String raw = stored == null ? "" : stored.trim();
+            return raw.isEmpty() ? "Warm and helpful." : raw;
+        }
+        StringBuilder line = new StringBuilder();
+        for (int i = 0; i < keys.size(); i++) {
+            if (line.length() > 0) {
+                line.append(' ');
+            }
+            line.append(PERSONALITIES.get(keys.get(i)));
+        }
+        return line.toString();
+    }
+
+    static List<String> personalityKeys(String stored) {
+        java.util.LinkedHashSet<String> wanted = new java.util.LinkedHashSet<String>();
+        if (stored != null) {
+            String[] parts = stored.split(",");
+            for (int i = 0; i < parts.length; i++) {
+                String key = parts[i].trim().toLowerCase();
+                if (PERSONALITIES.containsKey(key)) {
+                    wanted.add(key);
+                }
+            }
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (String key : PERSONALITIES.keySet()) {
+            if (wanted.contains(key)) {
+                ordered.add(key);
+            }
+        }
+        return ordered;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> personalitiesFrom(Map<String, Object> body) {
+        java.util.LinkedHashSet<String> wanted = new java.util.LinkedHashSet<String>();
+        Object list = body == null ? null : body.get("personalities");
+        if (list instanceof List) {
+            List<?> items = (List<?>) list;
+            for (int i = 0; i < items.size(); i++) {
+                Object item = items.get(i);
+                if (item != null) {
+                    wanted.add(String.valueOf(item).trim().toLowerCase());
+                }
+            }
+        }
+        String raw = text(body, "personality");
+        if (!raw.isEmpty()) {
+            String[] parts = raw.split(",");
+            for (int i = 0; i < parts.length; i++) {
+                wanted.add(parts[i].trim().toLowerCase());
+            }
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (String key : PERSONALITIES.keySet()) {
+            if (wanted.contains(key)) {
+                ordered.add(key);
+            }
+        }
+        return ordered;
+    }
+
     /** Voice used when this agent answers: personality, language, greeting, and business context. */
     public static String personaPrompt(ChatbotAgent agent) {
         String personality = agent == null || agent.getPersonality() == null ? "" : agent.getPersonality().trim();
-        String personalityLine = PERSONALITIES.get(personality);
-        if (personalityLine == null) {
-            personalityLine = personality.isEmpty() ? "Warm and helpful." : personality;
-        }
+        String personalityLine = personalityLine(personality);
         String language = agent == null || agent.getLanguage() == null ? "" : agent.getLanguage().trim();
         String languageName = LANGUAGES.get(language);
         if (languageName == null) {

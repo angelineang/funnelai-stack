@@ -13,6 +13,15 @@ function fill(template: string, values: Record<string, string | number>) {
   });
 }
 
+function personalityIds(value: unknown) {
+  const known = PERSONALITIES.map((item) => item.id);
+  const picked = String(value || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => known.indexOf(part) >= 0);
+  return known.filter((id) => picked.indexOf(id) >= 0);
+}
+
 function storedCount(value: unknown) {
   if (value == null || value === "") return 0;
   const n = Number(value);
@@ -409,9 +418,7 @@ export function Child({
   t: Record<string, string>;
 }) {
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
-  const [agents, setAgents] = useState<any[]>([]);
-  const [characterId, setCharacterId] = useState<number | null>(null);
-  const [character, setCharacter] = useState("gentle");
+  const [characters, setCharacters] = useState<string[]>([]);
   const [characterBusy, setCharacterBusy] = useState(false);
   const [characterNote, setCharacterNote] = useState("");
   const [error, setError] = useState("");
@@ -525,10 +532,8 @@ export function Child({
           messagesMonth: storedCount(month.messagesMonth),
           cacheHitsMonth: storedCount(month.cacheHitsMonth)
         });
-        setAgents(rows);
         const next = rows[0];
-        setCharacterId(next ? Number(next.id) : null);
-        setCharacter(next ? String(next.personality || "gentle") : "gentle");
+        setCharacters(personalityIds(next ? next.personality : ""));
         setCharacterNote("");
       })
       .catch((err) => {
@@ -1015,84 +1020,62 @@ export function Child({
         </article>
         <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
           <h2 className="text-sm font-medium text-white">{t.chatCharacter || "Character"}</h2>
-          <p className="mt-1 text-sm text-slate-400">{t.chatCharacterLead || "Customers hear this voice. Pick one and save."}</p>
-          {agents.length === 0 && (
-            <p className="mt-3 text-sm text-slate-500">{t.chatCharacterNone || "Create a chatbot before choosing a character."}</p>
-          )}
-          {agents.length > 1 && (
-            <label className="mt-3 block max-w-xs">
-              <span className="text-xs text-slate-500">{t.chatCharacterBot || "Chatbot"}</span>
-              <select
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1222] px-3 py-2 text-sm text-slate-100"
-                value={characterId == null ? "" : String(characterId)}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  const row = agents.find((item) => Number(item.id) === id);
-                  setCharacterId(id);
-                  setCharacter(row ? String(row.personality || "gentle") : "gentle");
-                  setCharacterNote("");
-                }}
-              >
-                {agents.map((row) => (
-                  <option key={row.id} value={row.id}>{shown(row.name)}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          {agents.length > 0 && (
-            <>
-              <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label={t.chatCharacter || "Character"}>
-                {PERSONALITIES.map((item) => {
-                  const selected = character === item.id;
-                  const key = "bot" + item.id.charAt(0).toUpperCase() + item.id.slice(1);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-[#d8b46a] bg-[#0c1222]" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
-                      onClick={() => {
-                        setCharacter(item.id);
-                        setCharacterNote("");
-                      }}
-                    >
-                      <span className="block text-sm font-medium text-slate-100">{t[key] || item.id}</span>
-                      <span className="mt-1 block text-xs leading-snug text-slate-400">{t[key + "Detail"] || ""}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-3 flex items-center gap-3">
+          <p className="mt-1 text-sm text-slate-400">{t.chatCharacterLead || "Pick any combination. Customers hear this voice."}</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3" role="group" aria-label={t.chatCharacter || "Character"}>
+            {PERSONALITIES.map((item) => {
+              const selected = characters.indexOf(item.id) >= 0;
+              const key = "bot" + item.id.charAt(0).toUpperCase() + item.id.slice(1);
+              return (
                 <button
+                  key={item.id}
                   type="button"
-                  className="rounded bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-                  disabled={characterBusy || characterId == null}
+                  aria-pressed={selected}
+                  className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-[#d8b46a] bg-[#0c1222]" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
                   onClick={() => {
-                    if (characterId == null || characterBusy) return;
-                    setCharacterBusy(true);
+                    setCharacters((current) => {
+                      const on = current.indexOf(item.id) >= 0;
+                      const next = on ? current.filter((id) => id !== item.id) : current.concat(item.id);
+                      return PERSONALITIES.map((row) => row.id).filter((id) => next.indexOf(id) >= 0);
+                    });
                     setCharacterNote("");
-                    setError("");
-                    api("/api/child/" + company + "/agents/" + characterId + "/personality", {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ personality: character })
-                    })
-                      .then((body) => {
-                        const rows = Array.isArray(body.agents) ? body.agents : [];
-                        setAgents(rows);
-                        setCharacterNote(t.chatCharacterSaved || "Character saved. New replies use it.");
-                      })
-                      .catch((err) => setError(String(err.message || err)))
-                      .finally(() => setCharacterBusy(false));
                   }}
                 >
-                  {characterBusy ? (t.actionWorking || "Working") : (t.chatCharacterSave || "Save character")}
+                  <span className="block text-2xl leading-none" style={{ fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", emoji, sans-serif' }} aria-hidden="true">{item.emoji}</span>
+                  <span className="mt-2 block text-sm font-medium text-slate-100">{t[key] || item.id}</span>
+                  <span className="mt-1 block text-xs leading-snug text-slate-400">{t[key + "Detail"] || ""}</span>
                 </button>
-                {characterNote && <p className="text-sm text-emerald-300">{characterNote}</p>}
-              </div>
-            </>
-          )}
+              );
+            })}
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              className="rounded bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+              disabled={characterBusy || characters.length === 0}
+              onClick={() => {
+                if (characterBusy || characters.length === 0) return;
+                setCharacterBusy(true);
+                setCharacterNote("");
+                setError("");
+                api("/api/child/" + company + "/agents/personality", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ personalities: characters })
+                })
+                  .then((body) => {
+                    const rows = Array.isArray(body.agents) ? body.agents : [];
+                    const next = rows[0];
+                    setCharacters(personalityIds(next ? next.personality : characters.join(",")));
+                    setCharacterNote(t.chatCharacterSaved || "Character saved. New replies use it.");
+                  })
+                  .catch((err) => setError(String(err.message || err)))
+                  .finally(() => setCharacterBusy(false));
+              }}
+            >
+              {characterBusy ? (t.actionWorking || "Working") : (t.chatCharacterSave || "Save character")}
+            </button>
+            {characterNote && <p className="text-sm text-emerald-300">{characterNote}</p>}
+          </div>
         </section>
       </div>
       )}
