@@ -839,6 +839,65 @@ public class ConversationService {
 
     @Transactional
     public BookingRequest syncBooking(Tenant tenant, Lead lead, String question, Map<String, String> extracted) {
+        return syncBooking(tenant, lead, question, extracted, false);
+    }
+
+    /**
+     * The customer already wrote the booking in this message. Capture what they stated,
+     * put it on the booking list, and leave confirmation to the team.
+     */
+    @Transactional
+    public BookingRequest acceptDirectBooking(Tenant tenant, Lead lead, String question) {
+        return syncBooking(tenant, lead, question, null, true);
+    }
+
+    @Transactional
+    public BookingRequest confirmByTeam(Tenant tenant, Long bookingId) {
+        if (bookingId == null) {
+            throw new IllegalArgumentException("Booking is required.");
+        }
+        BookingRequest booking = bookingRequestRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Booking not found."));
+        if (booking.getTenantId() == null || !booking.getTenantId().equals(tenant.getId())) {
+            throw new IllegalArgumentException("Booking not found.");
+        }
+        if (!BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+            Instant slot = bookingAvailabilityService.resolveSlot(
+                    tenant, booking.getPreferredDate(), booking.getPreferredTime());
+            if (slot != null) {
+                booking.setSlotStart(slot);
+            }
+            booking.setStatus(BookingRequest.CONFIRMED);
+            if (booking.getSentAt() == null) {
+                booking.setSentAt(Instant.now());
+            }
+            booking = bookingRequestRepository.save(booking);
+        }
+        return booking;
+    }
+
+    public String bookingTeamConfirmedMessage(Tenant tenant, String locale, BookingRequest booking) {
+        String when = booking == null ? "" : bookingAvailabilityService.formatSlot(booking.getSlotStart());
+        if (when == null || when.isEmpty()) {
+            String day = booking == null ? "" : safe(booking.getPreferredDate());
+            String time = booking == null ? "" : safe(booking.getPreferredTime());
+            when = (day + " " + time).trim();
+            if ("- -".equals(when) || "-".equals(when)) {
+                when = "";
+            }
+        }
+        String line = localeService.msg("booking.teamConfirmed", localeCode(tenant, locale));
+        if (line == null || line.equals("booking.teamConfirmed")) {
+            line = when.isEmpty()
+                    ? "Our team confirmed your booking request."
+                    : "Our team confirmed your booking for {slot}.";
+        }
+        return line.replace("{slot}", when);
+    }
+
+    @Transactional
+    BookingRequest syncBooking(Tenant tenant, Lead lead, String question, Map<String, String> extracted,
+                               boolean awaitTeam) {
         if (!leadQualifier.wantsBooking(question) && !hasOpenBooking(tenant, lead.getWaUser())) {
             return null;
         }
@@ -894,14 +953,16 @@ public class ConversationService {
         booking.setAnswers(BookingAnswers.write(questions, answers));
         booking = bookingRequestRepository.save(booking);
 
-        if (bookingReady(questions, answers, booking) && BookingRequest.COLLECTING.equals(booking.getStatus())) {
+        boolean ready = bookingReady(questions, answers, booking);
+        boolean collecting = BookingRequest.COLLECTING.equals(booking.getStatus());
+        if (collecting && (ready || awaitTeam)) {
             boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
             Instant slot = null;
-            if (bookingAvailabilityService.autoConfirmEnabled(tenant)) {
+            if (DirectBooking.reserveSlot(awaitTeam, ready, bookingAvailabilityService.autoConfirmEnabled(tenant))) {
                 slot = bookingAvailabilityService.resolveSlot(
                         tenant, booking.getPreferredDate(), booking.getPreferredTime());
             }
-            boolean confirmed = slot != null;
+            boolean confirmed = DirectBooking.confirmNow(awaitTeam, slot != null);
             if (confirmed) {
                 booking.setSlotStart(slot);
                 booking.setStatus(BookingRequest.CONFIRMED);

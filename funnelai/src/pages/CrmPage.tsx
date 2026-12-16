@@ -13,7 +13,8 @@ function tagKey(rows: any[]) {
 }
 
 export function Crm({ company, t }: { company: string; t: Record<string, string> }) {
-  const [tab, setTab] = useState<"prospects" | "integration">("prospects");
+  const [tab, setTab] = useState<"prospects" | "requests" | "integration">("prospects");
+  const [requests, setRequests] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [messages, setMessages] = useState<any[]>([]);
@@ -38,6 +39,24 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn]) !== fieldKey(["", "", "", ""]);
   const replyDirty = reply.trim() !== "";
 
+  async function loadRequests() {
+    const data = await api("/api/bookings/" + company);
+    setRequests(data.bookings || []);
+  }
+  async function confirmRequest(id: number) {
+    if (!action.start("confirm-" + id)) return;
+    setError("");
+    setNote("");
+    try {
+      await api("/api/bookings/" + company + "/" + id + "/confirm", { method: "POST" });
+      await loadRequests();
+      setNote(t.bookingConfirmedNote || "Confirmed. The customer was told in the same chat.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
   async function loadLeads() {
     const data = await api("/api/leads/" + company);
     setLeads(data.leads || []);
@@ -299,10 +318,66 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
         <button type="button" className={tabClass(tab === "prospects")} onClick={() => setTab("prospects")}>
           {t.leads || "Prospects"}
         </button>
+        <button type="button" className={tabClass(tab === "requests")} onClick={() => { setTab("requests"); loadRequests().catch((err) => setError(String(err.message || err))); }}>
+          {t.bookingRequests || "Booking requests"}
+        </button>
         <button type="button" className={tabClass(tab === "integration")} onClick={() => setTab("integration")}>
           {t.crmIntegration || "CRM Integration"}
         </button>
       </div>
+
+      {tab === "requests" && (
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
+          {requests.length === 0 && <p className="p-4 text-sm text-slate-500">{t.bookingEmpty || "No booking requests yet."}</p>}
+          {requests.length > 0 && (
+            <table className="w-full min-w-[52rem] border-collapse text-left text-sm">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th className="px-3 py-2 font-medium">{t.bookingName || "Name"}</th>
+                  <th className="px-3 py-2 font-medium">{t.bookingContact || "Contact"}</th>
+                  <th className="px-3 py-2 font-medium">{t.bookingTreatment || "Treatment"}</th>
+                  <th className="px-3 py-2 font-medium">{t.bookingDate || "Preferred date"}</th>
+                  <th className="px-3 py-2 font-medium">{t.bookingTime || "Time"}</th>
+                  <th className="px-3 py-2 font-medium">{t.bookingStatus || "Status"}</th>
+                  <th className="px-3 py-2 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {requests.map((row) => {
+                  const waiting = row.status === "SENT_TO_RECEPTIONIST" || row.status === "COLLECTING";
+                  const confirmed = row.status === "CONFIRMED" || row.booked;
+                  return (
+                    <tr key={row.id} className="border-t border-slate-800 align-top">
+                      <td className="px-3 py-2">{row.name || "—"}</td>
+                      <td className="px-3 py-2">{row.contact || row.phone || row.waUser || "—"}</td>
+                      <td className="px-3 py-2">{row.treatment || "—"}</td>
+                      <td className="px-3 py-2">{row.preferredDate || "—"}</td>
+                      <td className="px-3 py-2">{row.preferredTime || "—"}</td>
+                      <td className="px-3 py-2">
+                        <span className={confirmed ? "text-emerald-300" : "text-amber-200"}>
+                          {confirmed ? (t.bookingConfirmed || "Confirmed") : (t.bookingWaiting || "Waiting for the team")}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        {waiting && (
+                          <button
+                            type="button"
+                            className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                            disabled={action.busy !== ""}
+                            onClick={() => confirmRequest(row.id)}
+                          >
+                            {action.busy === "confirm-" + row.id ? (t.actionWorking || "Working") : (t.bookingConfirm || "Confirm")}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       {/* Prospects tab — leads list + WhatsApp inbox */}
       {tab === "prospects" && <div className="mt-4 grid gap-4 xl:grid-cols-3">

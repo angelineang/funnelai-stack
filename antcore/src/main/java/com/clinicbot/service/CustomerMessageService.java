@@ -269,6 +269,20 @@ public class CustomerMessageService {
             return AskResult.fromLead(hello, greet.getEmotion(), false, greet.getTokensUsed(), false, lead);
         }
 
+        if (qualifier.wantsBooking(text)) {
+            lead = intakeSettings.clearPending(lead);
+            conversationService.acceptDirectBooking(tenant, lead, text);
+            lead = conversationService.markHandover(tenant, lead, "booking");
+            String customerMsg = conversationService.bookingReceivedMessage(tenant, replyLocale);
+            ragService.closeTurn(turn, customerMsg, emotion, false, 0);
+            try {
+                sender.send(customerMsg);
+            } catch (RuntimeException e) {
+                log.warn("Booking request reply failed for {}: {}", userId, e.getMessage());
+            }
+            return AskResult.fromLead(customerMsg, emotion, false, 0, false, lead);
+        }
+
         if (intakeSettings.shouldCollect(tenant, lead, text, qualifier)) {
             IntakeSettingsService.Question next = intakeSettings.nextMissing(tenant, lead);
             if (next != null) {

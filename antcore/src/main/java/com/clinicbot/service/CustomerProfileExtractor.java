@@ -44,6 +44,11 @@ public class CustomerProfileExtractor {
             "(?i)(?:my name is|i am|i'm|nama saya|saya)\\s+([A-Za-z][A-Za-z'\\- ]{1,40}?)(?=[,.!?]|$| and | dan )");
     private static final Pattern AGE = Pattern.compile("(?i)(\\d{2})\\s*(?:years old|yo|tahun)");
     private static final Pattern PHONE = Pattern.compile("(\\+?6?0\\d[\\d\\- ]{7,12}\\d)");
+    private static final Pattern TIME = Pattern.compile(
+            "(?i)\\b(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)|pukul\\s*\\d{1,2}(?:[:.]\\d{2})?)\\b");
+    private static final Pattern DAY = Pattern.compile(
+            "(?i)\\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                    + "esok|lusa|hari ini|isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\\b");
 
     private final OpenAiClientService openAiClientService;
     private final CompanyModelKeyService companyModelKeyService;
@@ -131,6 +136,14 @@ public class CustomerProfileExtractor {
         Matcher phone = PHONE.matcher(text);
         if (phone.find()) {
             out.put("phone", phone.group(1).replaceAll("[\\- ]", ""));
+        }
+        Matcher time = TIME.matcher(text);
+        if (time.find()) {
+            out.put("preferredTime", time.group(1).trim());
+        }
+        Matcher day = DAY.matcher(text);
+        if (day.find()) {
+            out.put("preferredDay", day.group(1).trim());
         }
         String t = text.toLowerCase();
         if (t.contains("first time") || t.contains("first visit") || t.contains("kali pertama")) {

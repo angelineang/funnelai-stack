@@ -211,6 +211,22 @@ public class ConversationController {
         return out;
     }
 
+    /** The team checked a request that arrived in the customer's own message and confirms it. */
+    @PostMapping("/bookings/{tenantCode}/{bookingId}/confirm")
+    public Map<String, Object> confirmBooking(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                              @PathVariable String tenantCode,
+                                              @PathVariable Long bookingId) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        BookingRequest booking = conversationService.confirmByTeam(tenant, bookingId);
+        String text = conversationService.bookingTeamConfirmedMessage(tenant, tenant.getLocale(), booking);
+        try {
+            conversationService.staffReply(tenant, booking.getWaUser(), text);
+        } catch (RuntimeException ex) {
+            log.warn("Booking confirm message failed for {}: {}", booking.getWaUser(), ex.getMessage());
+        }
+        return LeadViews.booking(booking);
+    }
+
     @GetMapping("/promotions/{tenantCode}")
     public Map<String, Object> promotions(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @PathVariable String tenantCode) {
