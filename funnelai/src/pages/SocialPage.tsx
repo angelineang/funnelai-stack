@@ -64,6 +64,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [openMenu, setOpenMenu] = useState("");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
   const [replyOpen, setReplyOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [focusComment, setFocusComment] = useState<number | null>(null);
   const [channelBusy, setChannelBusy] = useState("");
   const [connectForm, setConnectForm] = useState("");
@@ -298,6 +299,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setLocale(initial.locale);
       setCampaign(initial.campaign);
       setCaption(initial.caption);
+      setScheduleOpen(false);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Schedule failed");
@@ -468,21 +470,22 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   }
 
   useEffect(() => {
-    if (!selectedPost && !replyOpen) return;
+    if (!selectedPost && !replyOpen && !scheduleOpen) return;
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       if (selectedPost) setSelectedPost(null);
+      else if (scheduleOpen) setScheduleOpen(false);
       else setReplyOpen(false);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedPost, replyOpen]);
+  }, [selectedPost, replyOpen, scheduleOpen]);
 
   useEffect(() => {
-    if (!replyOpen || focusComment == null) return;
+    if (focusComment == null) return;
     const node = document.getElementById("comment-" + focusComment);
     if (node) node.scrollIntoView({ block: "nearest" });
-  }, [replyOpen, focusComment, comments]);
+  }, [focusComment, comments]);
 
   function actionTime(value: unknown) {
     const ms = Date.parse(value == null ? "" : String(value));
@@ -526,14 +529,25 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       return;
     }
     setFocusComment(Number(item.comment?.id));
-    setReplyOpen(true);
+    setScheduleOpen(false);
   }
 
   return (
     <section className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
+        </div>
+        {tab === "posts" && (
+          <button
+            type="button"
+            className={"inline-flex shrink-0 items-center rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white " + hoverTeal}
+            onClick={() => { setReplyOpen(false); setScheduleOpen(true); }}
+          >
+            {t.schedule || "Schedule post"}
+          </button>
+        )}
       </header>
       <div className="flex flex-wrap gap-2" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "posts"} className={socialTabClass(tab === "posts")} onClick={() => setTab("posts")}>{t.socialTabPosts || "Posts"}</button>
@@ -560,67 +574,6 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </div>
         {commandNote && <p className="mt-3 text-sm text-slate-400">{commandNote}</p>}
       </form>
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <form onSubmit={schedule} className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-          <h2 className="text-base font-medium text-slate-100">{t.schedule}</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className={labelClass}>Platforms</span>
-              <select className={fieldClass} value={platform} onChange={(e) => setPlatform(e.target.value)}>
-                {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
-                  <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className={labelClass}>EN / BM / ZH</span>
-              <select className={fieldClass} value={locale} onChange={(e) => setLocale(e.target.value)}>
-                <option value="en">EN</option>
-                <option value="ms">BM</option>
-                <option value="zh">ZH</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className={labelClass}>{t.when} · {lang === "ms" ? "Tarikh" : lang === "zh" ? "日期" : "Date"}</span>
-              <input
-                className={fieldClass}
-                type="date"
-                value={scheduleDate}
-                min={new Date().toISOString().slice(0, 10)}
-                onChange={(e) => setScheduleDate(e.target.value)}
-              />
-            </label>
-            <label className="block">
-              <span className={labelClass}>{lang === "ms" ? "Masa" : lang === "zh" ? "时间" : "Time"}</span>
-              <input
-                className={fieldClass}
-                type="time"
-                value={scheduleTime}
-                onChange={(e) => setScheduleTime(e.target.value)}
-              />
-            </label>
-            <label className="block sm:col-span-2">
-              <span className={labelClass}>{t.media}{platform === "INSTAGRAM" ? " *" : ""}</span>
-              <input className={fieldClass} placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
-            </label>
-            <label className="block sm:col-span-2">
-              <span className={labelClass}>{t.campaign}</span>
-              <input className={fieldClass} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
-            </label>
-            <label className="block sm:col-span-2">
-              <span className={labelClass}>{t.caption}</span>
-              <textarea className={fieldClass + " min-h-[7.5rem] resize-y"} value={caption} onChange={(e) => setCaption(e.target.value)} />
-            </label>
-          </div>
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 pt-4">
-            <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
-              {action.busy === "schedule" && <BusySpinner onDark />}
-              {action.busy === "schedule" ? t.actionWorking : t.schedule}
-              {action.busy === "schedule" && <SavingDots />}
-            </button>
-          </div>
-          {action.busy === "schedule" && <BusyLine label={t.actionWorking} />}
-        </form>
         <div className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <h2 className="text-base font-medium text-slate-100">Platforms</h2>
           <ul className="mt-4 rounded-xl border border-slate-800">
@@ -687,49 +640,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           </ul>
           {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
         </div>
-      </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
-      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
-        </div>
-        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
-          {posts.map((post) => {
-            const status = String(post.status || "");
-            const tone = status === "NOT_SENT"
-              ? "bg-amber-950/70 text-amber-200"
-              : status === "FAILED"
-                ? "bg-red-950/70 text-red-200"
-                : status === "POSTED"
-                  ? "bg-emerald-950 text-emerald-200"
-                  : "bg-teal-950/70 text-teal-200";
-            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
-            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
-            return (
-              <li key={post.id} className="bg-[#0c1220]">
-                <button
-                  type="button"
-                  className={"block w-full px-4 py-3 text-left transition-colors " + hoverSlate}
-                  onClick={() => setSelectedPost(post)}
-                >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
-                    <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
-                    <span className="text-xs text-slate-500">{postWhen(post.scheduledAt)}</span>
-                    <span className="text-xs text-slate-500">{post.utmCampaign || "—"}</span>
-                  </div>
-                  <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
-                  {post.mediaUrl && <div className="mt-1 truncate text-xs text-slate-500">{post.mediaUrl}</div>}
-                  {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
-                  {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
-                </button>
-              </li>
-            );
-          })}
-          {posts.length === 0 && <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">0</li>}
-        </ul>
-      </section>
       <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
@@ -786,6 +697,159 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             })}
           </div>
       </section>
+      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
+        </div>
+        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+          {posts.map((post) => {
+            const status = String(post.status || "");
+            const tone = status === "NOT_SENT"
+              ? "bg-amber-950/70 text-amber-200"
+              : status === "FAILED"
+                ? "bg-red-950/70 text-red-200"
+                : status === "POSTED"
+                  ? "bg-emerald-950 text-emerald-200"
+                  : "bg-teal-950/70 text-teal-200";
+            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
+            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
+            return (
+              <li key={post.id} className="bg-[#0c1220]">
+                <button
+                  type="button"
+                  className={"block w-full px-4 py-3 text-left transition-colors " + hoverSlate}
+                  onClick={() => setSelectedPost(post)}
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
+                    <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
+                    <span className="text-xs text-slate-500">{postWhen(post.scheduledAt)}</span>
+                    <span className="text-xs text-slate-500">{post.utmCampaign || "—"}</span>
+                  </div>
+                  <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
+                  {post.mediaUrl && <div className="mt-1 truncate text-xs text-slate-500">{post.mediaUrl}</div>}
+                  {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
+                  {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
+                </button>
+              </li>
+            );
+          })}
+          {posts.length === 0 && <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">0</li>}
+        </ul>
+      </section>
+      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
+        </div>
+        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+          {comments.map((row) => {
+            const status = String(row.replyStatus || "PENDING");
+            const tone = status === "REPLIED"
+              ? "bg-emerald-950 text-emerald-200"
+              : status === "FAILED"
+                ? "bg-red-950/70 text-red-200"
+                : status === "SKIPPED"
+                  ? "bg-slate-800 text-slate-400"
+                  : "bg-teal-950/70 text-teal-200";
+            const busyKey = "commentReply-" + row.id;
+            return (
+              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0c1220] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "")}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
+                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
+                  <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
+                </div>
+                <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || "—"}</p>
+                {row.replyText && <p className="mt-1 text-xs leading-5 text-teal-200/90">{t.replyLabel || "Reply"}: {row.replyText}</p>}
+                {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
+                {status === "PENDING" && !row.fromPage && (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      className={"inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                      disabled={action.busy !== ""}
+                      onClick={() => replyToComment(Number(row.id))}
+                    >
+                      {action.busy === busyKey && <BusySpinner onDark />}
+                      {action.busy === busyKey ? t.actionWorking : (t.aiReply || "AI reply")}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {comments.length === 0 && (
+            <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">
+              {facebookConnected ? (t.commentsEmpty || "No comments synced yet.") : (t.autoReplyOff || "Auto-reply is not connected.")}
+            </li>
+          )}
+        </ul>
+      </section>
+      {scheduleOpen && (
+        <form
+          onSubmit={schedule}
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="social-schedule-title"
+          className="fixed bottom-4 right-4 z-50 flex max-h-[min(40rem,78vh)] w-[min(36rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#101624] shadow-[0_24px_80px_-24px_rgba(0,0,0,0.85)]"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+            <h2 id="social-schedule-title" className="text-base font-medium text-slate-100">{t.schedule || "Schedule post"}</h2>
+            <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label={t.close || "Close"} onClick={() => setScheduleOpen(false)}>×</button>
+          </div>
+          <div className="overflow-y-auto px-4 py-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block">
+                <span className={labelClass}>Platforms</span>
+                <select className={fieldClass} value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                  {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
+                    <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>EN / BM / ZH</span>
+                <select className={fieldClass} value={locale} onChange={(e) => setLocale(e.target.value)}>
+                  <option value="en">EN</option>
+                  <option value="ms">BM</option>
+                  <option value="zh">ZH</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>{t.when} · {lang === "ms" ? "Tarikh" : lang === "zh" ? "日期" : "Date"}</span>
+                <input className={fieldClass} type="date" value={scheduleDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setScheduleDate(e.target.value)} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>{lang === "ms" ? "Masa" : lang === "zh" ? "时间" : "Time"}</span>
+                <input className={fieldClass} type="time" value={scheduleTime} onChange={(e) => setScheduleTime(e.target.value)} />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className={labelClass}>{t.media}{platform === "INSTAGRAM" ? " *" : ""}</span>
+                <input className={fieldClass} placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className={labelClass}>{t.campaign}</span>
+                <input className={fieldClass} value={campaign} onChange={(e) => setCampaign(e.target.value)} />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className={labelClass}>{t.caption}</span>
+                <textarea className={fieldClass + " min-h-[7.5rem] resize-y"} value={caption} onChange={(e) => setCaption(e.target.value)} />
+              </label>
+            </div>
+            {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+            <div className="mt-5 flex justify-end">
+              <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
+                {action.busy === "schedule" && <BusySpinner onDark />}
+                {action.busy === "schedule" ? t.actionWorking : t.schedule}
+                {action.busy === "schedule" && <SavingDots />}
+              </button>
+            </div>
+            {action.busy === "schedule" && <BusyLine label={t.actionWorking} />}
+          </div>
+        </form>
+      )}
       {replyOpen && (
         <div
           role="dialog"
@@ -848,77 +912,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             {reply && <p className="mt-3 rounded-xl border border-slate-800 bg-[#0c1220] px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
           </form>
         </section>
-      <section className="mt-5 border-t border-slate-800 pt-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
-        </div>
-        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
-          {comments.map((row) => {
-            const status = String(row.replyStatus || "PENDING");
-            const tone = status === "REPLIED"
-              ? "bg-emerald-950 text-emerald-200"
-              : status === "FAILED"
-                ? "bg-red-950/70 text-red-200"
-                : status === "SKIPPED"
-                  ? "bg-slate-800 text-slate-400"
-                  : "bg-teal-950/70 text-teal-200";
-            const busyKey = "commentReply-" + row.id;
-            return (
-              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0c1220] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "")}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
-                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
-                  <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
-                </div>
-                <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || "—"}</p>
-                {row.replyText && <p className="mt-1 text-xs leading-5 text-teal-200/90">{t.replyLabel || "Reply"}: {row.replyText}</p>}
-                {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
-                {status === "PENDING" && !row.fromPage && (
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      className={"inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white disabled:opacity-60 " + hoverTeal}
-                      disabled={action.busy !== ""}
-                      onClick={() => replyToComment(Number(row.id))}
-                    >
-                      {action.busy === busyKey && <BusySpinner onDark />}
-                      {action.busy === busyKey ? t.actionWorking : (t.aiReply || "AI reply")}
-                    </button>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-          {comments.length === 0 && (
-            <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">
-              {facebookConnected ? (t.commentsEmpty || "No comments synced yet.") : (t.autoReplyOff || "Auto-reply is not connected.")}
-            </li>
-          )}
-        </ul>
-      </section>
         </div>
         </div>
-      )}
-      {!replyOpen && (
-        <button
-          type="button"
-          className={"fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-teal-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg " + hoverTeal}
-          onClick={() => setReplyOpen(true)}
-        >
-          {t.openReply || "Reply"}
-          {comments.filter((row) => String(row.replyStatus || "PENDING") === "PENDING" && !row.fromPage).length > 0 && (
-            <span className="rounded-full bg-slate-950/40 px-1.5 text-xs">
-              {comments.filter((row) => String(row.replyStatus || "PENDING") === "PENDING" && !row.fromPage).length}
-            </span>
-          )}
-        </button>
       )}
       </div>
       <aside className="sticky top-0 rounded-2xl border border-slate-800 bg-[#101624] p-4" aria-label={t.latestActions || "Latest 10"}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
-          <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => setReplyOpen(true)}>
+          <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => { setScheduleOpen(false); setReplyOpen(true); }}>
             {t.openReply || "Reply"}
           </button>
         </div>
