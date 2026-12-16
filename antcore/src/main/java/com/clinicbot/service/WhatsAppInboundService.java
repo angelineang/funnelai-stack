@@ -19,15 +19,18 @@ public class WhatsAppInboundService {
     private final MetaWhatsAppService metaWhatsAppService;
     private final CustomerMessageService customerMessageService;
     private final TelemetryService telemetryService;
+    private final WhatsAppVoiceService whatsAppVoiceService;
 
     public WhatsAppInboundService(TenantService tenantService,
                                   MetaWhatsAppService metaWhatsAppService,
                                   CustomerMessageService customerMessageService,
-                                  TelemetryService telemetryService) {
+                                  TelemetryService telemetryService,
+                                  WhatsAppVoiceService whatsAppVoiceService) {
         this.tenantService = tenantService;
         this.metaWhatsAppService = metaWhatsAppService;
         this.customerMessageService = customerMessageService;
         this.telemetryService = telemetryService;
+        this.whatsAppVoiceService = whatsAppVoiceService;
     }
 
     public void handleWebhookPayload(String rawJson) {
@@ -57,6 +60,13 @@ public class WhatsAppInboundService {
                                 String caption = message.path("image").path("caption").asText("");
                                 String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
                                 processIncoming(phoneNumberId, from, text, profileName);
+                            } else if ("audio".equals(type)) {
+                                String heard = whatsAppVoiceService.transcript(message.path("audio").path("id").asText(""));
+                                if (heard.isEmpty()) {
+                                    noteUnheard(phoneNumberId, from, profileName);
+                                } else {
+                                    processIncoming(phoneNumberId, from, heard, profileName);
+                                }
                             }
                         } catch (RuntimeException ex) {
                             // Reply may already be in Conversation UI (openTurn/closeTurn commit first).
@@ -89,6 +99,23 @@ public class WhatsAppInboundService {
                         + safe(TelemetryService.preview(text, 160)) + "\"}",
                 tenant.getId(), tenant.getCode(), 200);
         return customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
+            @Override
+            public void send(String message) {
+                metaWhatsAppService.sendText(phoneNumberId, waUser, message);
+            }
+        }, "whatsapp", profileName);
+    }
+
+    /** The voice note arrived, but no words could be heard. Ask them to type it. */
+    private void noteUnheard(String phoneNumberIdOrTo, String fromWaUser, String profileName) {
+        Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
+        final String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
+        final String waUser = fromWaUser;
+        telemetryService.recordInbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.inbound",
+                phoneNumberId,
+                "{\"from\":\"" + safe(fromWaUser) + "\",\"preview\":\"(voice message)\"}",
+                tenant.getId(), tenant.getCode(), 200);
+        customerMessageService.replyUnheardVoice(tenant, fromWaUser, new ReplySender() {
             @Override
             public void send(String message) {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, message);

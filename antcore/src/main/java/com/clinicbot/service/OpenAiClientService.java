@@ -15,6 +15,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.Base64;
@@ -255,6 +258,57 @@ public class OpenAiClientService {
         image.putObject("image_url").put("url", "data:" + mime + ";base64,"
                 + Base64.getEncoder().encodeToString(bytes));
         return body;
+    }
+
+    /** Words spoken in a WhatsApp voice note. The audio bytes are not stored. */
+    public String transcribe(byte[] audio, String filename) {
+        if (audio == null || audio.length == 0) {
+            throw new IllegalArgumentException("That voice message is empty.");
+        }
+        if ("MOCK".equals(provider()) || !hasText(openAiProperties.getApiKey())) {
+            throw new IllegalArgumentException("A voice message needs the OpenAI key before it can be heard.");
+        }
+        final String name = filename == null || filename.trim().isEmpty() ? "voice.ogg" : filename.trim();
+        ByteArrayResource file = new ByteArrayResource(audio) {
+            @Override
+            public String getFilename() {
+                return name;
+            }
+        };
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<String, Object>();
+        body.add("file", file);
+        String model = openAiProperties.getTranscribeModel();
+        body.add("model", model == null || model.trim().isEmpty() ? "whisper-1" : model.trim());
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        headers.setBearerAuth(openAiProperties.getApiKey().trim());
+        String url = trimSlash(openAiProperties.getBaseUrl()) + "/audio/transcriptions";
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.POST, new HttpEntity<MultiValueMap<String, Object>>(body, headers), String.class);
+            String text = transcriptOf(response.getBody());
+            if (text.isEmpty()) {
+                throw new IllegalArgumentException("No words could be heard in that voice message.");
+            }
+            return text;
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("transcribe failed: {}", ex.getMessage());
+            throw new IllegalArgumentException("That voice message could not be heard.");
+        }
+    }
+
+    /** Text field from an OpenAI transcription response. Empty when the body is not that JSON. */
+    public static String transcriptOf(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return "";
+        }
+        try {
+            return new ObjectMapper().readTree(json).path("text").asText("").trim();
+        } catch (Exception ex) {
+            return "";
+        }
     }
 
     private String readImageResponse(String url, ObjectNode body, HttpHeaders headers) throws Exception {

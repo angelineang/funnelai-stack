@@ -5,6 +5,7 @@ import com.clinicbot.service.TelemetryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpRequest;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
@@ -33,7 +34,7 @@ public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
         String url = request.getURI() == null ? "" : request.getURI().toString();
         String method = request.getMethod() == null ? "" : request.getMethod().name();
         String source = TelemetryService.sourceFromUrl(url);
-        String reqBody = body == null || body.length == 0 ? null : new String(body, StandardCharsets.UTF_8);
+        String reqBody = logBody(request.getHeaders().getContentType(), body);
         TelemetryContext.getOrCreateMessageId();
         record(TelemetryService.API_REQ, method, url, reqBody, 0, source);
         ClientHttpResponse response = null;
@@ -43,7 +44,7 @@ public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
             response = execution.execute(request, body);
             status = response.getRawStatusCode();
             responseBytes = StreamUtils.copyToByteArray(response.getBody());
-            String resBody = responseBytes.length == 0 ? null : new String(responseBytes, StandardCharsets.UTF_8);
+            String resBody = logBody(response.getHeaders().getContentType(), responseBytes);
             record(TelemetryService.API_RES, method, url, resBody, status, source);
             return new BufferingClientHttpResponse(response, responseBytes);
         } catch (IOException ex) {
@@ -64,6 +65,27 @@ public class TelemetryRestInterceptor implements ClientHttpRequestInterceptor {
         } catch (RuntimeException ex) {
             log.warn("Telemetry hop was not stored: {}", ex.getMessage());
         }
+    }
+
+    /** Audio and file uploads are counted, not copied into the log. */
+    public static String logBody(MediaType type, byte[] body) {
+        if (body == null || body.length == 0) {
+            return null;
+        }
+        if (type != null) {
+            String mime = type.toString().toLowerCase(java.util.Locale.ROOT);
+            if (mime.startsWith("multipart/") || mime.startsWith("audio/") || mime.startsWith("image/")
+                    || mime.startsWith("video/") || mime.contains("octet-stream")) {
+                return "bytes=" + body.length;
+            }
+        }
+        int n = Math.min(body.length, 32);
+        for (int i = 0; i < n; i++) {
+            if (body[i] == 0) {
+                return "bytes=" + body.length;
+            }
+        }
+        return new String(body, StandardCharsets.UTF_8);
     }
 
     private static String safe(String value) {

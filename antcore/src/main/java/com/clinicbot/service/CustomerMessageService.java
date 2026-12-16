@@ -81,6 +81,41 @@ public class CustomerMessageService {
         ragService.logOnly(tenant, userId, text, "", emotion);
     }
 
+    /**
+     * A WhatsApp voice note arrived with no transcript. Stores that fact and asks the customer
+     * to type it. Does not search the knowledge base.
+     */
+    public void replyUnheardVoice(Tenant tenant, String userId, ReplySender sender, String channel,
+                                  String whatsAppProfileName) {
+        String reply = localeService.msg("bot.voice.unheard", tenant.getLocale());
+        if (reply == null || reply.trim().isEmpty() || "bot.voice.unheard".equals(reply)) {
+            reply = "I couldn't hear that voice message. Please type it or send it again.";
+        }
+        replyWith(tenant, userId, "(voice message)", reply, sender, channel, whatsAppProfileName);
+    }
+
+    /** Stores the customer line and sends this exact reply. No knowledge search. */
+    public void replyWith(Tenant tenant, String userId, String question, String answer, ReplySender sender,
+                          String channel, String whatsAppProfileName) {
+        if (!subscriptionBillingService.canUseBot(tenant)) {
+            String msg = localeService.msg("billing.past_due", tenant.getLocale());
+            sender.send(msg);
+            throw new IllegalStateException("Subscription inactive for tenant " + tenant.getCode());
+        }
+        Lead lead = leadConversionService.touchLead(tenant, userId, question);
+        markChannel(lead, userId, channel);
+        lead = conversationService.applyWhatsAppProfile(lead, whatsAppProfileName);
+        String emotion = ragService.emotionOf(tenant, question);
+        lead = conversationService.enrichLead(tenant, lead, question, emotion);
+        ChatLog turn = ragService.openTurn(tenant, userId, question, emotion);
+        ragService.closeTurn(turn, answer, emotion, false, 0);
+        try {
+            sender.send(answer);
+        } catch (RuntimeException e) {
+            log.warn("Fixed reply send failed for {}: {}", userId, e.getMessage());
+        }
+    }
+
     public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel) {
         return handle(tenant, userId, text, sender, channel, null);
     }

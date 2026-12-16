@@ -14,10 +14,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 @Service
 public class MetaWhatsAppService {
 
     private static final Logger log = LoggerFactory.getLogger(MetaWhatsAppService.class);
+    /** WhatsApp audio cap. The file is transcribed and not stored. */
+    static final int MAX_AUDIO_BYTES = 16 * 1024 * 1024;
 
     private final RestTemplate restTemplate;
     private final MetaProperties metaProperties;
@@ -96,6 +103,133 @@ public class MetaWhatsAppService {
                     phoneNumberId, "{\"error\":\"" + safe(e.getMessage()) + "\"}", tenantId, tenantCode, 500);
             throw new IllegalStateException("WhatsApp send failed", e);
         }
+    }
+
+    /**
+     * Downloads one WhatsApp voice or audio attachment. The Graph media URL is short-lived
+     * and is not returned to the caller.
+     */
+    public WhatsAppMedia downloadMedia(String mediaId) {
+        if (mediaId == null || mediaId.trim().isEmpty()) {
+            throw new IllegalArgumentException("That voice message has no audio.");
+        }
+        if (appProperties.getMockMeta().isEnabled()) {
+            throw new IllegalStateException("Voice messages need a live WhatsApp connection.");
+        }
+        String token = metaProperties.getWhatsapp().getAccessToken();
+        if (token == null || token.trim().isEmpty() || "changeme".equalsIgnoreCase(token.trim())) {
+            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+        }
+        String metaUrl = metaProperties.getWhatsapp().getApiBase() + "/" + mediaId.trim();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token.trim());
+        ResponseEntity<String> meta;
+        try {
+            meta = restTemplate.exchange(metaUrl, HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+        } catch (RestClientResponseException e) {
+            throw new IllegalStateException("WhatsApp media lookup failed: " + graphError(e.getResponseBodyAsString()), e);
+        }
+        String[] located = mediaLocator(meta.getBody());
+        byte[] bytes = readAudio(located[0], token.trim());
+        WhatsAppMedia media = new WhatsAppMedia();
+        media.setBytes(bytes);
+        media.setMimeType(located[1]);
+        return media;
+    }
+
+    /** {@code [downloadUrl, mime]}. The download URL is not logged by this method. */
+    static String[] mediaLocator(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            throw new IllegalArgumentException("WhatsApp did not return the voice file.");
+        }
+        try {
+            JsonNode node = new ObjectMapper().readTree(json);
+            String url = node.path("url").asText("");
+            String mime = node.path("mime_type").asText("");
+            long size = node.path("file_size").asLong(0L);
+            if (url.isEmpty()) {
+                throw new IllegalArgumentException("WhatsApp did not return the voice file.");
+            }
+            if (size > MAX_AUDIO_BYTES) {
+                throw new IllegalArgumentException("That voice message is too long.");
+            }
+            return new String[] {url, mime};
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("WhatsApp did not return the voice file.");
+        }
+    }
+
+    private byte[] readAudio(String url, String token) {
+        String current = url;
+        try {
+            for (int hop = 0; hop < 3; hop++) {
+                HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(60000);
+                conn.setRequestProperty("Authorization", "Bearer " + token);
+                conn.setRequestProperty("User-Agent", "FunnelAI");
+                int status = conn.getResponseCode();
+                if (status >= 300 && status < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.trim().isEmpty()) {
+                        throw new IllegalStateException("WhatsApp media download was redirected with no location.");
+                    }
+                    current = absolute(current, loc.trim());
+                    continue;
+                }
+                if (status >= 400) {
+                    conn.disconnect();
+                    throw new IllegalStateException("WhatsApp media download failed: HTTP " + status);
+                }
+                InputStream in = conn.getInputStream();
+                try {
+                    return readLimited(in, MAX_AUDIO_BYTES);
+                } finally {
+                    in.close();
+                    conn.disconnect();
+                }
+            }
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException("WhatsApp media download failed", ex);
+        }
+        throw new IllegalStateException("WhatsApp media download was redirected too many times.");
+    }
+
+    static String absolute(String current, String location) {
+        if (location.startsWith("http://") || location.startsWith("https://")) {
+            return location;
+        }
+        try {
+            return new URL(new URL(current), location).toString();
+        } catch (Exception ex) {
+            return location;
+        }
+    }
+
+    static byte[] readLimited(InputStream in, int max) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = in.read(buf)) >= 0) {
+            total += n;
+            if (total > max) {
+                throw new IllegalArgumentException("That voice message is too long.");
+            }
+            out.write(buf, 0, n);
+        }
+        if (out.size() == 0) {
+            throw new IllegalArgumentException("That voice message is empty.");
+        }
+        return out.toByteArray();
     }
 
     public boolean verifyWebhook(String mode, String token, String challenge) {

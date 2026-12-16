@@ -14,5 +14,6 @@ public class OpenAiProperties {
     private String baseUrl = "https://api.openai.com/v1";
     private String chatModel = "gpt-4o-mini";
     private String embedModel = "text-embedding-3-small";
+    private String transcribeModel = "whisper-1";
 
 }

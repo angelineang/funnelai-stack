@@ -791,6 +791,7 @@ public class TelemetryService {
             text = text.replaceAll("(?i)(\"" + Pattern.quote(key) + "\"\\s*:\\s*\")([^\"]*)(\")", "$1***$3");
             text = text.replaceAll("(?i)(" + Pattern.quote(key) + "\\s*=\\s*)([^&\\s]+)", "$1***");
         }
+        text = text.replaceAll("https://[^\\s\"']*(?:fbsbx\\.com|lookaside)[^\\s\"']*", "[media]");
         return text;
     }
 
