@@ -26,6 +26,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [card, setCard] = useState<any>(null);
   const [programs, setPrograms] = useState<any[]>([]);
   const [stampForm, setStampForm] = useState({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
+  const [stampAdding, setStampAdding] = useState(false);
   const [caller, setCaller] = useState("");
   const [transcript, setTranscript] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
@@ -127,7 +128,8 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     setError("");
     try {
       const goal = Number(stampForm.goal);
-      const next = programs.concat([{
+      const kept = programs.filter((row) => row.id && row.id !== "default");
+      const next = kept.concat([{
         id: "",
         name: event,
         event,
@@ -154,6 +156,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
       const saved = (data.program && data.program.programs) || [];
       setPrograms(saved);
       setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
+      setStampAdding(false);
       const added = saved[saved.length - 1];
       if (selected) await loadCard(selected.waUser, added && added.id);
       setNote(t.saved);
@@ -492,36 +495,65 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                     <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={action.busy !== "" || card.full} onClick={() => { void changeStamp("stamp"); }}>{t.addStamp}</button>
                     <button type="button" className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !card.full} onClick={() => { void changeStamp("redeem"); }}>{t.redeemStamp}</button>
                   </div>
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    <select
-                      className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
-                      value={stampForm.promotionId}
-                      onChange={(e) => {
-                        const promo = promos.find((row) => String(row.id) === e.target.value);
-                        setStampForm({
-                          ...stampForm,
-                          promotionId: e.target.value,
-                          event: promo ? String(promo.title || stampForm.event) : stampForm.event
-                        });
-                      }}
+                  {!stampAdding && (
+                    <button
+                      type="button"
+                      className={"mt-3 rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate}
+                      disabled={action.busy !== ""}
+                      onClick={() => setStampAdding(true)}
                     >
-                      <option value="">{t.stampEvent}</option>
-                      {promos.map((promo) => (
-                        <option key={promo.id} value={promo.id}>{promo.title}</option>
-                      ))}
-                    </select>
-                    <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" placeholder={t.stampEvent} value={stampForm.event} onChange={(e) => setStampForm({ ...stampForm, event: e.target.value, promotionId: "" })} />
-                    <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" placeholder={t.stampGoal} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
-                    <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" type="month" title={t.stampMonth} value={stampForm.month} onChange={(e) => setStampForm({ ...stampForm, month: e.target.value })} />
-                  </div>
-                  <button
-                    type="button"
-                    className={"mt-2 rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate}
-                    disabled={action.busy !== "" || !stampForm.event.trim()}
-                    onClick={() => { void addCollection(); }}
-                  >
-                    {t.stampAdd}
-                  </button>
+                      {t.stampAddCard || "Add stamp card"}
+                    </button>
+                  )}
+                  {stampAdding && (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {promos.length > 0 && (
+                        <select
+                          className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+                          value={stampForm.promotionId}
+                          onChange={(e) => {
+                            const promo = promos.find((row) => String(row.id) === e.target.value);
+                            setStampForm({
+                              ...stampForm,
+                              promotionId: e.target.value,
+                              event: promo ? String(promo.title || "") : ""
+                            });
+                          }}
+                        >
+                          <option value="">{t.stampEvent}</option>
+                          {promos.map((promo) => (
+                            <option key={promo.id} value={promo.id}>
+                              {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {promos.length === 0 && (
+                        <p className="text-xs text-slate-500 sm:col-span-2">{t.stampNoEvent || "No stamp event yet."}</p>
+                      )}
+                      <input className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs" placeholder={t.stampGoal} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
+                      <div className="flex gap-2 sm:col-span-2">
+                        <button
+                          type="button"
+                          className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate}
+                          disabled={action.busy !== "" || !stampForm.promotionId || !stampForm.event.trim()}
+                          onClick={() => { void addCollection(); }}
+                        >
+                          {t.stampAdd}
+                        </button>
+                        <button
+                          type="button"
+                          className={"rounded px-2 py-1 text-xs text-slate-400 " + hoverSlate}
+                          onClick={() => {
+                            setStampAdding(false);
+                            setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
+                          }}
+                        >
+                          {t.usersCancel || "Cancel"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -627,7 +659,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               <div>
                 <div className="font-medium">{promo.title} {!promo.active && <span className="text-xs text-slate-500">({t.inactive})</span>}</div>
                 <div className="text-xs text-slate-400">{promo.details}</div>
-                <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.runningToday ? " · today" : ""}</div>
+                <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.expired ? " · " + (t.promoExpired || "Expired") : promo.runningToday ? " · today" : ""}</div>
               </div>
               {promo.active && (
                 <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestDeactivatePromo(promo.id)}>

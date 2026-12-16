@@ -75,6 +75,11 @@ public final class LoyaltyPrograms {
         return programs.get(0);
     }
 
+    /** Saved stamp events only. An empty company has none, not the legacy default card. */
+    public static List<Program> saved(String json) {
+        return readJson(json);
+    }
+
     public static List<Program> read(String json, Tenant tenant) {
         List<Program> parsed = readJson(json);
         if (!parsed.isEmpty()) {

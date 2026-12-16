@@ -236,6 +236,8 @@ public class ConversationController {
         for (Promotion p : promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
             Map<String, Object> row = LeadViews.promotion(p);
             row.put("runningToday", p.runsOn(today));
+            boolean expired = p.getEndsOn() != null && p.getEndsOn().isBefore(today);
+            row.put("expired", Boolean.valueOf(expired));
             rows.add(row);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();

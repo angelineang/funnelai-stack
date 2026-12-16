@@ -15,6 +15,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LoyaltyProgramsTest {
 
     @Test
+    void aCompanyWithNoStampCardHasNoEvent() {
+        assertTrue(LoyaltyPrograms.saved(null).isEmpty());
+        assertTrue(LoyaltyPrograms.saved("").isEmpty());
+        assertEquals(1, LoyaltyPrograms.read(null, null).size());
+    }
+
+    @Test
     void eachEventKeepsItsOwnStampGoal() {
         Map<String, Object> rejuran = new LinkedHashMap<String, Object>();
         rejuran.put("event", "Rejuran");

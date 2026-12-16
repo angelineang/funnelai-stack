@@ -422,6 +422,16 @@ export function Child({
   const [savedCharacters, setSavedCharacters] = useState<string[]>([]);
   const [characterBusy, setCharacterBusy] = useState(false);
   const [characterNote, setCharacterNote] = useState("");
+  const [stampOpen, setStampOpen] = useState(false);
+  const [stampAdding, setStampAdding] = useState(false);
+  const [stampEvents, setStampEvents] = useState<any[]>([]);
+  const [stampCards, setStampCards] = useState<any[]>([]);
+  const [stampPromos, setStampPromos] = useState<any[]>([]);
+  const [stampEventId, setStampEventId] = useState("");
+  const [stampPromoId, setStampPromoId] = useState("");
+  const [stampGoal, setStampGoal] = useState("10");
+  const [stampBusy, setStampBusy] = useState(false);
+  const [stampNote, setStampNote] = useState("");
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
@@ -1128,6 +1138,37 @@ export function Child({
             </div>
           </div>
           <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
+            {sessionChannel(selected) === "WhatsApp" && (
+              <div className="flex shrink-0 items-center justify-end px-4 pt-3">
+                <button
+                  type="button"
+                  className="rounded bg-teal-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                  onClick={() => {
+                    const waUser = sessionWaUser(selected);
+                    setStampOpen(true);
+                    setStampAdding(false);
+                    setStampNote("");
+                    if (!waUser) return;
+                    setStampBusy(true);
+                    Promise.all([
+                      api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser)),
+                      api("/api/promotions/" + company)
+                    ])
+                      .then(([loyalty, promoBody]) => {
+                        const events = Array.isArray(loyalty.events) ? loyalty.events : [];
+                        setStampEvents(events);
+                        setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
+                        setStampPromos(Array.isArray(promoBody.promotions) ? promoBody.promotions : []);
+                        setStampEventId(events[0] ? String(events[0].id) : "");
+                      })
+                      .catch((err) => setStampNote(String(err.message || err)))
+                      .finally(() => setStampBusy(false));
+                  }}
+                >
+                  {t.applyStamp || "Apply stamp card"}
+                </button>
+              </div>
+            )}
             <CapturedFacts session={selected} t={t} />
             {selected.facts?.bookingStatus === "CONFIRMED" && selected.facts?.bookedSlot && (
               <div className="shrink-0 px-4 pt-2">
@@ -1292,6 +1333,152 @@ export function Child({
               )}
             </div>
           </div>
+        </div>
+      )}
+      {stampOpen && selected && sessionChannel(selected) === "WhatsApp" && (
+        <div className="fixed bottom-4 right-4 z-40 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-sm font-medium text-white">{t.applyStamp || "Apply stamp card"}</h2>
+            <button type="button" className="text-xs text-slate-400" onClick={() => { setStampOpen(false); setStampAdding(false); }}>
+              {t.usersCancel || "Cancel"}
+            </button>
+          </div>
+          <div className="mt-3 space-y-2">
+            {stampCards.length === 0 && <p className="text-xs text-slate-500">{t.stampCustomerEmpty || "This customer has no stamp event."}</p>}
+            {stampCards.map((row) => {
+              const promo = stampPromos.find((item) => String(item.id) === String(row.promotionId || ""));
+              return (
+                <div key={row.id} className="rounded-lg border border-slate-800 bg-[#101624] px-3 py-2">
+                  <div className="text-sm text-slate-100">{row.event || row.name}</div>
+                  <div className="text-xs text-slate-400">
+                    {row.stamps} / {row.goal}
+                    {promo && promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {stampEvents.length > 0 && (
+            <div className="mt-3 flex gap-2">
+              <select
+                className="min-w-0 flex-1 rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
+                value={stampEventId}
+                onChange={(event) => setStampEventId(event.target.value)}
+              >
+                {stampEvents.map((row) => (
+                  <option key={row.id} value={row.id}>{row.event || row.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="rounded bg-teal-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                disabled={stampBusy || stampEventId === ""}
+                onClick={() => {
+                  const waUser = sessionWaUser(selected);
+                  if (!waUser || stampBusy || stampEventId === "") return;
+                  setStampBusy(true);
+                  setStampNote("");
+                  api("/api/loyalty/" + company + "/apply", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ waUser, programId: stampEventId })
+                  })
+                    .then((body) => {
+                      setStampCards(Array.isArray(body.cards) ? body.cards : []);
+                      if (Array.isArray(body.events)) setStampEvents(body.events);
+                      setStampNote(t.saved || "Saved");
+                    })
+                    .catch((err) => setStampNote(String(err.message || err)))
+                    .finally(() => setStampBusy(false));
+                }}
+              >
+                {stampBusy ? (t.actionWorking || "Working") : (t.applyStamp || "Apply stamp card")}
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="mt-3 text-xs text-slate-300"
+            onClick={() => setStampAdding((open) => !open)}
+          >
+            {t.stampAddCard || "Add stamp card"}
+          </button>
+          {stampAdding && (
+            <div className="mt-2 space-y-2">
+              {stampPromos.length > 0 && (
+                <select
+                  className="w-full rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
+                  value={stampPromoId}
+                  onChange={(event) => setStampPromoId(event.target.value)}
+                >
+                  <option value="">{t.stampEvent || "Event"}</option>
+                  {stampPromos.map((promo) => (
+                    <option key={promo.id} value={promo.id}>
+                      {promo.title}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <input
+                className="w-full rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
+                placeholder={t.stampGoal || "Stamps"}
+                value={stampGoal}
+                onChange={(event) => setStampGoal(event.target.value)}
+              />
+              <button
+                type="button"
+                className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-60"
+                disabled={stampBusy || stampPromoId === ""}
+                onClick={() => {
+                  const promo = stampPromos.find((row) => String(row.id) === stampPromoId);
+                  const waUser = sessionWaUser(selected);
+                  if (!promo || !waUser || stampBusy) return;
+                  const goal = Number(stampGoal);
+                  const kept = stampEvents.filter((row) => row.id && row.id !== "default");
+                  setStampBusy(true);
+                  setStampNote("");
+                  api("/api/loyalty/" + company, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      programs: kept.concat([{
+                        id: "",
+                        name: promo.title,
+                        event: promo.title,
+                        goal: Number.isFinite(goal) ? goal : 10,
+                        reward: "",
+                        month: "",
+                        promotionId: String(promo.id)
+                      }]).map((row) => ({
+                        id: row.id || "",
+                        name: row.name || row.event,
+                        event: row.event || row.name,
+                        goal: row.goal,
+                        reward: row.reward || "",
+                        month: row.month || "",
+                        promotionId: row.promotionId || ""
+                      }))
+                    })
+                  })
+                    .then(() => api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser)))
+                    .then((loyalty) => {
+                      const events = Array.isArray(loyalty.events) ? loyalty.events : [];
+                      setStampEvents(events);
+                      setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
+                      setStampEventId(events[0] ? String(events[0].id) : "");
+                      setStampAdding(false);
+                      setStampPromoId("");
+                      setStampNote(t.saved || "Saved");
+                    })
+                    .catch((err) => setStampNote(String(err.message || err)))
+                    .finally(() => setStampBusy(false));
+                }}
+              >
+                {t.stampAdd || "Add collection"}
+              </button>
+            </div>
+          )}
+          {stampNote && <p className="mt-2 text-xs text-slate-300">{stampNote}</p>}
         </div>
       )}
       </div>

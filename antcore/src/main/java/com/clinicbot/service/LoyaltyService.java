@@ -13,6 +13,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +106,74 @@ public class LoyaltyService {
 
     public Map<String, Object> card(Tenant tenant, Lead lead) {
         return card(tenant, lead, null);
+    }
+
+    /** Stamp events this company created. The legacy default card is not an event. */
+    public List<Map<String, Object>> events(Tenant tenant) {
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        String json = tenant == null ? null : tenant.getLoyaltyPrograms();
+        return LoyaltyPrograms.view(LoyaltyPrograms.saved(json), month);
+    }
+
+    /** Stamp events already on this customer. */
+    public List<Map<String, Object>> cards(Tenant tenant, Lead lead) {
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.saved(tenant == null ? null : tenant.getLoyaltyPrograms());
+        List<LoyaltyCard> stored = lead == null || lead.getWaUser() == null
+                ? new ArrayList<LoyaltyCard>()
+                : loyaltyCardRepository.findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < programs.size(); i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            String yearMonth = cardMonth(program, month);
+            LoyaltyCard match = null;
+            for (int c = 0; c < stored.size(); c++) {
+                LoyaltyCard row = stored.get(c);
+                if (program.id.equals(row.getProgramId()) && yearMonth.equals(row.getYearMonth())) {
+                    match = row;
+                }
+            }
+            if (match == null) {
+                continue;
+            }
+            Map<String, Object> out = card(tenant, lead, program.id);
+            rows.add(out);
+        }
+        return rows;
+    }
+
+    /** Puts one existing stamp event on a customer. A second apply leaves the stamps as they are. */
+    public Map<String, Object> apply(Tenant tenant, String waUser, String programId) {
+        Lead lead = requireLead(tenant, waUser);
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        LoyaltyPrograms.Program program = savedProgram(tenant, programId);
+        if (program == null) {
+            throw new IllegalArgumentException("Choose a stamp event.");
+        }
+        requireOpen(program, month);
+        tx.execute(status -> {
+            LoyaltyCard card = cardRow(tenant, lead, program, month);
+            loyaltyCardRepository.save(card);
+            return null;
+        });
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("cards", cards(tenant, lead));
+        out.put("events", events(tenant));
+        return out;
+    }
+
+    private LoyaltyPrograms.Program savedProgram(Tenant tenant, String programId) {
+        if (programId == null || programId.trim().isEmpty()) {
+            return null;
+        }
+        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.saved(tenant == null ? null : tenant.getLoyaltyPrograms());
+        for (int i = 0; i < programs.size(); i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            if (programId.trim().equals(program.id)) {
+                return program;
+            }
+        }
+        return null;
     }
 
     public Map<String, Object> card(Tenant tenant, Lead lead, String programId) {

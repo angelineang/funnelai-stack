@@ -42,12 +42,14 @@ public class LoyaltyController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("program", loyaltyService.program(tenant));
+        out.put("events", loyaltyService.events(tenant));
         if (waUser != null && !waUser.trim().isEmpty()) {
             Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser.trim()).orElse(null);
             if (lead == null) {
                 throw new IllegalArgumentException("Lead not found");
             }
             out.put("card", loyaltyService.card(tenant, lead, programId));
+            out.put("cards", loyaltyService.cards(tenant, lead));
         }
         return out;
     }
@@ -68,6 +70,16 @@ public class LoyaltyController {
         String reward = body == null ? null : text(body.get("reward"));
         out.put("program", loyaltyService.saveProgram(tenant, name, goal, reward));
         return out;
+    }
+
+    @PostMapping("/{tenantCode}/apply")
+    public Map<String, Object> apply(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable String tenantCode,
+                                     @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String waUser = body == null ? "" : text(body.get("waUser"));
+        String programId = body == null ? "" : text(body.get("programId"));
+        return loyaltyService.apply(tenant, waUser, programId);
     }
 
     @PostMapping("/{tenantCode}/stamp")
