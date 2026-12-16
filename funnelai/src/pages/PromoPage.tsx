@@ -13,6 +13,7 @@ function todayIso() {
 }
 
 export function PromoSchedulePage({ company, t }: { company: string; t: Record<string, string> }) {
+  const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
   const [eventForm, setEventForm] = useState(emptyEvent);
@@ -25,8 +26,19 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
 
   async function load() {
-    const scheduleData = await api("/api/promo-schedules/" + company);
+    const [promoData, scheduleData] = await Promise.all([
+      api("/api/promotions/" + company),
+      api("/api/promo-schedules/" + company)
+    ]);
+    setPromos(promoData.promotions || []);
     setRows(scheduleData.schedules || []);
+  }
+
+  function categoryLabel(category: string) {
+    if (category === "birthday") return t.promoBirthday || "Birthday promo";
+    if (category === "stamp") return t.promoStamp || "Stamp card promo";
+    if (category === "other") return t.promoOther || "Other";
+    return t.promoGeneral || "General promo";
   }
 
   function scheduleDateError() {
@@ -133,7 +145,11 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     setError("");
     setNote("");
     try {
-      await api("/api/promo-schedules/" + company + "/" + id, { method: "DELETE" });
+      const linked = rows.filter((row) => String(row.promotionId) === String(id));
+      for (let i = 0; i < linked.length; i++) {
+        await api("/api/promo-schedules/" + company + "/" + linked[i].id, { method: "DELETE" });
+      }
+      await api("/api/promotions/" + company + "/" + id, { method: "DELETE" });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -261,33 +277,49 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
       </div>
       )}
 
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <h2 className="text-sm text-slate-300">{t.promoScheduleSaved}</h2>
-        {action.busy.indexOf("delete:") === 0 && <BusyLine label={t.knowledgeDeleting} />}
-        <ul className="mt-3 space-y-2 text-sm">
-          {rows.length === 0 && <li className="text-slate-500">{t.promoScheduleEmpty}</li>}
-          {rows.map((row) => (
-            <li key={row.id} className="rounded bg-slate-900 px-3 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="font-medium">{row.promotionTitle || t.promoSchedulePick}</div>
-                  <div className="text-xs text-slate-400">{modeLabel(row.mode)} · {periodText(row)}</div>
-                  <div className="text-xs text-slate-500">
-                    {row.enabled ? t.active : t.inactive}
-                    {row.lastRunAt ? " · " + t.promoScheduleLast + " " + row.lastRunAt : ""}
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestRemove(row.id)}>
-                    {action.busy === "delete:" + row.id && <BusySpinner onDark />}
-                    {action.busy === "delete:" + row.id ? t.knowledgeDeleting : t.promoScheduleDelete}
-                    {action.busy === "delete:" + row.id && <SavingDots />}
-                  </button>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
+      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
+        <h2 className="px-4 pt-4 text-sm text-slate-300">{t.promotions || "Promo events"}</h2>
+        {action.busy.indexOf("delete:") === 0 && <div className="px-4"><BusyLine label={t.knowledgeDeleting} /></div>}
+        {promos.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">{t.promoScheduleNone || "No promo events yet."}</p>}
+        {promos.length > 0 && (
+          <table className="mt-3 w-full min-w-[880px] text-left text-sm">
+            <thead>
+              <tr className="border-y border-slate-800 text-xs text-slate-400">
+                <th className="px-4 py-2 font-medium">{t.promoTitle || "Title"}</th>
+                <th className="px-4 py-2 font-medium">{t.promoCategory || "Category"}</th>
+                <th className="px-4 py-2 font-medium">{t.promoDescription || "Description"}</th>
+                <th className="px-4 py-2 font-medium">{t.promoRemarks || "Remarks"}</th>
+                <th className="px-4 py-2 font-medium">{t.promoStarts || "Starts"}</th>
+                <th className="px-4 py-2 font-medium">{t.promoEnds || "Ends"}</th>
+                <th className="px-4 py-2 font-medium">{t.promoScheduleBox || "Schedule?"}</th>
+                <th className="px-4 py-2 font-medium"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {promos.map((promo) => {
+                const linked = rows.filter((row) => String(row.promotionId) === String(promo.id));
+                return (
+                  <tr key={promo.id} className="border-b border-slate-800 align-top">
+                    <td className="px-4 py-2 font-medium">{promo.title}</td>
+                    <td className="px-4 py-2 text-slate-300">{categoryLabel(promo.category)}{promo.category === "stamp" && promo.stampGoal ? " · " + promo.stampGoal : ""}</td>
+                    <td className="max-w-xs px-4 py-2 text-slate-400">{promo.details || "—"}</td>
+                    <td className="max-w-xs px-4 py-2 text-slate-500">{promo.remarks || "—"}</td>
+                    <td className="px-4 py-2 text-slate-300">{promo.startsOn || "—"}</td>
+                    <td className="px-4 py-2 text-slate-300">{promo.endsOn || "—"}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}{!promo.active ? " · " + t.inactive : ""}</td>
+                    <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row)).join(", ")}</td>
+                    <td className="px-4 py-2">
+                      <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestRemove(promo.id)}>
+                        {action.busy === "delete:" + promo.id && <BusySpinner onDark />}
+                        {action.busy === "delete:" + promo.id ? t.knowledgeDeleting : t.promoScheduleDelete}
+                        {action.busy === "delete:" + promo.id && <SavingDots />}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
       {confirmGate.dialog}
     </section>
