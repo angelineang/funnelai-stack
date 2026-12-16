@@ -574,72 +574,6 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </div>
         {commandNote && <p className="mt-3 text-sm text-slate-400">{commandNote}</p>}
       </form>
-        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-          <h2 className="text-base font-medium text-slate-100">Platforms</h2>
-          <ul className="mt-4 rounded-xl border border-slate-800">
-            {platforms.map((row) => {
-              const linked = row.connected === true;
-              const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
-              return (
-                <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_8.75rem_2rem] items-center gap-x-3 border-b border-slate-800 bg-[#0c1220] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
-                    <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
-                  </div>
-                  <div>
-                    {linked ? (
-                      <span className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-emerald-950 text-xs font-medium text-emerald-300">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
-                        {t.connected || "Connected"}
-                      </span>
-                    ) : allowConnect ? (
-                      <button
-                        type="button"
-                        className={"inline-flex h-8 w-full items-center justify-center rounded-md bg-teal-700 px-2 text-xs text-white disabled:opacity-60 " + hoverTeal}
-                        disabled={channelBusy !== ""}
-                        onClick={() => connectPlatform(row.id)}
-                      >
-                        {channelBusy === row.id ? t.actionWorking : t.connect}
-                      </button>
-                    ) : (
-                      <span className="inline-flex h-8 w-full items-center justify-center text-xs text-slate-500">{t.notConnected}</span>
-                    )}
-                  </div>
-                  <div className="relative flex justify-center" data-channel-menu>
-                    <button
-                      type="button"
-                      className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
-                      aria-label={platformLabel[row.id] || row.id}
-                      aria-haspopup="menu"
-                      aria-expanded={openMenu === row.id}
-                      onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
-                    >
-                      ⋮
-                    </button>
-                    {openMenu === row.id && (
-                      <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className={"block w-full px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (linked && allowConnect ? "text-red-300 hover:bg-slate-800" : "")}
-                          disabled={!linked || !allowConnect || channelBusy !== ""}
-                          onClick={() => {
-                            if (!linked || !allowConnect) return;
-                            setOpenMenu("");
-                            disconnectPlatform(row.id);
-                          }}
-                        >
-                          {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
-        </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
       <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
@@ -916,14 +850,15 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </div>
       )}
       </div>
-      <aside className="sticky top-0 rounded-2xl border border-slate-800 bg-[#101624] p-4" aria-label={t.latestActions || "Latest 10"}>
+      <div className="space-y-6">
+      <aside className="rounded-2xl border border-slate-800 bg-[#101624] p-4" aria-label={t.latestActions || "Latest 10"}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
           <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => { setScheduleOpen(false); setReplyOpen(true); }}>
             {t.openReply || "Reply"}
           </button>
         </div>
-        <ol className="mt-3 max-h-[calc(100vh-8rem)] space-y-1 overflow-y-auto">
+        <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto">
           {latestActions.map((item) => (
             <li key={item.id}>
               <button type="button" className={"flex w-full gap-2 rounded-lg px-2 py-1.5 text-left " + hoverSlate} onClick={() => openActivity(item)}>
@@ -941,6 +876,73 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
         </ol>
       </aside>
+      <div className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <h2 className="text-base font-medium text-slate-100">Platforms</h2>
+        <ul className="mt-4 rounded-xl border border-slate-800">
+          {platforms.map((row) => {
+            const linked = row.connected === true;
+            const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
+            return (
+              <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 border-b border-slate-800 bg-[#0c1220] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
+                <div className="min-w-0">
+                  <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
+                  <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
+                </div>
+                <div>
+                  {linked ? (
+                    <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-emerald-950 px-2 text-xs font-medium text-emerald-300">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                      {t.connected || "Connected"}
+                    </span>
+                  ) : allowConnect ? (
+                    <button
+                      type="button"
+                      className={"inline-flex h-8 items-center justify-center rounded-md bg-teal-700 px-2 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                      disabled={channelBusy !== ""}
+                      onClick={() => connectPlatform(row.id)}
+                    >
+                      {channelBusy === row.id ? t.actionWorking : t.connect}
+                    </button>
+                  ) : (
+                    <span className="inline-flex h-8 items-center justify-center text-xs text-slate-500">{t.notConnected}</span>
+                  )}
+                </div>
+                <div className="relative flex justify-center" data-channel-menu>
+                  <button
+                    type="button"
+                    className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
+                    aria-label={platformLabel[row.id] || row.id}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu === row.id}
+                    onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
+                  >
+                    ⋮
+                  </button>
+                  {openMenu === row.id && (
+                    <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={"block w-full px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (linked && allowConnect ? "text-red-300 hover:bg-slate-800" : "")}
+                        disabled={!linked || !allowConnect || channelBusy !== ""}
+                        onClick={() => {
+                          if (!linked || !allowConnect) return;
+                          setOpenMenu("");
+                          disconnectPlatform(row.id);
+                        }}
+                      >
+                        {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
+      </div>
+      </div>
       </div>
       )}
       {selectedPost && (
