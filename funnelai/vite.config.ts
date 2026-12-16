@@ -8,6 +8,7 @@ const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "publi
 const landingFile = path.join(publicDir, "landing.html");
 const privacyFile = path.join(publicDir, "privacy.html");
 const termsFile = path.join(publicDir, "terms.html");
+const aiBrainFile = path.join(publicDir, "ai-brain.html");
 
 function pathnameOf(req: Connect.IncomingMessage) {
   const raw = req.url || "/";
@@ -54,6 +55,22 @@ function sendPrivacy(req: Connect.IncomingMessage, res: Connect.ServerResponse, 
   fs.createReadStream(privacyFile).pipe(res);
 }
 
+function sendAiBrain(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
+  const pathname = pathnameOf(req);
+  if (pathname === "/ai-brain.html") {
+    res.statusCode = 301;
+    res.setHeader("Location", "/ai-brain");
+    res.end();
+    return;
+  }
+  if (pathname !== "/ai-brain") {
+    next();
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  fs.createReadStream(aiBrainFile).pipe(res);
+}
+
 function sendTerms(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
   const pathname = pathnameOf(req);
   if (pathname === "/terms.html") {
@@ -76,11 +93,13 @@ function marketingRoutes(): Plugin {
     configureServer(server) {
       server.middlewares.use(sendPrivacy);
       server.middlewares.use(sendTerms);
+      server.middlewares.use(sendAiBrain);
       server.middlewares.use(sendLanding);
     },
     configurePreviewServer(server) {
       server.middlewares.use(sendPrivacy);
       server.middlewares.use(sendTerms);
+      server.middlewares.use(sendAiBrain);
       server.middlewares.use(sendLanding);
     }
   };

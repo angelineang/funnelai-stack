@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How the AI brain works — Antcore</title>
+<link rel="icon" href="/antcore-mark.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#060b16;--bg2:#0b1426;--card:#101a30;--line:rgba(216,180,106,.2);--ink:#f4eee2;--mute:#a9b0bf;--gold:#d8b46a;--gold2:#f1dba4;--goldg:linear-gradient(135deg,#f6e2ad 0%,#d8b46a 45%,#9c7838 100%)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Manrope,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--gold2);text-decoration:none}
+a:hover{text-decoration:underline}
+h1,h2,h3{font-family:"Cormorant Garamond",Georgia,serif;font-weight:500;line-height:1.15;margin:0}
+h1{font-size:clamp(40px,6vw,68px)}
+h2{font-size:clamp(30px,4vw,44px)}
+h3{font-size:26px}
+p{margin:0;color:var(--mute)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 max(5vw,16px)}
+header{position:sticky;top:0;z-index:20;background:rgba(6,11,22,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:22px;padding:14px max(5vw,16px);max-width:1240px;margin:0 auto}
+.nav img{height:34px;display:block}
+.links{display:flex;gap:22px;margin-inline-start:auto;color:var(--mute);font-size:15px}
+.links a{color:inherit}
+.links a:hover{color:var(--gold2);text-decoration:none}
+.langs{display:flex;gap:2px;flex:none}
+.langs button{background:transparent;border:1px solid transparent;color:var(--mute);font:600 12px/1 inherit;padding:7px 9px;border-radius:999px;cursor:pointer}
+.langs button.on{color:#1a1206;background:var(--gold);border-color:var(--gold)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;border-radius:999px;font:600 15px Manrope,sans-serif;text-decoration:none}
+.btn:hover{text-decoration:none}
+.gold{background:var(--goldg);color:#1a1206}
+.ghost{border:1px solid var(--line);color:var(--ink)}
+.hero{padding:clamp(48px,8vw,88px) 0 20px;text-align:center}
+.kicker{letter-spacing:.16em;text-transform:uppercase;color:var(--gold2);font-size:12px;font-weight:700}
+.lede{max-width:720px;margin:16px auto 0;font-size:18px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+section{padding:28px 0 10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}
+.card{border:1px solid var(--line);border-radius:22px;background:linear-gradient(180deg,rgba(16,26,48,.92),rgba(11,20,38,.92));padding:24px}
+.card h3{margin-bottom:8px}
+.card ul{margin:12px 0 0;padding-left:1.1rem;color:var(--mute)}
+.card li+li{margin-top:8px}
+.scene{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,360px);gap:28px;align-items:start;margin-top:22px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tabs button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:8px 14px;font:600 14px inherit;cursor:pointer}
+.tabs button.on{background:var(--goldg);color:#1a1206;border-color:transparent}
+.steps{margin-top:18px;display:grid;gap:12px}
+.step{display:grid;grid-template-columns:28px 1fr;gap:10px}
+.step b{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(216,180,106,.16);color:var(--gold2);font-size:13px}
+.step strong{color:var(--ink);font-weight:650}
+.phone{border:1px solid var(--line);border-radius:28px;background:#0c1528;padding:14px;box-shadow:0 24px 50px -28px rgba(0,0,0,.8)}
+.phone .bar{display:flex;justify-content:space-between;align-items:center;color:var(--gold2);font-size:13px;font-weight:700;padding:4px 6px 12px}
+.bubble{border-radius:16px;padding:12px 14px;margin:8px 0;max-width:92%}
+.bubble small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+.them{background:#16324a;margin-right:auto}
+.them small{color:#9fd0c8}
+.us{background:rgba(216,180,106,.16);margin-left:auto;border:1px solid var(--line)}
+.us small{color:var(--gold2)}
+.chip{display:inline-flex;margin-top:8px;border-radius:999px;padding:4px 10px;background:rgba(216,180,106,.14);color:var(--gold2);font-size:13px;font-weight:650}
+.note{margin-top:10px;font-size:13px;text-align:center}
+table{width:100%;border-collapse:collapse;margin-top:18px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:12px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--gold2);font-weight:650;font-size:13px;letter-spacing:.04em}
+td{color:var(--mute)}
+td:first-child,th:first-child{color:var(--ink);font-weight:650}
+.jobs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+.num{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}
+.num article{border-top:1px solid var(--line);padding-top:12px}
+.num span{color:var(--gold2);font-weight:700}
+.faq{display:grid;gap:14px;margin-top:18px}
+.faq article{border-bottom:1px solid var(--line);padding-bottom:14px}
+.faq h3{font-family:Manrope,sans-serif;font-size:17px;font-weight:650;margin-bottom:6px}
+.final{text-align:center;padding:48px 0 72px}
+footer{border-top:1px solid var(--line);padding:28px max(5vw,16px) 40px;color:var(--mute);font-size:14px}
+footer .row{max-width:1120px;margin:0 auto;display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+footer img{height:26px}
+footer a{color:var(--mute)}
+@media(max-width:860px){
+  .links{display:none}
+  .grid2,.scene,.jobs,.num{grid-template-columns:1fr}
+  .langs{margin-inline-start:auto}
+  table,thead,tbody,tr,th,td{display:block}
+  thead{display:none}
+  tr{border-bottom:1px solid var(--line);padding:8px 0}
+  td{border:0;padding:4px 0}
+  td::before{content:attr(data-h);display:block;color:var(--gold2);font-size:12px;font-weight:700}
+}
+</style>
+</head>
+<body>
+<header>
+  <nav class="nav">
+    <a href="/" aria-label="Antcore.ai home"><img src="/antcore-mark.png" alt="Antcore.ai"></a>
+    <div class="links">
+      <a href="/" id="nav-home"></a>
+      <a href="/#engine" id="nav-engine"></a>
+      <a href="#faq" id="nav-faq"></a>
+    </div>
+    <div class="langs" role="group" id="langs"></div>
+    <a class="btn gold" href="/login" id="nav-signin"></a>
+  </nav>
+</header>
+<main id="root"></main>
+<footer>
+  <div class="row">
+    <img src="/antcore-mark.png" alt="Antcore.ai">
+    <span>© <span id="yr"></span> <span id="foot-brand"></span></span>
+    <a href="/privacy" id="foot-privacy"></a>
+    <a href="/terms" id="foot-terms"></a>
+    <a href="/" id="foot-home"></a>
+  </div>
+</footer>
+<script>
+(function () {
+  var COPY = {
+    en: {
+      metaTitle: "How the AI brain works — Antcore",
+      langLabel: "Language",
+      navHome: "Home",
+      navEngine: "AI engine",
+      navFaq: "FAQ",
+      signIn: "Sign in",
+      brand: "Antcore AI System · Kuala Lumpur, Malaysia",
+      privacy: "Privacy policy",
+      terms: "Terms of service",
+      back: "Back to home",
+      kicker: "AI brain",
+      h1: "How the AI brain works",
+      lede: "Antcore is the workspace around the model. It keeps your company’s private memory, chooses a model for the kind of message that just arrived, and hands the chat to your team when a person should answer.",
+      enter: "Choose an engine",
+      access: "Request access",
+      understandH: "What it understands",
+      understandP: "Before a model writes, Antcore reads the message against your own notes.",
+      understand: [
+        "Prices, services, hours, and FAQs you uploaded",
+        "The language of the message: English, Bahasa Malaysia, or 中文",
+        "The mood, so a worried note stays calm and a keen booking gets one next step",
+        "Whether it is text, a photo, or a voice note"
+      ],
+      connectH: "What it does next",
+      connectP: "The reply is not the end of the job. The same conversation can move the business forward.",
+      connect: [
+        "Answers on WhatsApp and Messenger",
+        "A free slot from your booking calendar, without inventing a time",
+        "Name, phone, tags, and the next step on the CRM record",
+        "A handover when the chat needs a person"
+      ],
+      followH: "Follow one conversation",
+      followP: "These are illustrative examples of the platform route, the path used when you have not connected your own model keys. Your industry, and any keys you add, can change which model leads.",
+      illustrative: "Illustrative example",
+      customer: "Customer",
+      antcore: "Antcore",
+      scenes: [
+        {
+          id: "hours",
+          tab: "Hours",
+          customer: "What time do you close?",
+          reply: "We close at 7pm. I can also book a visit if you want one.",
+          model: "ChatGPT on the platform route",
+          steps: [
+            ["Read the question", "A short everyday question: hours, price, or yes or no."],
+            ["Recall your notes", "Antcore searches your private memory and drops passages that are a weak or off-topic match."],
+            ["Choose a model", "ChatGPT writes this kind of reply. Clinics, law firms, schools, and professional firms put Claude first instead."],
+            ["Answer from the notes", "The hours come from what you uploaded. Antcore does not invent a price or a closing time."]
+          ]
+        },
+        {
+          id: "book",
+          tab: "Booking",
+          customer: "Can I book Friday afternoon?",
+          reply: "Friday afternoon has a free slot. I can confirm it in this chat.",
+          model: "ChatGPT, unless your industry puts Claude first",
+          steps: [
+            ["Read the question", "The customer wants a visit, not a long explanation."],
+            ["Check a real slot", "Antcore looks at your booking calendar. It does not invent a time."],
+            ["Choose a model", "On the platform route a short booking question goes to ChatGPT, unless your industry leads with Claude."],
+            ["Confirm or hand over", "The slot can be confirmed in chat, or your team can take the thread with the history still in view."]
+          ]
+        },
+        {
+          id: "photo",
+          tab: "Photo",
+          customer: "[Photo of a product]",
+          reply: "This matches an item in your catalogue. I will quote only the price you uploaded.",
+          model: "Gemini",
+          steps: [
+            ["See the picture", "A photo or image message is recognised before the other rules."],
+            ["Stay on your catalogue", "The picture is read against what you uploaded, not against another company’s products."],
+            ["Choose a model", "Gemini looks at pictures on the platform route. Grok can do that only after you connect a Grok key."],
+            ["Do not guess", "If the photo is a clinical or legal question, the chat should reach your staff rather than a diagnosis or a legal opinion."]
+          ]
+        },
+        {
+          id: "voice",
+          tab: "Voice note",
+          customer: "Voice note",
+          reply: "I heard: “Can I come in tomorrow?” Tomorrow morning has a free slot.",
+          model: "Transcribed, then routed like text",
+          steps: [
+            ["Take the audio", "An incoming WhatsApp voice note is downloaded from the chat."],
+            ["Transcribe it", "The note is turned into text. If nothing was heard, the customer is asked to type it or send it again."],
+            ["Use the same route", "The transcript is answered like any other message: memory first, then the model that fits."],
+            ["Spoken replies are separate", "A voice note in is not the same job as a spoken reply out. Spoken replies use the voice engine you connect in the AI Engine Hub."]
+          ]
+        },
+        {
+          id: "zh",
+          tab: "中文",
+          customer: "你们几点营业？",
+          reply: "我们营业到晚上 7 点。需要我帮你预约吗？",
+          model: "ChatGPT, or Qwen if you connected it",
+          steps: [
+            ["Detect 中文", "Chinese characters are noticed before the everyday rule."],
+            ["Recall in your notes", "The answer still has to come from your uploaded hours and services."],
+            ["Choose a model", "Without your own keys, ChatGPT answers. If you have connected Qwen, Qwen leads Chinese and mixed-language replies."],
+            ["Reply in 中文", "The reply stays in the customer’s language. English and Bahasa Malaysia are handled the same way when that is the language of the chat."]
+          ]
+        }
+      ],
+      routeH: "Which model answers",
+      routeP: "Antcore is not the model. With no keys of your own, customer chat uses Gemini, ChatGPT, and Claude. Grok, DeepSeek, Qwen, and Llama join only after you save that provider’s key. If the first model errors, the next model you are allowed to use is tried. A model you pin on an agent is tried first only when you are using your own keys and that model is one you connected.",
+      colKind: "Message",
+      colPlatform: "Without your own keys",
+      colByok: "After you connect keys",
+      routes: [
+        ["Photo", "Gemini", "Gemini, or Grok when that key is saved"],
+        ["Chinese", "ChatGPT", "Qwen first, when Qwen is connected"],
+        ["Longer or careful", "Claude", "Claude, unless your industry puts ChatGPT first"],
+        ["Short everyday", "ChatGPT", "ChatGPT. Clinics, law, education, and professional services put Claude first"]
+      ],
+      industry: "Restaurants, shops, and property teams lead everyday questions with ChatGPT. Clinics, law firms, schools, and professional firms lead them with Claude. A photo still goes to Gemini, and Chinese still prefers Qwen once you have connected it. Over time Antcore can prefer a connected model that has been answering similar questions well. It never picks a model you have not enabled.",
+      price: "List prices for a connected chat model are shown in the AI Engine Hub when you change an engine. Antcore plans, WhatsApp fees, voice, and video are separate from those token prices.",
+      jobsH: "Other jobs are not this chat",
+      jobsP: "WhatsApp replies use the chat route above. These roles are chosen separately in the AI Engine Hub.",
+      jobs: [
+        ["Video", "Short videos for posts use the video engine you connect, such as Act Two. That engine does not answer the chat."],
+        ["Voice", "Spoken replies use the voice engine you connect, such as Eleven. A customer’s voice note is transcribed first, then answered as text."],
+        ["Marketing copy", "Captions and campaign text use the marketing role, not the WhatsApp route."],
+        ["SEO and pages", "Knowledge answers for pages use the SEO role. Customer chat still follows the route above."]
+      ],
+      seesH: "What the model is allowed to see",
+      sees: [
+        ["Your memory only", "Each business has its own workspace. Another company cannot search it."],
+        ["The useful passages", "Weak and off-topic matches are dropped before the prompt is written."],
+        ["Masked personal details", "IC numbers and phone numbers are masked before a public model sees the message."],
+        ["No invented offer", "Prices and booking times come from your notes and your free slots."]
+      ],
+      setupH: "Four steps to go live",
+      setup: [
+        ["Tell us the business", "Upload the menu, price list, services, and the questions customers ask."],
+        ["Connect the channels", "Link WhatsApp, Messenger, and the other channels your customers already use."],
+        ["Choose the engine", "Use this route, or connect your own keys and pick a model per job."],
+        ["Set the handover", "Decide when a person steps in: a clinical question, a complaint, or a request for staff."]
+      ],
+      faqH: "Questions",
+      faq: [
+        ["Is Antcore the AI model?", "No. Antcore keeps the memory, the inbox, the booking calendar, and the route. Gemini, ChatGPT, Claude, and any model you connect do the writing."],
+        ["Will it answer from the public internet?", "Customer answers are drawn from the notes you uploaded and from the conversation. If a price is not in those notes, it should not invent one."],
+        ["Why do two replies sound different?", "A photo, a Chinese message, a short hours question, and a long careful question are different jobs, so they can go to different models."],
+        ["What if a voice note is unclear?", "Antcore asks the customer to type it or send it again. Nothing is answered from an empty transcript."],
+        ["Can it give medical or legal advice?", "Use it for enquiries and appointments. Clinical questions and legal advice should reach qualified staff, with the chat history still visible."]
+      ],
+      finalH: "See it on your own notes",
+      finalP: "Early access is open to a limited number of businesses in Kuala Lumpur, Selangor, and across Malaysia."
+    },
+    ms: {
+      metaTitle: "Cara otak AI berfungsi — Antcore",
+      langLabel: "Bahasa",
+      navHome: "Laman utama",
+      navEngine: "Enjin AI",
+      navFaq: "Soalan",
+      signIn: "Log masuk",
+      brand: "Antcore AI System · Kuala Lumpur, Malaysia",
+      privacy: "Dasar privasi",
+      terms: "Terma perkhidmatan",
+      back: "Kembali ke laman utama",
+      kicker: "Otak AI",
+      h1: "Cara otak AI berfungsi",
+      lede: "Antcore ialah ruang kerja di sekeliling model. Ia menyimpan memori peribadi syarikat anda, memilih model mengikut jenis mesej yang baru tiba, dan menyerahkan sembang kepada pasukan anda apabila seseorang patut menjawab.",
+      enter: "Pilih enjin",
+      access: "Minta akses",
+      understandH: "Apa yang ia fahami",
+      understandP: "Sebelum model menulis, Antcore membaca mesej itu bersama nota anda sendiri.",
+      understand: [
+        "Harga, perkhidmatan, waktu, dan soalan lazim yang anda muat naik",
+        "Bahasa mesej: English, Bahasa Malaysia, atau 中文",
+        "Mood, supaya nota yang risau kekal tenang dan tempahan yang berminat mendapat satu langkah seterusnya",
+        "Sama ada ia teks, foto, atau nota suara"
+      ],
+      connectH: "Apa yang ia buat seterusnya",
+      connectP: "Balasan bukan penghujung kerja. Perbualan yang sama boleh menggerakkan perniagaan.",
+      connect: [
+        "Jawapan di WhatsApp dan Messenger",
+        "Slot kosong daripada kalendar tempahan anda, tanpa mereka-reka masa",
+        "Nama, telefon, tag, dan langkah seterusnya pada rekod CRM",
+        "Serahan apabila sembang memerlukan seseorang"
+      ],
+      followH: "Ikuti satu perbualan",
+      followP: "Ini contoh ilustrasi laluan platform, iaitu laluan yang digunakan apabila anda belum menyambungkan kunci model sendiri. Industri anda, dan sebarang kunci yang anda tambah, boleh menukar model yang memimpin.",
+      illustrative: "Contoh ilustrasi",
+      customer: "Pelanggan",
+      antcore: "Antcore",
+      scenes: [
+        {
+          id: "hours",
+          tab: "Waktu",
+          customer: "Pukul berapa anda tutup?",
+          reply: "Kami tutup pada pukul 7 malam. Saya juga boleh tempah lawatan jika anda mahu.",
+          model: "ChatGPT pada laluan platform",
+          steps: [
+            ["Baca soalan", "Soalan harian yang pendek: waktu, harga, atau ya atau tidak."],
+            ["Ingat nota anda", "Antcore mencari memori peribadi anda dan membuang petikan yang lemah atau di luar topik."],
+            ["Pilih model", "ChatGPT menulis balasan jenis ini. Klinik, firma guaman, sekolah, dan firma profesional meletakkan Claude di hadapan."],
+            ["Jawab daripada nota", "Waktu datang daripada apa yang anda muat naik. Antcore tidak mereka-reka harga atau waktu tutup."]
+          ]
+        },
+        {
+          id: "book",
+          tab: "Tempahan",
+          customer: "Boleh saya tempah petang Jumaat?",
+          reply: "Petang Jumaat ada slot kosong. Saya boleh sahkan dalam sembang ini.",
+          model: "ChatGPT, melainkan industri anda mendahulukan Claude",
+          steps: [
+            ["Baca soalan", "Pelanggan mahu lawatan, bukan penjelasan yang panjang."],
+            ["Semak slot sebenar", "Antcore melihat kalendar tempahan anda. Ia tidak mereka-reka masa."],
+            ["Pilih model", "Pada laluan platform, soalan tempahan yang pendek pergi ke ChatGPT, melainkan industri anda dipimpin Claude."],
+            ["Sahkan atau serah", "Slot boleh disahkan dalam sembang, atau pasukan anda boleh mengambil alih dengan sejarah masih kelihatan."]
+          ]
+        },
+        {
+          id: "photo",
+          tab: "Foto",
+          customer: "[Foto produk]",
+          reply: "Ini sepadan dengan item dalam katalog anda. Saya hanya sebut harga yang anda muat naik.",
+          model: "Gemini",
+          steps: [
+            ["Lihat gambar", "Mesej foto atau imej dikenal pasti sebelum peraturan lain."],
+            ["Kekal pada katalog anda", "Gambar dibaca bersama apa yang anda muat naik, bukan produk syarikat lain."],
+            ["Pilih model", "Gemini melihat gambar pada laluan platform. Grok boleh berbuat demikian hanya selepas anda sambungkan kunci Grok."],
+            ["Jangan meneka", "Jika foto itu soalan klinikal atau undang-undang, sembang patut sampai kepada kakitangan, bukan diagnosis atau pendapat guaman."]
+          ]
+        },
+        {
+          id: "voice",
+          tab: "Nota suara",
+          customer: "Nota suara",
+          reply: "Saya dengar: “Boleh saya datang esok?” Pagi esok ada slot kosong.",
+          model: "Ditranskrip, kemudian dihalakan seperti teks",
+          steps: [
+            ["Ambil audio", "Nota suara WhatsApp yang masuk dimuat turun daripada sembang."],
+            ["Transkripkannya", "Nota ditukar menjadi teks. Jika tiada apa-apa kedengaran, pelanggan diminta menaip atau menghantar semula."],
+            ["Guna laluan yang sama", "Transkrip dijawab seperti mesej lain: memori dahulu, kemudian model yang sesuai."],
+            ["Balasan bersuara berasingan", "Nota suara masuk bukan kerja yang sama dengan balasan pertuturan. Balasan bersuara menggunakan enjin suara yang anda sambungkan di AI Engine Hub."]
+          ]
+        },
+        {
+          id: "zh",
+          tab: "中文",
+          customer: "你们几点营业？",
+          reply: "我们营业到晚上 7 点。需要我帮你预约吗？",
+          model: "ChatGPT, atau Qwen jika anda menyambungkannya",
+          steps: [
+            ["Kesan 中文", "Aksara Cina diperhatikan sebelum peraturan harian."],
+            ["Ingat dalam nota anda", "Jawapan tetap perlu datang daripada waktu dan perkhidmatan yang anda muat naik."],
+            ["Pilih model", "Tanpa kunci sendiri, ChatGPT menjawab. Jika anda telah menyambungkan Qwen, Qwen memimpin balasan Cina dan bahasa campuran."],
+            ["Balas dalam 中文", "Balasan kekal dalam bahasa pelanggan. English dan Bahasa Malaysia dikendalikan dengan cara yang sama apabila itu bahasa sembang."]
+          ]
+        }
+      ],
+      routeH: "Model mana yang menjawab",
+      routeP: "Antcore bukan model itu. Tanpa kunci sendiri, sembang pelanggan menggunakan Gemini, ChatGPT, dan Claude. Grok, DeepSeek, Qwen, dan Llama hanya masuk selepas anda simpan kunci pembekal itu. Jika model pertama gagal, model seterusnya yang anda dibenarkan guna akan dicuba. Model yang anda pin pada ejen dicuba dahulu hanya apabila anda guna kunci sendiri dan model itu salah satu yang anda sambungkan.",
+      colKind: "Mesej",
+      colPlatform: "Tanpa kunci sendiri",
+      colByok: "Selepas anda sambungkan kunci",
+      routes: [
+        ["Foto", "Gemini", "Gemini, atau Grok apabila kunci itu disimpan"],
+        ["Cina", "ChatGPT", "Qwen dahulu, apabila Qwen disambungkan"],
+        ["Lebih panjang atau lebih teliti", "Claude", "Claude, melainkan industri anda mendahulukan ChatGPT"],
+        ["Harian yang pendek", "ChatGPT", "ChatGPT. Klinik, undang-undang, pendidikan, dan perkhidmatan profesional mendahulukan Claude"]
+      ],
+      industry: "Restoran, kedai, dan pasukan hartanah memimpin soalan harian dengan ChatGPT. Klinik, firma guaman, sekolah, dan firma profesional memimpinnya dengan Claude. Foto tetap pergi ke Gemini, dan bahasa Cina tetap mengutamakan Qwen setelah anda menyambungkannya. Lama-kelamaan Antcore boleh mengutamakan model tersambung yang telah menjawab soalan serupa dengan baik. Ia tidak sekali-kali memilih model yang anda tidak dayakan.",
+      price: "Harga senarai untuk model sembang yang disambungkan ditunjukkan di AI Engine Hub apabila anda menukar enjin. Pelan Antcore, yuran WhatsApp, suara, dan video berasingan daripada harga token itu.",
+      jobsH: "Kerja lain bukan sembang ini",
+      jobsP: "Balasan WhatsApp menggunakan laluan sembang di atas. Peranan ini dipilih berasingan di AI Engine Hub.",
+      jobs: [
+        ["Video", "Video pendek untuk siaran menggunakan enjin video yang anda sambungkan, seperti Act Two. Enjin itu tidak menjawab sembang."],
+        ["Suara", "Balasan pertuturan menggunakan enjin suara yang anda sambungkan, seperti Eleven. Nota suara pelanggan ditranskrip dahulu, kemudian dijawab sebagai teks."],
+        ["Teks pemasaran", "Kapsyen dan teks kempen menggunakan peranan pemasaran, bukan laluan WhatsApp."],
+        ["SEO dan halaman", "Jawapan pengetahuan untuk halaman menggunakan peranan SEO. Sembang pelanggan tetap mengikut laluan di atas."]
+      ],
+      seesH: "Apa yang model dibenarkan lihat",
+      sees: [
+        ["Memori anda sahaja", "Setiap perniagaan ada ruang kerja sendiri. Syarikat lain tidak boleh mencarinya."],
+        ["Petikan yang berguna", "Padanan yang lemah dan di luar topik dibuang sebelum prom ditulis."],
+        ["Butiran peribadi disembunyikan", "Nombor IC dan nombor telefon disembunyikan sebelum model awam melihat mesej."],
+        ["Tiada tawaran rekaan", "Harga dan masa tempahan datang daripada nota anda dan slot kosong anda."]
+      ],
+      setupH: "Empat langkah untuk bermula",
+      setup: [
+        ["Beritahu perniagaan", "Muat naik menu, senarai harga, perkhidmatan, dan soalan yang pelanggan tanya."],
+        ["Sambung saluran", "Pautkan WhatsApp, Messenger, dan saluran lain yang pelanggan anda sudah guna."],
+        ["Pilih enjin", "Guna laluan ini, atau sambungkan kunci sendiri dan pilih model untuk setiap kerja."],
+        ["Tetapkan serahan", "Tentukan bila seseorang masuk: soalan klinikal, aduan, atau permintaan untuk kakitangan."]
+      ],
+      faqH: "Soalan",
+      faq: [
+        ["Adakah Antcore model AI itu?", "Tidak. Antcore menyimpan memori, peti masuk, kalendar tempahan, dan laluan. Gemini, ChatGPT, Claude, dan mana-mana model yang anda sambungkan yang menulis."],
+        ["Adakah ia menjawab dari internet awam?", "Jawapan pelanggan diambil daripada nota yang anda muat naik dan daripada perbualan. Jika harga tiada dalam nota itu, ia tidak patut mereka-rekanya."],
+        ["Mengapa dua balasan kedengaran berbeza?", "Foto, mesej Cina, soalan waktu yang pendek, dan soalan teliti yang panjang adalah kerja berbeza, jadi ia boleh pergi ke model berbeza."],
+        ["Bagaimana jika nota suara tidak jelas?", "Antcore meminta pelanggan menaip atau menghantar semula. Tiada apa-apa dijawab daripada transkrip yang kosong."],
+        ["Bolehkah ia beri nasihat perubatan atau guaman?", "Gunakan untuk pertanyaan dan temujanji. Soalan klinikal dan nasihat guaman patut sampai kepada kakitangan yang layak, dengan sejarah sembang masih kelihatan."]
+      ],
+      finalH: "Lihat pada nota anda sendiri",
+      finalP: "Akses awal dibuka kepada bilangan perniagaan yang terhad di Kuala Lumpur, Selangor, dan seluruh Malaysia."
+    },
+    zh: {
+      metaTitle: "AI 大脑如何工作 — Antcore",
+      langLabel: "语言",
+      navHome: "首页",
+      navEngine: "AI 引擎",
+      navFaq: "常见问题",
+      signIn: "登录",
+      brand: "Antcore AI System · 马来西亚吉隆坡",
+      privacy: "隐私政策",
+      terms: "服务条款",
+      back: "返回首页",
+      kicker: "AI 大脑",
+      h1: "AI 大脑如何工作",
+      lede: "Antcore 是模型外面的工作台。它保存贵公司的私有记忆，按刚收到的消息类型选择模型，并在需要人工回答时把对话交给您的团队。",
+      enter: "选择引擎",
+      access: "申请开通",
+      understandH: "它先理解什么",
+      understandP: "模型动笔之前，Antcore 会对照您自己的资料阅读这条消息。",
+      understand: [
+        "您上传的价格、服务、营业时间和常见问题",
+        "消息的语言：English、Bahasa Malaysia 或中文",
+        "心情，让不安的消息保持平静，让想预约的客人只得到一个下一步",
+        "它是文字、照片，还是语音"
+      ],
+      connectH: "然后它做什么",
+      connectP: "回复不是这件事的结束。同一段对话还可以把生意往前推进一步。",
+      connect: [
+        "在 WhatsApp 和 Messenger 上回答",
+        "从您的预约日历取一个空档，不编造时间",
+        "把姓名、电话、标签和下一步写进 CRM",
+        "在需要人工时把对话交出去"
+      ],
+      followH: "跟着一段对话看",
+      followP: "下面是平台路线的示例。尚未连接您自己的模型密钥时，走的就是这条路。您的行业，以及您另外连接的密钥，可以改变由哪个模型先回答。",
+      illustrative: "示意流程",
+      customer: "顾客",
+      antcore: "Antcore",
+      scenes: [
+        {
+          id: "hours",
+          tab: "营业时间",
+          customer: "你们几点关门？",
+          reply: "我们晚上 7 点关门。如果您想上门，我也可以帮您预约。",
+          model: "平台路线上的 ChatGPT",
+          steps: [
+            ["读懂问题", "短的日常问题：营业时间、价格，或是与否。"],
+            ["召回您的资料", "Antcore 搜索您的私有记忆，并丢掉较弱或离题的段落。"],
+            ["选择模型", "这类回复由 ChatGPT 来写。诊所、律师事务所、学校和专业机构则由 Claude 先回答。"],
+            ["按资料回答", "时间来自您上传的内容。Antcore 不编造价格或关门时间。"]
+          ]
+        },
+        {
+          id: "book",
+          tab: "预约",
+          customer: "周五下午可以预约吗？",
+          reply: "周五下午有空档。我可以在这段对话里帮您确认。",
+          model: "ChatGPT，除非您的行业由 Claude 先回答",
+          steps: [
+            ["读懂问题", "顾客想上门，不是要一段很长的说明。"],
+            ["核对真实空档", "Antcore 查看您的预约日历。它不编造时间。"],
+            ["选择模型", "在平台路线上，短的预约问题交给 ChatGPT，除非您的行业由 Claude 领先。"],
+            ["确认或转交", "空档可以在对话里确认，团队也可以接手，历史仍然看得到。"]
+          ]
+        },
+        {
+          id: "photo",
+          tab: "照片",
+          customer: "[一张产品照片]",
+          reply: "这和您目录里的一件商品相符。我只报您上传过的价格。",
+          model: "Gemini",
+          steps: [
+            ["看见图片", "照片或图片消息会先于其他规则被认出来。"],
+            ["只对照您的目录", "图片对照的是您上传的内容，不是另一家公司的产品。"],
+            ["选择模型", "在平台路线上，由 Gemini 看图。只有在您连接了 Grok 密钥之后，Grok 才能看图。"],
+            ["不猜测", "如果照片问的是诊疗或法律问题，对话应交给员工，而不是给出诊断或法律意见。"]
+          ]
+        },
+        {
+          id: "voice",
+          tab: "语音",
+          customer: "一条语音",
+          reply: "我听到的是：“我明天可以来吗？”明天上午有空档。",
+          model: "先转写，再按文字同样分流",
+          steps: [
+            ["取下音频", "收到的 WhatsApp 语音会从对话中下载。"],
+            ["转写成文字", "语音会变成文字。如果什么都没听到，会请顾客打字或再发一次。"],
+            ["走同一条路线", "转写结果和其他消息一样回答：先记忆，再选合适的模型。"],
+            ["开口回复是另一项工作", "收到语音，不等于用语音回复。开口回复使用您在 AI 引擎中心连接的语音引擎。"]
+          ]
+        },
+        {
+          id: "zh",
+          tab: "中文",
+          customer: "你们几点营业？",
+          reply: "我们营业到晚上 7 点。需要我帮你预约吗？",
+          model: "ChatGPT；若已连接 Qwen，则由 Qwen 先回答",
+          steps: [
+            ["识别中文", "中文字符会在日常规则之前被注意到。"],
+            ["对照您的资料", "答案仍然必须来自您上传的营业时间和服务。"],
+            ["选择模型", "没有自己的密钥时，由 ChatGPT 回答。如果您连接了 Qwen，中文和中英混合的回复由 Qwen 领先。"],
+            ["用中文回复", "回复保持顾客使用的语言。对话是 English 或 Bahasa Malaysia 时，也按同样的方式处理。"]
+          ]
+        }
+      ],
+      routeH: "由哪个模型回答",
+      routeP: "Antcore 不是模型本身。您没有自己的密钥时，顾客对话使用 Gemini、ChatGPT 和 Claude。Grok、DeepSeek、Qwen 和 Llama 只有在您保存了该提供商的密钥之后才会加入。如果第一个模型出错，会尝试下一个您被允许使用的模型。只有在使用您自己的密钥、并且该模型是您已连接的模型时，您钉在坐席上的模型才会被优先尝试。",
+      colKind: "消息",
+      colPlatform: "没有自己的密钥",
+      colByok: "连接密钥之后",
+      routes: [
+        ["照片", "Gemini", "Gemini；若保存了 Grok 密钥，也可以是 Grok"],
+        ["中文", "ChatGPT", "连接了 Qwen 时，由 Qwen 先回答"],
+        ["较长或较慎重", "Claude", "Claude，除非您的行业让 ChatGPT 领先"],
+        ["短的日常问题", "ChatGPT", "ChatGPT。诊所、法律、教育和专业服务由 Claude 先回答"]
+      ],
+      industry: "餐厅、商店和房产团队的日常问题由 ChatGPT 领先。诊所、律师事务所、学校和专业机构由 Claude 领先。照片仍然交给 Gemini，中文在您连接 Qwen 之后仍然优先用 Qwen。时间久了，Antcore 可以更常使用在同类问题上回答得较好的已连接模型。它不会选用您没有启用的模型。",
+      price: "已连接聊天模型的标价，在您于 AI 引擎中心更换引擎时显示。Antcore 方案、WhatsApp 费用、语音和视频，与这些 token 标价是分开的。",
+      jobsH: "其他工作不是这段聊天",
+      jobsP: "WhatsApp 回复走上面的聊天路线。这些角色在 AI 引擎中心单独选择。",
+      jobs: [
+        ["视频", "帖子用的短视频使用您连接的视频引擎，例如 Act Two。那个引擎不回答聊天。"],
+        ["语音", "开口回复使用您连接的语音引擎，例如 Eleven。顾客的语音会先转写，再按文字回答。"],
+        ["营销文案", "配文和活动文字使用营销角色，不走 WhatsApp 路线。"],
+        ["SEO 与页面", "页面上的知识回答使用 SEO 角色。顾客聊天仍然走上面的路线。"]
+      ],
+      seesH: "模型被允许看见什么",
+      sees: [
+        ["只有您的记忆", "每家公司有自己的工作台。另一家公司不能搜索它。"],
+        ["有用的段落", "较弱和离题的匹配会在写提示之前被丢掉。"],
+        ["个人信息被遮住", "身份证号和电话号码会在公开模型看到消息之前被遮住。"],
+        ["不编造优惠", "价格和预约时间来自您的资料和空档。"]
+      ],
+      setupH: "上线的四步",
+      setup: [
+        ["告诉我们业务", "上传菜单、价目、服务，以及顾客会问的问题。"],
+        ["连接渠道", "接上 WhatsApp、Messenger，以及顾客已经在用的其他渠道。"],
+        ["选择引擎", "使用这条路线，或连接您自己的密钥并为每项工作指定模型。"],
+        ["设定转交", "决定什么时候由人接手：诊疗问题、投诉，或顾客要求找员工。"]
+      ],
+      faqH: "问题",
+      faq: [
+        ["Antcore 就是那个 AI 模型吗？", "不是。Antcore 保存记忆、收件箱、预约日历和分流。写回复的是 Gemini、ChatGPT、Claude，以及您连接的模型。"],
+        ["它会从公开互联网找答案吗？", "给顾客的回答来自您上传的资料和当前对话。如果价格不在这些资料里，它不应该编造。"],
+        ["为什么两次回复听起来不一样？", "照片、中文消息、短的营业时间问题，和较长的慎重问题是不同的工作，所以可以交给不同的模型。"],
+        ["语音听不清怎么办？", "Antcore 会请顾客打字或再发一次。空白转写不会被拿去回答。"],
+        ["它可以提供医疗或法律建议吗？", "请把它用于咨询和预约。诊疗问题和法律意见应交给合格的员工，对话记录仍然可见。"]
+      ],
+      finalH: "用您自己的资料看一次",
+      finalP: "早期开通面向吉隆坡、雪兰莪及全马来西亚的少量企业。"
+    }
+  };
+
+  function readLang() {
+    try {
+      var q = new URLSearchParams(location.search).get("lang");
+      if (q === "en" || q === "ms" || q === "zh") return q;
+      var s = localStorage.getItem("antcoreLang");
+      if (s === "en" || s === "ms" || s === "zh") return s;
+    } catch (e) {}
+    return "en";
+  }
+
+  var lang = readLang();
+  var sceneId = "hours";
+
+  function li(items) {
+    return "<ul>" + items.map(function (item) { return "<li>" + item + "</li>"; }).join("") + "</ul>";
+  }
+
+  function render() {
+    var t = COPY[lang] || COPY.en;
+    document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
+    document.title = t.metaTitle;
+    document.getElementById("nav-home").textContent = t.navHome;
+    document.getElementById("nav-engine").textContent = t.navEngine;
+    document.getElementById("nav-faq").textContent = t.navFaq;
+    document.getElementById("nav-signin").textContent = t.signIn;
+    document.getElementById("foot-brand").textContent = t.brand;
+    document.getElementById("foot-privacy").textContent = t.privacy;
+    document.getElementById("foot-terms").textContent = t.terms;
+    document.getElementById("foot-home").textContent = t.back;
+    document.getElementById("yr").textContent = String(new Date().getFullYear());
+    var langs = document.getElementById("langs");
+    langs.setAttribute("aria-label", t.langLabel);
+    langs.innerHTML = [
+      ["en", "EN", "English"],
+      ["ms", "BM", "Bahasa Malaysia"],
+      ["zh", "中文", "中文"]
+    ].map(function (item) {
+      var on = item[0] === lang;
+      return '<button type="button" data-lang="' + item[0] + '"' + (on ? ' class="on"' : '') + ' aria-pressed="' + (on ? "true" : "false") + '" title="' + item[2] + '">' + item[1] + "</button>";
+    }).join("");
+    var scene = t.scenes.filter(function (item) { return item.id === sceneId; })[0] || t.scenes[0];
+    sceneId = scene.id;
+    document.getElementById("root").innerHTML =
+      '<section class="hero wrap"><p class="kicker">' + t.kicker + "</p><h1>" + t.h1 + '</h1><p class="lede">' + t.lede + '</p><div class="cta"><a class="btn gold" href="/#engine">' + t.enter + '</a><a class="btn ghost" href="/#access">' + t.access + "</a></div></section>" +
+      '<section class="wrap"><div class="grid2"><article class="card"><h3>' + t.understandH + "</h3><p>" + t.understandP + "</p>" + li(t.understand) + '</article><article class="card"><h3>' + t.connectH + "</h3><p>" + t.connectP + "</p>" + li(t.connect) + "</article></div></section>" +
+      '<section class="wrap" id="follow"><h2>' + t.followH + "</h2><p>" + t.followP + '</p><div class="scene"><div><div class="tabs" role="tablist">' + t.scenes.map(function (item) {
+        var on = item.id === scene.id;
+        return '<button type="button" role="tab" data-scene="' + item.id + '"' + (on ? ' class="on"' : '') + ' aria-selected="' + (on ? "true" : "false") + '">' + item.tab + "</button>";
+      }).join("") + '</div><div class="steps">' + scene.steps.map(function (step, index) {
+        return '<div class="step"><b>' + (index + 1) + "</b><div><strong>" + step[0] + "</strong><p>" + step[1] + "</p></div></div>";
+      }).join("") + '</div></div><div class="phone" aria-label="' + t.illustrative + '"><div class="bar"><span>WhatsApp</span><span>' + t.illustrative + '</span></div><div class="bubble them"><small>' + t.customer + "</small>" + scene.customer + '</div><div class="bubble us"><small>' + t.antcore + "</small>" + scene.reply + '</div><div class="chip">' + scene.model + '</div><p class="note">' + t.illustrative + "</p></div></div></section>" +
+      '<section class="wrap"><h2>' + t.routeH + "</h2><p>" + t.routeP + "</p><table><thead><tr><th>" + t.colKind + "</th><th>" + t.colPlatform + "</th><th>" + t.colByok + "</th></tr></thead><tbody>" + t.routes.map(function (row) {
+        return "<tr><td data-h=\"" + t.colKind + "\">" + row[0] + "</td><td data-h=\"" + t.colPlatform + "\">" + row[1] + "</td><td data-h=\"" + t.colByok + "\">" + row[2] + "</td></tr>";
+      }).join("") + "</tbody></table><p style=\"margin-top:14px\">" + t.industry + "</p><p style=\"margin-top:10px\">" + t.price + "</p></section>" +
+      '<section class="wrap"><h2>' + t.jobsH + "</h2><p>" + t.jobsP + '</p><div class="jobs">' + t.jobs.map(function (job) {
+        return '<article class="card"><h3>' + job[0] + "</h3><p>" + job[1] + "</p></article>";
+      }).join("") + "</div></section>" +
+      '<section class="wrap"><h2>' + t.seesH + '</h2><div class="jobs">' + t.sees.map(function (item) {
+        return '<article class="card"><h3>' + item[0] + "</h3><p>" + item[1] + "</p></article>";
+      }).join("") + "</div></section>" +
+      '<section class="wrap"><h2>' + t.setupH + '</h2><div class="num">' + t.setup.map(function (item, index) {
+        return "<article><span>0" + (index + 1) + "</span><h3>" + item[0] + "</h3><p>" + item[1] + "</p></article>";
+      }).join("") + "</div></section>" +
+      '<section class="wrap" id="faq"><h2>' + t.faqH + '</h2><div class="faq">' + t.faq.map(function (item) {
+        return "<article><h3>" + item[0] + "</h3><p>" + item[1] + "</p></article>";
+      }).join("") + "</div></section>" +
+      '<section class="final wrap"><h2>' + t.finalH + "</h2><p class=\"lede\">" + t.finalP + '</p><div class="cta"><a class="btn gold" href="/#access">' + t.access + "</a></div></section>";
+    langs.querySelectorAll("[data-lang]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        lang = btn.getAttribute("data-lang");
+        try { localStorage.setItem("antcoreLang", lang); } catch (e) {}
+        render();
+      });
+    });
+    document.querySelectorAll("[data-scene]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        sceneId = btn.getAttribute("data-scene");
+        render();
+      });
+    });
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
