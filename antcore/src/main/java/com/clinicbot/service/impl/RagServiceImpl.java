@@ -16,9 +16,12 @@ import com.clinicbot.service.GraphNeighbors;
 import com.clinicbot.service.LlmChatService;
 import com.clinicbot.service.LocaleService;
 import com.clinicbot.service.OpenAiClientService;
+import com.clinicbot.service.RagPassage;
+import com.clinicbot.service.RagPassageFilter;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.RagService.AskResult;
 import com.clinicbot.service.RerankService;
+import com.clinicbot.service.TelemetryService;
 import com.clinicbot.service.SemanticGreetingService;
 import com.clinicbot.util.Bm25;
 import com.clinicbot.util.Keywords;
@@ -66,6 +69,7 @@ public class RagServiceImpl implements RagService {
     private final PgVectorSql pgVectorSql;
     private final RerankService rerankService;
     private final CompanyVoiceService companyVoiceService;
+    private final TelemetryService telemetryService;
 
     public RagServiceImpl(OpenAiClientService openAiClientService,
                       LlmChatService llmChatService,
@@ -79,9 +83,11 @@ public class RagServiceImpl implements RagService {
                       AppProperties appProperties,
                       PgVectorSql pgVectorSql,
                       RerankService rerankService,
-                      CompanyVoiceService companyVoiceService) {
+                      CompanyVoiceService companyVoiceService,
+                      TelemetryService telemetryService) {
         this.rerankService = rerankService;
         this.companyVoiceService = companyVoiceService;
+        this.telemetryService = telemetryService;
         this.openAiClientService = openAiClientService;
         this.llmChatService = llmChatService;
         this.emotionService = emotionService;
@@ -243,21 +249,27 @@ public class RagServiceImpl implements RagService {
             qaCacheEntryRepository.save(cacheHit.entry);
             persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
                     true, 0, null, "", "", false);
+            logRetrieve(tenant, false, 0, 0, true, "cache");
             return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false);
         }
 
-        List<String> chunks = topChunks(tenant.getId(), vector, question);
+        List<RagPassage> gathered = topChunks(tenant.getId(), vector, question);
         // Vague "how much / price for all" often misses the price line — pull priced chunks too.
-        if (FollowUpSearch.needsPlanner(question) && looksLikePriceAsk(question) && !chunksMentionPrice(chunks)) {
+        if (FollowUpSearch.needsPlanner(question) && looksLikePriceAsk(question) && !chunksMentionPrice(contents(gathered))) {
             String feeQuery = question + " price";
-            chunks = mergeChunkLists(chunks, topChunks(tenant.getId(), openAiClientService.embed(feeQuery), feeQuery));
+            gathered = mergePassages(gathered,
+                    topChunks(tenant.getId(), openAiClientService.embed(feeQuery), feeQuery), 8);
         }
         int plannedTokens = 0;
         if (followUp) {
-            FollowUpResult followed = followUpSearches(tenant, question, extraInstructions, chunks);
-            chunks = followed.chunks;
+            FollowUpResult followed = followUpSearches(tenant, question, extraInstructions, gathered);
+            gathered = followed.passages;
             plannedTokens = followed.tokens;
         }
+        int before = gathered == null ? 0 : gathered.size();
+        List<RagPassage> kept = RagPassageFilter.keep(gathered, appProperties.getRag().getTopK(), KEYWORD_MIN_SCORE);
+        List<String> chunks = contents(kept);
+        logRetrieve(tenant, true, before, chunks.size(), !chunks.isEmpty(), "ask");
         String detected = localeService.replyLocale(question, tenant.getLocale());
         String locale = agent == null ? detected : ChatbotAgentService.agentLocale(agent, detected);
         boolean emptyKb = chunks == null || chunks.isEmpty();
@@ -316,9 +328,9 @@ public class RagServiceImpl implements RagService {
      * After the first chunks are known, ask for at most two more menu searches.
      * A failed plan keeps the first chunks.
      */
-    private FollowUpResult followUpSearches(Tenant tenant, String question, String extra, List<String> chunks) {
+    private FollowUpResult followUpSearches(Tenant tenant, String question, String extra, List<RagPassage> passages) {
         if (appProperties.getMockAi().isEnabled()) {
-            return new FollowUpResult(chunks, 0);
+            return new FollowUpResult(passages, 0);
         }
         OpenAiClientService.LlmResult plan;
         try {
@@ -329,27 +341,18 @@ public class RagServiceImpl implements RagService {
                             + "search query per line, at most 2. Use a name from the question or the chunks, "
                             + "plus the word price when the price is missing. Do not invent an item that neither "
                             + "the question nor the chunks mention. No numbering.",
-                    followUpRequest(question, extra, chunks));
+                    followUpRequest(question, extra, contents(passages)));
         } catch (RuntimeException ex) {
-            return new FollowUpResult(chunks, 0);
+            return new FollowUpResult(passages, 0);
         }
         if (plan == null || plan.isError() || plan.getTokens() <= 0) {
-            return new FollowUpResult(chunks, 0);
+            return new FollowUpResult(passages, 0);
         }
         List<String> queries = FollowUpSearch.queries(plan.getContent(), question);
-        List<String> merged = new ArrayList<String>();
-        if (chunks != null) {
-            merged.addAll(chunks);
-        }
+        List<RagPassage> merged = passages == null ? new ArrayList<RagPassage>() : new ArrayList<RagPassage>(passages);
         for (int i = 0; i < queries.size(); i++) {
             String query = queries.get(i);
-            List<String> more = topChunks(tenant.getId(), openAiClientService.embed(query), query);
-            for (int n = 0; n < more.size() && merged.size() < 8; n++) {
-                String content = more.get(n);
-                if (content != null && !content.isEmpty() && !merged.contains(content)) {
-                    merged.add(content);
-                }
-            }
+            merged = mergePassages(merged, topChunks(tenant.getId(), openAiClientService.embed(query), query), 8);
         }
         return new FollowUpResult(merged, plan.getTokens());
     }
@@ -380,20 +383,59 @@ public class RagServiceImpl implements RagService {
         return lowerChunk.contains("first trial") || lowerChunk.contains("trial from");
     }
 
-    private static List<String> mergeChunkLists(List<String> primary, List<String> extra) {
-        List<String> merged = new ArrayList<String>();
-        if (primary != null) {
-            merged.addAll(primary);
+    private static List<RagPassage> mergePassages(List<RagPassage> primary, List<RagPassage> extra, int cap) {
+        List<RagPassage> merged = new ArrayList<RagPassage>();
+        appendPassages(merged, primary, cap);
+        appendPassages(merged, extra, cap);
+        return merged;
+    }
+
+    private static void appendPassages(List<RagPassage> merged, List<RagPassage> extra, int cap) {
+        if (extra == null) {
+            return;
         }
-        if (extra != null) {
-            for (int i = 0; i < extra.size(); i++) {
-                String content = extra.get(i);
-                if (content != null && !content.isEmpty() && !merged.contains(content)) {
-                    merged.add(content);
-                }
+        for (int i = 0; i < extra.size() && merged.size() < cap; i++) {
+            RagPassage passage = extra.get(i);
+            if (passage == null || passage.getContent() == null || passage.getContent().isEmpty()) {
+                continue;
+            }
+            if (!passageContents(merged).contains(passage.getContent())) {
+                merged.add(passage);
             }
         }
-        return merged;
+    }
+
+    private static List<String> contents(List<RagPassage> passages) {
+        return passageContents(passages);
+    }
+
+    private static List<String> passageContents(List<RagPassage> passages) {
+        List<String> out = new ArrayList<String>();
+        if (passages == null) {
+            return out;
+        }
+        for (int i = 0; i < passages.size(); i++) {
+            RagPassage passage = passages.get(i);
+            if (passage != null && passage.getContent() != null && !passage.getContent().isEmpty()
+                    && !out.contains(passage.getContent())) {
+                out.add(passage.getContent());
+            }
+        }
+        return out;
+    }
+
+    private void logRetrieve(Tenant tenant, boolean retrieved, int before, int after, boolean usedKb, String path) {
+        if (tenant == null || telemetryService == null) {
+            return;
+        }
+        telemetryService.recordEvent(
+                TelemetryService.MODULE_INBOX,
+                RagPassageFilter.TELEMETRY_ACTION,
+                "rag",
+                RagPassageFilter.telemetryDetail(retrieved, before, after, usedKb, path),
+                tenant.getId(),
+                tenant.getCode(),
+                200);
     }
 
     private static String followUpRequest(String question, String extra, List<String> chunks) {
@@ -419,11 +461,11 @@ public class RagServiceImpl implements RagService {
     }
 
     private static final class FollowUpResult {
-        private final List<String> chunks;
+        private final List<RagPassage> passages;
         private final int tokens;
 
-        private FollowUpResult(List<String> chunks, int tokens) {
-            this.chunks = chunks;
+        private FollowUpResult(List<RagPassage> passages, int tokens) {
+            this.passages = passages;
             this.tokens = tokens;
         }
     }
@@ -528,7 +570,7 @@ public class RagServiceImpl implements RagService {
      * HNSW nearest 20 for this tenant, then the existing gate and BM25 re-rank.
      * Falls back to exact cosine over embedding JSON when no vector rows exist.
      */
-    private List<String> topChunks(Long tenantId, float[] vector, String question) {
+    private List<RagPassage> topChunks(Long tenantId, float[] vector, String question) {
         int topK = appProperties.getRag().getTopK();
         List<Candidate> primary = rankedCandidates(tenantId, vector, question);
         List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
@@ -590,6 +632,7 @@ public class RagServiceImpl implements RagService {
             int index = order.get(i).intValue();
             Candidate c = new Candidate(contents.get(index), 0.0d);
             c.keywordHit = true;
+            c.lexical = scores[index];
             c.score = scores[index];
             out.add(c);
         }
@@ -658,8 +701,9 @@ public class RagServiceImpl implements RagService {
                 if (neighbor == null || neighbor.getContent() == null || !seen.add(neighbor.getContent())) {
                     continue;
                 }
-                Candidate extra = new Candidate(neighbor.getContent(), 0.0d);
+                Candidate extra = new Candidate(neighbor.getContent(), seed.cosine);
                 extra.graphHop = true;
+                extra.lexical = seed.lexical;
                 extra.score = seed.score;
                 expanded.add(extra);
                 added++;
@@ -678,7 +722,8 @@ public class RagServiceImpl implements RagService {
     }
 
     /** Cross-encoder pass over the whole candidate pool. Any failure keeps the incoming order. */
-    private List<String> rerankTop(String question, List<Candidate> pool, int topK) {
+    private List<RagPassage> rerankTop(String question, List<Candidate> pool, int topK) {
+        List<Candidate> chosen = new ArrayList<Candidate>();
         if (pool.size() > 1 && !appProperties.getMockAi().isEnabled() && rerankService.enabled()) {
             List<String> texts = new ArrayList<String>();
             for (int i = 0; i < pool.size(); i++) {
@@ -686,17 +731,34 @@ public class RagServiceImpl implements RagService {
             }
             List<Integer> order = rerankService.rank(question, texts, topK);
             if (order != null) {
-                List<String> out = new ArrayList<String>();
-                for (int i = 0; i < order.size() && out.size() < topK; i++) {
+                for (int i = 0; i < order.size() && chosen.size() < topK; i++) {
                     Candidate c = pool.get(order.get(i).intValue());
                     if (c.admitted()) {
-                        out.add(c.content);
+                        chosen.add(c);
                     }
                 }
-                return out;
+                return toPassages(chosen);
             }
         }
-        return takeTop(pool, topK);
+        return toPassages(takeTop(pool, topK));
+    }
+
+    private static List<RagPassage> toPassages(List<Candidate> chosen) {
+        List<RagPassage> out = new ArrayList<RagPassage>();
+        for (int i = 0; i < chosen.size(); i++) {
+            Candidate c = chosen.get(i);
+            if (c.content == null || c.content.isEmpty()) {
+                continue;
+            }
+            RagPassage passage = new RagPassage();
+            passage.setContent(c.content);
+            passage.setCosine(c.cosine);
+            passage.setLexical(c.lexical);
+            passage.setKeyword(c.keywordHit);
+            passage.setNeighbor(c.graphHop);
+            out.add(passage);
+        }
+        return out;
     }
 
     private List<Candidate> rankedCandidates(Long tenantId, float[] vector, String text) {
@@ -713,11 +775,11 @@ public class RagServiceImpl implements RagService {
         return candidates;
     }
 
-    private List<String> takeTop(List<Candidate> candidates, int topK) {
-        List<String> out = new ArrayList<String>();
-        for (int i = 0; i < candidates.size() && i < topK; i++) {
+    private List<Candidate> takeTop(List<Candidate> candidates, int topK) {
+        List<Candidate> out = new ArrayList<Candidate>();
+        for (int i = 0; i < candidates.size() && out.size() < topK; i++) {
             if (candidates.get(i).admitted()) {
-                out.add(candidates.get(i).content);
+                out.add(candidates.get(i));
             }
         }
         return out;
@@ -776,7 +838,7 @@ public class RagServiceImpl implements RagService {
                 String key = c.content == null ? "" : c.content;
                 double[] slot = fused.get(key);
                 if (slot == null) {
-                    slot = new double[] {0.0d, 0.0d, 0.0d};
+                    slot = new double[] {0.0d, 0.0d, 0.0d, 0.0d};
                     fused.put(key, slot);
                 }
                 slot[0] += 1.0d / (rrfK + rank + 1);
@@ -785,6 +847,9 @@ public class RagServiceImpl implements RagService {
                 }
                 if (c.keywordHit) {
                     slot[2] = 1.0d;
+                }
+                if (c.lexical > slot[3]) {
+                    slot[3] = c.lexical;
                 }
             }
         }
@@ -801,6 +866,7 @@ public class RagServiceImpl implements RagService {
             double[] slot = entries.get(i).getValue();
             Candidate c = new Candidate(entries.get(i).getKey(), slot[1]);
             c.keywordHit = slot[2] > 0.0d;
+            c.lexical = slot[3];
             c.score = slot[0];
             if (c.admitted()) {
                 out.add(c);
@@ -860,6 +926,7 @@ public class RagServiceImpl implements RagService {
 
     private AskResult finishGreeting(Tenant tenant, String waUser, String question, String emotion,
                                      String locale, ChatbotAgent agent, boolean persist, ChatLog openTurn) {
+        logRetrieve(tenant, false, 0, 0, false, "greet");
         OpenAiClientService.LlmResult greet = warmGreetingLlm(tenant, question, emotion, locale, agent);
         String hello;
         int tokens;
@@ -1105,6 +1172,8 @@ public class RagServiceImpl implements RagService {
         private final String content;
         private final double cosine;
         private double score;
+        /** BM25 score when this hit came from the keyword retriever. */
+        private double lexical;
         /** Found by the keyword retriever. Admitted without the cosine gate. */
         private boolean keywordHit;
         /** Previous or next chunk of a retrieved passage in the same document. */
