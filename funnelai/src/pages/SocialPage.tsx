@@ -531,38 +531,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
 
   return (
     <section className="space-y-6">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
-        </div>
-        {tab === "posts" && (
-          <aside className="w-full shrink-0 rounded-2xl border border-slate-800 bg-[#101624] p-4 lg:w-[24rem]" aria-label={t.latestActions || "Latest 10"}>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
-              <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => setReplyOpen(true)}>
-                {t.openReply || "Reply"}
-              </button>
-            </div>
-            <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto">
-              {latestActions.map((item) => (
-                <li key={item.id}>
-                  <button type="button" className={"flex w-full gap-2 rounded-lg px-2 py-1.5 text-left " + hoverSlate} onClick={() => openActivity(item)}>
-                    <span className={"mt-0.5 h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium " + (item.kind === "reply" ? "bg-teal-950 text-teal-200" : "bg-slate-800 text-slate-300")}>
-                      {item.kind === "reply" ? (t.aiReply || "AI reply") : (t.postAction || "Post")}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs text-slate-100">{item.title}</span>
-                      <span className="block truncate text-[11px] text-slate-400">{item.detail}</span>
-                      <span className="block text-[10px] text-slate-500">{postWhen(item.at)} · {item.status === "NOT_SENT" ? (t.notSent || "Not sent") : (String(item.status || "—").toLowerCase())}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
-            </ol>
-          </aside>
-        )}
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
       </header>
       <div className="flex flex-wrap gap-2" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "posts"} className={socialTabClass(tab === "posts")} onClick={() => setTab("posts")}>{t.socialTabPosts || "Posts"}</button>
@@ -571,7 +542,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       </div>
       {tab === "video" && <MediaJobs kind="video" company={company} t={t} />}
       {tab === "voice" && <MediaJobs kind="voice" company={company} t={t} />}
-      {tab === "posts" && <>
+      {tab === "posts" && (
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="min-w-0 space-y-6">
       <form onSubmit={runCommand} className="rounded-2xl border border-slate-800 bg-[#101624] p-5">
         <h2 className="text-base font-medium text-slate-100">{t.oneCommand || "One command"}</h2>
         <label className="mt-4 block">
@@ -587,7 +560,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </div>
         {commandNote && <p className="mt-3 text-sm text-slate-400">{commandNote}</p>}
       </form>
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(22rem,0.95fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <form onSubmit={schedule} className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <h2 className="text-base font-medium text-slate-100">{t.schedule}</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -941,7 +914,34 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           )}
         </button>
       )}
-      </>}
+      </div>
+      <aside className="sticky top-0 rounded-2xl border border-slate-800 bg-[#101624] p-4" aria-label={t.latestActions || "Latest 10"}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
+          <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => setReplyOpen(true)}>
+            {t.openReply || "Reply"}
+          </button>
+        </div>
+        <ol className="mt-3 max-h-[calc(100vh-8rem)] space-y-1 overflow-y-auto">
+          {latestActions.map((item) => (
+            <li key={item.id}>
+              <button type="button" className={"flex w-full gap-2 rounded-lg px-2 py-1.5 text-left " + hoverSlate} onClick={() => openActivity(item)}>
+                <span className={"mt-0.5 h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium " + (item.kind === "reply" ? "bg-teal-950 text-teal-200" : "bg-slate-800 text-slate-300")}>
+                  {item.kind === "reply" ? (t.aiReply || "AI reply") : (t.postAction || "Post")}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs text-slate-100">{item.title}</span>
+                  <span className="block truncate text-[11px] text-slate-400">{item.detail}</span>
+                  <span className="block text-[10px] text-slate-500">{postWhen(item.at)} · {item.status === "NOT_SENT" ? (t.notSent || "Not sent") : (String(item.status || "—").toLowerCase())}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
+        </ol>
+      </aside>
+      </div>
+      )}
       {selectedPost && (
         <div
           className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
