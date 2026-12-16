@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -265,9 +266,7 @@ public class ConversationController {
         p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), body.get("stampGoal")));
         p.setStartsOn(date(body.get("startsOn")));
         p.setEndsOn(date(body.get("endsOn")));
-        if (p.getStartsOn() != null && p.getEndsOn() != null && p.getEndsOn().isBefore(p.getStartsOn())) {
-            throw new IllegalArgumentException("End date is before start date");
-        }
+        requireFutureWindow(p.getStartsOn(), p.getEndsOn(), LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
         return LeadViews.promotion(promotionRepository.save(p));
     }
 
@@ -617,6 +616,22 @@ public class ConversationController {
             return Long.valueOf(token);
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Choose an agent.");
+        }
+    }
+
+    /** A scheduled promo needs both dates after today, and the end after the start. */
+    static void requireFutureWindow(LocalDate starts, LocalDate ends, LocalDate today) {
+        if (starts == null && ends == null) {
+            return;
+        }
+        if (starts == null || !starts.isAfter(today)) {
+            throw new IllegalArgumentException("Start date must be a future date.");
+        }
+        if (ends == null || !ends.isAfter(today)) {
+            throw new IllegalArgumentException("End date must be a future date.");
+        }
+        if (!ends.isAfter(starts)) {
+            throw new IllegalArgumentException("End date must be after the start date.");
         }
     }
 

@@ -3,36 +3,39 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { fieldKey } from "../lib/fieldKey";
 import { hoverEmerald, hoverSlate } from "../lib/hover";
 
-function promoScheduleKey(form: { id: number | null; promotionId: string; mode: string; dayOfMonth: string; intervalDays: string; runOn: string; enabled: boolean }) {
-  return fieldKey([form.id ?? "", form.promotionId, form.mode, form.dayOfMonth, form.intervalDays, form.runOn, form.enabled]);
+function todayIso() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return now.getFullYear() + "-" + month + "-" + day;
 }
 
 export function PromoSchedulePage({ company, t }: { company: string; t: Record<string, string> }) {
-  const empty = { id: null as number | null, promotionId: "", mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "", enabled: true };
-  const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
-  const [form, setForm] = useState(empty);
-  const [scheduleSnap, setScheduleSnap] = useState(() => promoScheduleKey(empty));
-  const scheduleDirty = form.promotionId !== "" && promoScheduleKey(form) !== scheduleSnap;
   const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
   const [eventForm, setEventForm] = useState(emptyEvent);
   const [adding, setAdding] = useState(false);
   const eventDirty = eventForm.title.trim() !== "";
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
   const [note, setNote] = useState("");
   const action = useActionLock();
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
 
   async function load() {
-    const [promoData, scheduleData] = await Promise.all([
-      api("/api/promotions/" + company),
-      api("/api/promo-schedules/" + company)
-    ]);
-    setPromos(promoData.promotions || []);
+    const scheduleData = await api("/api/promo-schedules/" + company);
     setRows(scheduleData.schedules || []);
+  }
+
+  function scheduleDateError() {
+    if (!eventForm.schedule) return "";
+    if (!eventForm.startsOn || !eventForm.endsOn) return t.promoDateRequired || "Choose a start date and an end date.";
+    const today = todayIso();
+    if (eventForm.startsOn <= today || eventForm.endsOn <= today) return t.promoDateFuture || "Start and end must be future dates.";
+    if (eventForm.endsOn <= eventForm.startsOn) return t.promoDateOrder || "End date must be after the start date.";
+    return "";
   }
 
   useEffect(() => {
@@ -53,10 +56,23 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     return t.promoScheduleInterestHint;
   }
 
+  function closeAdd() {
+    if (action.busy !== "") return;
+    setAdding(false);
+    setFormError("");
+    setEventForm(emptyEvent);
+  }
+
   async function createEvent() {
     if (!eventDirty) return;
+    const dateError = scheduleDateError();
+    if (dateError) {
+      setFormError(dateError);
+      return;
+    }
     if (!action.start("event")) return;
     setError("");
+    setFormError("");
     setNote("");
     try {
       const saved = await api("/api/promotions/" + company, {
@@ -90,53 +106,11 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           setEventForm(emptyEvent);
           setAdding(false);
           await load();
-          setForm((current) => ({ ...current, promotionId: String(saved.id) }));
           throw scheduleErr;
         }
       }
       setEventForm(emptyEvent);
       setAdding(false);
-      setNote(t.saved);
-      await load();
-      if (saved && saved.id != null) {
-        setForm((current) => ({ ...current, promotionId: String(saved.id) }));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      action.finish();
-    }
-  }
-
-  async function save() {
-    if (!scheduleDirty) return;
-    if (!action.start("save")) return;
-    setError("");
-    setNote("");
-    const body = {
-      promotionId: Number(form.promotionId),
-      mode: form.mode,
-      dayOfMonth: form.mode === "monthly" ? Number(form.dayOfMonth) : null,
-      intervalDays: form.mode === "every-n-days" ? Number(form.intervalDays) : null,
-      runOn: form.mode === "once" ? form.runOn : null,
-      enabled: form.enabled
-    };
-    try {
-      if (form.id) {
-        await api("/api/promo-schedules/" + company + "/" + form.id, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        });
-      } else {
-        await api("/api/promo-schedules/" + company, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        });
-      }
-      setForm(empty);
-      setScheduleSnap(promoScheduleKey(empty));
       setNote(t.saved);
       await load();
     } catch (err) {
@@ -160,30 +134,12 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     setNote("");
     try {
       await api("/api/promo-schedules/" + company + "/" + id, { method: "DELETE" });
-      if (form.id === id) {
-        setForm(empty);
-        setScheduleSnap(promoScheduleKey(empty));
-      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       action.finish();
     }
-  }
-
-  function edit(row: any) {
-    const next = {
-      id: row.id,
-      promotionId: String(row.promotionId || ""),
-      mode: row.mode || "monthly",
-      dayOfMonth: row.dayOfMonth ? String(row.dayOfMonth) : "1",
-      intervalDays: row.intervalDays ? String(row.intervalDays) : "7",
-      runOn: row.runOn || "",
-      enabled: row.enabled !== false
-    };
-    setForm(next);
-    setScheduleSnap(promoScheduleKey(next));
   }
 
   const field = "mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100";
@@ -200,10 +156,11 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           className={"shrink-0 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald}
           onClick={() => {
             setEventForm(emptyEvent);
-            setAdding((open) => !open);
+            setFormError("");
+            setAdding(true);
           }}
         >
-          {adding ? (t.promoScheduleCancel || "Cancel") : (t.addPromo || "Add promo event")}
+          {t.addPromo || "Add promo event"}
         </button>
       </div>
       <p className="mt-2 max-w-3xl text-sm text-slate-500">{t.promoScheduleHint}</p>
@@ -211,8 +168,13 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
       {adding && (
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <h2 className="text-sm text-slate-300">{t.addPromo || "Add promo event"}</h2>
+      <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4">
+      <div className="mt-8 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" role="dialog" aria-label={t.addPromo || "Add promo event"}>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-sm font-medium text-white">{t.addPromo || "Add promo event"}</h2>
+          <button type="button" className="text-xs text-slate-400" onClick={closeAdd}>{t.promoScheduleCancel || "Cancel"}</button>
+        </div>
+        {formError && <p className="mt-2 text-sm text-red-300">{formError}</p>}
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <label className="block text-sm text-slate-300">
             {t.promoCategory || "Category"}
@@ -244,7 +206,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           )}
           <label className="flex items-center gap-2 text-sm text-slate-300 md:col-span-2">
             <input type="checkbox" checked={eventForm.schedule} onChange={(e) => setEventForm({ ...eventForm, schedule: e.target.checked })} />
-            {t.promoScheduleBox || "Schedule"}
+            {t.promoScheduleBox || "Schedule?"}
           </label>
           {eventForm.schedule && (
             <>
@@ -296,98 +258,8 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
         </button>
         {action.busy === "event" && <BusyLine label={t.actionWorking} />}
       </div>
-      )}
-
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        {promos.length === 0 && <p className="mb-3 text-sm text-slate-500">{t.promoScheduleNone}</p>}
-        <div className="grid gap-2 md:grid-cols-2">
-          <label className="block text-sm text-slate-300">
-            {t.promoSchedulePick}
-            <select
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-              value={form.promotionId}
-              onChange={(e) => setForm({ ...form, promotionId: e.target.value })}
-            >
-              <option value="">{t.promoSchedulePick}</option>
-              {promos.map((promo) => (
-                <option key={promo.id} value={promo.id}>
-                  {promo.title}{" · " + (promo.category === "birthday" ? (t.promoBirthday || "Birthday promo") : promo.category === "stamp" ? (t.promoStamp || "Stamp card promo") + (promo.stampGoal ? " · " + promo.stampGoal : "") : promo.category === "other" ? (t.promoOther || "Other") : (t.promoGeneral || "General promo"))}{promo.active ? "" : " (" + t.inactive + ")"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm text-slate-300">
-            {t.promoScheduleMode}
-            <select
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-              value={form.mode}
-              onChange={(e) => setForm({ ...form, mode: e.target.value })}
-            >
-              <option value="monthly">{t.promoScheduleMonthly}</option>
-              <option value="every-n-days">{t.promoScheduleEvery}</option>
-              <option value="once">{t.promoScheduleOnce}</option>
-              <option value="interest">{t.promoScheduleInterest}</option>
-            </select>
-          </label>
-          {form.mode === "monthly" && (
-            <label className="block text-sm text-slate-300">
-              {t.promoScheduleDay}
-              <input
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-                type="number"
-                min={1}
-                max={31}
-                value={form.dayOfMonth}
-                onChange={(e) => setForm({ ...form, dayOfMonth: e.target.value })}
-              />
-            </label>
-          )}
-          {form.mode === "every-n-days" && (
-            <label className="block text-sm text-slate-300">
-              {t.promoScheduleInterval}
-              <input
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-                type="number"
-                min={1}
-                max={366}
-                value={form.intervalDays}
-                onChange={(e) => setForm({ ...form, intervalDays: e.target.value })}
-              />
-            </label>
-          )}
-          {form.mode === "once" && (
-            <label className="block text-sm text-slate-300">
-              {t.promoScheduleDate}
-              <input
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-                type="date"
-                value={form.runOn}
-                onChange={(e) => setForm({ ...form, runOn: e.target.value })}
-              />
-            </label>
-          )}
-          {form.mode === "interest" && (
-            <p className="self-end text-sm text-slate-400">{t.promoScheduleInterestHint}</p>
-          )}
-        </div>
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-300">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-          {t.promoScheduleEnabled}
-        </label>
-        <div className="mt-3 flex gap-2">
-          <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!scheduleDirty || action.busy !== ""} onClick={save}>
-            {action.busy === "save" && <BusySpinner />}
-            {action.busy === "save" ? t.knowledgeSaving : t.promoScheduleSave}
-            {action.busy === "save" && <SavingDots />}
-          </button>
-          {form.id && (
-            <button type="button" className={"rounded bg-slate-800 px-3 py-2 text-sm " + hoverSlate} onClick={() => { setForm(empty); setScheduleSnap(promoScheduleKey(empty)); }}>
-              {t.promoScheduleCancel}
-            </button>
-          )}
-        </div>
-        {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
       </div>
+      )}
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <h2 className="text-sm text-slate-300">{t.promoScheduleSaved}</h2>
@@ -406,9 +278,6 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => edit(row)}>
-                    {t.promoScheduleEdit}
-                  </button>
                   <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestRemove(row.id)}>
                     {action.busy === "delete:" + row.id && <BusySpinner onDark />}
                     {action.busy === "delete:" + row.id ? t.knowledgeDeleting : t.promoScheduleDelete}
