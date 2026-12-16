@@ -610,6 +610,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               <div>
                 <div className="font-medium">{promo.title} <span className="text-xs text-slate-500">· {promoKind(t, promo.category)}</span> {!promo.active && <span className="text-xs text-slate-500">({t.inactive})</span>}</div>
                 <div className="text-xs text-slate-400">{promo.details}</div>
+                {promo.remarks ? <div className="text-xs text-slate-500">{promo.remarks}</div> : null}
                 <div className="text-xs text-slate-500">{promo.startsOn || "—"} → {promo.endsOn || "—"}{promo.expired ? " · " + (t.promoExpired || "Expired") : promo.runningToday ? " · today" : ""}</div>
               </div>
               {promo.active && (

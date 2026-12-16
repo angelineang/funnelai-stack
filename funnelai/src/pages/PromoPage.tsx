@@ -17,8 +17,9 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   const [form, setForm] = useState(empty);
   const [scheduleSnap, setScheduleSnap] = useState(() => promoScheduleKey(empty));
   const scheduleDirty = form.promotionId !== "" && promoScheduleKey(form) !== scheduleSnap;
-  const emptyEvent = { title: "", details: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10" };
+  const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
   const [eventForm, setEventForm] = useState(emptyEvent);
+  const [adding, setAdding] = useState(false);
   const eventDirty = eventForm.title.trim() !== "";
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -61,9 +62,40 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
       const saved = await api("/api/promotions/" + company, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(eventForm)
+        body: JSON.stringify({
+          title: eventForm.title,
+          details: eventForm.details,
+          remarks: eventForm.remarks,
+          category: eventForm.category,
+          stampGoal: eventForm.category === "stamp" ? eventForm.stampGoal : "",
+          startsOn: eventForm.schedule ? eventForm.startsOn : "",
+          endsOn: eventForm.schedule ? eventForm.endsOn : ""
+        })
       });
+      if (eventForm.schedule && saved && saved.id != null) {
+        try {
+          await api("/api/promo-schedules/" + company, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              promotionId: Number(saved.id),
+              mode: eventForm.mode,
+              dayOfMonth: eventForm.mode === "monthly" ? Number(eventForm.dayOfMonth) : null,
+              intervalDays: eventForm.mode === "every-n-days" ? Number(eventForm.intervalDays) : null,
+              runOn: eventForm.mode === "once" ? eventForm.runOn : null,
+              enabled: true
+            })
+          });
+        } catch (scheduleErr) {
+          setEventForm(emptyEvent);
+          setAdding(false);
+          await load();
+          setForm((current) => ({ ...current, promotionId: String(saved.id) }));
+          throw scheduleErr;
+        }
+      }
       setEventForm(emptyEvent);
+      setAdding(false);
       setNote(t.saved);
       await load();
       if (saved && saved.id != null) {
@@ -154,49 +186,117 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     setScheduleSnap(promoScheduleKey(next));
   }
 
+  const field = "mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100";
+
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.promoSchedule}</h1>
-      <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.promoScheduleIntro}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">{t.promoSchedule}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.promoScheduleIntro}</p>
+        </div>
+        <button
+          type="button"
+          className={"shrink-0 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald}
+          onClick={() => {
+            setEventForm(emptyEvent);
+            setAdding((open) => !open);
+          }}
+        >
+          {adding ? (t.promoScheduleCancel || "Cancel") : (t.addPromo || "Add promo event")}
+        </button>
+      </div>
       <p className="mt-2 max-w-3xl text-sm text-slate-500">{t.promoScheduleHint}</p>
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
+      {adding && (
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <h2 className="text-sm text-slate-300">{t.promoSchedulePick}</h2>
-        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
-          <select className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100" aria-label={t.promoCategory || "Category"} value={eventForm.category} onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}>
-            <option value="birthday">{t.promoBirthday || "Birthday promo"}</option>
-            <option value="general">{t.promoGeneral || "General promo"}</option>
-            <option value="stamp">{t.promoStamp || "Stamp card promo"}</option>
-            <option value="other">{t.promoOther || "Other"}</option>
-          </select>
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoTitle} value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} />
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={eventForm.details} onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })} />
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={eventForm.startsOn} onChange={(e) => setEventForm({ ...eventForm, startsOn: e.target.value })} />
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={eventForm.endsOn} onChange={(e) => setEventForm({ ...eventForm, endsOn: e.target.value })} />
+        <h2 className="text-sm text-slate-300">{t.addPromo || "Add promo event"}</h2>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label className="block text-sm text-slate-300">
+            {t.promoCategory || "Category"}
+            <select className={field} value={eventForm.category} onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}>
+              <option value="birthday">{t.promoBirthday || "Birthday promo"}</option>
+              <option value="general">{t.promoGeneral || "General promo"}</option>
+              <option value="stamp">{t.promoStamp || "Stamp card promo"}</option>
+              <option value="other">{t.promoOther || "Other"}</option>
+            </select>
+          </label>
+          <label className="block text-sm text-slate-300">
+            {t.promoTitle || "Title"}
+            <input className={field} value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} />
+          </label>
+          <label className="block text-sm text-slate-300 md:col-span-2">
+            {t.promoDescription || "Description"}
+            <textarea className={field} rows={3} value={eventForm.details} onChange={(e) => setEventForm({ ...eventForm, details: e.target.value })} />
+          </label>
+          <label className="block text-sm text-slate-300 md:col-span-2">
+            {t.promoRemarks || "Remarks"}
+            <textarea className={field} rows={2} value={eventForm.remarks} onChange={(e) => setEventForm({ ...eventForm, remarks: e.target.value })} />
+            <span className="mt-1 block text-xs text-slate-500">{t.promoRemarksHint || "Kept on the promo. Not sent to the customer."}</span>
+          </label>
           {eventForm.category === "stamp" && (
-            <label className="flex items-center gap-2 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-300">
-              <span className="shrink-0">{t.stampGoal || "Stamps"}</span>
-              <input
-                className="w-16 bg-transparent text-slate-100 outline-none"
-                type="number"
-                min={2}
-                max={24}
-                aria-label={t.stampGoal || "Stamps"}
-                value={eventForm.stampGoal}
-                onChange={(e) => setEventForm({ ...eventForm, stampGoal: e.target.value })}
-              />
+            <label className="block text-sm text-slate-300">
+              {t.stampGoal || "Stamps"}
+              <input className={field} type="number" min={2} max={24} value={eventForm.stampGoal} onChange={(e) => setEventForm({ ...eventForm, stampGoal: e.target.value })} />
             </label>
+          )}
+          <label className="flex items-center gap-2 text-sm text-slate-300 md:col-span-2">
+            <input type="checkbox" checked={eventForm.schedule} onChange={(e) => setEventForm({ ...eventForm, schedule: e.target.checked })} />
+            {t.promoScheduleBox || "Schedule"}
+          </label>
+          {eventForm.schedule && (
+            <>
+              <label className="block text-sm text-slate-300">
+                {t.promoStarts || "Starts"}
+                <input className={field} type="date" value={eventForm.startsOn} onChange={(e) => setEventForm({ ...eventForm, startsOn: e.target.value })} />
+              </label>
+              <label className="block text-sm text-slate-300">
+                {t.promoEnds || "Ends"}
+                <input className={field} type="date" value={eventForm.endsOn} onChange={(e) => setEventForm({ ...eventForm, endsOn: e.target.value })} />
+              </label>
+              <label className="block text-sm text-slate-300">
+                {t.promoScheduleMode || "When to send"}
+                <select className={field} value={eventForm.mode} onChange={(e) => setEventForm({ ...eventForm, mode: e.target.value })}>
+                  <option value="monthly">{t.promoScheduleMonthly}</option>
+                  <option value="every-n-days">{t.promoScheduleEvery}</option>
+                  <option value="once">{t.promoScheduleOnce}</option>
+                  <option value="interest">{t.promoScheduleInterest}</option>
+                </select>
+              </label>
+              {eventForm.mode === "monthly" && (
+                <label className="block text-sm text-slate-300">
+                  {t.promoScheduleDay}
+                  <input className={field} type="number" min={1} max={31} value={eventForm.dayOfMonth} onChange={(e) => setEventForm({ ...eventForm, dayOfMonth: e.target.value })} />
+                </label>
+              )}
+              {eventForm.mode === "every-n-days" && (
+                <label className="block text-sm text-slate-300">
+                  {t.promoScheduleInterval}
+                  <input className={field} type="number" min={1} max={366} value={eventForm.intervalDays} onChange={(e) => setEventForm({ ...eventForm, intervalDays: e.target.value })} />
+                </label>
+              )}
+              {eventForm.mode === "once" && (
+                <label className="block text-sm text-slate-300">
+                  {t.promoScheduleDate}
+                  <input className={field} type="date" value={eventForm.runOn} onChange={(e) => setEventForm({ ...eventForm, runOn: e.target.value })} />
+                </label>
+              )}
+              {eventForm.mode === "interest" && (
+                <p className="self-end text-sm text-slate-400 md:col-span-2">{t.promoScheduleInterestHint}</p>
+              )}
+            </>
           )}
         </div>
         <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
           {action.busy === "event" && <BusySpinner />}
-          {action.busy === "event" ? t.actionWorking : t.addPromo}
+          {action.busy === "event" ? t.actionWorking : (eventForm.schedule ? (t.promoAddSchedule || "Add promo event and schedule") : (t.addPromo || "Add promo event"))}
           {action.busy === "event" && <SavingDots />}
         </button>
         {action.busy === "event" && <BusyLine label={t.actionWorking} />}
       </div>
+      )}
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         {promos.length === 0 && <p className="mb-3 text-sm text-slate-500">{t.promoScheduleNone}</p>}

@@ -260,6 +260,7 @@ public class ConversationController {
         p.setTenantId(tenant.getId());
         p.setTitle(title.trim());
         p.setDetails(body.get("details"));
+        p.setRemarks(body.get("remarks"));
         p.setCategory(body.get("category"));
         p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), body.get("stampGoal")));
         p.setStartsOn(date(body.get("startsOn")));
@@ -289,6 +290,9 @@ public class ConversationController {
         }
         if (body.containsKey("details")) {
             p.setDetails(body.get("details") == null ? null : String.valueOf(body.get("details")));
+        }
+        if (body.containsKey("remarks")) {
+            p.setRemarks(body.get("remarks") == null ? null : String.valueOf(body.get("remarks")));
         }
         if (body.containsKey("category")) {
             p.setCategory(body.get("category") == null ? "" : String.valueOf(body.get("category")));

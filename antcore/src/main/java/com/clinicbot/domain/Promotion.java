@@ -26,8 +26,13 @@ public class Promotion {
     @Column(nullable = false, length = 255)
     private String title;
 
+    /** Sent with the title. */
     @Column(length = 1000)
     private String details;
+
+    /** Staff note. Not included in the customer message. */
+    @Column(length = 1000)
+    private String remarks;
 
     /** birthday, general, stamp, or other. Blank on older rows means general. */
     @Getter(AccessLevel.NONE)
