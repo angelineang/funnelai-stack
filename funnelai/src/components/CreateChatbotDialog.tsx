@@ -15,14 +15,16 @@ const LLM_OPTIONS = [
   { id: "llama", label: "Llama" }
 ];
 
-const PERSONALITIES = [
+export const PERSONALITIES = [
   { id: "gentle", emoji: "😊" },
   { id: "professional", emoji: "🎩" },
   { id: "playful", emoji: "🎉" },
   { id: "confident", emoji: "😎" },
   { id: "calm", emoji: "🧘" },
   { id: "chatty", emoji: "🌸" },
-  { id: "expert", emoji: "🔬" }
+  { id: "expert", emoji: "🔬" },
+  { id: "brief", emoji: "✂️" },
+  { id: "pleasing", emoji: "🤝" }
 ];
 
 const CREATE_LEAD = "Give your bot a name and a voice. Each bot gets its own Azure AI Search index and its own QA cache — fully isolated from any other clinic.";

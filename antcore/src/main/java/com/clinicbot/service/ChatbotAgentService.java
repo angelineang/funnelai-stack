@@ -34,6 +34,8 @@ public class ChatbotAgentService {
         PERSONALITIES.put("calm", "Calm & Trustworthy. Measured, reassuring, patient. Best for insurance, medical, financial services.");
         PERSONALITIES.put("chatty", "Chatty & Warm. Hospitality-first, remembers the customer. Best for hotels, restaurants, aesthetics.");
         PERSONALITIES.put("expert", "Expert & Technical. Deep product knowledge, precise, no fluff. Best for engineering, automotive, specialty equipment.");
+        PERSONALITIES.put("brief", "Short and simple. One or two short sentences. No small talk and no extra questions.");
+        PERSONALITIES.put("pleasing", "Eager to please. Warm and agreeable. Soften a no, and offer the closest yes the customer can accept. Do not argue.");
         LANGUAGES.put("en", "English");
         LANGUAGES.put("ms", "Bahasa Malaysia");
         LANGUAGES.put("zh", "Mandarin");
@@ -129,6 +131,25 @@ public class ChatbotAgentService {
         Map<String, Object> out = listView(tenant);
         out.put("agent", createdAgent(out, agent.getId()));
         return out;
+    }
+
+    @Transactional
+    public Map<String, Object> updatePersonality(String authorization, String tenantCode, Long agentId, Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        if (agentId == null) {
+            throw new IllegalArgumentException("Chatbot is required.");
+        }
+        ChatbotAgent agent = chatbotAgentRepository.findByIdAndTenantId(agentId, tenant.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Chatbot was not found."));
+        String personality = text(body, "personality");
+        if (PERSONALITIES.get(personality) == null) {
+            throw new IllegalArgumentException("Choose one personality.");
+        }
+        agent.setPersonality(personality);
+        chatbotAgentRepository.save(agent);
+        tenant.setPersonaPrompt(personaPrompt(agent));
+        tenantService.save(tenant);
+        return listView(tenant);
     }
 
     @SuppressWarnings("unchecked")

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AwaitingBotBubble, SavingDots } from "../components/Busy";
+import { PERSONALITIES } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
@@ -408,6 +409,11 @@ export function Child({
   t: Record<string, string>;
 }) {
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
+  const [agents, setAgents] = useState<any[]>([]);
+  const [characterId, setCharacterId] = useState<number | null>(null);
+  const [character, setCharacter] = useState("gentle");
+  const [characterBusy, setCharacterBusy] = useState(false);
+  const [characterNote, setCharacterNote] = useState("");
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
@@ -513,11 +519,17 @@ export function Child({
       .then((body) => {
         if (stopped || companyRef.current !== company) return;
         const month = body.usage || {};
+        const rows = Array.isArray(body.agents) ? body.agents : [];
         setUsage({
           tokensMonth: storedCount(month.tokensMonth),
           messagesMonth: storedCount(month.messagesMonth),
           cacheHitsMonth: storedCount(month.cacheHitsMonth)
         });
+        setAgents(rows);
+        const next = rows[0];
+        setCharacterId(next ? Number(next.id) : null);
+        setCharacter(next ? String(next.personality || "gentle") : "gentle");
+        setCharacterNote("");
       })
       .catch((err) => {
         if (!stopped && companyRef.current === company) setError(String(err.message || err));
@@ -1001,7 +1013,87 @@ export function Child({
             <p className="mt-1 text-xs text-slate-500">{fill(t.chatServed, { n: cacheHits.toLocaleString("en-US") })}</p>
           </div>
         </article>
-        <p className="text-sm text-slate-400">The company bot answers with the company persona. Conversations do not choose a chatbot agent.</p>
+        <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+          <h2 className="text-sm font-medium text-white">{t.chatCharacter || "Character"}</h2>
+          <p className="mt-1 text-sm text-slate-400">{t.chatCharacterLead || "Customers hear this voice. Pick one and save."}</p>
+          {agents.length === 0 && (
+            <p className="mt-3 text-sm text-slate-500">{t.chatCharacterNone || "Create a chatbot before choosing a character."}</p>
+          )}
+          {agents.length > 1 && (
+            <label className="mt-3 block max-w-xs">
+              <span className="text-xs text-slate-500">{t.chatCharacterBot || "Chatbot"}</span>
+              <select
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1222] px-3 py-2 text-sm text-slate-100"
+                value={characterId == null ? "" : String(characterId)}
+                onChange={(event) => {
+                  const id = Number(event.target.value);
+                  const row = agents.find((item) => Number(item.id) === id);
+                  setCharacterId(id);
+                  setCharacter(row ? String(row.personality || "gentle") : "gentle");
+                  setCharacterNote("");
+                }}
+              >
+                {agents.map((row) => (
+                  <option key={row.id} value={row.id}>{shown(row.name)}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {agents.length > 0 && (
+            <>
+              <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label={t.chatCharacter || "Character"}>
+                {PERSONALITIES.map((item) => {
+                  const selected = character === item.id;
+                  const key = "bot" + item.id.charAt(0).toUpperCase() + item.id.slice(1);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-[#d8b46a] bg-[#0c1222]" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
+                      onClick={() => {
+                        setCharacter(item.id);
+                        setCharacterNote("");
+                      }}
+                    >
+                      <span className="block text-sm font-medium text-slate-100">{t[key] || item.id}</span>
+                      <span className="mt-1 block text-xs leading-snug text-slate-400">{t[key + "Detail"] || ""}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  className="rounded bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+                  disabled={characterBusy || characterId == null}
+                  onClick={() => {
+                    if (characterId == null || characterBusy) return;
+                    setCharacterBusy(true);
+                    setCharacterNote("");
+                    setError("");
+                    api("/api/child/" + company + "/agents/" + characterId + "/personality", {
+                      method: "PUT",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ personality: character })
+                    })
+                      .then((body) => {
+                        const rows = Array.isArray(body.agents) ? body.agents : [];
+                        setAgents(rows);
+                        setCharacterNote(t.chatCharacterSaved || "Character saved. New replies use it.");
+                      })
+                      .catch((err) => setError(String(err.message || err)))
+                      .finally(() => setCharacterBusy(false));
+                  }}
+                >
+                  {characterBusy ? (t.actionWorking || "Working") : (t.chatCharacterSave || "Save character")}
+                </button>
+                {characterNote && <p className="text-sm text-emerald-300">{characterNote}</p>}
+              </div>
+            </>
+          )}
+        </section>
       </div>
       )}
       {panel === "conversation" && (
@@ -1020,7 +1112,7 @@ export function Child({
                 <button
                   key={row.key}
                   type="button"
-                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? `border-orange-500 bg-slate-950 ${hoverActive}` : `border-slate-800 bg-slate-950/40 ${hoverSlate}`}`}
+                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? `border-[#d8b46a] bg-slate-950 ${hoverActive}` : `border-slate-800 bg-slate-950/40 ${hoverSlate}`}`}
                   onClick={() => {
                     if (row.key !== selected.key) {
                       setReplyText("");
@@ -1079,11 +1171,11 @@ export function Child({
                 ) : (
                   <div key={piece.key} className={piece.bubble.side === "user" ? "flex justify-start" : "flex justify-end"}>
                     <div
-                      className={piece.bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-orange-500 px-3 py-2 text-sm text-white" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}
+                      className={piece.bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-gradient-to-br from-[#f6e2ad] via-[#d8b46a] to-[#9c7838] px-3 py-2 text-sm text-[#1a1206]" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}
                       title={piece.bubble.hover || undefined}
                     >
-                      {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-medium uppercase tracking-wide " + (piece.bubble.side === "user" ? "text-orange-100" : "text-emerald-300")}>{t.cacheHit}</div>}
-                      {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")}>{piece.bubble.agentName}</div>}
+                      {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-medium uppercase tracking-wide " + (piece.bubble.side === "user" ? "text-[#5c4518]" : "text-emerald-300")}>{t.cacheHit}</div>}
+                      {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] " + (piece.bubble.side === "user" ? "text-[#5c4518]" : "text-slate-400")}>{piece.bubble.agentName}</div>}
                       <div className={"whitespace-pre-wrap" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
                       {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
@@ -1137,7 +1229,7 @@ export function Child({
                         </div>
                       )}
                       {piece.bubble.time !== "" && (
-                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-orange-100" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
+                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-[#5c4518]" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
                       )}
                     </div>
                   </div>
