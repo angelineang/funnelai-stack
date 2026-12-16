@@ -4,7 +4,6 @@ import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { fieldKey } from "../lib/fieldKey";
 import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
 
@@ -27,7 +26,6 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [messages, setMessages] = useState<any[]>([]);
   const [reply, setReply] = useState("");
   const [promos, setPromos] = useState<any[]>([]);
-  const [promoForm, setPromoForm] = useState({ title: "", details: "", startsOn: "", endsOn: "", category: "general" });
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [card, setCard] = useState<any>(null);
@@ -44,7 +42,6 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const tagDirty = tagKey(tagRows) !== tagSnap;
   const tagSelectedCount = tagRows.filter((row) => row.selected).length;
-  const promoDirty = promoForm.title.trim() !== "" && fieldKey([promoForm.title, promoForm.details, promoForm.startsOn, promoForm.endsOn, promoForm.category]) !== fieldKey(["", "", "", "", "general"]);
   const replyDirty = reply.trim() !== "";
 
   async function loadRequests() {
@@ -227,25 +224,6 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
       setSelected({ ...selected, ...lead });
       await loadLeads();
       setNote(t.resumeBot);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      action.finish();
-    }
-  }
-
-  async function addPromo() {
-    if (!promoDirty) return;
-    if (!action.start("promo")) return;
-    setError("");
-    try {
-      await api("/api/promotions/" + company, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(promoForm)
-      });
-      setPromoForm({ title: "", details: "", startsOn: "", endsOn: "", category: "general" });
-      await loadPromos();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -629,24 +607,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             </li>
           ))}
         </ul>
-        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
-          <select className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100" aria-label={t.promoCategory || "Category"} value={promoForm.category} onChange={(e) => setPromoForm({ ...promoForm, category: e.target.value })}>
-            <option value="birthday">{t.promoBirthday || "Birthday promo"}</option>
-            <option value="general">{t.promoGeneral || "General promo"}</option>
-            <option value="stamp">{t.promoStamp || "Stamp card promo"}</option>
-            <option value="other">{t.promoOther || "Other"}</option>
-          </select>
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoTitle} value={promoForm.title} onChange={(e) => setPromoForm({ ...promoForm, title: e.target.value })} />
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" placeholder={t.promoDetails} value={promoForm.details} onChange={(e) => setPromoForm({ ...promoForm, details: e.target.value })} />
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoStarts} value={promoForm.startsOn} onChange={(e) => setPromoForm({ ...promoForm, startsOn: e.target.value })} />
-          <input className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm" type="date" title={t.promoEnds} value={promoForm.endsOn} onChange={(e) => setPromoForm({ ...promoForm, endsOn: e.target.value })} />
-        </div>
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!promoDirty || action.busy !== ""} onClick={addPromo}>
-          {action.busy === "promo" && <BusySpinner />}
-          {action.busy === "promo" ? t.actionWorking : t.addPromo}
-          {action.busy === "promo" && <SavingDots />}
-        </button>
-        {(action.busy === "promo" || action.busy.indexOf("off:") === 0) && <BusyLine label={t.actionWorking} />}
+        {action.busy.indexOf("off:") === 0 && <BusyLine label={t.actionWorking} />}
       </div>
       </div>}
       {stampAdding && selected && (
