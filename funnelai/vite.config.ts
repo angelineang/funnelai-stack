@@ -9,6 +9,7 @@ const landingFile = path.join(publicDir, "landing.html");
 const privacyFile = path.join(publicDir, "privacy.html");
 const termsFile = path.join(publicDir, "terms.html");
 const aiBrainFile = path.join(publicDir, "ai-brain.html");
+const industriesFile = path.join(publicDir, "industries.html");
 
 function pathnameOf(req: Connect.IncomingMessage) {
   const raw = req.url || "/";
@@ -71,6 +72,26 @@ function sendAiBrain(req: Connect.IncomingMessage, res: Connect.ServerResponse, 
   fs.createReadStream(aiBrainFile).pipe(res);
 }
 
+function sendIndustries(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
+  let pathname = pathnameOf(req);
+  if (pathname.length > 1 && pathname.endsWith("/")) pathname = pathname.slice(0, -1);
+  if (pathname === "/industries.html") {
+    res.statusCode = 301;
+    res.setHeader("Location", "/industries");
+    res.end();
+    return;
+  }
+  const nested = pathname.startsWith("/industries/") ? pathname.slice("/industries/".length) : "";
+  const isIndex = pathname === "/industries";
+  const isPage = nested.length > 0 && !nested.includes("/") && !nested.includes(".");
+  if (!isIndex && !isPage) {
+    next();
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  fs.createReadStream(industriesFile).pipe(res);
+}
+
 function sendTerms(req: Connect.IncomingMessage, res: Connect.ServerResponse, next: Connect.NextFunction) {
   const pathname = pathnameOf(req);
   if (pathname === "/terms.html") {
@@ -94,12 +115,14 @@ function marketingRoutes(): Plugin {
       server.middlewares.use(sendPrivacy);
       server.middlewares.use(sendTerms);
       server.middlewares.use(sendAiBrain);
+      server.middlewares.use(sendIndustries);
       server.middlewares.use(sendLanding);
     },
     configurePreviewServer(server) {
       server.middlewares.use(sendPrivacy);
       server.middlewares.use(sendTerms);
       server.middlewares.use(sendAiBrain);
+      server.middlewares.use(sendIndustries);
       server.middlewares.use(sendLanding);
     }
   };

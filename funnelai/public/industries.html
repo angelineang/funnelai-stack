@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Industries · Antcore</title>
+<link rel="icon" href="/antcore-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#060b16;--gold:#d8b46a;--gold2:#f0d7a2;--ink:#f4eee2;--mute:#b7ad9c;--line:rgba(216,180,106,.28)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,Segoe UI,sans-serif}
+a{color:inherit}
+img{max-width:100%;display:block}
+.nav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:14px 22px;background:rgba(6,11,22,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}
+.logo img{height:32px;width:auto}
+.nav .spacer{margin-inline-start:auto}
+.indrop{position:relative}
+.indrop-btn,.langs button,.signin{font:600 13px/1 inherit;cursor:pointer}
+.indrop-btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:999px}
+.indrop-btn[aria-expanded="true"]{border-color:var(--gold);color:var(--gold2)}
+#ind-menu{position:absolute;top:calc(100% + 8px);inset-inline-end:0;z-index:40;min-width:260px;max-height:70vh;overflow:auto;background:#0c1220;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
+#ind-menu a{display:block;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:13px}
+#ind-menu a:hover,#ind-menu a[aria-current="page"]{background:rgba(216,180,106,.12)}
+#ind-menu a.all{color:var(--gold2);font-weight:700}
+.langs{display:flex;align-items:center;gap:2px}
+.langs button{background:transparent;border:1px solid transparent;color:var(--mute);letter-spacing:.04em;padding:7px 9px;border-radius:999px}
+.langs button.on{color:#1a1206;background:var(--gold);border-color:var(--gold)}
+.signin{text-decoration:none;color:#1a1206;background:var(--gold);border-radius:999px;padding:9px 16px}
+.wrap{width:min(1080px,calc(100% - 36px));margin:0 auto}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(260px,.8fr);gap:36px;align-items:center;padding:54px 0 18px}
+h1{font:500 52px/1.05 "Cormorant Garamond",Georgia,serif;margin:10px 0 12px}
+.lede{color:var(--mute);font-size:17px;max-width:40rem}
+.kicker{display:inline-block;color:var(--gold2);letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:700}
+.flow{display:grid;gap:22px;padding:10px 0 48px}
+.step{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.85fr);gap:28px;align-items:center;border:1px solid var(--line);border-radius:22px;padding:22px;background:rgba(12,18,32,.72)}
+.step h2{font:500 32px/1.15 "Cormorant Garamond",Georgia,serif;margin:0 0 8px}
+.step p{margin:0;color:var(--mute)}
+.num{color:var(--gold);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.phone{width:min(320px,100%);margin-inline:auto;background:#0c1424;border:1px solid var(--line);border-radius:28px;padding:14px 12px 18px}
+.bar{height:8px;width:72px;border-radius:99px;background:#1c2740;margin:0 auto 12px}
+.tag{text-align:center;color:var(--gold2);font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}
+.bubble{max-width:92%;padding:10px 12px;border-radius:14px;font-size:14px;line-height:1.45;margin:8px 0}
+.bubble .who{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:4px}
+.bubble.in{background:#172033;margin-right:auto}
+.bubble.out{background:#243044;border:1px solid rgba(216,180,106,.35);margin-left:auto}
+.slots{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.slots button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer;font:600 14px/1 inherit}
+.slots button.on{background:var(--gold);color:#1a1206;border-color:var(--gold)}
+.remind{margin-top:14px;border:1px dashed var(--line);border-radius:14px;padding:12px 14px;color:var(--ink)}
+.remind strong{display:block;color:var(--gold2);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+.hands{display:grid;gap:10px}
+.hand{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#101826}
+.hand span{display:block;color:var(--gold2);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.caution{color:var(--gold2);margin-top:14px}
+.loop{background:#101826;border:1px solid var(--line);border-radius:18px;padding:16px}
+.loop-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px}
+.loop-head strong{font-size:14px}
+.pill{font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:4px 8px;white-space:nowrap}
+.loop-steps{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;gap:6px;align-items:start;text-align:center}
+.loop-step svg{width:28px;height:28px;display:block;margin:0 auto 6px}
+.loop-step span{display:block;font-size:13px;font-weight:600}
+.loop-step.on span{color:var(--gold2)}
+.arrow{color:var(--gold);padding-top:4px;font-size:18px}
+.loop-bar{display:flex;align-items:center;gap:12px;margin-top:16px;border-top:1px solid var(--line);padding-top:12px;font-size:13px}
+.loop-bar .grow{margin-inline-start:auto;color:var(--mute)}
+.loop-bar .grow b{color:var(--ink);font-weight:600}
+.badge{background:var(--gold);color:#1a1206;border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:8px 0 56px}
+.card{display:block;text-decoration:none;border:1px solid var(--line);border-radius:18px;padding:18px;background:rgba(12,18,32,.72);min-height:160px}
+.card:hover{border-color:var(--gold)}
+.card strong{display:block;font-size:18px;margin-bottom:8px}
+.card span{color:var(--mute);font-size:14px}
+footer{border-top:1px solid var(--line);padding:22px 0 36px;color:var(--mute);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center}
+footer a{color:var(--gold2);text-decoration:none}
+footer a:hover{text-decoration:underline}
+@media(max-width:860px){.hero,.step,.grid{grid-template-columns:minmax(0,1fr)}h1{font-size:40px}.nav{padding:12px}.loop-steps{grid-template-columns:1fr 1fr}.arrow{display:none}.loop-bar{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header>
+<nav class="nav">
+  <a class="logo" href="/" aria-label="Antcore.ai home"><img src="/antcore-mark.png" alt="Antcore.ai"></a>
+  <div class="indrop spacer">
+    <button type="button" class="indrop-btn" aria-expanded="false" aria-controls="ind-menu">Industries</button>
+    <div class="menu" id="ind-menu" hidden></div>
+  </div>
+  <div class="langs" role="group" aria-label="Language">
+    <button type="button" data-lang="en" aria-pressed="true" title="English">EN</button>
+    <button type="button" data-lang="ms" aria-pressed="false" title="Bahasa Malaysia">BM</button>
+    <button type="button" data-lang="zh" aria-pressed="false" title="中文">中文</button>
+  </div>
+  <a class="signin" href="/login">Sign in</a>
+</nav>
+</header>
+<main class="wrap" id="app"></main>
+<footer>
+  <div class="wrap">
+    <span data-foot="brand">Antcore AI System · Kuala Lumpur, Malaysia</span>
+    <a href="/ai-brain" data-foot="brain">How the AI brain works</a>
+    <a href="/privacy" data-foot="privacy">Privacy policy</a>
+    <a href="/terms" data-foot="terms">Terms of service</a>
+  </div>
+</footer>
+<script src="/industries-copy.js"></script>
+<script>
+(function () {
+  var UI = {
+    en: {
+      menu: "Industries",
+      signin: "Sign in",
+      lang: "Language",
+      kicker: "Illustrative workflow",
+      indexKicker: "Industries",
+      indexH: "One workspace, for the trade you already run",
+      indexP: "Pick the industry Antcore already speaks as. Each page shows the same path: a question from your notes, a free slot on your calendar, and a handover to your team.",
+      open: "See the workflow",
+      customer: "Customer",
+      antcore: "Antcore",
+      qh: "Answer common questions",
+      sh: "Make the next step easier",
+      hh: "Your team stays in the loop",
+      loopNote: "A request, a free slot, and the confirmation land on the same customer record. A person can still take the chat.",
+      s1: "Request received",
+      s2: "Check availability",
+      s3: "Confirmation sent",
+      s4: "Staff handover",
+      contact: "Contact record",
+      appt: "Appointment status",
+      apptIdle: "Open",
+      badge: "Request received",
+      badgeOn: "Confirmation sent",
+      reminder: "Reminder",
+      idle: "Pick a time to see the request your team would receive.",
+      missing: "That page is not an Antcore industry.",
+      brand: "Antcore AI System · Kuala Lumpur, Malaysia",
+      brain: "How the AI brain works",
+      privacy: "Privacy policy",
+      terms: "Terms of service",
+      titleIndex: "Industries · Antcore",
+      titleMissing: "Industries · Antcore"
+    },
+    ms: {
+      menu: "Industri",
+      signin: "Log masuk",
+      lang: "Bahasa",
+      kicker: "Aliran kerja ilustrasi",
+      indexKicker: "Industri",
+      indexH: "Satu ruang kerja, untuk perniagaan yang anda jalankan",
+      indexP: "Pilih industri yang Antcore sudah gunakan. Setiap halaman menunjukkan laluan yang sama: soalan dari nota anda, slot kosong pada kalendar anda, dan serahan kepada pasukan anda.",
+      open: "Lihat aliran kerja",
+      customer: "Pelanggan",
+      antcore: "Antcore",
+      qh: "Jawab soalan biasa",
+      sh: "Permudahkan langkah seterusnya",
+      hh: "Pasukan anda kekal dalam gelung",
+      loopNote: "Permintaan, slot kosong, dan pengesahan duduk pada rekod pelanggan yang sama. Seseorang masih boleh mengambil sembang.",
+      s1: "Permintaan diterima",
+      s2: "Semak kekosongan",
+      s3: "Pengesahan dihantar",
+      s4: "Serahan kepada kakitangan",
+      contact: "Rekod pelanggan",
+      appt: "Status temujanji",
+      apptIdle: "Terbuka",
+      badge: "Permintaan diterima",
+      badgeOn: "Pengesahan dihantar",
+      reminder: "Peringatan",
+      idle: "Pilih masa untuk lihat permintaan yang pasukan anda akan terima.",
+      missing: "Halaman itu bukan industri Antcore.",
+      brand: "Antcore AI System · Kuala Lumpur, Malaysia",
+      brain: "Cara otak AI berfungsi",
+      privacy: "Dasar privasi",
+      terms: "Terma perkhidmatan",
+      titleIndex: "Industri · Antcore",
+      titleMissing: "Industri · Antcore"
+    },
+    zh: {
+      menu: "行业",
+      signin: "登录",
+      lang: "语言",
+      kicker: "示意流程",
+      indexKicker: "行业",
+      indexH: "一套工作台，给您已经在做的生意",
+      indexP: "选择 Antcore 已经会代表的行业。每一页都是同一条路径：用您的资料回答问题，在您的日历上给出空档，再把对话交给您的团队。",
+      open: "查看流程",
+      customer: "顾客",
+      antcore: "Antcore",
+      qh: "回答常见问题",
+      sh: "把下一步变得更容易",
+      hh: "您的团队一直在流程里",
+      loopNote: "请求、空档和确认都落在同一条客户记录上。同事仍然可以接手这段对话。",
+      s1: "已收到请求",
+      s2: "查看空档",
+      s3: "已发送确认",
+      s4: "交给同事",
+      contact: "客户记录",
+      appt: "预约状态",
+      apptIdle: "待定",
+      badge: "已收到请求",
+      badgeOn: "已发送确认",
+      reminder: "提醒",
+      idle: "选一个时间，查看您的团队会收到的请求。",
+      missing: "这个页面不是 Antcore 的行业。",
+      brand: "Antcore AI System · 马来西亚吉隆坡",
+      brain: "AI 大脑如何工作",
+      privacy: "隐私政策",
+      terms: "服务条款",
+      titleIndex: "行业 · Antcore",
+      titleMissing: "行业 · Antcore"
+    }
+  };
+
+  function readLang() {
+    try {
+      var q = new URLSearchParams(location.search).get("lang");
+      if (q === "en" || q === "ms" || q === "zh") return q;
+      var saved = localStorage.getItem("antcoreLang");
+      if (saved === "en" || saved === "ms" || saved === "zh") return saved;
+    } catch (e) {}
+    return "en";
+  }
+
+  function slugFromPath() {
+    var path = location.pathname.replace(/\/+$/, "");
+    if (path === "/industries") return "";
+    var match = path.match(/^\/industries\/([^/]+)$/);
+    return match ? decodeURIComponent(match[1]).toLowerCase() : "";
+  }
+
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  function loopIcon(kind) {
+    var paths = {
+      doc: '<path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+      cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>',
+      ok: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+      person: '<circle cx="12" cy="8" r="3"/><path d="M6 19c1.2-2.5 3.2-3.5 6-3.5s4.8 1 6 3.5"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="#d8b46a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[kind] + "</svg>";
+  }
+
+  function loopCard(ui) {
+    var labels = [ui.s1, ui.s2, ui.s3, ui.s4];
+    var kinds = ["doc", "cal", "ok", "person"];
+    var bits = [];
+    for (var i = 0; i < labels.length; i++) {
+      if (i) bits.push('<span class="arrow" aria-hidden="true">→</span>');
+      bits.push('<div class="loop-step"><div>' + loopIcon(kinds[i]) + "</div><span>" + esc(labels[i]) + "</span></div>");
+    }
+    return '<div class="loop"><div class="loop-head"><strong>Antcore</strong><span class="pill">' + esc(ui.kicker) + '</span></div><div class="loop-steps">' + bits.join("") + '</div><div class="loop-bar"><span>' + esc(ui.contact) + '</span><span class="grow">' + esc(ui.appt) + ' <b id="appt">' + esc(ui.apptIdle) + '</b></span><span class="badge" id="badge">' + esc(ui.badge) + "</span></div></div>";
+  }
+
+  function phone(ui, incoming, outgoing) {
+    return '<div class="phone" aria-hidden="true"><div class="bar"></div><div class="tag">' + esc(ui.kicker) + '</div>' +
+      '<div class="bubble in"><span class="who">' + esc(ui.customer) + '</span>' + esc(incoming) + '</div>' +
+      '<div class="bubble out"><span class="who">' + esc(ui.antcore) + '</span>' + esc(outgoing) + '</div></div>';
+  }
+
+  function paintChrome(ui, lang) {
+    document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
+    document.querySelector(".indrop-btn").textContent = ui.menu;
+    document.querySelector(".signin").textContent = ui.signin;
+    document.querySelector(".langs").setAttribute("aria-label", ui.lang);
+    document.querySelectorAll(".langs [data-lang]").forEach(function (btn) {
+      var on = btn.getAttribute("data-lang") === lang;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-foot]").forEach(function (el) {
+      var key = el.getAttribute("data-foot");
+      if (ui[key]) el.textContent = ui[key];
+    });
+    if (window.paintIndustryMenu) window.paintIndustryMenu(lang);
+    var current = document.querySelector('#ind-menu a[href="' + location.pathname.replace(/\/+$/, "") + '"]');
+    if (!current && location.pathname.replace(/\/+$/, "") === "/industries") {
+      current = document.querySelector("#ind-menu a.all");
+    }
+    if (current) current.setAttribute("aria-current", "page");
+  }
+
+  function render() {
+    var lang = readLang();
+    var ui = UI[lang] || UI.en;
+    var slug = slugFromPath();
+    var app = document.getElementById("app");
+    var row = slug && window.antcoreIndustry ? window.antcoreIndustry(slug) : null;
+    if (row && row.id !== slug) {
+      history.replaceState(null, "", "/industries/" + row.id + location.search);
+    }
+    paintChrome(ui, lang);
+    if (!slug) {
+      document.title = ui.titleIndex;
+      var cards = (window.ANTCORE_INDUSTRIES || []).map(function (row) {
+        var copy = row[lang] || row.en;
+        return '<a class="card" href="/industries/' + row.id + '"><strong>' + esc(row.name[lang] || row.name.en) + '</strong><span>' + esc(copy.lede) + '</span></a>';
+      }).join("");
+      app.innerHTML = '<section class="hero" style="grid-template-columns:minmax(0,1fr)"><div><p class="kicker">' + esc(ui.indexKicker) + '</p><h1>' + esc(ui.indexH) + '</h1><p class="lede">' + esc(ui.indexP) + '</p></div></section><section class="grid">' + cards + '</section>';
+      return;
+    }
+    if (!row) {
+      document.title = ui.titleMissing;
+      app.innerHTML = '<section class="hero" style="grid-template-columns:minmax(0,1fr)"><div><p class="kicker">' + esc(ui.indexKicker) + '</p><h1>' + esc(ui.missing) + '</h1><p class="lede"><a href="/industries">' + esc(ui.menu) + '</a></p></div></section>';
+      return;
+    }
+    var copy = row[lang] || row.en;
+    document.title = (row.name[lang] || row.name.en) + " · Antcore";
+    var buttons = (row.slots || []).map(function (time) {
+      return '<button type="button" data-time="' + esc(time) + '">' + esc(time) + '</button>';
+    }).join("");
+    app.innerHTML =
+      '<section class="hero"><div><p class="kicker">' + esc(row.name[lang] || row.name.en) + '</p><h1>' + esc(copy.h1) + '</h1><p class="lede">' + esc(copy.lede) + '</p><p class="caution">' + esc(copy.caution) + '</p></div>' + phone(ui, copy.inn, copy.out) + '</section>' +
+      '<section class="flow">' +
+        '<article class="step"><div><p class="num">01</p><h2>' + esc(ui.qh) + '</h2><p>' + esc(copy.qOut) + '</p></div>' + phone(ui, copy.qIn, copy.qOut) + '</article>' +
+        '<article class="step"><div><p class="num">02</p><h2>' + esc(ui.sh) + '</h2><p>' + esc(copy.slotLead) + '</p><div class="slots">' + buttons + '</div></div><div class="remind" id="remind"><strong>' + esc(ui.reminder) + '</strong><span>' + esc(ui.idle) + '</span></div></article>' +
+        '<article class="step"><div><p class="num">03</p><h2>' + esc(ui.hh) + '</h2><p>' + esc(ui.loopNote) + '</p></div>' + loopCard(ui) + '</article>' +
+      '</section>';
+    var remind = document.getElementById("remind");
+    app.querySelectorAll(".slots button").forEach(function (button) {
+      button.addEventListener("click", function () {
+        app.querySelectorAll(".slots button").forEach(function (other) { other.classList.remove("on"); });
+        button.classList.add("on");
+        var time = button.getAttribute("data-time");
+        var text = String(copy.picked || "").replace("{time}", time);
+        remind.querySelector("span").textContent = text;
+        var appt = document.getElementById("appt");
+        var badge = document.getElementById("badge");
+        if (appt) appt.textContent = time;
+        if (badge) badge.textContent = ui.badgeOn;
+        app.querySelectorAll(".loop-step").forEach(function (step) { step.classList.add("on"); });
+      });
+    });
+  }
+
+  document.querySelectorAll(".langs [data-lang]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var lang = btn.getAttribute("data-lang");
+      try { localStorage.setItem("antcoreLang", lang); } catch (e) {}
+      var url = new URL(location.href);
+      url.searchParams.set("lang", lang);
+      history.replaceState(null, "", url.pathname + url.search);
+      render();
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

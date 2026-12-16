@@ -268,7 +268,6 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                 <div className="mt-2 flex items-center gap-2 text-emerald-300">
                   {role.group === "llm" && role.engineId ? <LlmMark id={role.engineId} name={role.engineName} /> : null}
                   <span>{role.engineName || "None connected"}</span>
-                  {role.group === "llm" ? <TokenPriceTip engineId={role.engineId} /> : null}
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
                 <button
