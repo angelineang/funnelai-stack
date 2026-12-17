@@ -12,8 +12,10 @@ class PromotionWindowTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 17);
 
     @Test
-    void blankDatesAreAllowed() {
-        assertDoesNotThrow(() -> ConversationController.requireFutureWindow(null, null, TODAY));
+    void startDateIsRequiredAndEndMayBeBlank() {
+        assertThrows(IllegalArgumentException.class, () -> ConversationController.requireFutureWindow(null, null, TODAY));
+        assertDoesNotThrow(() -> ConversationController.requireFutureWindow(
+                LocalDate.of(2026, 12, 18), null, TODAY));
     }
 
     @Test

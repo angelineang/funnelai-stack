@@ -248,7 +248,7 @@ public class ConversationController {
         return out;
     }
 
-    /** Body: title, details, startsOn (yyyy-mm-dd, optional), endsOn (yyyy-mm-dd, optional). */
+    /** Body: title, details, startsOn (yyyy-mm-dd, required), endsOn (yyyy-mm-dd, optional). */
     @PostMapping("/promotions/{tenantCode}")
     public Map<String, Object> addPromotion(@RequestHeader(value = "Authorization", required = false) String authorization,
                                             @PathVariable String tenantCode, @RequestBody Map<String, String> body) {
@@ -299,6 +299,20 @@ public class ConversationController {
         if (body.containsKey("category") || body.containsKey("stampGoal")) {
             Object rawGoal = body.get("stampGoal");
             p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), rawGoal == null ? "" : String.valueOf(rawGoal)));
+        }
+        if (body.containsKey("startsOn")) {
+            p.setStartsOn(date(body.get("startsOn") == null ? "" : String.valueOf(body.get("startsOn"))));
+        }
+        if (body.containsKey("endsOn")) {
+            p.setEndsOn(date(body.get("endsOn") == null ? "" : String.valueOf(body.get("endsOn"))));
+        }
+        if (body.containsKey("startsOn") || body.containsKey("endsOn") || body.containsKey("title")) {
+            if (p.getStartsOn() == null) {
+                throw new IllegalArgumentException("Start date is required.");
+            }
+            if (p.getEndsOn() != null && !p.getEndsOn().isAfter(p.getStartsOn())) {
+                throw new IllegalArgumentException("End date must be after the start date.");
+            }
         }
         return LeadViews.promotion(promotionRepository.save(p));
     }
@@ -619,15 +633,15 @@ public class ConversationController {
         }
     }
 
-    /** A scheduled promo needs both dates after today, and the end after the start. */
+    /** A new promo needs a start date after today. An end date is optional, and must be after the start. */
     static void requireFutureWindow(LocalDate starts, LocalDate ends, LocalDate today) {
-        if (starts == null && ends == null) {
-            return;
-        }
         if (starts == null || !starts.isAfter(today)) {
             throw new IllegalArgumentException("Start date must be a future date.");
         }
-        if (ends == null || !ends.isAfter(today)) {
+        if (ends == null) {
+            return;
+        }
+        if (!ends.isAfter(today)) {
             throw new IllegalArgumentException("End date must be a future date.");
         }
         if (!ends.isAfter(starts)) {

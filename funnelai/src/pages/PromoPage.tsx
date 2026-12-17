@@ -12,13 +12,27 @@ function todayIso() {
   return now.getFullYear() + "-" + month + "-" + day;
 }
 
+function nextDay(iso: string) {
+  const date = new Date(iso + "T00:00:00");
+  if (Number.isNaN(date.getTime())) return "";
+  date.setDate(date.getDate() + 1);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() + "-" + month + "-" + day;
+}
+
+function tomorrowIso() {
+  return nextDay(todayIso());
+}
+
 export function PromoSchedulePage({ company, t }: { company: string; t: Record<string, string> }) {
   const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
   const [eventForm, setEventForm] = useState(emptyEvent);
   const [adding, setAdding] = useState(false);
-  const eventDirty = eventForm.title.trim() !== "";
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const eventDirty = eventForm.title.trim() !== "" && eventForm.startsOn !== "";
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [note, setNote] = useState("");
@@ -42,11 +56,13 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   }
 
   function scheduleDateError() {
-    if (!eventForm.schedule) return "";
-    if (!eventForm.startsOn || !eventForm.endsOn) return t.promoDateRequired || "Choose a start date and an end date.";
+    if (!eventForm.startsOn) return t.promoStartRequired || "Choose a start date.";
     const today = todayIso();
-    if (eventForm.startsOn <= today || eventForm.endsOn <= today) return t.promoDateFuture || "Start and end must be future dates.";
-    if (eventForm.endsOn <= eventForm.startsOn) return t.promoDateOrder || "End date must be after the start date.";
+    const creating = editingId == null;
+    if (creating && eventForm.startsOn <= today) return t.promoStartFuture || "Start date must be a future date.";
+    if (eventForm.schedule && !eventForm.endsOn) return t.promoDateRequired || "Choose a start date and an end date.";
+    if (eventForm.endsOn && creating && eventForm.endsOn <= today) return t.promoEndFuture || "End date must be a future date.";
+    if (eventForm.endsOn && eventForm.endsOn <= eventForm.startsOn) return t.promoDateOrder || "End date must be after the start date.";
     return "";
   }
 
@@ -71,8 +87,67 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   function closeAdd() {
     if (action.busy !== "") return;
     setAdding(false);
+    setEditingId(null);
     setFormError("");
     setEventForm(emptyEvent);
+  }
+
+  function openEdit(promo: any) {
+    const linked = rows.filter((row) => String(row.promotionId) === String(promo.id) && row.enabled !== false);
+    const schedule = linked[0];
+    setEventForm({
+      title: promo.title || "",
+      details: promo.details || "",
+      remarks: promo.remarks || "",
+      startsOn: promo.startsOn || "",
+      endsOn: promo.endsOn || "",
+      category: promo.category || "general",
+      stampGoal: promo.stampGoal ? String(promo.stampGoal) : "10",
+      schedule: !!schedule,
+      mode: schedule && schedule.mode ? String(schedule.mode) : "monthly",
+      dayOfMonth: schedule && schedule.dayOfMonth ? String(schedule.dayOfMonth) : "1",
+      intervalDays: schedule && schedule.intervalDays ? String(schedule.intervalDays) : "7",
+      runOn: schedule && schedule.runOn ? String(schedule.runOn).slice(0, 10) : ""
+    });
+    setFormError("");
+    setEditingId(Number(promo.id));
+    setAdding(true);
+  }
+
+  async function saveSchedule(promotionId: number) {
+    const linked = rows.filter((row) => String(row.promotionId) === String(promotionId));
+    const current = linked.find((row) => row.enabled !== false) || linked[0];
+    if (!eventForm.schedule) {
+      if (current && current.enabled !== false) {
+        await api("/api/promo-schedules/" + company + "/" + current.id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false })
+        });
+      }
+      return;
+    }
+    const body = {
+      promotionId,
+      mode: eventForm.mode,
+      dayOfMonth: eventForm.mode === "monthly" ? Number(eventForm.dayOfMonth) : null,
+      intervalDays: eventForm.mode === "every-n-days" ? Number(eventForm.intervalDays) : null,
+      runOn: eventForm.mode === "once" ? eventForm.runOn : null,
+      enabled: true
+    };
+    if (current) {
+      await api("/api/promo-schedules/" + company + "/" + current.id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      return;
+    }
+    await api("/api/promo-schedules/" + company, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
   }
 
   async function createEvent() {
@@ -87,41 +162,40 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     setFormError("");
     setNote("");
     try {
-      const saved = await api("/api/promotions/" + company, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: eventForm.title,
-          details: eventForm.details,
-          remarks: eventForm.remarks,
-          category: eventForm.category,
-          stampGoal: eventForm.category === "stamp" ? eventForm.stampGoal : "",
-          startsOn: eventForm.schedule ? eventForm.startsOn : "",
-          endsOn: eventForm.schedule ? eventForm.endsOn : ""
+      const payload = {
+        title: eventForm.title,
+        details: eventForm.details,
+        remarks: eventForm.remarks,
+        category: eventForm.category,
+        stampGoal: eventForm.category === "stamp" ? eventForm.stampGoal : "",
+        startsOn: eventForm.startsOn,
+        endsOn: eventForm.endsOn
+      };
+      const saved = editingId == null
+        ? await api("/api/promotions/" + company, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
         })
-      });
-      if (eventForm.schedule && saved && saved.id != null) {
+        : await api("/api/promotions/" + company + "/" + editingId, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      const promotionId = editingId != null ? editingId : (saved && saved.id != null ? Number(saved.id) : null);
+      if (promotionId != null && (eventForm.schedule || editingId != null)) {
         try {
-          await api("/api/promo-schedules/" + company, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              promotionId: Number(saved.id),
-              mode: eventForm.mode,
-              dayOfMonth: eventForm.mode === "monthly" ? Number(eventForm.dayOfMonth) : null,
-              intervalDays: eventForm.mode === "every-n-days" ? Number(eventForm.intervalDays) : null,
-              runOn: eventForm.mode === "once" ? eventForm.runOn : null,
-              enabled: true
-            })
-          });
+          await saveSchedule(promotionId);
         } catch (scheduleErr) {
           setEventForm(emptyEvent);
+          setEditingId(null);
           setAdding(false);
           await load();
           throw scheduleErr;
         }
       }
       setEventForm(emptyEvent);
+      setEditingId(null);
       setAdding(false);
       setNote(t.saved);
       await load();
@@ -201,6 +275,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           className={"shrink-0 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald}
           onClick={() => {
             setEventForm(emptyEvent);
+            setEditingId(null);
             setFormError("");
             setAdding(true);
           }}
@@ -214,9 +289,9 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
 
       {adding && (
       <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4">
-      <div className="mt-8 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" role="dialog" aria-label={t.addPromo || "Add promo event"}>
+      <div className="mt-8 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" role="dialog" aria-label={editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}>
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-sm font-medium text-white">{t.addPromo || "Add promo event"}</h2>
+          <h2 className="text-sm font-medium text-white">{editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}</h2>
           <button type="button" className="text-xs text-slate-400" onClick={closeAdd}>{t.promoScheduleCancel || "Cancel"}</button>
         </div>
         {formError && <p className="mt-2 text-sm text-red-300">{formError}</p>}
@@ -249,20 +324,20 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
               <input className={field} type="number" min={2} max={24} value={eventForm.stampGoal} onChange={(e) => setEventForm({ ...eventForm, stampGoal: e.target.value })} />
             </label>
           )}
+          <label className="block text-sm text-slate-300">
+            {t.promoStarts || "Starts"}
+            <input className={field} type="date" required value={eventForm.startsOn} min={editingId == null ? tomorrowIso() : undefined} onChange={(e) => setEventForm({ ...eventForm, startsOn: e.target.value })} />
+          </label>
+          <label className="block text-sm text-slate-300">
+            {t.promoEnds || "Ends"}
+            <input className={field} type="date" value={eventForm.endsOn} min={editingId == null && eventForm.startsOn ? nextDay(eventForm.startsOn) : undefined} onChange={(e) => setEventForm({ ...eventForm, endsOn: e.target.value })} />
+          </label>
           <label className="flex items-center gap-2 text-sm text-slate-300 md:col-span-2">
             <input type="checkbox" checked={eventForm.schedule} onChange={(e) => setEventForm({ ...eventForm, schedule: e.target.checked })} />
             {t.promoScheduleBox || "Schedule?"}
           </label>
           {eventForm.schedule && (
             <>
-              <label className="block text-sm text-slate-300">
-                {t.promoStarts || "Starts"}
-                <input className={field} type="date" value={eventForm.startsOn} onChange={(e) => setEventForm({ ...eventForm, startsOn: e.target.value })} />
-              </label>
-              <label className="block text-sm text-slate-300">
-                {t.promoEnds || "Ends"}
-                <input className={field} type="date" value={eventForm.endsOn} onChange={(e) => setEventForm({ ...eventForm, endsOn: e.target.value })} />
-              </label>
               <label className="block text-sm text-slate-300">
                 {t.promoScheduleMode || "When to send"}
                 <select className={field} value={eventForm.mode} onChange={(e) => setEventForm({ ...eventForm, mode: e.target.value })}>
@@ -298,7 +373,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
         </div>
         <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
           {action.busy === "event" && <BusySpinner />}
-          {action.busy === "event" ? t.actionWorking : (eventForm.schedule ? (t.promoAddSchedule || "Add promo event and schedule") : (t.addPromo || "Add promo event"))}
+          {action.busy === "event" ? t.actionWorking : (editingId != null ? (t.save || "Save") : (eventForm.schedule ? (t.promoAddSchedule || "Add promo event and schedule") : (t.addPromo || "Add promo event")))}
           {action.busy === "event" && <SavingDots />}
         </button>
         {action.busy === "event" && <BusyLine label={t.actionWorking} />}
@@ -338,6 +413,9 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
                     <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", ")}</td>
                     <td className="px-4 py-2">
                       <div className="flex gap-2">
+                        <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} disabled={action.busy !== ""} onClick={() => openEdit(promo)}>
+                          {t.promoEdit || "Edit"}
+                        </button>
                         {promo.active && (
                           <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestDeactivate(promo.id)}>
                             {action.busy === "off:" + promo.id && <BusySpinner onDark />}
