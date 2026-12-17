@@ -56,7 +56,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     if (!channel && !result) return;
     if (result && result !== "connected") {
       const name = platformLabel[channel || ""] || "This channel";
-      const reason = (params.get("reason") || "").trim();
+      const reason = (params.get("reason") || "").replace(/<EOL>/g, " ").replace(/\s+/g, " ").trim();
       setChannelError(reason
         ? name + " did not connect: " + reason
         : name + " did not connect. Try again.");

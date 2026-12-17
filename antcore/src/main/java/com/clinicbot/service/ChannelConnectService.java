@@ -479,7 +479,12 @@ public class ChannelConnectService {
 
     private void fillGoogleBusiness(CompanyChannel row, String code) {
         String access = googleToken(code, "google-business");
-        JsonNode accounts = getBearer("https://mybusinessaccountmanagement.googleapis.com/v1/accounts", access).path("accounts");
+        JsonNode accounts;
+        try {
+            accounts = getBearer("https://mybusinessaccountmanagement.googleapis.com/v1/accounts", access).path("accounts");
+        } catch (RestClientResponseException ex) {
+            throw new IllegalStateException(googleApiMessage(ex.getResponseBodyAsString()));
+        }
         if (!accounts.isArray() || accounts.size() == 0) {
             throw new IllegalStateException("Google Business did not return an account.");
         }
@@ -826,8 +831,8 @@ public class ChannelConnectService {
         String url = base() + "/login?channel=" + enc(platform) + "&result=" + enc(result);
         if (!blank(detail) && !"connected".equals(result)) {
             String shortDetail = sanitize(detail);
-            if (shortDetail.length() > 160) {
-                shortDetail = shortDetail.substring(0, 160);
+            if (shortDetail.length() > 500) {
+                shortDetail = shortDetail.substring(0, 500);
             }
             url = url + "&reason=" + enc(shortDetail);
         }
@@ -839,8 +844,72 @@ public class ChannelConnectService {
             return "";
         }
         return raw.replaceAll("(?i)(access_token|client_secret|code)=[^&\\s]+", "$1=[redacted]")
+                .replace("<EOL>", " ")
                 .replaceAll("[\\r\\n]+", " ")
                 .trim();
+    }
+
+    /** Google's JSON error, or a direct instruction when the Business Profile API is still off. */
+    static String googleApiMessage(String body) {
+        String message = jsonStringField(body, "message");
+        if (message.isEmpty()) {
+            return "Google Business did not return an account.";
+        }
+        String lower = message.toLowerCase();
+        if (lower.contains("has not been used") || lower.contains("it is disabled") || lower.contains("access not configured")) {
+            String project = projectNumber(message);
+            String link = "https://console.developers.google.com/apis/api/mybusinessaccountmanagement.googleapis.com/overview"
+                    + (project.isEmpty() ? "" : "?project=" + project);
+            return "Turn on the My Business Account Management API in Google Cloud, wait a few minutes, then connect again. " + link;
+        }
+        return message;
+    }
+
+    private static String projectNumber(String message) {
+        String lower = message.toLowerCase();
+        int marker = lower.indexOf("project ");
+        if (marker < 0) {
+            return "";
+        }
+        int start = marker + "project ".length();
+        int end = start;
+        while (end < message.length() && Character.isDigit(message.charAt(end))) {
+            end++;
+        }
+        return end > start ? message.substring(start, end) : "";
+    }
+
+    private static String jsonStringField(String body, String field) {
+        if (body == null || field == null) {
+            return "";
+        }
+        String needle = "\"" + field + "\"";
+        int start = body.indexOf(needle);
+        if (start < 0) {
+            return "";
+        }
+        int colon = body.indexOf(':', start + needle.length());
+        if (colon < 0) {
+            return "";
+        }
+        int quote = body.indexOf('"', colon + 1);
+        if (quote < 0) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = quote + 1; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c == '\\' && i + 1 < body.length()) {
+                out.append(body.charAt(i + 1));
+                i++;
+                continue;
+            }
+            if (c == '"') {
+                break;
+            }
+            out.append(c);
+        }
+        return out.toString().trim();
     }
 
     private static String graphMessage(RuntimeException ex, String fallback) {

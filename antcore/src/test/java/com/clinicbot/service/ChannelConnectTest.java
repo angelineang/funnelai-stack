@@ -100,6 +100,13 @@ class ChannelConnectTest {
         assertTrue(facebook.contains("pages_manage_metadata"));
         assertTrue(facebook.contains("callback%2Ffacebook") || facebook.contains("callback/facebook"));
 
+        String disabled = "{\n  \"error\": {\n    \"code\": 403,\n    \"message\": \"My Business Account Management API has not been used in project 208027759935 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/mybusinessaccountmanagement.googleapis.com/overview?project=208027759935 then retry.\"\n  }\n}";
+        String shown = ChannelConnectService.googleApiMessage(disabled);
+        assertTrue(shown.contains("Turn on the My Business Account Management API"));
+        assertTrue(shown.contains("project=208027759935"));
+        assertFalse(shown.contains("<EOL>"));
+        assertFalse(shown.contains("\"error\""));
+
         String business = url(service, tenant, "google-business");
         assertTrue(business.contains("business.manage"));
         assertTrue(business.contains("oauth%2Fgoogle%2Fcallback") || business.contains("oauth/google/callback"));
