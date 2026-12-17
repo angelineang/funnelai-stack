@@ -722,12 +722,17 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </ul>
       </section>
       {scheduleOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => setScheduleOpen(false)}
+        >
         <form
           onSubmit={schedule}
           role="dialog"
-          aria-modal="false"
+          aria-modal="true"
           aria-labelledby="social-schedule-title"
-          className="fixed bottom-4 right-4 z-50 flex max-h-[min(40rem,78vh)] w-[min(36rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#101624] shadow-[0_24px_80px_-24px_rgba(0,0,0,0.85)]"
+          className="flex max-h-[min(40rem,78vh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#101624] shadow-2xl"
+          onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
             <h2 id="social-schedule-title" className="text-base font-medium text-slate-100">{t.schedule || "Schedule post"}</h2>
@@ -783,6 +788,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             {action.busy === "schedule" && <BusyLine label={t.actionWorking} />}
           </div>
         </form>
+        </div>
       )}
       {replyOpen && (
         <div
