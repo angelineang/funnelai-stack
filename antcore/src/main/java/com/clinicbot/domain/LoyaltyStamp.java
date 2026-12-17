@@ -35,6 +35,10 @@ public class LoyaltyStamp {
     @Column(name = "program_id", length = 32)
     private String programId;
 
+    /** stamp or redeem. Older rows are stamps. */
+    @Column(length = 16)
+    private String kind;
+
     /** YYYY-MM in Asia/Kuala_Lumpur. */
     @Column(name = "year_month", length = 7)
     private String yearMonth;

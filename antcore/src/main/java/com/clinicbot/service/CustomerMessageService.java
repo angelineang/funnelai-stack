@@ -40,6 +40,7 @@ public class CustomerMessageService {
     private final IntakeSettingsService intakeSettings;
     private final SemanticHandoverService semanticHandover;
     private final SemanticGreetingService semanticGreeting;
+    private final LoyaltyService loyaltyService;
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
                                   LeadConversionService leadConversionService,
@@ -48,7 +49,8 @@ public class CustomerMessageService {
                                   LocaleService localeService,
                                   IntakeSettingsService intakeSettings,
                                   SemanticHandoverService semanticHandover,
-                                  SemanticGreetingService semanticGreeting) {
+                                  SemanticGreetingService semanticGreeting,
+                                  LoyaltyService loyaltyService) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.leadConversionService = leadConversionService;
         this.conversationService = conversationService;
@@ -57,6 +59,7 @@ public class CustomerMessageService {
         this.intakeSettings = intakeSettings;
         this.semanticHandover = semanticHandover;
         this.semanticGreeting = semanticGreeting;
+        this.loyaltyService = loyaltyService;
     }
 
     /**
@@ -256,10 +259,31 @@ public class CustomerMessageService {
             return AskResult.paused(customerMsg, emotion, lead);
         }
 
+        if (LoyaltyService.wantsRedeem(text)) {
+            String reply;
+            try {
+                reply = loyaltyService.customerRedeem(tenant, lead);
+            } catch (RuntimeException ex) {
+                reply = ex.getMessage() == null ? "The card is not full yet." : ex.getMessage();
+            }
+            ragService.closeTurn(turn, reply, emotion, false, 0);
+            try {
+                sender.send(reply);
+            } catch (RuntimeException e) {
+                log.warn("Redeem reply failed for {}: {}", userId, e.getMessage());
+            }
+            return AskResult.fromLead(reply, emotion, false, 0, false, lead);
+        }
+
         // Pure greetings (semantic, any language) skip intake + knowledge; LLM writes a very warm hello.
         if (greeting) {
             AskResult greet = ragService.greet(tenant, userId, text, turn);
             String hello = greet.getAnswer();
+            String status = loyaltyService.statusForCustomer(tenant, lead);
+            if (status != null && !status.isEmpty()) {
+                hello = hello + "\n\n" + status;
+                ragService.closeTurn(turn, hello, greet.getEmotion(), false, greet.getTokensUsed());
+            }
             try {
                 sender.send(hello);
             } catch (RuntimeException e) {

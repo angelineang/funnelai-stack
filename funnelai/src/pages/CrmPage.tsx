@@ -7,6 +7,77 @@ import { api } from "../lib/api";
 import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
 
+function stampWhen(value: unknown) {
+  const date = new Date(String(value || ""));
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", { timeZone: "Asia/Kuala_Lumpur", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function RewardCup({ light }: { light?: boolean }) {
+  const ink = light ? "#f6e7b8" : "#1c1408";
+  return (
+    <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+      <circle cx="14" cy="16" r="7.5" fill="none" stroke={ink} strokeWidth="1.6" />
+      <circle cx="14" cy="16" r="3.6" fill={ink} />
+      <path d="M21.2 13.2c2.4.5 3.8 2 3.8 3.8s-1.4 3.3-3.8 3.8" fill="none" stroke={ink} strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function VirtualStampCard({
+  card,
+  title,
+  detail,
+  busy,
+  addLabel,
+  onStamp
+}: {
+  card: any;
+  title: string;
+  detail: string;
+  busy: boolean;
+  addLabel: string;
+  onStamp: () => void;
+}) {
+  const goal = Math.max(0, Number(card.goal) || 0);
+  const stamps = Math.min(goal, Math.max(0, Number(card.stamps) || 0));
+  const cols = goal > 0 && goal < 5 ? goal : 5;
+  return (
+    <div className="max-w-md">
+      <h3 className="break-words text-center text-3xl font-semibold uppercase leading-none tracking-wide text-[#f4e4b8]">{title}</h3>
+      <div className="mt-4 rounded-[1.6rem] bg-[#f6e7b8] px-5 py-5 text-[#1c1408] shadow-[0_18px_40px_-24px_rgba(246,231,184,0.85)]">
+        {detail && <p className="text-center text-sm font-medium">{detail}</p>}
+        <div
+          className={"grid justify-items-center gap-x-2 gap-y-3 " + (detail ? "mt-4" : "")}
+          style={{ gridTemplateColumns: "repeat(" + cols + ", minmax(0, 1fr))" }}
+          aria-label={stamps + " of " + goal}
+        >
+          {Array.from({ length: goal }, (_, index) => {
+            const filled = index < stamps;
+            const reward = goal > 0 && index === goal - 1;
+            if (reward) {
+              return (
+                <span key={index} className={"flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#1c1408] " + (filled ? "bg-[#1c1408]" : "bg-transparent")}>
+                  <RewardCup light={filled} />
+                </span>
+              );
+            }
+            return <span key={index} className={"h-11 w-11 rounded-full border-2 border-[#1c1408] " + (filled ? "bg-[#1c1408]" : "bg-transparent")} />;
+          })}
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <span className="text-xs text-slate-400">{stamps} / {goal}{card.month ? " · " + card.month : ""}</span>
+        <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-70" disabled={busy || card.full} onClick={onStamp}>{addLabel}</button>
+      </div>
+    </div>
+  );
+}
+
+function cardPromo(card: any, promos: any[]) {
+  return promos.find((row) => String(row.id) === String(card && card.promotionId || "")) || null;
+}
+
 function promoKind(t: Record<string, string>, category: unknown) {
   if (category === "birthday") return t.promoBirthday || "Birthday promo";
   if (category === "stamp") return t.promoStamp || "Stamp card promo";
@@ -30,6 +101,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const [note, setNote] = useState("");
   const [card, setCard] = useState<any>(null);
   const [customerCards, setCustomerCards] = useState<any[]>([]);
+  const [stampHistory, setStampHistory] = useState<any[]>([]);
   const [programs, setPrograms] = useState<any[]>([]);
   const [stampForm, setStampForm] = useState({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
   const [stampAdding, setStampAdding] = useState(false);
@@ -44,6 +116,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
   const tagDirty = tagKey(tagRows) !== tagSnap;
   const tagSelectedCount = tagRows.filter((row) => row.selected).length;
   const replyDirty = reply.trim() !== "";
+  const stampPromo = card ? cardPromo(card, promos) : null;
 
   async function loadRequests() {
     const data = await api("/api/bookings/" + company);
@@ -93,9 +166,11 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     const enrolled = (Array.isArray(data.cards) ? data.cards : []).filter((row: any) => row && row.id && row.id !== "default");
     setPrograms(saved);
     setCustomerCards(enrolled);
+    setStampHistory(Array.isArray(data.history) ? data.history : []);
+    const open = (row: any) => row && (!row.status || row.status === "active");
     const picked = programId
-      ? enrolled.find((row: any) => String(row.id) === programId) || enrolled[0]
-      : enrolled[0];
+      ? enrolled.find((row: any) => String(row.id) === programId && open(row)) || enrolled.find(open)
+      : enrolled.find(open);
     setCard(picked || null);
   }
 
@@ -103,6 +178,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     setSelected(lead);
     setCard(null);
     setCustomerCards([]);
+    setStampHistory([]);
     setCaller(lead.phone || "");
     setError("");
     try {
@@ -112,19 +188,19 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
     }
   }
 
-  async function changeStamp(kind: "stamp" | "redeem") {
+  async function changeStamp() {
     if (!selected) return;
-    if (!action.start(kind)) return;
+    if (!action.start("stamp")) return;
     setError("");
     try {
-      const next = await api("/api/loyalty/" + company + "/" + kind, {
+      const next = await api("/api/loyalty/" + company + "/stamp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ waUser: selected.waUser, programId: card && card.id, notify: true })
       });
-      setCard(next);
       setNote(next.message || t.saved);
       if (next.notifyError) setError(String(next.notifyError));
+      await loadCard(selected.waUser, card && card.id);
       await loadLeads();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -484,27 +560,44 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 </button>
               </div>
               {(action.busy === "reply" || action.busy === "resume") && <BusyLine label={t.actionWorking} />}
-              {card && customerCards.length > 0 && (
-                <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900 p-3">
-                  {customerCards.length > 1 && (
+              {card && (
+                <div className="mt-4">
+                  {customerCards.filter((row) => !row.status || row.status === "active").length > 1 && (
                     <select
-                      className="mb-2 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
+                      className="mb-3 w-full max-w-md rounded border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100"
                       value={card.id || ""}
                       onChange={(e) => { if (selected) void loadCard(selected.waUser, e.target.value); }}
                     >
-                      {customerCards.map((program) => (
+                      {customerCards.filter((row) => !row.status || row.status === "active").map((program) => (
                         <option key={program.id} value={program.id}>
                           {(program.event || program.name) + " · " + program.goal}
                         </option>
                       ))}
                     </select>
                   )}
-                  <div className="text-sm text-slate-200">{card.event || card.name || t.stampCard}</div>
-                  <div className="mt-1 text-sm text-slate-400">{card.stamps} / {card.goal}{card.month ? " · " + card.month : ""}</div>
-                  <div className="mt-2 flex gap-2">
-                    <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={action.busy !== "" || card.full} onClick={() => { void changeStamp("stamp"); }}>{t.addStamp}</button>
-                    <button type="button" className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !card.full} onClick={() => { void changeStamp("redeem"); }}>{t.redeemStamp}</button>
-                  </div>
+                  <VirtualStampCard
+                    card={card}
+                    title={(stampPromo && stampPromo.title) || card.event || card.name || t.stampCard || "Stamp card"}
+                    detail={(stampPromo && stampPromo.details) || card.reward || ""}
+                    busy={action.busy !== ""}
+                    addLabel={t.addStamp || "Add stamp"}
+                    onStamp={() => { void changeStamp(); }}
+                  />
+                </div>
+              )}
+              {!card && customerCards.some((row) => row.status === "expired") && (
+                <p className="mt-4 text-sm text-slate-400">{t.promoExpired || "Expired"}</p>
+              )}
+              {stampHistory.some((row) => row && row.kind === "redeem") && (
+                <div className="mt-4 max-w-md">
+                  <div className="text-xs text-slate-400">{t.stampClaimHistory || "Claim history"}</div>
+                  <ul className="mt-1 space-y-1 text-xs text-slate-300">
+                    {stampHistory.filter((row) => row && row.kind === "redeem").map((row) => (
+                      <li key={row.id}>
+                        {stampWhen(row.createdAt)}{" · "}{t.stampClaimed || "Claimed"}{" · "}{row.event || t.stampCard}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </>
@@ -627,9 +720,22 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
       </div>
       </div>}
       {stampAdding && selected && (
-        <div className="fixed bottom-4 right-4 z-40 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => {
+            setStampAdding(false);
+            setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
+          }}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="crm-stamp-add-title"
+          className="max-h-[min(40rem,78vh)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+          onClick={(event) => event.stopPropagation()}
+        >
           <div className="flex items-start justify-between gap-3">
-            <h2 className="text-sm font-medium text-white">{t.stampAddCard || "Add stamp card"}</h2>
+            <h2 id="crm-stamp-add-title" className="text-sm font-medium text-white">{t.stampAddCard || "Add stamp card"}</h2>
             <button
               type="button"
               className="text-xs text-slate-400"
@@ -671,6 +777,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           >
             {action.busy === "collection" ? (t.actionWorking || "Working") : (t.stampAdd || "Add collection")}
           </button>
+        </div>
         </div>
       )}
       {confirmGate.dialog}

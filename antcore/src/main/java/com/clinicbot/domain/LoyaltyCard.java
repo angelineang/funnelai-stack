@@ -40,4 +40,8 @@ public class LoyaltyCard {
 
     @Column(nullable = false)
     private int stamps;
+
+    /** active, claimed, or expired. Blank means active. */
+    @Column(length = 16)
+    private String status;
 }

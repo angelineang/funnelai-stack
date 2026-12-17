@@ -4,14 +4,16 @@ import com.clinicbot.domain.Tenant;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LoyaltyServiceTest {
 
     @Test
     void stampMessageNamesTheCardAndTheRewardWhenFull() {
-        assertEquals("Kopi Card: 3 of 10.", LoyaltyService.stampMessage("Kopi Card", 3, 10, "a free drink"));
-        assertEquals("Kopi Card is full (10/10). a free drink is ready.",
+        assertEquals("Kopi Card\n●●●○○○○○○○\n3 of 10.", LoyaltyService.stampMessage("Kopi Card", 3, 10, "a free drink"));
+        assertEquals("Kopi Card\n●●●●●●●●●●\n10 of 10. a free drink is ready. Say redeem when you want it.",
                 LoyaltyService.stampMessage("Kopi Card", 10, 10, "a free drink"));
     }
 
@@ -26,5 +28,14 @@ class LoyaltyServiceTest {
         assertEquals("Stamp card", LoyaltyService.cardName(new Tenant()));
         assertEquals(10, LoyaltyService.goal(null));
         assertEquals("a reward from the clinic", LoyaltyService.reward(new Tenant()));
+    }
+
+    @Test
+    void customerAsksToRedeemInAnyOfTheChatLanguages() {
+        assertTrue(LoyaltyService.wantsRedeem("I wan to redeem"));
+        assertTrue(LoyaltyService.wantsRedeem("nak tebus"));
+        assertTrue(LoyaltyService.wantsRedeem("我要兑换"));
+        assertFalse(LoyaltyService.wantsRedeem("hi"));
+        assertEquals("●●○○", LoyaltyService.chops(2, 4));
     }
 }

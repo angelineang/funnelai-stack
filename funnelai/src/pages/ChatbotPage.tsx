@@ -1336,7 +1336,16 @@ export function Child({
         </div>
       )}
       {stampOpen && selected && sessionChannel(selected) === "WhatsApp" && (
-        <div className="fixed bottom-4 right-4 z-40 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => { setStampOpen(false); setStampAdding(false); }}
+        >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="max-h-[min(40rem,78vh)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+          onClick={(event) => event.stopPropagation()}
+        >
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-sm font-medium text-white">{t.applyStamp || "Apply stamp card"}</h2>
             <button type="button" className="text-xs text-slate-400" onClick={() => { setStampOpen(false); setStampAdding(false); }}>
@@ -1350,10 +1359,18 @@ export function Child({
               return (
                 <div key={row.id} className="rounded-lg border border-slate-800 bg-[#101624] px-3 py-2">
                   <div className="text-sm text-slate-100">{row.event || row.name}</div>
-                  <div className="text-xs text-slate-400">
-                    {row.stamps} / {row.goal}
-                    {promo && promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
-                  </div>
+                  {(!row.status || row.status === "active") && !((promo && promo.expired) || row.status === "expired") && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {Array.from({ length: Math.max(0, Number(row.goal) || 0) }, (_, index) => (
+                        <span key={index} className={"inline-block h-3 w-3 rounded-full border " + (index < Math.min(Number(row.stamps) || 0, Number(row.goal) || 0) ? "border-[#d8b46a] bg-[#d8b46a]" : "border-slate-600")} />
+                      ))}
+                    </div>
+                  )}
+                  {(row.status === "claimed" || row.status === "expired" || (promo && promo.expired)) && (
+                    <div className="text-xs text-slate-400">
+                      {row.status === "claimed" ? (t.stampClaimed || "Claimed") : (t.promoExpired || "Expired")}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1484,6 +1501,7 @@ export function Child({
             </div>
           )}
           {stampNote && <p className="mt-2 text-xs text-slate-300">{stampNote}</p>}
+        </div>
         </div>
       )}
       </div>

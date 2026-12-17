@@ -50,6 +50,7 @@ public class LoyaltyController {
             }
             out.put("card", loyaltyService.card(tenant, lead, programId));
             out.put("cards", loyaltyService.cards(tenant, lead));
+            out.put("history", loyaltyService.history(tenant, lead));
         }
         return out;
     }
