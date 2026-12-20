@@ -13,6 +13,7 @@
         t3: "WhatsApp · Messenger · Facebook · Instagram · TikTok · XHS",
         t4: "Kuala Lumpur · Selangor · Malaysia"
       },
+      film: { k: "The Antcore film", h: "From the first message to the next booking", p: "One private memory answers WhatsApp and Messenger in English, Bahasa Malaysia and 中文 — mood-aware, team-confirmed bookings, CRM and social in one connected workspace.", play: "Watch the film · 52 seconds" },
       funnel: {
         h: "One system for the entire customer journey",
         p: "From the first message to the next booking. Antcore keeps attract, nurture and convert in one colony, so nothing is lost between a post, a chat and a confirmed visit.",
@@ -220,6 +221,7 @@
         t3: "WhatsApp · Messenger · Facebook · Instagram · TikTok · XHS",
         t4: "Kuala Lumpur · Selangor · Malaysia"
       },
+      film: { k: "Filem Antcore", h: "Dari mesej pertama ke tempahan seterusnya", p: "Satu memori peribadi menjawab WhatsApp dan Messenger dalam English, Bahasa Malaysia dan 中文 — peka pada emosi, tempahan disahkan pasukan anda, CRM dan sosial dalam satu ruang kerja.", play: "Tonton filem · 52 saat" },
       funnel: {
         h: "Satu sistem untuk seluruh perjalanan pelanggan",
         p: "Dari mesej pertama hingga tempahan seterusnya. Antcore menyimpan tarik, jaga dan tukar dalam satu koloni, supaya tiada apa yang hilang antara siaran, sembang dan lawatan yang disahkan.",
@@ -427,6 +429,7 @@
         t3: "WhatsApp · Messenger · Facebook · Instagram · TikTok · XHS",
         t4: "吉隆坡 · 雪兰莪 · 马来西亚"
       },
+      film: { k: "Antcore 品牌影片", h: "从第一条消息到下一次预约", p: "一份专属记忆以 English、Bahasa Malaysia 和中文回复 WhatsApp 与 Messenger——感知情绪、团队确认预约，CRM 与社交运营尽在一个工作台。", play: "观看影片 · 52 秒" },
       funnel: {
         h: "一套系统走完顾客旅程",
         p: "从第一条消息到下一次预约。Antcore 把吸引、培育和转化放在同一个群落里，帖子、对话和已确认的到访之间不会丢东西。",
