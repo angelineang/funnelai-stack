@@ -2771,9 +2771,9 @@ export default function App() {
   }
 
   const itemClass = (id: Page, collapsed: boolean) =>
-    `mb-1 rounded text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2 text-left"} ${
+    `mb-1 rounded-xl text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2.5 text-left"} ${
       screen === id
-        ? `bg-teal-900 text-white ${hoverActive}`
+        ? `bg-[linear-gradient(90deg,rgba(216,180,106,.22),rgba(216,180,106,.06))] font-semibold text-[#f1dba4] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}`
         : `text-slate-300 ${hoverSlate}`
     }`;
 
@@ -2790,8 +2790,8 @@ export default function App() {
       <aside
         className={
           navOpen
-            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-slate-800 bg-slate-950 p-4 md:static md:z-auto"
-            : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-slate-800 bg-slate-950 py-3"
+            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] p-4 md:static md:z-auto"
+            : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] py-3"
         }
       >
         {navOpen ? (
@@ -2942,7 +2942,7 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="account-details-title"
-            className="relative mt-6 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+            className="relative mt-6 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift"
             onClick={(event) => event.stopPropagation()}
           >
             <button
@@ -2980,12 +2980,12 @@ export default function App() {
       )}
       {subscriptionExpired && !siteSuperuser && screen !== "billing" && (
         <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-950/70 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="resubscribe-title" className="mt-24 w-full max-w-md rounded-2xl border border-amber-700 bg-[#0c1220] p-5 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="resubscribe-title" className="mt-24 w-full max-w-md rounded-[20px] border border-amber-700/60 bg-card-grad p-5 shadow-lift">
             <h2 id="resubscribe-title" className="text-lg text-white">Your monthly subscription has ended</h2>
             <p className="mt-2 text-sm text-slate-300">Resubscribe to keep using Antcore for this company.</p>
             <button
               type="button"
-              className="mt-5 rounded bg-teal-600 px-4 py-2 text-sm text-white"
+              className="mt-5 rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105"
               onClick={() => choosePage("billing")}
             >
               Resubscribe
@@ -2995,7 +2995,7 @@ export default function App() {
       )}
       {colonyOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setColonyOpen("")}>
-          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <div className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-4 shadow-lift" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{colonyPlan(t, colonyOpen).title}</h2>
               <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => setColonyOpen("")}>×</button>

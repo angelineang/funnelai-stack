@@ -4,7 +4,7 @@ import { PERSONALITIES } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
-import { hoverActive, hoverEmerald, hoverSlate, hoverTealChip } from "../lib/hover";
+import { hoverActive, hoverSlate } from "../lib/hover";
 
 function fill(template: string, values: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -85,6 +85,58 @@ function sessionStatus(session: any, t: Record<string, string>) {
 function sessionChannel(session: any) {
   const raw = session && session.facts ? session.facts.channel : "";
   return String(raw || "").toLowerCase() === "facebook" ? "Facebook" : "WhatsApp";
+}
+
+function initialsOf(value: unknown) {
+  const text = shown(value).trim();
+  if (!text) return "?";
+  const parts = text.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return text.slice(0, 2).toUpperCase();
+}
+
+function Avatar({ label, tone, small }: { label: string; tone: "customer" | "bot" | "staff"; small?: boolean }) {
+  const toneClass = tone === "bot"
+    ? "bg-gold-grad text-[#1a1206] shadow-gold"
+    : tone === "staff"
+      ? "border border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+      : "border border-[rgba(216,180,106,.35)] bg-[#16233f] text-[#f1dba4]";
+  return (
+    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold ${small ? "h-7 w-7 text-[10px]" : "h-10 w-10 text-xs"} ${toneClass}`}>
+      {label}
+    </span>
+  );
+}
+
+function ChannelBadge({ channel }: { channel: string }) {
+  const wa = channel === "WhatsApp";
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${wa ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-300" : "border-sky-400/40 bg-sky-500/10 text-sky-300"}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${wa ? "bg-emerald-400" : "bg-sky-400"}`} aria-hidden="true" />
+      {channel}
+    </span>
+  );
+}
+
+function lastPreview(session: any) {
+  const messages = Array.isArray(session && session.messages) ? session.messages : [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const answer = shown(messages[i] && messages[i].answer).replace(/^\[staff\]\s*/, "").trim();
+    if (answer && answer !== "[held]") return answer;
+    const question = shown(messages[i] && messages[i].question).trim();
+    if (question && question !== "[staff]" && question !== "[promo]" && question !== "[reminder]") return question;
+  }
+  return "";
+}
+
+function listTime(value: unknown) {
+  const date = storedInstant(value);
+  if (!date) return activityTime(value);
+  const now = new Date();
+  if (dayKey(date) === dayKey(now)) return shortClock(date);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (dayKey(date) === dayKey(yesterday)) return "Yesterday";
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 function sessionWaUser(session: any) {
@@ -383,11 +435,11 @@ function CapturedFacts({ session, t }: { session: any; t: Record<string, string>
   if (facts.length === 0) return null;
   return (
     <div className="shrink-0 px-4 pt-4">
-      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <div className="text-xs uppercase tracking-wide text-slate-500">{t.capturedData} ({facts.length})</div>
+      <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[rgba(6,11,22,.55)] p-3">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.capturedData} ({facts.length})</div>
         <div className="mt-2 flex flex-wrap gap-2">
           {facts.map((pair) => (
-            <div key={pair[0]} className="min-w-[8rem] rounded-lg bg-slate-900 px-2 py-1">
+            <div key={pair[0]} className="min-w-[8rem] rounded-xl border border-[rgba(216,180,106,.14)] bg-[#0f1a31] px-2.5 py-1.5">
               <div className="text-[10px] uppercase tracking-wide text-slate-500">{pair[0]}</div>
               <div className="text-sm text-slate-100">{shown(pair[1])}</div>
             </div>
@@ -995,7 +1047,7 @@ export function Child({
         : threadBusy === "handback"
           ? t.conversationHandBack
           : "";
-  const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+  const tabClass = (on: boolean) => "rounded-full px-4 py-1.5 text-sm font-semibold " + (on ? "bg-gold-grad text-[#1a1206] shadow-gold hover:brightness-105" : "border border-[rgba(216,180,106,.22)] text-slate-300 hover:border-[#d8b46a] hover:text-[#f1dba4]");
   const pageName = t.child || "Chatbot";
 
   const conversationLayout = panel === "conversation";
@@ -1003,36 +1055,37 @@ export function Child({
   return (
     <section className={conversationLayout ? "flex h-[calc(100vh-2rem)] min-h-0 flex-col gap-6 overflow-hidden md:h-[calc(100vh-3rem)]" : "space-y-6"}>
       <div className="shrink-0">
-        <h1 className="text-3xl font-semibold text-white">{pageName}</h1>
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{pageName}</h1>
+        <div className="mt-3 h-px w-24 bg-gold-grad" aria-hidden="true" />
         <p className="mt-2 max-w-3xl text-sm text-slate-400">{name ? fill(t.chatHi, { name }) : t.chatHiPlain}</p>
         <p className="mt-2 max-w-3xl text-sm text-slate-400">{t.chatIsolated}</p>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
+      <div className="flex shrink-0 flex-wrap gap-2 border-b border-[rgba(216,180,106,.18)] pb-3" role="tablist">
         <button type="button" role="tab" aria-selected={panel === "conversation"} className={tabClass(panel === "conversation")} onClick={() => setPanel("conversation")}>{conversationTabLabel(t)}</button>
         <button type="button" role="tab" aria-selected={panel === "chatbot"} className={tabClass(panel === "chatbot")} onClick={() => setPanel("chatbot")}>{pageName}</button>
       </div>
       {panel === "chatbot" && (
       <div role="tabpanel" className="space-y-6">
         {error && <p className="text-sm text-red-300">{error}</p>}
-        <article className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-[#101624] p-4 sm:flex-row sm:items-center">
+        <article className="flex flex-col justify-between gap-4 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-5 shadow-card sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-500">{t.chatThisMonth} · {t.chatTokensUsed}</div>
             <div className="mt-2">
               <span className="text-3xl font-semibold text-white">{tokens.toLocaleString("en-US")}</span>
               <span className="text-lg text-slate-400"> / {quota.toLocaleString("en-US")}</span>
             </div>
-            <div className="mt-3 h-1 max-w-md overflow-hidden rounded-full bg-slate-800">
-              <div className="h-full bg-orange-500" style={{ width: Math.min(100, Math.max(0, pct)) + "%" }} />
+            <div className="mt-3 h-1.5 max-w-md overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full bg-gold-grad" style={{ width: Math.min(100, Math.max(0, pct)) + "%" }} />
             </div>
             <p className="mt-2 text-xs text-slate-500">{fill(t.chatQuotaLine, { pct, colony: planColony(colony, company) })}</p>
           </div>
           <div className="shrink-0 sm:text-right">
             <div className="text-xs text-slate-500">{t.chatCacheRate}</div>
-            <div className="mt-1 text-3xl font-semibold text-sky-400">{rate}%</div>
+            <div className="mt-1 text-3xl font-semibold text-[#f1dba4]">{rate}%</div>
             <p className="mt-1 text-xs text-slate-500">{fill(t.chatServed, { n: cacheHits.toLocaleString("en-US") })}</p>
           </div>
         </article>
-        <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+        <section className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-5 shadow-card">
           <h2 className="text-sm font-medium text-white">{t.chatCharacter || "Character"}</h2>
           <p className="mt-1 text-sm text-slate-400">{t.chatCharacterLead || "Pick any combination. Customers hear this voice."}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3" role="group" aria-label={t.chatCharacter || "Character"}>
@@ -1044,7 +1097,7 @@ export function Child({
                   key={item.id}
                   type="button"
                   aria-pressed={selected}
-                  className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-[#d8b46a] bg-[#0c1222]" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
+                  className={`rounded-2xl border px-3 py-3 text-left ${selected ? "border-[#d8b46a] bg-[rgba(216,180,106,.1)] shadow-gold" : "border-slate-800 bg-[#0c1222] hover:border-[rgba(216,180,106,.45)]"}`}
                   onClick={() => {
                     setCharacters((current) => {
                       const on = current.indexOf(item.id) >= 0;
@@ -1064,7 +1117,7 @@ export function Child({
           <div className="mt-3 flex items-center gap-3">
             <button
               type="button"
-              className="rounded bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+              className="rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
               disabled={characterBusy || !characterDirty || characters.length === 0}
               onClick={() => {
                 if (characterBusy || !characterDirty || characters.length === 0) return;
@@ -1097,13 +1150,13 @@ export function Child({
       )}
       {panel === "conversation" && (
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {!activity && !threadError && <p className="text-sm text-slate-400">Loading…</p>}
+      {!activity && !threadError && <div className="flex flex-1 items-center justify-center rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-8 text-sm text-slate-400">Loading…</div>}
       {!activity && threadError && <p className="text-sm text-red-300">{threadError}</p>}
-      {sessions.length === 0 && activity && <p className="text-sm text-slate-500">{t.noConversations}</p>}
+      {sessions.length === 0 && activity && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p></div>}
       {sessions.length > 0 && selected && (
         <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
-          <div className="min-h-0 overflow-y-auto rounded-xl border border-slate-800 bg-[#101624] p-3">
-            <div className="text-sm text-slate-300">{t.recentSessions}</div>
+          <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
+            <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span><span className="rounded-full border border-[rgba(216,180,106,.3)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4]">{sessions.length}</span></div>
             <div className="mt-2 space-y-2">
               {sessions.map((row) => {
                 const awaitingStaff = sessionAwaitingStaff(row);
@@ -1111,7 +1164,7 @@ export function Child({
                 <button
                   key={row.key}
                   type="button"
-                  className={`w-full rounded-xl border px-3 py-2 text-left ${selected.key === row.key ? `border-[#d8b46a] bg-slate-950 ${hoverActive}` : `border-slate-800 bg-slate-950/40 ${hoverSlate}`}`}
+                  className={`w-full rounded-2xl border px-3 py-2.5 text-left ${selected.key === row.key ? `border-[#d8b46a] bg-[rgba(216,180,106,.09)] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}` : `border-transparent bg-[rgba(6,11,22,.35)] hover:border-[rgba(216,180,106,.3)] ${hoverSlate}`}`}
                   onClick={() => {
                     if (row.key !== selected.key) {
                       setReplyText("");
@@ -1120,11 +1173,26 @@ export function Child({
                     setSessionKey(row.key);
                   }}
                 >
-                  <div className={awaitingStaff ? "font-bold text-white" : "font-medium text-slate-100"}>
-                    {shown(row.name) || shown(row.contact) || shown(row.key)}
-                  </div>
-                  <div className={"mt-1 text-xs " + (awaitingStaff ? "font-bold text-amber-200" : "text-slate-400")}>
-                    {sessionChannel(row)} · {sessionStatus(row, t)} · {activityTime(row.time)}
+                  <div className="flex items-start gap-2.5">
+                    <span className="relative">
+                      <Avatar label={initialsOf(row.name || row.contact || row.key)} tone="customer" />
+                      {awaitingStaff && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0b1426] bg-amber-400" aria-hidden="true" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className={"min-w-0 truncate " + (awaitingStaff ? "font-bold text-white" : "font-semibold text-slate-100")}>
+                          {shown(row.name) || shown(row.contact) || shown(row.key)}
+                        </span>
+                        <span className={"shrink-0 text-[11px] " + (awaitingStaff ? "font-bold text-amber-200" : "text-slate-500")}>{listTime(row.time)}</span>
+                      </span>
+                      {lastPreview(row) !== "" && (
+                        <span className={"mt-0.5 block truncate text-xs " + (awaitingStaff ? "font-semibold text-amber-100" : "text-slate-400")}>{lastPreview(row)}</span>
+                      )}
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <ChannelBadge channel={sessionChannel(row)} />
+                        <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (row.handover ? "bg-amber-500/15 text-amber-300" : "bg-slate-800 text-slate-300")}>{sessionStatus(row, t)}</span>
+                      </span>
+                    </span>
                   </div>
                   {row.handover && row.facts?.handoverReason && (
                     <div className="mt-1 truncate rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">{row.facts.handoverReason}</div>
@@ -1137,12 +1205,23 @@ export function Child({
               })}
             </div>
           </div>
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0c1220]">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0d1830_0%,#060b16_100%)] shadow-card">
+            <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-4 py-3">
+              <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold text-[#f4eee2]">{shown(selected.name) || shown(selected.contact) || shown(selected.key)}</div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <ChannelBadge channel={sessionChannel(selected)} />
+                  <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (selected.handover ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/12 text-emerald-300")}>{sessionStatus(selected, t)}</span>
+                  {shown(selected.contact) !== "" && shown(selected.contact) !== shown(selected.name) && (
+                    <span className="truncate text-[11px] text-slate-500">{shown(selected.contact)}</span>
+                  )}
+                </div>
+              </div>
             {sessionChannel(selected) === "WhatsApp" && (
-              <div className="flex shrink-0 items-center justify-end px-4 pt-3">
                 <button
                   type="button"
-                  className="rounded bg-teal-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                  className="shrink-0 rounded-full border border-[rgba(216,180,106,.45)] px-3.5 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-60"
                   onClick={() => {
                     const waUser = sessionWaUser(selected);
                     setStampOpen(true);
@@ -1167,17 +1246,17 @@ export function Child({
                 >
                   {t.applyStamp || "Apply stamp card"}
                 </button>
-              </div>
             )}
+            </div>
             <CapturedFacts session={selected} t={t} />
             {selected.facts?.bookingStatus === "CONFIRMED" && selected.facts?.bookedSlot && (
               <div className="shrink-0 px-4 pt-2">
-                <span className="inline-flex rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300">{t.bookedChip} · {selected.facts.bookedSlot}</span>
+                <span className="inline-flex rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-300">{t.bookedChip} · {selected.facts.bookedSlot}</span>
               </div>
             )}
             {selected.handover && selected.facts?.handoverReason && (
               <div className="shrink-0 px-4 pt-2">
-                <div className="rounded-xl border border-amber-700/40 bg-amber-500/10 px-3 py-2">
+                <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-amber-400">{t.handoverBadge}</span>
                     <span className="text-sm text-amber-200">{selected.facts.handoverReason}</span>
@@ -1192,28 +1271,33 @@ export function Child({
               onScroll={onThreadScroll}
               onWheel={onThreadWheel}
             >
-              {historyBusy && <p className="mb-3 text-center text-[11px] text-slate-500">Loading…</p>}
+              {historyBusy && <p className="mb-3 text-center text-[11px] font-medium tracking-wide text-slate-500">Loading…</p>}
               <div className="space-y-3">
                 {threadPieces(threadMessages).map((piece) => piece.kind === "date" ? (
                   <div key={piece.key} className="flex justify-center py-1">
-                    <span className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-slate-200">{piece.label}</span>
+                    <span className="rounded-full border border-[rgba(216,180,106,.3)] bg-[rgba(6,11,22,.7)] px-3 py-1 text-[11px] font-semibold tracking-wide text-[#f1dba4]">{piece.label}</span>
                   </div>
                 ) : (
-                  <div key={piece.key} className={piece.bubble.side === "user" ? "flex justify-start" : "flex justify-end"}>
+                  <div key={piece.key} className={piece.bubble.side === "user" ? "flex items-end justify-start gap-2" : "flex items-end justify-end gap-2"}>
+                    {piece.bubble.side === "user" && <Avatar small label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />}
                     <div
-                      className={piece.bubble.side === "user" ? "max-w-[80%] rounded-2xl bg-gradient-to-br from-[#f6e2ad] via-[#d8b46a] to-[#9c7838] px-3 py-2 text-sm text-[#1a1206]" : "max-w-[80%] rounded-2xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100"}
+                      className={piece.bubble.side === "user"
+                        ? "max-w-[80%] rounded-2xl rounded-bl-md border border-[rgba(216,180,106,.16)] bg-[#16233f] px-3.5 py-2.5 text-sm leading-relaxed text-[#f4eee2] shadow-card sm:max-w-[72%]"
+                        : piece.bubble.side === "staff"
+                          ? "max-w-[80%] rounded-2xl rounded-br-md border border-emerald-400/40 bg-[linear-gradient(135deg,#0c2b26,#0a1f2e)] px-3.5 py-2.5 text-sm leading-relaxed text-emerald-50 shadow-card sm:max-w-[72%]"
+                          : "max-w-[80%] rounded-2xl rounded-br-md bg-gold-grad px-3.5 py-2.5 text-sm leading-relaxed text-[#1a1206] shadow-gold sm:max-w-[72%]"}
                       title={piece.bubble.hover || undefined}
                     >
-                      {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-medium uppercase tracking-wide " + (piece.bubble.side === "user" ? "text-[#5c4518]" : "text-emerald-300")}>{t.cacheHit}</div>}
-                      {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] " + (piece.bubble.side === "user" ? "text-[#5c4518]" : "text-slate-400")}>{piece.bubble.agentName}</div>}
-                      <div className={"whitespace-pre-wrap" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
-                      {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className="mt-1 text-[10px] text-slate-500">{piece.bubble.tokens} tok</div>}
+                      {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-bold uppercase tracking-[0.12em] " + (piece.bubble.side === "bot" ? "text-[#5c4518]" : "text-emerald-300")}>{t.cacheHit}</div>}
+                      {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] font-bold " + (piece.bubble.side === "bot" ? "text-[#5c4518]" : "text-slate-400")}>{piece.bubble.agentName}</div>}
+                      <div className={"whitespace-pre-wrap break-words" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
+                      {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className={"mt-1 text-[10px] " + (piece.bubble.side === "bot" ? "text-[#7a5c2a]" : "text-slate-500")}>{piece.bubble.tokens} tok</div>}
                       {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
                         <div className="mt-2 space-y-1">
                           <div className="flex items-center justify-end gap-1">
                             <button
                               type="button"
-                              className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "up" ? "border-emerald-600 bg-emerald-950 text-emerald-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                              className={"inline-flex h-7 w-7 items-center justify-center rounded-full border " + (piece.bubble.rating === "up" ? "border-emerald-700 bg-emerald-900 text-emerald-200" : "border-[rgba(26,18,6,.35)] bg-[rgba(26,18,6,.08)] text-[#4d3a1a] hover:bg-[rgba(26,18,6,.16)]")}
                               title={t.rateGood || "Good reply"}
                               aria-label={t.rateGood || "Good reply"}
                               aria-pressed={piece.bubble.rating === "up"}
@@ -1223,7 +1307,7 @@ export function Child({
                             </button>
                             <button
                               type="button"
-                              className={"inline-flex h-7 w-7 items-center justify-center rounded border " + (piece.bubble.rating === "down" ? "border-rose-600 bg-rose-950 text-rose-300" : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-slate-200")}
+                              className={"inline-flex h-7 w-7 items-center justify-center rounded-full border " + (piece.bubble.rating === "down" ? "border-rose-700 bg-rose-900 text-rose-200" : "border-[rgba(26,18,6,.35)] bg-[rgba(26,18,6,.08)] text-[#4d3a1a] hover:bg-[rgba(26,18,6,.16)]")}
                               title={t.rateBad || "Bad reply"}
                               aria-label={t.rateBad || "Bad reply"}
                               aria-pressed={piece.bubble.rating === "down"}
@@ -1236,14 +1320,14 @@ export function Child({
                             <div className="flex flex-wrap justify-end gap-1">
                               <button
                                 type="button"
-                                className="rounded border border-slate-600 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 hover:border-slate-400"
+                                className="rounded-full border border-[rgba(26,18,6,.4)] bg-[rgba(26,18,6,.08)] px-2.5 py-1 text-[10px] font-semibold text-[#4d3a1a] hover:bg-[rgba(26,18,6,.16)]"
                                 onClick={() => rateBotReply(piece.bubble.id!, "down", "model")}
                               >
                                 {t.rateReasonModel || "Model issue"}
                               </button>
                               <button
                                 type="button"
-                                className="rounded border border-slate-600 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 hover:border-slate-400"
+                                className="rounded-full border border-[rgba(26,18,6,.4)] bg-[rgba(26,18,6,.08)] px-2.5 py-1 text-[10px] font-semibold text-[#4d3a1a] hover:bg-[rgba(26,18,6,.16)]"
                                 onClick={() => rateBotReply(piece.bubble.id!, "down", "knowledge")}
                               >
                                 {t.rateReasonKnowledge || "Knowledge / RAG"}
@@ -1251,27 +1335,28 @@ export function Child({
                             </div>
                           )}
                           {piece.bubble.rating === "down" && piece.bubble.ratingReason === "knowledge" && (
-                            <p className="text-right text-[10px] text-amber-300/90">{t.rateKnowledgeOnly || "Saved as knowledge issue — model route not changed"}</p>
+                            <p className="text-right text-[10px] font-medium text-[#5c4518]">{t.rateKnowledgeOnly || "Saved as knowledge issue — model route not changed"}</p>
                           )}
                           {piece.bubble.rating === "down" && piece.bubble.ratingReason === "model" && (
-                            <p className="text-right text-[10px] text-slate-500">{t.rateModelScored || "Counts toward model route"}</p>
+                            <p className="text-right text-[10px] font-medium text-[#5c4518]">{t.rateModelScored || "Counts toward model route"}</p>
                           )}
                         </div>
                       )}
                       {piece.bubble.time !== "" && (
-                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "user" ? "text-[#5c4518]" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
+                        <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "bot" ? "font-medium text-[#5c4518]" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
                       )}
                     </div>
+                    {piece.bubble.side !== "user" && <Avatar small label={piece.bubble.side === "staff" ? "S" : "A"} tone={piece.bubble.side === "staff" ? "staff" : "bot"} />}
                   </div>
                 ))}
                 {waitingForBot && <AwaitingBotBubble label={t.conversationGenerating || "Thinking"} />}
               </div>
             </div>
-            <div className="shrink-0 border-t border-slate-800 p-3">
+            <div className="shrink-0 border-t border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.5)] p-3">
               {threadError && <p className="mb-2 text-sm text-red-300">{threadError}</p>}
               {threadBusy !== "" && (
-                <div className="mb-2 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
+                <div className="mb-2 flex items-center gap-2 rounded-2xl border border-[rgba(216,180,106,.35)] bg-[rgba(216,180,106,.1)] px-3 py-2 text-sm text-[#f1dba4]" role="status">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#f1dba4] border-t-transparent" aria-hidden="true" />
                   <span>{threadStatus}<SavingDots /></span>
                 </div>
               )}
@@ -1279,7 +1364,7 @@ export function Child({
                 <div className="space-y-2">
                   <button
                     type="button"
-                    className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
+                    className={"inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.35)] bg-transparent px-4 py-2 text-sm font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-70"}
                     disabled={threadBusy !== ""}
                     onClick={() => { void generateReply(); }}
                   >
@@ -1289,7 +1374,7 @@ export function Child({
                   </button>
                   <form className="flex gap-2" onSubmit={sendStaffReply}>
                     <input
-                      className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 disabled:opacity-70"
+                      className="min-w-0 flex-1 rounded-full border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-4 py-2.5 text-sm text-[#f4eee2] disabled:opacity-70"
                       placeholder={t.conversationReply}
                       value={replyText}
                       disabled={threadBusy !== ""}
@@ -1297,7 +1382,7 @@ export function Child({
                     />
                     <button
                       type="submit"
-                      className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                      className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-70 disabled:shadow-none"
                       disabled={threadBusy !== "" || replyText.trim() === ""}
                     >
                       {threadBusy === "reply" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
@@ -1308,7 +1393,7 @@ export function Child({
                   {selected.handover && (
                   <button
                     type="button"
-                    className={"inline-flex items-center gap-2 rounded bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-70 " + hoverSlate}
+                    className={"inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.35)] bg-transparent px-4 py-2 text-sm font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-70"}
                     disabled={threadBusy !== ""}
                     onClick={handBackToBot}
                   >
@@ -1322,7 +1407,7 @@ export function Child({
               {!selected.handover && (
                 <button
                   type="button"
-                  className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-70 disabled:shadow-none"
                   disabled={threadBusy !== ""}
                   onClick={handToPerson}
                 >
@@ -1343,7 +1428,7 @@ export function Child({
         <div
           role="dialog"
           aria-modal="true"
-          className="max-h-[min(40rem,78vh)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+          className="max-h-[min(40rem,78vh)] w-full max-w-md overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-3">
@@ -1357,7 +1442,7 @@ export function Child({
             {stampCards.map((row) => {
               const promo = stampPromos.find((item) => String(item.id) === String(row.promotionId || ""));
               return (
-                <div key={row.id} className="rounded-lg border border-slate-800 bg-[#101624] px-3 py-2">
+                <div key={row.id} className="rounded-2xl border border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-3 py-2.5">
                   <div className="text-sm text-slate-100">{row.event || row.name}</div>
                   {(!row.status || row.status === "active") && !((promo && promo.expired) || row.status === "expired") && (
                     <div className="mt-1 flex flex-wrap gap-1">
@@ -1378,7 +1463,7 @@ export function Child({
           {stampEvents.length > 0 && (
             <div className="mt-3 flex gap-2">
               <select
-                className="min-w-0 flex-1 rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
+                className="min-w-0 flex-1 rounded-full border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-3 py-2 text-xs text-[#f4eee2]"
                 value={stampEventId}
                 onChange={(event) => setStampEventId(event.target.value)}
               >
@@ -1388,7 +1473,7 @@ export function Child({
               </select>
               <button
                 type="button"
-                className="rounded bg-teal-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                className="rounded-full bg-gold-grad px-4 py-2 text-xs font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
                 disabled={stampBusy || stampEventId === ""}
                 onClick={() => {
                   const waUser = sessionWaUser(selected);
@@ -1424,7 +1509,7 @@ export function Child({
             <div className="mt-2 space-y-2">
               {stampPromos.some((promo) => promo.category === "stamp") && (
                 <select
-                  className="w-full rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
+                  className="w-full rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-3 py-2 text-xs text-[#f4eee2]"
                   value={stampPromoId}
                   onChange={(event) => {
                     const id = event.target.value;
@@ -1442,14 +1527,14 @@ export function Child({
                 </select>
               )}
               <input
-                className="w-full rounded border border-slate-700 bg-[#101624] px-2 py-1.5 text-xs text-slate-100"
+                className="w-full rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-3 py-2 text-xs text-[#f4eee2]"
                 placeholder={t.stampGoal || "Stamps"}
                 value={stampGoal}
                 onChange={(event) => setStampGoal(event.target.value)}
               />
               <button
                 type="button"
-                className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 disabled:opacity-60"
+                className="rounded-full border border-[rgba(216,180,106,.35)] px-3 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-60"
                 disabled={stampBusy || stampPromoId === ""}
                 onClick={() => {
                   const promo = stampPromos.find((row) => String(row.id) === stampPromoId);

@@ -2,9 +2,119 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Antcore portal theme — aligned with antcore.ai (public/landing.html):
+   midnight #060b16, navy #0d1830, card #0f1a31, gold #d8b46a, ivory #f4eee2,
+   Manrope for UI, Cormorant Garamond for display headings. */
+:root {
+  color-scheme: dark;
+  --bg: #060b16;
+  --bg2: #0b1426;
+  --card: #0f1a31;
+  --line: rgba(216, 180, 106, 0.18);
+  --ink: #f4eee2;
+  --mute: #a9b0bf;
+  --gold: #d8b46a;
+  --gold2: #f1dba4;
+}
+
+html {
+  scrollbar-color: #2c3a57 transparent;
+}
+
 body {
   margin: 0;
-  background: #0b1020;
-  color: #e8eefc;
-  font-family: Inter, Segoe UI, sans-serif;
+  background:
+    radial-gradient(1100px 520px at 85% -10%, rgba(216, 180, 106, 0.09), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(13, 24, 48, 0.9), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: Manrope, Inter, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(216, 180, 106, 0.4);
+  color: #fff8e7;
+}
+
+/* Display headings echo the website serif; UI text stays Manrope. */
+h1 {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+/* Consistent, visible keyboard focus in brand gold. */
+:focus-visible {
+  outline: 2px solid var(--gold2);
+  outline-offset: 2px;
+}
+
+/* Form controls: quiet navy fields, gold focus ring. */
+input,
+select,
+textarea {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: rgba(216, 180, 106, 0.65) !important;
+  box-shadow: 0 0 0 3px rgba(216, 180, 106, 0.16);
+  outline: none;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #7d8597;
+}
+
+/* Buttons feel deliberate, not flat. */
+button {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* Tables: gold-tinted header rule, calm row hover. */
+thead th {
+  color: var(--gold2);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+tbody tr {
+  transition: background-color 0.12s ease;
+}
+tbody tr:hover {
+  background: rgba(216, 180, 106, 0.045);
+}
+
+/* Slim, unobtrusive scrollbars in chat threads and panels. */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2c3a57;
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #4a5872;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+  button:not(:disabled):active {
+    transform: none;
+  }
 }
