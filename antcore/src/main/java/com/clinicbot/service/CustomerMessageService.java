@@ -5,6 +5,7 @@ import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.service.RagService.AskResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +42,7 @@ public class CustomerMessageService {
     private final SemanticHandoverService semanticHandover;
     private final SemanticGreetingService semanticGreeting;
     private final LoyaltyService loyaltyService;
+    private final KnowledgeChunkRepository knowledgeChunkRepository;
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
                                   LeadConversionService leadConversionService,
@@ -50,7 +52,8 @@ public class CustomerMessageService {
                                   IntakeSettingsService intakeSettings,
                                   SemanticHandoverService semanticHandover,
                                   SemanticGreetingService semanticGreeting,
-                                  LoyaltyService loyaltyService) {
+                                  LoyaltyService loyaltyService,
+                                  KnowledgeChunkRepository knowledgeChunkRepository) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.leadConversionService = leadConversionService;
         this.conversationService = conversationService;
@@ -60,6 +63,7 @@ public class CustomerMessageService {
         this.semanticHandover = semanticHandover;
         this.semanticGreeting = semanticGreeting;
         this.loyaltyService = loyaltyService;
+        this.knowledgeChunkRepository = knowledgeChunkRepository;
     }
 
     /**
@@ -346,9 +350,24 @@ public class CustomerMessageService {
         String extra = conversationService.buildExtraInstructions(
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
 
+        if (conversationService.asksPrice(text)) {
+            String quoted = MenuPriceQuote.reply(text, lead == null ? null : lead.getInterestTreatment(),
+                    knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()));
+            if (quoted != null) {
+                ragService.closeTurn(turn, quoted, emotion, false, 0);
+                try {
+                    sender.send(quoted);
+                } catch (RuntimeException e) {
+                    log.warn("Price reply failed for {}: {}", userId, e.getMessage());
+                }
+                return AskResult.fromLead(quoted, emotion, false, 0, false, lead);
+            }
+        }
+
         // Company persona only — no chatbot-agent pick or introduction.
         AskResult result = ragService.ask(tenant, userId, text, extra, allowCache, null, false, turn);
-        String answer = result.getAnswer();
+        String spoken = result.getAnswer();
+        String answer = conversationService.withoutRepeatBookingAsk(spoken, booking, lead);
         if (booking != null && BookingRequest.CONFIRMED.equals(booking.getStatus())
                 && booking.getSlotStart() != null) {
             String confirmed = conversationService.bookingConfirmedMessage(
@@ -361,6 +380,8 @@ public class CustomerMessageService {
         }
         if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
+        }
+        if (result.isLowConfidence() || (spoken != null && answer != null && !answer.equals(spoken))) {
             ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),
                     result.getTokensUsed());
         }

@@ -106,6 +106,28 @@ class LatestPricePickerTest {
         assertFalse(joined(chosen).contains("current fee"));
     }
 
+    @Test
+    void nextChunkOfTheSameUploadKeepsTheTrialPrice() {
+        KnowledgeChunk named = chunk("pdf", "ant core.pdf",
+                "## Price\nFrom RM200\n## Medical Skin Boosters\nRejuran Healer",
+                Instant.parse("2026-12-20T18:16:18Z"));
+        named.setId(160L);
+        KnowledgeChunk price = chunk("pdf", "ant core.pdf",
+                "## Price\nFirst Trial from RM299",
+                Instant.parse("2026-12-20T18:16:18Z"));
+        price.setId(161L);
+
+        List<RagPassage> chosen = LatestPricePicker.apply(
+                "how much rejuran?",
+                Collections.singletonList(passage(named)),
+                Arrays.asList(price, named),
+                Collections.<Promotion>emptyList(),
+                TODAY);
+
+        assertTrue(joined(chosen).contains("Rejuran Healer"));
+        assertTrue(joined(chosen).contains("First Trial from RM299"));
+    }
+
     private static KnowledgeChunk chunk(String key, String source, String content, Instant createdAt) {
         KnowledgeChunk chunk = new KnowledgeChunk();
         chunk.setDocumentKey(key);

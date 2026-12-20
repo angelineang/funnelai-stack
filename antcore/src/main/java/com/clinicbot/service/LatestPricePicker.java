@@ -58,6 +58,7 @@ public final class LatestPricePicker {
                 String winningKey = documentKey(newest);
                 dropOlderPrices(out, items, winningKey, newest.getCreatedAt());
                 addMissing(out, matching, winningKey, newest.getCreatedAt());
+                addFollowingPrice(out, newest, chunksNewestFirst);
             }
         }
         Promotion promo = winningPromo(items, promotions, today, out);
@@ -197,6 +198,49 @@ public final class LatestPricePicker {
                 passages.remove(i);
             }
         }
+    }
+
+    /**
+     * A menu can name the treatment in one chunk and the price in the next chunk of the same upload.
+     */
+    private static void addFollowingPrice(List<RagPassage> passages, KnowledgeChunk named,
+                                          List<KnowledgeChunk> chunksNewestFirst) {
+        if (named == null || named.getId() == null || chunksNewestFirst == null) {
+            return;
+        }
+        KnowledgeChunk next = null;
+        for (int i = 0; i < chunksNewestFirst.size(); i++) {
+            KnowledgeChunk chunk = chunksNewestFirst.get(i);
+            if (chunk == null || chunk.getId() == null || chunk.getId().longValue() <= named.getId().longValue()) {
+                continue;
+            }
+            if (!sameDocument(named, chunk)) {
+                continue;
+            }
+            if (next == null || chunk.getId().longValue() < next.getId().longValue()) {
+                next = chunk;
+            }
+        }
+        if (next == null || next.getContent() == null || !mentionsPrice(next.getContent())) {
+            return;
+        }
+        for (int i = 0; i < passages.size(); i++) {
+            RagPassage passage = passages.get(i);
+            if (passage != null && next.getContent().equals(passage.getContent())) {
+                return;
+            }
+        }
+        passages.add(passageOf(next));
+    }
+
+    private static boolean sameDocument(KnowledgeChunk left, KnowledgeChunk right) {
+        String a = documentKey(left);
+        String b = documentKey(right);
+        if (a != null && b != null) {
+            return a.equals(b);
+        }
+        String title = left.getDocumentTitle();
+        return title != null && title.equals(right.getDocumentTitle());
     }
 
     private static void addMissing(List<RagPassage> passages, List<KnowledgeChunk> matching,

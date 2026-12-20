@@ -1271,6 +1271,7 @@ public class ConversationService {
         } else if (booking != null && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
             sb.append("A booking request was sent to the receptionist. Remind them the appointment is not confirmed yet ")
                     .append("and staff will confirm in this same chat.\n");
+            sb.append("The customer already requested a booking. Do not ask them to book, schedule, or arrange a consultation again.\n");
         } else if (booking != null && BookingRequest.REJECTED.equals(booking.getStatus())) {
             sb.append("The team rejected the last booking request because that time is not available. ")
                     .append("Do not say it is confirmed or still waiting. If they still want to come in, collect a new day and time.\n");
@@ -1287,7 +1288,60 @@ public class ConversationService {
                 && "existing".equalsIgnoreCase(lead.getVisitType())) {
             sb.append("Our records show this is a returning customer. Do not ask whether it is their first visit.\n");
         }
+        if (alreadyRequestedBooking(booking, lead)) {
+            sb.append("The customer already requested a booking");
+            if (lead != null && !blank(lead.getPreferredDay())) {
+                sb.append(" for ").append(lead.getPreferredDay().trim());
+                if (!blank(lead.getPreferredTime())) {
+                    sb.append(" ").append(lead.getPreferredTime().trim());
+                }
+            }
+            sb.append(". Answer only what they asked. Do not ask them to book, schedule, or arrange a consultation again.\n");
+        }
         return sb.toString();
+    }
+
+    /** Drops a second request to book after this customer already asked for a slot. */
+    public String withoutRepeatBookingAsk(String answer, BookingRequest booking, Lead lead) {
+        if (answer == null) {
+            return "";
+        }
+        if (!alreadyRequestedBooking(booking, lead)) {
+            return answer;
+        }
+        String[] parts = answer.trim().split("(?<=[.!?])\\s+");
+        StringBuilder kept = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i] == null ? "" : parts[i].trim();
+            if (part.isEmpty() || asksToBookAgain(part)) {
+                continue;
+            }
+            if (kept.length() > 0) {
+                kept.append(' ');
+            }
+            kept.append(part);
+        }
+        return kept.length() == 0 ? answer.trim() : kept.toString();
+    }
+
+    private boolean alreadyRequestedBooking(BookingRequest booking, Lead lead) {
+        if (booking != null && (BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
+                || BookingRequest.CONFIRMED.equals(booking.getStatus()))) {
+            return true;
+        }
+        return lead != null && !blank(lead.getPreferredDay()) && !blank(lead.getPreferredTime());
+    }
+
+    private static boolean asksToBookAgain(String sentence) {
+        String text = sentence == null ? "" : sentence.toLowerCase();
+        return text.contains("schedule a consultation")
+                || text.contains("schedule a consult")
+                || text.contains("book a consultation")
+                || text.contains("book you in")
+                || text.contains("help you book")
+                || text.contains("would you like to schedule")
+                || text.contains("shall we book")
+                || text.contains("want to book");
     }
 
     private void appendPromos(StringBuilder sb, List<Promotion> promos) {

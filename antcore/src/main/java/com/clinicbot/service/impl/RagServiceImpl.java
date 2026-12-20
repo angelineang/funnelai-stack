@@ -300,7 +300,7 @@ public class RagServiceImpl implements RagService {
         String system = buildSystemPrompt(tenant, emotion, locale, agent, allowGeneral);
         if (followUp && !allowGeneral) {
             system = system + "\nFor a suggestion or comparison, use only items and prices that appear in CONTEXT. "
-                    + "If a price is missing, say it is not listed. Do not invent a price.";
+                    + "If a price is missing, do not invent a price.";
         }
         if (looksLikePriceAsk(question) && !allowGeneral) {
             system = system + "\nWhen CONTEXT shows more than one price for the same item, use the newest upload. "
