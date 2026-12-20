@@ -3,6 +3,7 @@ package com.clinicbot.service.impl;
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.*;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.ChatbotAgentRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.PgVectorSql;
 import com.clinicbot.repository.PromotionRepository;
@@ -76,6 +77,7 @@ public class RagServiceImpl implements RagService {
     private final RerankService rerankService;
     private final CompanyVoiceService companyVoiceService;
     private final TelemetryService telemetryService;
+    private final ChatbotAgentRepository chatbotAgentRepository;
 
     public RagServiceImpl(OpenAiClientService openAiClientService,
                       LlmChatService llmChatService,
@@ -91,7 +93,8 @@ public class RagServiceImpl implements RagService {
                       PgVectorSql pgVectorSql,
                       RerankService rerankService,
                       CompanyVoiceService companyVoiceService,
-                      TelemetryService telemetryService) {
+                      TelemetryService telemetryService,
+                      ChatbotAgentRepository chatbotAgentRepository) {
         this.rerankService = rerankService;
         this.companyVoiceService = companyVoiceService;
         this.telemetryService = telemetryService;
@@ -107,6 +110,7 @@ public class RagServiceImpl implements RagService {
         this.unansweredRepository = unansweredRepository;
         this.appProperties = appProperties;
         this.pgVectorSql = pgVectorSql;
+        this.chatbotAgentRepository = chatbotAgentRepository;
     }
 
     @Transactional
@@ -249,7 +253,8 @@ public class RagServiceImpl implements RagService {
         }
         float[] vector = openAiClientService.embed(question);
         boolean followUp = FollowUpSearch.needsPlanner(question);
-        boolean useCache = persist && allowCache && agent == null && !followUp && !looksLikePriceAsk(question);
+        boolean useCache = persist && allowCache && agent == null && !followUp && !looksLikePriceAsk(question)
+                && !briefTone(tenant, agent);
 
         CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), vector) : null;
         if (cacheHit != null) {
@@ -1033,15 +1038,29 @@ public class RagServiceImpl implements RagService {
     private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent,
                                      boolean allowGeneralKnowledge) {
         String bookingCta = localeService.msg("bot.booking.cta", locale);
-        String persona = agent == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(agent);
-        String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
-        String knowledgeLine = allowGeneralKnowledge
-                ? "Company notes are empty for this question. Answer helpfully in 2-5 WhatsApp lines from general knowledge "
-                        + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
-                        + "or policies. Do not reply with only \"I'm not sure\". After the helpful answer, offer to check with the team."
-                : "Use CONTEXT only. Keep 2-5 WhatsApp lines. "
-                        + "If CONTEXT does not answer the question, say you do not know, in the customer's language. "
-                        + "Do not invent prices, menu items, or policies.";
+        ChatbotAgent voice = agent == null ? companyAgent(tenant) : agent;
+        String persona = voice == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(voice);
+        String languageLine = voice == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(voice);
+        boolean brief = briefTone(tenant, voice);
+        String knowledgeLine;
+        if (allowGeneralKnowledge) {
+            knowledgeLine = brief
+                    ? "Company notes are empty for this question. Answer in one or two short sentences from general knowledge "
+                            + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
+                            + "promotions, or policies. Do not reply with only \"I'm not sure\"."
+                    : "Company notes are empty for this question. Answer helpfully in 2-5 WhatsApp lines from general knowledge "
+                            + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
+                            + "or policies. Do not reply with only \"I'm not sure\". After the helpful answer, offer to check with the team.";
+        } else if (brief) {
+            knowledgeLine = "Use CONTEXT only. Reply in one or two short sentences. "
+                    + "Answer only what the customer asked. Do not add a promotion, package, or offer unless they asked about one. "
+                    + "If CONTEXT does not answer the question, say you do not know, in the customer's language. "
+                    + "Do not invent prices, menu items, or policies.";
+        } else {
+            knowledgeLine = "Use CONTEXT only. Keep 2-5 WhatsApp lines. "
+                    + "If CONTEXT does not answer the question, say you do not know, in the customer's language. "
+                    + "Do not invent prices, menu items, or policies.";
+        }
         String prompt = companyVoiceService.role(tenant)
                 + "\n" + companyVoiceService.industryGuard()
                 + "\n" + persona
@@ -1049,10 +1068,30 @@ public class RagServiceImpl implements RagService {
                 + companyVoiceService.tone(emotion)
                 + "\n" + languageLine
                 + "\n" + knowledgeLine;
-        if (!"angry".equals(emotion)) {
+        if (!brief && !"angry".equals(emotion)) {
             prompt = prompt + "\nIf suitable, gently include: " + bookingCta;
         }
         return prompt;
+    }
+
+    private ChatbotAgent companyAgent(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null || chatbotAgentRepository == null) {
+            return null;
+        }
+        List<ChatbotAgent> agents = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
+        return agents == null || agents.isEmpty() ? null : agents.get(0);
+    }
+
+    private boolean briefTone(Tenant tenant, ChatbotAgent agent) {
+        if (agent != null && ChatbotAgentService.briefTone(agent.getPersonality())) {
+            return true;
+        }
+        ChatbotAgent company = agent == null ? companyAgent(tenant) : agent;
+        if (company != null && ChatbotAgentService.briefTone(company.getPersonality())) {
+            return true;
+        }
+        String persona = tenant == null ? null : tenant.getPersonaPrompt();
+        return persona != null && persona.toLowerCase().contains("short and simple");
     }
 
     /**

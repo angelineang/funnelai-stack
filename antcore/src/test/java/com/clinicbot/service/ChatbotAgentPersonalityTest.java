@@ -18,6 +18,7 @@ class ChatbotAgentPersonalityTest {
     void keepsASingleKnownStyle() {
         String line = ChatbotAgentService.personalityLine("professional");
         assertTrue(line.startsWith("Professional & Direct"));
+        assertTrue(ChatbotAgentService.briefTone("brief,pleasing"));
     }
 
     @Test

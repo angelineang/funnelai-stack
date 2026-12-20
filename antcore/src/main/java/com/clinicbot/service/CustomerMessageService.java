@@ -293,6 +293,17 @@ public class CustomerMessageService {
             return AskResult.fromLead(hello, greet.getEmotion(), false, greet.getTokensUsed(), false, lead);
         }
 
+        String bookingFollowUp = bookingFollowUp(tenant, lead, text, replyLocale);
+        if (bookingFollowUp != null) {
+            ragService.closeTurn(turn, bookingFollowUp, emotion, false, 0);
+            try {
+                sender.send(bookingFollowUp);
+            } catch (RuntimeException e) {
+                log.warn("Booking follow-up reply failed for {}: {}", userId, e.getMessage());
+            }
+            return AskResult.fromLead(bookingFollowUp, emotion, false, 0, false, lead);
+        }
+
         if (qualifier.wantsBooking(text)) {
             lead = intakeSettings.clearPending(lead);
             conversationService.acceptDirectBooking(tenant, lead, text);
@@ -372,6 +383,30 @@ public class CustomerMessageService {
         if (lead.getChannel() == null || lead.getChannel().trim().isEmpty()) {
             lead.setChannel("whatsapp");
         }
+    }
+
+    /**
+     * A named day gets one short question. A day plus time is saved as a booking request.
+     * Returns null when this message should keep the normal reply path.
+     */
+    private String bookingFollowUp(Tenant tenant, Lead lead, String text, String replyLocale) {
+        if (!BookingTalk.aboutBooking(text, lead) || lead == null || blank(lead.getPreferredDay())) {
+            return null;
+        }
+        if (BookingTalk.missingTimeOrVisit(lead)) {
+            conversationService.recordStatedBooking(tenant, lead, text);
+            String question = BookingTalk.nextQuestion(lead);
+            return question.isEmpty() ? null : question;
+        }
+        if (BookingTalk.readyToList(lead)) {
+            conversationService.recordStatedBooking(tenant, lead, text);
+            return conversationService.bookingReceivedMessage(tenant, replyLocale);
+        }
+        return null;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     /** Re-ask a booking field when the customer left it empty or used a bad format. */

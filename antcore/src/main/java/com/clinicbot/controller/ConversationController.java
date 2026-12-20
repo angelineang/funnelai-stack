@@ -205,6 +205,7 @@ public class ConversationController {
     public Map<String, Object> bookings(@RequestHeader(value = "Authorization", required = false) String authorization,
                                         @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        conversationService.ensureListedBookings(tenant);
         Map<String, Lead> leadsByWa = new HashMap<String, Lead>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             if (lead.getWaUser() != null && !leadsByWa.containsKey(lead.getWaUser())) {

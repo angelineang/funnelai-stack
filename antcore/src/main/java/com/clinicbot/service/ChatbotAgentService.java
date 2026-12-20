@@ -300,6 +300,10 @@ public class ChatbotAgentService {
         return line.toString();
     }
 
+    public static boolean briefTone(String stored) {
+        return personalityKeys(stored).contains("brief");
+    }
+
     static List<String> personalityKeys(String stored) {
         java.util.LinkedHashSet<String> wanted = new java.util.LinkedHashSet<String>();
         if (stored != null) {

@@ -851,6 +851,45 @@ public class ConversationService {
         return syncBooking(tenant, lead, question, null, true);
     }
 
+    /**
+     * The customer named a day and time, or said yes to the booking.
+     * The request is listed for the team even when they did not use the word book.
+     */
+    @Transactional
+    public BookingRequest recordStatedBooking(Tenant tenant, Lead lead, String question) {
+        BookingRequest booking = syncBooking(tenant, lead, question, null, true, true);
+        if (lead != null && lead.getStatus() != LeadStatus.BOOKED && lead.getStatus() != LeadStatus.CONVERTED) {
+            lead.setStatus(LeadStatus.BOOKING_REQUESTED);
+            leadRepository.save(lead);
+        }
+        return booking;
+    }
+
+    /** Puts earlier booking interest onto the booking list when no request row was saved. */
+    @Transactional
+    public void ensureListedBookings(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            return;
+        }
+        List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
+        for (int i = 0; i < leads.size(); i++) {
+            Lead lead = leads.get(i);
+            if (lead == null || lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) {
+                continue;
+            }
+            if (bookingRequestRepository.findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(
+                    tenant.getId(), lead.getWaUser()).isPresent()) {
+                continue;
+            }
+            boolean requested = lead.getStatus() == LeadStatus.BOOKING_REQUESTED;
+            boolean stated = !blank(lead.getPreferredDay()) && !blank(lead.getPreferredTime());
+            if (!requested && !stated) {
+                continue;
+            }
+            recordStatedBooking(tenant, lead, lead.getPreferredSlot());
+        }
+    }
+
     @Transactional
     public BookingRequest confirmByTeam(Tenant tenant, Long bookingId) {
         if (bookingId == null) {
@@ -898,7 +937,12 @@ public class ConversationService {
     @Transactional
     BookingRequest syncBooking(Tenant tenant, Lead lead, String question, Map<String, String> extracted,
                                boolean awaitTeam) {
-        if (!leadQualifier.wantsBooking(question) && !hasOpenBooking(tenant, lead.getWaUser())) {
+        return syncBooking(tenant, lead, question, extracted, awaitTeam, false);
+    }
+
+    BookingRequest syncBooking(Tenant tenant, Lead lead, String question, Map<String, String> extracted,
+                               boolean awaitTeam, boolean force) {
+        if (!force && !leadQualifier.wantsBooking(question) && !hasOpenBooking(tenant, lead.getWaUser())) {
             return null;
         }
         BookingRequest booking = bookingRequestRepository
@@ -907,7 +951,7 @@ public class ConversationService {
         if (booking == null
                 || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
                 || BookingRequest.CONFIRMED.equals(booking.getStatus())) {
-            if (!leadQualifier.wantsBooking(question)) {
+            if (!force && !leadQualifier.wantsBooking(question)) {
                 return booking;
             }
             booking = new BookingRequest();
@@ -1117,8 +1161,11 @@ public class ConversationService {
                     .append(" and related options just discussed — use CONTEXT prices for those.\n");
         }
         List<String> ask = missingProfileHints(lead);
-        if (!ask.isEmpty()) {
+        if (!ask.isEmpty() && !briefTone(tenant)) {
             sb.append("Ask at most 1–2 of these missing details if natural: ").append(join(ask)).append(".\n");
+        }
+        if (briefTone(tenant)) {
+            sb.append("Reply in one or two short sentences. Answer only what the customer asked.\n");
         }
         if (asksPromo) {
             if (activePromos == null || activePromos.isEmpty()) {
@@ -1129,13 +1176,8 @@ public class ConversationService {
                 sb.append("Verified promotions active today (confirm only these):\n");
                 appendPromos(sb, activePromos);
             }
-        } else if (activePromos != null && !activePromos.isEmpty()) {
-            sb.append("Active promotions today. If one covers the item and states a price, quote that promotional price. "
-                    + "Only confirm a promotion from this verified list:\n");
-            appendPromos(sb, activePromos);
         } else {
-            sb.append("No verified promotion is active today. Do not invent a promo or discount. "
-                    + "Still quote published menu / trial prices from CONTEXT when present.\n");
+            sb.append("The customer did not ask about a promotion. Do not mention promotions, packages, or offers.\n");
         }
         if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             List<IntakeSettingsService.Question> questions = intakeSettings.questions(tenant);
@@ -1486,6 +1528,27 @@ public class ConversationService {
             return locale;
         }
         return tenant == null ? "en" : tenant.getLocale();
+    }
+
+    private boolean briefTone(Tenant tenant) {
+        if (tenant == null) {
+            return false;
+        }
+        String persona = tenant.getPersonaPrompt();
+        if (persona != null && persona.toLowerCase().contains("short and simple")) {
+            return true;
+        }
+        if (tenant.getId() == null) {
+            return false;
+        }
+        List<ChatbotAgent> agents = chatbotAgentRepository.findByTenantIdOrderByIdDesc(tenant.getId());
+        for (int i = 0; i < agents.size(); i++) {
+            ChatbotAgent agent = agents.get(i);
+            if (agent != null && ChatbotAgentService.briefTone(agent.getPersonality())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean blank(String s) {
