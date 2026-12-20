@@ -18,6 +18,7 @@ import com.clinicbot.service.LatestPricePicker;
 import com.clinicbot.service.LlmChatService;
 import com.clinicbot.service.LocaleService;
 import com.clinicbot.service.OpenAiClientService;
+import com.clinicbot.service.RagChunkTrimmer;
 import com.clinicbot.service.RagPassage;
 import com.clinicbot.service.RagPassageFilter;
 import com.clinicbot.service.RagService;
@@ -301,6 +302,7 @@ public class RagServiceImpl implements RagService {
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
         }
+        kept = RagChunkTrimmer.trimAll(question, kept);
         String userPrompt = buildUserPrompt(kept, question);
         String pinned = agent == null ? "" : agent.getLlmProvider();
         OpenAiClientService.LlmResult llm = llmChatService.chatRouted(tenant, system, userPrompt, pinned, question, vector);
