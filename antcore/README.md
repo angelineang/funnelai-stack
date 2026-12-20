@@ -1,14 +1,29 @@
-# Clinic WhatsApp AI Bot (Java 8)
+# AntcoreAI — Java API (Java 8)
 
-Multi-tenant WhatsApp RAG bot for clinics with:
+**The AI that grows together with your business.**
 
-- Meta WhatsApp Cloud API (talk to customers)
-- Lead conversion + funnel tracking (EN / Bahasa Malaysia)
+AntcoreAI is a multi-industry, multi-tenant AI customer-engagement platform for
+businesses in Kuala Lumpur, Selangor and across Malaysia — not only clinics.
+One private memory per business answers WhatsApp and Messenger, books the next
+visit, updates the CRM, and keeps social posts moving, in English, Bahasa
+Malaysia and 中文, while the team can take over any chat. Replies read the
+customer's mood and answer in that tone.
+
+Industry templates: Healthcare / Dental, F&B / Restaurant, E-commerce,
+Beauty & Wellness, Education / Tuition, Real Estate, Automotive,
+Professional Services, Law / Legal, Technology, Advertising / Marketing,
+and Other. Healthcare and beauty & wellness are one vertical (and the loaded
+demo), not the whole product.
+
+This `antcore/` service is the Java backend. The React portal lives in
+`../funnelai/`; see the repo root README for the GitHub Actions deployment to
+Alibaba Cloud ECS.
+
+- Meta WhatsApp Cloud API + Messenger (talk to customers)
+- Lead conversion + funnel tracking (EN / Bahasa Malaysia / 中文)
 - Social auto-poster (Facebook / Instagram → WhatsApp CTA)
-- Clinic subscriptions + Stripe checkout (Billplz hook later)
-- Cheap RAG in Postgres (no paid search required for v1)
-
-**Not related to any bank system.**
+- Business subscriptions + Stripe checkout (Billplz hook later)
+- RAG in Postgres/pgvector from each business's own uploaded knowledge
 
 ---
 
@@ -23,14 +38,14 @@ Multi-tenant WhatsApp RAG bot for clinics with:
 | Redis | Skip | $0 |
 | WhatsApp | Meta Cloud API | Meta conversation fees (usage) |
 | Social posts | Meta Graph API (Page + IG) | $0 API |
-| Billing | Stripe Checkout subscriptions | $0 + Stripe % of clinic payments |
+| Billing | Stripe Checkout subscriptions | $0 + Stripe % of subscription payments |
 | Domain / HTTPS | Cloudflare free + Railway URL | $0–10 |
 
 **How we stay near $50**
 
 1. QA cache (similar question → no LLM tokens)
 2. `gpt-4o-mini` only
-3. No Azure AI Search / Redis until you have many clinics
+3. No Azure AI Search / Redis until you have many businesses
 4. Mocks ON locally = **$0**
 5. Aggressive short WhatsApp answers
 
@@ -41,11 +56,13 @@ When revenue grows, move knowledge to Azure AI Search free/basic. Chat stays on 
 ## Quick start (local, free)
 
 ```bash
-cd clinic-whatsapp-bot
+cd antcore
 mvn spring-boot:run
 ```
 
 Defaults: H2 DB, all mocks ON (`APP_MOCK_*=true`).
+
+The examples below use the `demo-clinic` tenant — the beauty & wellness demo. Any industry tenant works the same way.
 
 ### Demo ask
 ```bash
@@ -67,7 +84,7 @@ curl -X POST http://localhost:8080/api/social/schedule -H "Content-Type: applica
 curl "http://localhost:8080/api/funnel/demo-clinic/summary?locale=ms"
 ```
 
-### Clinic pays you (subscription checkout)
+### Business pays you (subscription checkout)
 ```bash
 curl -X POST http://localhost:8080/api/billing/checkout -H "Content-Type: application/json" -d "{\"tenantCode\":\"demo-clinic\",\"plan\":\"STARTER\"}"
 ```
@@ -82,7 +99,7 @@ curl -X POST http://localhost:8080/api/billing/checkout -H "Content-Type: applic
 | POST | `/api/demo/whatsapp` | Local WhatsApp simulation |
 | POST | `/api/ask` | RAG ask |
 | POST | `/api/ingest` | Add knowledge chunk |
-| POST | `/api/tenants` | Create clinic account |
+| POST | `/api/tenants` | Create business (tenant) account |
 | POST | `/api/billing/checkout` | Stripe/mock subscription pay |
 | POST | `/api/social/schedule` | Auto-poster schedule |
 | POST | `/api/social/{id}/publish` | Publish now |
@@ -96,7 +113,7 @@ curl -X POST http://localhost:8080/api/billing/checkout -H "Content-Type: applic
 ```text
 AWARE (saw FB/IG post)
   → ENGAGE (started WhatsApp)
-  → INTEREST (asked treatment/price)
+  → INTEREST (asked about a product, service or price)
   → BOOKING (requested slot)
   → CONVERTED (real customer)
 ```
