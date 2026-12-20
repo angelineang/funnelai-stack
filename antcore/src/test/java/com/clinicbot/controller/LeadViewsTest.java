@@ -46,6 +46,16 @@ class LeadViewsTest {
     }
 
     @Test
+    void rejectedBookingIsNotMarkedBooked() {
+        BookingRequest booking = new BookingRequest();
+        booking.setWaUser("601111");
+        booking.setStatus(BookingRequest.REJECTED);
+        Map<String, Object> row = LeadViews.bookingDetail(booking, null);
+        assertEquals("REJECTED", row.get("status"));
+        assertEquals(Boolean.FALSE, row.get("booked"));
+    }
+
+    @Test
     void bookingDetailUsesLeadWhenBookingOmitsIcAndName() {
         BookingRequest booking = new BookingRequest();
         booking.setWaUser("601999");

@@ -900,6 +900,9 @@ public class ConversationService {
         if (booking.getTenantId() == null || !booking.getTenantId().equals(tenant.getId())) {
             throw new IllegalArgumentException("Booking not found.");
         }
+        if (BookingRequest.REJECTED.equals(booking.getStatus())) {
+            throw new IllegalArgumentException("This booking request was rejected.");
+        }
         if (!BookingRequest.CONFIRMED.equals(booking.getStatus())) {
             Instant slot = bookingAvailabilityService.resolveSlot(
                     tenant, booking.getPreferredDate(), booking.getPreferredTime());
@@ -911,6 +914,38 @@ public class ConversationService {
                 booking.setSentAt(Instant.now());
             }
             booking = bookingRequestRepository.save(booking);
+        }
+        return booking;
+    }
+
+    /** Team declines a waiting request. Confirmed appointments stay confirmed. */
+    @Transactional
+    public BookingRequest rejectByTeam(Tenant tenant, Long bookingId) {
+        BookingRequest booking = teamBooking(tenant, bookingId);
+        if (BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+            throw new IllegalArgumentException("This booking is already confirmed.");
+        }
+        if (!BookingRequest.REJECTED.equals(booking.getStatus())) {
+            booking.setStatus(BookingRequest.REJECTED);
+            booking.setSlotStart(null);
+            booking = bookingRequestRepository.save(booking);
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), booking.getWaUser()).orElse(null);
+            if (lead != null && lead.getStatus() == LeadStatus.BOOKING_REQUESTED) {
+                lead.setStatus(LeadStatus.INTERESTED);
+                leadRepository.save(lead);
+            }
+        }
+        return booking;
+    }
+
+    private BookingRequest teamBooking(Tenant tenant, Long bookingId) {
+        if (bookingId == null) {
+            throw new IllegalArgumentException("Booking is required.");
+        }
+        BookingRequest booking = bookingRequestRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Booking not found."));
+        if (booking.getTenantId() == null || !booking.getTenantId().equals(tenant.getId())) {
+            throw new IllegalArgumentException("Booking not found.");
         }
         return booking;
     }
@@ -934,6 +969,28 @@ public class ConversationService {
         return line.replace("{slot}", when);
     }
 
+    public String bookingTeamRejectedMessage(Tenant tenant, String locale, BookingRequest booking) {
+        String when = booking == null ? "" : bookingAvailabilityService.formatSlot(booking.getSlotStart());
+        if (when == null || when.isEmpty()) {
+            String day = booking == null ? "" : safe(booking.getPreferredDate());
+            String time = booking == null ? "" : safe(booking.getPreferredTime());
+            when = (day + " " + time).trim();
+            if ("- -".equals(when) || "-".equals(when)) {
+                when = "";
+            }
+        }
+        String line = localeService.msg("booking.teamRejected", localeCode(tenant, locale));
+        if (line == null || line.equals("booking.teamRejected")) {
+            line = when.isEmpty()
+                    ? "Sorry, that time is not available. Please send another day or time if you still want to come in."
+                    : "Sorry, {slot} is not available. Please send another day or time if you still want to come in.";
+        }
+        if (when.isEmpty()) {
+            return line.replace("{slot}", "that time");
+        }
+        return line.replace("{slot}", when);
+    }
+
     @Transactional
     BookingRequest syncBooking(Tenant tenant, Lead lead, String question, Map<String, String> extracted,
                                boolean awaitTeam) {
@@ -950,7 +1007,8 @@ public class ConversationService {
                 .orElse(null);
         if (booking == null
                 || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
-                || BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+                || BookingRequest.CONFIRMED.equals(booking.getStatus())
+                || BookingRequest.REJECTED.equals(booking.getStatus())) {
             if (!force && !leadQualifier.wantsBooking(question)) {
                 return booking;
             }
@@ -1210,6 +1268,9 @@ public class ConversationService {
         } else if (booking != null && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
             sb.append("A booking request was sent to the receptionist. Remind them the appointment is not confirmed yet ")
                     .append("and staff will confirm in this same chat.\n");
+        } else if (booking != null && BookingRequest.REJECTED.equals(booking.getStatus())) {
+            sb.append("The team rejected the last booking request because that time is not available. ")
+                    .append("Do not say it is confirmed or still waiting. If they still want to come in, collect a new day and time.\n");
         } else if (leadQualifier.wantsBooking(lead.getPreferredSlot()) || lead.getStatus() != null
                 && "BOOKING_REQUESTED".equals(lead.getStatus().name())) {
             sb.append("Customer wants an appointment. Collect this company's booking questions. ");

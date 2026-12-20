@@ -136,6 +136,20 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
       action.finish();
     }
   }
+  async function rejectRequest(id: number) {
+    if (!action.start("reject-" + id)) return;
+    setError("");
+    setNote("");
+    try {
+      await api("/api/bookings/" + company + "/" + id + "/reject", { method: "POST" });
+      await loadRequests();
+      setNote(t.bookingRejectedNote || "Rejected. The customer was told in the same chat.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      action.finish();
+    }
+  }
   async function loadLeads() {
     const data = await api("/api/leads/" + company);
     setLeads(data.leads || []);
@@ -425,6 +439,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 {requests.map((row) => {
                   const waiting = row.status === "SENT_TO_RECEPTIONIST" || row.status === "COLLECTING";
                   const confirmed = row.status === "CONFIRMED" || row.booked;
+                  const rejected = row.status === "REJECTED";
                   return (
                     <tr key={row.id} className="border-t border-slate-800 align-top">
                       <td className="px-3 py-2">{row.name || "—"}</td>
@@ -433,20 +448,34 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                       <td className="px-3 py-2">{row.preferredDate || "—"}</td>
                       <td className="px-3 py-2">{row.preferredTime || "—"}</td>
                       <td className="px-3 py-2">
-                        <span className={confirmed ? "text-emerald-300" : "text-amber-200"}>
-                          {confirmed ? (t.bookingConfirmed || "Confirmed") : (t.bookingWaiting || "Waiting for the team")}
+                        <span className={confirmed ? "text-emerald-300" : rejected ? "text-rose-300" : "text-amber-200"}>
+                          {confirmed
+                            ? (t.bookingConfirmed || "Confirmed")
+                            : rejected
+                              ? (t.bookingRejected || "Rejected")
+                              : (t.bookingWaiting || "Waiting for the team")}
                         </span>
                       </td>
                       <td className="px-3 py-2">
                         {waiting && (
-                          <button
-                            type="button"
-                            className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
-                            disabled={action.busy !== ""}
-                            onClick={() => confirmRequest(row.id)}
-                          >
-                            {action.busy === "confirm-" + row.id ? (t.actionWorking || "Working") : (t.bookingConfirm || "Confirm")}
-                          </button>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                              disabled={action.busy !== ""}
+                              onClick={() => confirmRequest(row.id)}
+                            >
+                              {action.busy === "confirm-" + row.id ? (t.actionWorking || "Working") : (t.bookingConfirm || "Confirm")}
+                            </button>
+                            <button
+                              type="button"
+                              className={"rounded bg-slate-800 px-2 py-1 text-xs font-medium text-rose-200 disabled:opacity-70 " + hoverSlate}
+                              disabled={action.busy !== ""}
+                              onClick={() => rejectRequest(row.id)}
+                            >
+                              {action.busy === "reject-" + row.id ? (t.actionWorking || "Working") : (t.bookingReject || "Reject")}
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>

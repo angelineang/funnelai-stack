@@ -237,6 +237,22 @@ public class ConversationController {
         return LeadViews.booking(booking);
     }
 
+    /** The team declines a waiting request and tells the customer in the same chat. */
+    @PostMapping("/bookings/{tenantCode}/{bookingId}/reject")
+    public Map<String, Object> rejectBooking(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable String tenantCode,
+                                             @PathVariable Long bookingId) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        BookingRequest booking = conversationService.rejectByTeam(tenant, bookingId);
+        String text = conversationService.bookingTeamRejectedMessage(tenant, tenant.getLocale(), booking);
+        try {
+            conversationService.staffReply(tenant, booking.getWaUser(), text);
+        } catch (RuntimeException ex) {
+            log.warn("Booking reject message failed for {}: {}", booking.getWaUser(), ex.getMessage());
+        }
+        return LeadViews.booking(booking);
+    }
+
     @GetMapping("/promotions/{tenantCode}")
     public Map<String, Object> promotions(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @PathVariable String tenantCode) {
