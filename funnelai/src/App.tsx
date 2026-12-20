@@ -2720,7 +2720,8 @@ export default function App() {
     };
   }, [company, siteSuperuser]);
 
-  if (!company) {
+  const resetOpen = typeof window !== "undefined" && !!new URLSearchParams(window.location.search).get("reset");
+  if (!company || resetOpen) {
     return (
       <Login
         t={t}

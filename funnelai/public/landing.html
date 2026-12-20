@@ -809,7 +809,7 @@ sf.addEventListener('submit',async e=>{
       const confirm=document.getElementById('npc').value;
       if(password.length<8) throw new Error(tx('auth.short','Password must be at least 8 characters.'));
       if(password!==confirm) throw new Error(tx('auth.mismatch','The two passwords do not match.'));
-      const token=new URLSearchParams(location.search).get('reset')||'';
+      const token=resetToken();
       const response=await fetch('/api/auth/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token,password:password,confirm:confirm})});
       const body=await readBody(response);
       setAuthMode('sign');
@@ -863,6 +863,15 @@ function googleFromLocation(){
   }
   return {ticket:ticket, googleError:googleError};
 }
+function resetToken(){
+  const params=new URLSearchParams(location.search);
+  let token=params.get('reset')||'';
+  const next=params.get('next')||'';
+  if(!token&&next){
+    try{ token=new URL(next, location.origin).searchParams.get('reset')||''; }catch(e){}
+  }
+  return token;
+}
 async function exchangeGoogle(ticket){
   let response;
   try{
@@ -900,7 +909,11 @@ if(googleBack.ticket||googleBack.googleError){
       serr.textContent=err&&err.message?err.message:googleText('failed');
     });
   }
-}else if(new URLSearchParams(location.search).get('reset')){
+}else if(resetToken()){
+  const token=resetToken();
+  if(!new URLSearchParams(location.search).get('reset')){
+    history.replaceState(null,'',location.pathname+'?reset='+encodeURIComponent(token));
+  }
   openM();
   setAuthMode('reset');
 }else if(new URLSearchParams(location.search).get('signin')==='1'||location.hash==='#signin'){
