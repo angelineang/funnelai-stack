@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { hoverEmerald, hoverSlate } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 const MODEL_LABELS: Record<string, string> = {
   openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
@@ -253,7 +253,7 @@ function StageDetail({
           type="button"
           disabled={!dirty || saving}
           onClick={() => { void saveCard(); }}
-          className={"inline-flex items-center rounded bg-emerald-400 px-3 py-1.5 text-xs font-medium text-slate-950 disabled:opacity-50 " + hoverEmerald}
+          className={"inline-flex items-center rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-50 "}
         >
           {saving ? (t.actionWorking || "Saving…") : (t.save || "Save")}
         </button>

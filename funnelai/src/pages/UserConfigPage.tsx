@@ -33,7 +33,7 @@ function DetailFields({ rows }: { rows: Array<{ label: string; value: string }> 
 function FloatPanel({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={onClose}>
-      <div className="mt-12 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+      <div className="mt-12 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg">{title}</h2>
           <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={onClose}>×</button>
@@ -705,7 +705,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{t.usersTitle}</h1>
+          <h1 className="text-4xl leading-none text-[#f4eee2]">{t.usersTitle}</h1>
           {data && <p className="mt-1 text-sm tabular-nums text-slate-300">{recordCountText(recordShown, recordTotal)}</p>}
         </div>
         {tab !== "permission" && (
@@ -837,7 +837,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   <input className={fieldInput} type="number" min={5} max={10080} step={1} placeholder="e.g. 10" value={editCompany.idle} onChange={(e) => setEditCompany({ ...editCompany, idle: e.target.value })} />
                 </label>
                 <div className="flex gap-2">
-                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!companyEditDirty || action.busy !== ""}>
+                  <button className={"inline-flex items-center gap-2 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-4 py-2 disabled:opacity-70 "} type="submit" disabled={!companyEditDirty || action.busy !== ""}>
                     {action.busy === "company-edit" && <BusySpinner onDark />}
                     {action.busy === "company-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "company-edit" && <SavingDots />}
@@ -949,7 +949,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   <input className={fieldInput + " disabled:cursor-not-allowed disabled:opacity-60"} placeholder="e.g. Staff" value={editRole.name} disabled={roleEditLocked} onChange={(e) => { if (roleEditLocked) return; setEditRole({ ...editRole, name: e.target.value }); }} />
                 </label>
                 <div className="flex gap-2">
-                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={roleEditLocked || !roleEditDirty || action.busy !== ""}>
+                  <button className={"inline-flex items-center gap-2 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-4 py-2 disabled:opacity-70 "} type="submit" disabled={roleEditLocked || !roleEditDirty || action.busy !== ""}>
                     {action.busy === "role-edit" && <BusySpinner onDark />}
                     {action.busy === "role-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "role-edit" && <SavingDots />}
@@ -991,7 +991,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                       ))}
                     </div>
                     <div className="mt-3 flex gap-2">
-                      <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-3 py-1.5 text-sm disabled:opacity-70 " + hoverTeal} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + roleDetail.id + "/permissions", "PUT", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
+                      <button type="button" className={"inline-flex items-center gap-2 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-3 py-1.5 text-sm disabled:opacity-70 "} disabled={!permDirty || action.busy !== ""} onClick={() => { if (!permDirty) return; save("permissions", "/api/admin/roles/" + roleDetail.id + "/permissions", "PUT", { permissions: checks }, () => setPermSnap(permKey(checks))); }}>
                         {action.busy === "permissions" && <BusySpinner onDark />}
                         {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
                         {action.busy === "permissions" && <SavingDots />}
@@ -1196,7 +1196,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                 </label>
                 {editUser.lastOwner && <p className="text-sm text-slate-400">{t.usersKeepOwner}</p>}
                 <div className="flex gap-2">
-                  <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 disabled:opacity-70 " + hoverTeal} type="submit" disabled={!userEditDirty || action.busy !== ""}>
+                  <button className={"inline-flex items-center gap-2 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-4 py-2 disabled:opacity-70 "} type="submit" disabled={!userEditDirty || action.busy !== ""}>
                     {action.busy === "user-edit" && <BusySpinner onDark />}
                     {action.busy === "user-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "user-edit" && <SavingDots />}

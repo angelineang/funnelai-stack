@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverEmerald, hoverSlate } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 export function Marketplace({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
@@ -20,7 +20,7 @@ export function Marketplace({ company, t }: { company: string; t: Record<string,
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.market}</h1>
+      <h1 className="text-4xl leading-none text-[#f4eee2]">{t.market}</h1>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.marketIntro} {t.noPayment}</p>
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {(data.listings || []).map((person: any) => (
@@ -39,7 +39,7 @@ export function Marketplace({ company, t }: { company: string; t: Record<string,
               <>
                 <button
                   type="button"
-                  className={"mt-3 inline-flex w-full items-center justify-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                  className={"mt-3 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "}
                   disabled={action.busy !== ""}
                   onClick={async () => {
                     if (!action.start("hire:" + person.code)) return;

@@ -125,7 +125,7 @@ function readSeo(data: any): { connected: boolean; rows: SeoKeyword[] } {
 
 function AnalyticsMetric({ label, value, change }: { label: string; value: number; change: number | null }) {
   return (
-    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#101624] px-4 py-4">
+    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0f1a31] px-4 py-4">
       <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
       <div className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</div>
       {change != null && (
@@ -251,7 +251,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   return (
     <section className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-white">{t.analytics}</h1>
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{t.analytics}</h1>
         <p className="mt-1 text-sm text-slate-400">{t.analyticsSubtitle}</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -262,7 +262,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         <AnalyticsMetric label={t.analyticsSavings} value={savings} change={readChange(data, "savings")} />
       </div>
       {impressions === 0 && clicks === 0 && <p className="text-sm text-slate-500">{t.analyticsAdNote}</p>}
-      <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
+      <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-medium text-white">{t.analyticsTrend}</h2>
           <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label={t.analyticsTrend}>
@@ -282,7 +282,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         <RevenueChart points={points} emptyLabel={t.analyticsNoRevenue} />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
+        <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -353,7 +353,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
             </ul>
           )}
         </div>
-        <div className="rounded-2xl border border-slate-800 bg-[#101624] p-4">
+        <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
           <h2 className="text-base font-medium text-white">{t.analyticsSeo}</h2>
           {seo.connected && seo.rows.length > 0 ? (
             <ul className="mt-4 space-y-2">

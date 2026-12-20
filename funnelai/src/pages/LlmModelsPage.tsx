@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverSlate, hoverTeal } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 import {
   LLM_PRICE_AS_OF,
   findOption,
@@ -320,7 +320,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
               "."}
           </p>
 
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#101624]">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#0f1a31]">
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
@@ -400,7 +400,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 " + hoverTeal}
+              className={"rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-sm font-medium font-bold text-[#1a1206] disabled:cursor-not-allowed disabled:opacity-50 "}
               disabled={action.busy !== "" || dirtyPrices.length === 0}
               title={saveTitle}
               onClick={() => saveChat()}
@@ -446,7 +446,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
               "."}
           </p>
 
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#101624]">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#0f1a31]">
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
@@ -522,7 +522,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 " + hoverTeal}
+              className={"rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-sm font-medium font-bold text-[#1a1206] disabled:cursor-not-allowed disabled:opacity-50 "}
               disabled={action.busy !== "" || dirtyVideoPrices.length === 0}
               title={videoSaveTitle}
               onClick={() => saveVideo()}
@@ -565,7 +565,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
             {(t.voiceModelsPriceNote || "Runway Dev audio pricing as of") + " " + VOICE_PRICE_AS_OF + "."}
           </p>
 
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#101624]">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-800 bg-[#0f1a31]">
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">
@@ -637,7 +637,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              className={"rounded bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 " + hoverTeal}
+              className={"rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-sm font-medium font-bold text-[#1a1206] disabled:cursor-not-allowed disabled:opacity-50 "}
               disabled={action.busy !== "" || dirtyVoicePrices.length === 0}
               title={voiceSaveTitle}
               onClick={() => saveVoice()}

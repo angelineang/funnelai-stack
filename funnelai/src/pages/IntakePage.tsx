@@ -362,7 +362,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   const pickedCount = rows.filter((row, index) => picked[pickKey(kind, row, index)]).length;
   const canSave = draft != null && mandatoryFilled(draft) && action.busy === "";
   const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
-  const newClass = "inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 text-sm text-white disabled:opacity-70 " + hoverTeal;
+  const newClass = "inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-4 py-2 text-sm font-bold text-[#1a1206] disabled:opacity-70 ";
   const fieldClass = "mt-1 w-full rounded border bg-slate-950 px-2 py-2 text-sm text-slate-100 ";
 
   function togglePicked(key: string) {
@@ -383,7 +383,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   return (
     <section>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t.intake}</h1>
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{t.intake}</h1>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={newClass} disabled={!ready || action.busy !== ""} onClick={openNew}>{t.usersNew || "+ New"}</button>
           <DisabledHint hint={!anyPicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
@@ -488,7 +488,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
             role="dialog"
             aria-modal="true"
             aria-labelledby="intake-editor-title"
-            className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             noValidate
             onClick={(event) => event.stopPropagation()}
             onSubmit={saveDraft}

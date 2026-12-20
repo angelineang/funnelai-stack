@@ -5,7 +5,7 @@ import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverEmerald, hoverSlate } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 function tierRank(code: string) {
   if (code === "VIP") return 2;
@@ -287,7 +287,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
     <section>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{t.knowledge}</h1>
+          <h1 className="text-4xl leading-none text-[#f4eee2]">{t.knowledge}</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
@@ -297,7 +297,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => openComposer("file")}>
             {t.knowledgeUpload}
           </button>
-          <button type="button" className={"rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald} onClick={() => setPlansOpen(true)}>
+          <button type="button" className={"rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] "} onClick={() => setPlansOpen(true)}>
             {t.knowledgeSubscribe}
           </button>
         </div>
@@ -311,7 +311,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       )}
       {plansOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!upgrade.held()) setPlansOpen(false); }}>
-          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <div className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{t.knowledgeSubscribe}</h2>
               <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => { if (!upgrade.held()) setPlansOpen(false); }}>×</button>
@@ -331,7 +331,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                     <div className="flex items-center justify-between gap-3">
                       <div className="font-medium">{plan.title}{current === plan.id ? " · " + t.knowledgeCurrent : ""}</div>
                       {higher && (
-                        <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded bg-emerald-400 px-3 py-1 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={locked} onClick={() => subscribe(plan.id)}>
+                        <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={locked} onClick={() => subscribe(plan.id)}>
                           {upgrade.busy === plan.id && <BusySpinner />}
                           {upgrade.busy === plan.id ? t.actionUpgrading : t.tierUpgrade}
                           {upgrade.busy === plan.id && <SavingDots />}
@@ -351,7 +351,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
 
       {composer !== "" && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!locked) setComposer(""); }}>
-          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <div className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{composer === "text" ? t.knowledgeSave : t.knowledgeUpload}</h2>
               <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={() => { if (!locked) setComposer(""); }}>×</button>
@@ -370,7 +370,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                 />
-                <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!textDirty || locked} onClick={saveText}>
+                <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={!textDirty || locked} onClick={saveText}>
                   {saving === "text" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
                   {saving === "text" ? t.knowledgeSaving : t.knowledgeSave}
                   {saving === "text" && <SavingDots />}
@@ -386,7 +386,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                   accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
                   onChange={(e) => setFile(e.target.files?.[0] || null)}
                 />
-                <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={locked || !file} onClick={upload}>
+                <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={locked || !file} onClick={upload}>
                   {saving === "file" && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
                   {saving === "file" ? t.knowledgeSaving : t.knowledgeUpload}
                   {saving === "file" && <SavingDots />}
@@ -489,7 +489,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       </div>
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setViewing(null)}>
-          <div className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label={viewing.title}>
+          <div className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label={viewing.title}>
             <div className="flex items-start justify-between gap-3">
               <h2 className="break-words text-lg text-slate-100">{viewing.title}</h2>
               <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label="Close" onClick={() => setViewing(null)}>×</button>

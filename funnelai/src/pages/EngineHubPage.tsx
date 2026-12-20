@@ -3,7 +3,7 @@ import { BusyLine } from "../components/Busy";
 import { useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverSlate, hoverTeal } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 export function EngineHub({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
@@ -122,7 +122,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">AI Engine Hub</h1>
+      <h1 className="text-4xl leading-none text-[#f4eee2]">AI Engine Hub</h1>
       <p className="mt-1 text-sm text-slate-400">
         Choose how the chatbot picks an AI model. Use Antcore Smart Routing (no keys needed) or bring your own API keys to route to specific providers.
       </p>
@@ -131,7 +131,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
       <div className="mt-5 grid gap-4 md:grid-cols-2">
 
         {/* Card 1 — Antcore Smart Routing */}
-        <div className={`rounded-2xl border p-5 transition-colors ${!byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0c1220]"}`}>
+        <div className={`rounded-2xl border p-5 transition-colors ${!byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0b1426]"}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-teal-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -176,7 +176,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
         </div>
 
         {/* Card 2 — Bring Your Own Keys */}
-        <div className={`rounded-2xl border p-5 transition-colors ${byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0c1220]"}`}>
+        <div className={`rounded-2xl border p-5 transition-colors ${byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0b1426]"}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-teal-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -238,7 +238,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                         />
                         <button
                           type="submit"
-                          className={"shrink-0 rounded bg-teal-600 px-2 py-1 text-xs disabled:opacity-60 " + hoverTeal}
+                          className={"shrink-0 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-2 py-1 text-xs disabled:opacity-60 "}
                           disabled={!draft.trim() || action.busy !== ""}
                         >
                           {saving ? "Saving…" : "Save"}
@@ -303,7 +303,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">

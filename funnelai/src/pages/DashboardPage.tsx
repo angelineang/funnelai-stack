@@ -180,7 +180,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
     : (Number.isFinite(Number(data.conversionPercent)) ? String(data.conversionPercent) + "%" : 0);
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.dashboard}</h1>
+      <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label={t.totalLeads} value={data.leadCount} />
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} />
@@ -208,7 +208,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             key={id}
             type="button"
             aria-pressed={step === id}
-            className={`min-w-0 break-words rounded-xl border p-3 text-left ${step === id ? `border-teal-400 bg-teal-950 ${hoverActive}` : `border-slate-800 bg-[#101624] ${hoverSlate}`}`}
+            className={`min-w-0 break-words rounded-xl border p-3 text-left ${step === id ? `border-teal-400 bg-teal-950 ${hoverActive}` : `border-slate-800 bg-[#0f1a31] ${hoverSlate}`}`}
             onClick={() => {
               setOpenRow(null);
               setStep(step === id ? "" : id);
@@ -228,7 +228,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             role="dialog"
             aria-modal="true"
             aria-label={stepTitle}
-            className="mt-8 w-full max-w-3xl rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            className="mt-8 w-full max-w-3xl rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -283,7 +283,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             role="dialog"
             aria-modal="true"
             aria-label={shown(person.name)}
-            className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -329,7 +329,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
       {channelError && connectForm === "" && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (
-          <li key={row.id} className={"relative min-w-0 break-words rounded-xl border border-slate-800 bg-[#101624] p-3" + (openMenu === row.id ? " z-20" : "")}>
+          <li key={row.id} className={"relative min-w-0 break-words rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-3" + (openMenu === row.id ? " z-20" : "")}>
             <div className="absolute right-2 top-2" data-channel-menu>
               <button
                 type="button"
@@ -343,7 +343,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                 ⋮
               </button>
               {openMenu === row.id && (
-                <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl">
                   <button
                     type="button"
                     role="menuitem"
@@ -396,7 +396,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             role="dialog"
             aria-modal="true"
             aria-label={platformLabel[connectForm] || connectForm}
-            className="mt-16 w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            className="mt-16 w-full max-w-md rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
             onSubmit={submitChannelForm}
           >
@@ -452,7 +452,7 @@ function funnelCopyKey(step: string) {
 
 function Card({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
   return (
-    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#101624] px-4 py-4">
+    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0f1a31] px-4 py-4">
       <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
       <div className="mt-3 break-words text-3xl font-semibold tracking-tight text-white">{value}</div>
       {hint && <p className="mt-2 break-words text-xs text-slate-500">{hint}</p>}

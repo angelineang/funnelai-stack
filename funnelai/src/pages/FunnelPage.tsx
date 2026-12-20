@@ -117,7 +117,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold tracking-tight">{t.funnel}</h1>
+      <h1 className="text-4xl leading-none text-[#f4eee2]">{t.funnel}</h1>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.funnelSubtitle}</p>
       {industryLabel(data.template, lang) && (
         <p className="mt-1 text-sm text-slate-300">{t.usersIndustry || "Industry"} · {industryLabel(data.template, lang)}</p>
@@ -135,7 +135,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
         ))}
       </div>
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]">
-        <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+        <div className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-medium text-slate-100">
             <span className="text-sky-400" aria-hidden="true">✦</span>
             {t.strategies}
@@ -173,7 +173,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
           {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
         </div>
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+          <div className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
             <h2 className="text-sm font-medium text-slate-100">{t.stageMetrics}</h2>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {metrics.map((metric) => (
@@ -187,7 +187,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
               {data.channelSource ? "Last 30 days from " + data.channelSource : t.noAd}
             </p>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-[#0c1222] p-4">
+          <div className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
             <h2 className="text-sm font-medium text-slate-100">{t.channels}</h2>
             <div className="mt-3 flex flex-wrap gap-2">
               {funnelChannelPills.map((pill) => {

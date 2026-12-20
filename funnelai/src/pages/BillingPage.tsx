@@ -41,7 +41,7 @@ function GoogleIntegration({ company }: { company: string }) {
   };
 
   return (
-    <div className="mt-6 rounded-xl border border-slate-800 bg-[#101624] p-4">
+    <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
       <div className="flex items-center gap-3">
         <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
           <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
@@ -213,7 +213,7 @@ export function Billing({
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold text-white">{t.billingTitle}</h1>
+      <h1 className="text-4xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
       {subtitle && <p className="mt-2 max-w-3xl text-sm text-slate-400">{subtitle}</p>}
       <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {PLAN_IDS.map((id) => {
@@ -224,7 +224,7 @@ export function Billing({
           return (
             <article
               key={id}
-              className={`flex flex-col rounded-xl bg-[#101624] p-4 ${isCurrent ? "border-2 border-orange-500" : "border-2 border-slate-800"}`}
+              className={`flex flex-col rounded-xl bg-[#0f1a31] p-4 ${isCurrent ? "border-2 border-orange-500" : "border-2 border-slate-800"}`}
             >
               <h2 className="text-lg font-medium text-white">{t[key]}</h2>
               <div className="mt-2 text-2xl font-semibold text-white">
@@ -265,7 +265,7 @@ export function Billing({
         })}
       </div>
       {action.busy !== "" && <BusyLine label={t.actionWorking} />}
-      <div className="mt-6 rounded-xl border border-slate-800 bg-[#101624] p-4">
+      <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
         <h2 className="text-lg font-medium text-white">{t.billingManage}</h2>
         <p className="mt-1 text-sm text-slate-400">{t.billingManageLine}</p>
         <button

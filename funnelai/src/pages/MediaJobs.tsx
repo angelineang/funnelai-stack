@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverSlate, hoverTeal } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 type Kind = "video" | "voice";
 
@@ -81,7 +81,7 @@ export function MediaJobs({ kind, company, t }: { kind: Kind; company: string; t
           <button type="button" className={"rounded bg-slate-800 px-3 py-2 text-xs " + hoverSlate} disabled={action.busy !== ""} onClick={refresh}>
             {t.refreshJob || "Refresh"}
           </button>
-          <button type="button" className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 text-sm disabled:opacity-70 " + hoverTeal} disabled={action.busy !== ""} onClick={() => { setError(""); setFormOpen(true); }}>
+          <button type="button" className={"inline-flex items-center gap-2 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-4 py-2 text-sm disabled:opacity-70 "} disabled={action.busy !== ""} onClick={() => { setError(""); setFormOpen(true); }}>
             {saveLabel}
           </button>
         </div>
@@ -96,7 +96,7 @@ export function MediaJobs({ kind, company, t }: { kind: Kind; company: string; t
             role="dialog"
             aria-modal="true"
             aria-labelledby={formId + "-title"}
-            className="mt-16 w-full max-w-lg space-y-3 rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+            className="mt-16 w-full max-w-lg space-y-3 rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-5 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
             onSubmit={async (event) => {
               event.preventDefault();
@@ -130,7 +130,7 @@ export function MediaJobs({ kind, company, t }: { kind: Kind; company: string; t
             {error && <p className="text-sm text-red-300">{error}</p>}
             {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
             <div className="flex justify-end">
-              <button className={"inline-flex items-center gap-2 rounded bg-teal-600 px-4 py-2 text-sm disabled:opacity-70 " + hoverTeal} type="submit" disabled={!canSave || action.busy !== ""}>
+              <button className={"inline-flex items-center gap-2 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-4 py-2 text-sm disabled:opacity-70 "} type="submit" disabled={!canSave || action.busy !== ""}>
                 {action.busy === "save" && <BusySpinner onDark />}
                 {action.busy === "save" ? t.knowledgeSaving : saveLabel}
                 {action.busy === "save" && <SavingDots />}
@@ -154,7 +154,7 @@ export function MediaJobs({ kind, company, t }: { kind: Kind; company: string; t
             {jobs.map((job: any) => {
               const status = statusView(job.status);
               return (
-                <tr key={job.id} className="border-t border-slate-800 bg-[#0c1220]">
+                <tr key={job.id} className="border-t border-slate-800 bg-[#0b1426]">
                   <td className="px-3 py-3 align-top text-slate-100">{job.title || "—"}</td>
                   <td className="max-w-xs px-3 py-3 align-top text-slate-400">
                     <div className="line-clamp-3 whitespace-pre-wrap">{job.prompt || "—"}</div>
@@ -176,7 +176,7 @@ export function MediaJobs({ kind, company, t }: { kind: Kind; company: string; t
               );
             })}
             {jobs.length === 0 && (
-              <tr className="border-t border-slate-800 bg-[#0c1220]">
+              <tr className="border-t border-slate-800 bg-[#0b1426]">
                 <td className="px-3 py-6 text-center text-slate-500" colSpan={4}>0</td>
               </tr>
             )}

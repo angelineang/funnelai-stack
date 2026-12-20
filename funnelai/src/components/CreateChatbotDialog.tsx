@@ -38,7 +38,7 @@ const LANGUAGES = [
 ];
 
 const labelClass = "text-[11px] font-medium uppercase tracking-wide text-slate-400";
-const fieldClass = "mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1222] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-500";
+const fieldClass = "mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1426] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-500";
 const emojiStyle = { fontFamily: '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", emoji, sans-serif' };
 
 export function personalityEmoji(id: string) {
@@ -187,7 +187,7 @@ export function CreateChatbotDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-chatbot-title"
-        className="mt-6 w-full max-w-5xl space-y-4 rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+        className="mt-6 w-full max-w-5xl space-y-4 rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-5 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
         onSubmit={createBot}
       >
@@ -195,7 +195,7 @@ export function CreateChatbotDialog({
           <h2 id="create-chatbot-title" className="text-2xl font-medium text-white">Create new chatbot agent</h2>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{CREATE_LEAD}</p>
         </div>
-        <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+        <section className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
           <h3 className="text-sm font-medium text-white">{t.chatBasics}</h3>
           <div className="mt-3 space-y-3">
             <label className="block">
@@ -228,7 +228,7 @@ export function CreateChatbotDialog({
             </label>
           </div>
         </section>
-        <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+        <section className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
           <h3 className="text-sm font-medium text-white">{t.chatPersonality}</h3>
           <p className="mt-1 text-sm text-slate-400">{t.chatVibe}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4" role="radiogroup" aria-label={t.chatPersonality}>
@@ -241,7 +241,7 @@ export function CreateChatbotDialog({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-orange-500 bg-[#0c1222]" : "border-slate-800 bg-[#0c1222] hover:border-slate-600"}`}
+                  className={`rounded-xl border-2 px-3 py-3 text-left ${selected ? "border-orange-500 bg-[#0b1426]" : "border-slate-800 bg-[#0b1426] hover:border-slate-600"}`}
                   onClick={() => setBotPersonality(item.id)}
                 >
                   <span className="block text-2xl leading-none" style={emojiStyle} aria-hidden="true">{item.emoji}</span>
@@ -252,7 +252,7 @@ export function CreateChatbotDialog({
             })}
           </div>
         </section>
-        <section className="rounded-xl border border-slate-800 bg-[#101624] p-4">
+        <section className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
           <label className="block">
             <span className="text-sm font-medium text-white">{t.chatContext}</span>
             <span className="mt-1 block text-xs text-slate-500">{CONTEXT_HINT}</span>

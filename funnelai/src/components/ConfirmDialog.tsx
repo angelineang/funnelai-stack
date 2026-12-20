@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BusySpinner } from "./Busy";
-import { hoverSlate, hoverTeal } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 export type ConfirmKind = "delete" | "deactivate";
 
@@ -156,7 +156,7 @@ function ConfirmDialog({
 
   const confirmClass = kind === "delete"
     ? "inline-flex items-center gap-2 rounded-full bg-red-500 px-4 py-2 text-sm font-medium text-white transition-colors enabled:hover:bg-red-400 disabled:opacity-70"
-    : "inline-flex items-center gap-2 rounded-full bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-70 " + hoverTeal;
+    : "inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-4 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 ";
 
   return (
     <div
@@ -167,7 +167,7 @@ function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-action-title"
-        className="mt-6 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-5 shadow-2xl"
+        className="mt-6 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-5 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="confirm-action-title" className="text-2xl font-medium text-white">{title}</h2>

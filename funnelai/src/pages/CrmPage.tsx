@@ -4,7 +4,7 @@ import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverActive, hoverEmerald, hoverSlate } from "../lib/hover";
+import { hoverActive, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
 
 function stampWhen(value: unknown) {
@@ -402,7 +402,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
 
   return (
     <section>
-      <h1 className="text-2xl font-semibold">{t.crm}</h1>
+      <h1 className="text-4xl leading-none text-[#f4eee2]">{t.crm}</h1>
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
@@ -461,7 +461,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
-                              className={"rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald}
+                              className={"rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-2 py-1 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-70 "}
                               disabled={action.busy !== ""}
                               onClick={() => confirmRequest(row.id)}
                             >
@@ -524,7 +524,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             <h2 className="text-sm text-slate-300">{t.crmInbox}</h2>
             <button
               type="button"
-              className="rounded bg-teal-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+              className="rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-60"
               disabled={!selected || action.busy !== ""}
               onClick={() => setStampAdding(true)}
             >
@@ -542,7 +542,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                 {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
                 {selected.handover && <span className="text-xs text-amber-100/80">{t.handoverStays}</span>}
                 {selected.handover && (
-                  <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-2 py-1 text-xs font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== ""} onClick={resumeBot}>
+                  <button type="button" className={"inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-2 py-1 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={action.busy !== ""} onClick={resumeBot}>
                     {action.busy === "resume" && <BusySpinner />}
                     {action.busy === "resume" ? t.actionWorking : t.resumeBot}
                     {action.busy === "resume" && <SavingDots />}
@@ -582,7 +582,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
                   onChange={(e) => setReply(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") sendReply(); }}
                 />
-                <button type="button" className={"inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!replyDirty || action.busy !== ""} onClick={sendReply}>
+                <button type="button" className={"inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={!replyDirty || action.busy !== ""} onClick={sendReply}>
                   {action.busy === "reply" && <BusySpinner />}
                   {action.busy === "reply" ? t.actionWorking : t.send}
                   {action.busy === "reply" && <SavingDots />}
@@ -635,7 +635,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             <div className="text-sm text-slate-200">{t.phoneBook}</div>
             <input className="mt-2 w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder={t.phoneCaller} value={caller} onChange={(e) => setCaller(e.target.value)} />
             <textarea className="mt-2 w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm" rows={3} placeholder={t.phoneTranscript} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
-            <button type="button" className={"mt-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={action.busy !== "" || !caller.trim() || !transcript.trim()} onClick={() => { void bookCall(); }}>{t.phoneBook}</button>
+            <button type="button" className={"mt-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={action.busy !== "" || !caller.trim() || !transcript.trim()} onClick={() => { void bookCall(); }}>{t.phoneBook}</button>
           </div>
         </div>
       </div>}
@@ -716,7 +716,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             </li>
           ))}
         </ul>
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!tagDirty || action.busy !== ""} onClick={saveTags}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={!tagDirty || action.busy !== ""} onClick={saveTags}>
           {action.busy === "tags" && <BusySpinner />}
           {action.busy === "tags" ? t.knowledgeSaving : t.save}
           {action.busy === "tags" && <SavingDots />}
@@ -760,7 +760,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           role="dialog"
           aria-modal="true"
           aria-labelledby="crm-stamp-add-title"
-          className="max-h-[min(40rem,78vh)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+          className="max-h-[min(40rem,78vh)] w-full max-w-md overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-3">
@@ -778,7 +778,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
           </div>
           <p className="mt-1 text-xs text-slate-400">{selected.name || selected.waUser}</p>
           <select
-            className="mt-3 w-full rounded border border-slate-700 bg-[#101624] px-2 py-2 text-sm text-slate-100"
+            className="mt-3 w-full rounded border border-slate-700 bg-[#0f1a31] px-2 py-2 text-sm text-slate-100"
             value={stampForm.promotionId}
             onChange={(e) => {
               const promo = promos.find((row) => String(row.id) === e.target.value);
@@ -797,10 +797,10 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               </option>
             ))}
           </select>
-          <input className="mt-2 w-full rounded border border-slate-700 bg-[#101624] px-2 py-2 text-sm text-slate-100" placeholder={t.stampGoal || "Stamps"} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
+          <input className="mt-2 w-full rounded border border-slate-700 bg-[#0f1a31] px-2 py-2 text-sm text-slate-100" placeholder={t.stampGoal || "Stamps"} value={stampForm.goal} onChange={(e) => setStampForm({ ...stampForm, goal: e.target.value })} />
           <button
             type="button"
-            className={"mt-3 rounded bg-teal-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-60 " + hoverSlate}
+            className={"mt-3 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-60 " + hoverSlate}
             disabled={action.busy !== "" || !stampForm.promotionId || !stampForm.event.trim()}
             onClick={() => { void addCollection(); }}
           >

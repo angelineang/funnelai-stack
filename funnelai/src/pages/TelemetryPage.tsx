@@ -348,7 +348,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
   return (
     <section className="flex h-full min-h-0 flex-col gap-4">
       <div className="shrink-0">
-        <h1 className="text-2xl font-semibold text-white">{t.telemetryTitle || "Telemetry log"}</h1>
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{t.telemetryTitle || "Telemetry log"}</h1>
         <p className="mt-1 text-sm text-slate-400">
           {t.telemetryIntro || "RQI and RPO are our own API. HTTP_REQ and HTTP_RES are a call to an external API. Operation name is the API name."}
         </p>
@@ -358,7 +358,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       </div>
 
       <form
-        className="shrink-0 rounded-xl border border-slate-800 bg-[#101624] p-4"
+        className="shrink-0 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4"
         onSubmit={(event) => {
           event.preventDefault();
           applyCompanyFilter(companyQuery);
@@ -385,7 +385,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
             {suggestOpen && suggestions.length > 0 && (
               <ul
                 role="listbox"
-                className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl"
+                className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl"
               >
                 <li>
                   <button
@@ -472,7 +472,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
         </div>
       </form>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#101624]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card">
         {error && <p className="shrink-0 p-4 text-sm text-red-300">{error}</p>}
         {loading && !error && <p className="shrink-0 p-4 text-sm text-slate-500">Loading…</p>}
         {!loading && !error && telemetry.length === 0 && (
@@ -567,7 +567,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
             role="dialog"
             aria-modal="true"
             aria-labelledby="telemetry-detail-title"
-            className="mt-12 w-full max-w-2xl rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl sm:p-5"
+            className="mt-12 w-full max-w-2xl rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl sm:p-5"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

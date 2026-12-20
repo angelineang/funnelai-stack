@@ -536,13 +536,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     <section className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-50">{t.social}</h1>
+          <h1 className="text-4xl leading-none text-[#f4eee2]">{t.social}</h1>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{t.socialIntro}</p>
         </div>
         {tab === "posts" && (
           <button
             type="button"
-            className={"inline-flex shrink-0 items-center rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white " + hoverTeal}
+            className={"inline-flex shrink-0 items-center rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-4 py-2 text-sm font-medium font-bold text-[#1a1206] "}
             onClick={() => { setReplyOpen(false); setScheduleOpen(true); }}
           >
             {t.schedule || "Schedule post"}
@@ -559,14 +559,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       {tab === "posts" && (
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0 space-y-6">
-      <form onSubmit={runCommand} className="rounded-2xl border border-slate-800 bg-[#101624] p-5">
+      <form onSubmit={runCommand} className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5">
         <h2 className="text-base font-medium text-slate-100">{t.oneCommand || "One command"}</h2>
         <label className="mt-4 block">
           <span className={labelClass}>{t.oneCommand || "One command"}</span>
           <input className={fieldClass} value={commandText} placeholder={t.oneCommandHint || "15s video and post Monday to Wednesday"} onChange={(e) => setCommandText(e.target.value)} />
         </label>
         <div className="mt-4 flex justify-end">
-          <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={commandText.trim() === "" || action.busy !== ""}>
+          <button className={"inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-4 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-60 "} type="submit" disabled={commandText.trim() === "" || action.busy !== ""}>
             {action.busy === "command" && <BusySpinner onDark />}
             {action.busy === "command" ? t.actionWorking : (t.oneCommandRun || "Run")}
             {action.busy === "command" && <SavingDots />}
@@ -575,7 +575,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         {commandNote && <p className="mt-3 text-sm text-slate-400">{commandNote}</p>}
       </form>
       {error && <p className="text-sm text-red-300">{error}</p>}
-      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
             <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "bg-emerald-950 text-emerald-300" : "border border-slate-700 text-slate-400")}>
@@ -617,7 +617,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 <button
                   key={day}
                   type="button"
-                  className={"border-r border-slate-800 bg-[#0c1220] px-1 py-3 text-center last:border-r-0 disabled:opacity-60 " + (autoPostEnabled && facebookConnected ? hoverSlate : "")}
+                  className={"border-r border-slate-800 bg-[#0b1426] px-1 py-3 text-center last:border-r-0 disabled:opacity-60 " + (autoPostEnabled && facebookConnected ? hoverSlate : "")}
                   disabled={!autoPostEnabled || !facebookConnected || action.busy !== ""}
                   onClick={() => toggleAutoPostDay(isoDay)}
                 >
@@ -631,7 +631,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             })}
           </div>
       </section>
-      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
           <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
@@ -649,7 +649,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
             const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
             return (
-              <li key={post.id} className="bg-[#0c1220]">
+              <li key={post.id} className="bg-[#0b1426]">
                 <button
                   type="button"
                   className={"block w-full px-4 py-3 text-left transition-colors " + hoverSlate}
@@ -669,10 +669,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               </li>
             );
           })}
-          {posts.length === 0 && <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">0</li>}
+          {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
       </section>
-      <section className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
           <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
@@ -689,7 +689,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   : "bg-teal-950/70 text-teal-200";
             const busyKey = "commentReply-" + row.id;
             return (
-              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0c1220] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "")}>
+              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0b1426] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "")}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
@@ -715,7 +715,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             );
           })}
           {comments.length === 0 && (
-            <li className="bg-[#0c1220] px-4 py-6 text-center text-sm text-slate-500">
+            <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">
               {facebookConnected ? (t.commentsEmpty || "No comments synced yet.") : (t.autoReplyOff || "Auto-reply is not connected.")}
             </li>
           )}
@@ -731,7 +731,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           role="dialog"
           aria-modal="true"
           aria-labelledby="social-schedule-title"
-          className="flex max-h-[min(40rem,78vh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#101624] shadow-2xl"
+          className="flex max-h-[min(40rem,78vh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0f1a31] shadow-2xl"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
@@ -779,7 +779,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             </div>
             {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
             <div className="mt-5 flex justify-end">
-              <button className={"inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
+              <button className={"inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-4 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-60 "} type="submit" disabled={!scheduleDirty || action.busy !== ""}>
                 {action.busy === "schedule" && <BusySpinner onDark />}
                 {action.busy === "schedule" ? t.actionWorking : t.schedule}
                 {action.busy === "schedule" && <SavingDots />}
@@ -795,7 +795,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           role="dialog"
           aria-modal="false"
           aria-labelledby="social-reply-title"
-          className="fixed bottom-4 right-4 z-50 flex max-h-[min(36rem,62vh)] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#101624] shadow-[0_24px_80px_-24px_rgba(0,0,0,0.85)]"
+          className="fixed bottom-4 right-4 z-50 flex max-h-[min(36rem,62vh)] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0f1a31] shadow-[0_24px_80px_-24px_rgba(0,0,0,0.85)]"
         >
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <h2 id="social-reply-title" className="text-base font-medium text-slate-100">{t.autoReply}</h2>
@@ -849,7 +849,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               </button>
             </div>
             {action.busy === "reply" && <BusyLine label={t.actionWorking} />}
-            {reply && <p className="mt-3 rounded-xl border border-slate-800 bg-[#0c1220] px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
+            {reply && <p className="mt-3 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card px-4 py-3 text-sm leading-6 text-slate-200">{reply}</p>}
           </form>
         </section>
         </div>
@@ -857,7 +857,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       )}
       </div>
       <div className="space-y-6">
-      <aside className="rounded-2xl border border-slate-800 bg-[#101624] p-4" aria-label={t.latestActions || "Latest 10"}>
+      <aside className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4" aria-label={t.latestActions || "Latest 10"}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
           <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => { setScheduleOpen(false); setReplyOpen(true); }}>
@@ -882,14 +882,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
         </ol>
       </aside>
-      <div className="rounded-2xl border border-slate-800 bg-[#101624] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <h2 className="text-base font-medium text-slate-100">Platforms</h2>
         <ul className="mt-4 rounded-xl border border-slate-800">
           {platforms.map((row) => {
             const linked = row.connected === true;
             const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
             return (
-              <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 border-b border-slate-800 bg-[#0c1220] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
+              <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 border-b border-slate-800 bg-[#0b1426] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
                 <div className="min-w-0">
                   <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
                   <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
@@ -925,7 +925,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                     ⋮
                   </button>
                   {openMenu === row.id && (
-                    <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0c1220] py-1 shadow-xl">
+                    <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl">
                       <button
                         type="button"
                         role="menuitem"
@@ -960,7 +960,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             role="dialog"
             aria-modal="true"
             aria-labelledby="social-post-detail-title"
-            className="mt-16 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -1071,7 +1071,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           <form
             role="dialog"
             aria-modal="true"
-            className="mt-16 w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+            className="mt-16 w-full max-w-md rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
             onSubmit={submitTelegram}
           >

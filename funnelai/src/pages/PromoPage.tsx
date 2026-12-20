@@ -3,7 +3,7 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
-import { hoverEmerald, hoverSlate } from "../lib/hover";
+import { hoverSlate } from "../lib/hover";
 
 function todayIso() {
   const now = new Date();
@@ -267,12 +267,12 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     <section>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">{t.promoSchedule}</h1>
+          <h1 className="text-4xl leading-none text-[#f4eee2]">{t.promoSchedule}</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.promoScheduleIntro}</p>
         </div>
         <button
           type="button"
-          className={"shrink-0 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 " + hoverEmerald}
+          className={"shrink-0 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] "}
           onClick={() => {
             setEventForm(emptyEvent);
             setEditingId(null);
@@ -289,7 +289,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
 
       {adding && (
       <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4">
-      <div className="mt-8 w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl" role="dialog" aria-label={editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}>
+      <div className="mt-8 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" role="dialog" aria-label={editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}>
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-sm font-medium text-white">{editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}</h2>
           <button type="button" className="text-xs text-slate-400" onClick={closeAdd}>{t.promoScheduleCancel || "Cancel"}</button>
@@ -371,7 +371,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
             </>
           )}
         </div>
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded bg-emerald-400 px-3 py-2 text-sm font-medium text-slate-950 disabled:opacity-70 " + hoverEmerald} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
           {action.busy === "event" && <BusySpinner />}
           {action.busy === "event" ? t.actionWorking : (editingId != null ? (t.save || "Save") : (eventForm.schedule ? (t.promoAddSchedule || "Add promo event and schedule") : (t.addPromo || "Add promo event")))}
           {action.busy === "event" && <SavingDots />}
