@@ -330,7 +330,8 @@ public class CustomerMessageService {
                 && (BookingRequest.COLLECTING.equals(booking.getStatus())
                 || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
                 || BookingRequest.CONFIRMED.equals(booking.getStatus()));
-        boolean allowCache = !conversationService.skipCache(asksPromo, bookingInPlay, lead);
+        boolean allowCache = !conversationService.skipCache(asksPromo, bookingInPlay, lead)
+                && !conversationService.asksPrice(text);
         String extra = conversationService.buildExtraInstructions(
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
 

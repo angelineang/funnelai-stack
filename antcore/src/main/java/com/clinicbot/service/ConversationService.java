@@ -1107,6 +1107,8 @@ public class ConversationService {
                 + "Never ask them to message another number. Never invent prices or discounts.\n");
         sb.append("Published menu prices in CONTEXT (including lines like First Trial / from RM…) may be quoted. "
                 + "If CONTEXT has a price, answer with it. Never invent a number that is not in CONTEXT. "
+                + "When two uploads name a price for the same item, use the newest upload. "
+                + "If an active promotion covers that item and states a price, use the promotional price. "
                 + "Time-limited promotions/discounts are separate — only confirm those from the verified list below (if any).\n");
         sb.append("Known customer profile (only stated facts): ").append(profileLine(lead)).append("\n");
         if (lead != null && !blank(lead.getInterestTreatment())) {
@@ -1128,7 +1130,8 @@ public class ConversationService {
                 appendPromos(sb, activePromos);
             }
         } else if (activePromos != null && !activePromos.isEmpty()) {
-            sb.append("If they ask about a promo, only confirm from this verified list:\n");
+            sb.append("Active promotions today. If one covers the item and states a price, quote that promotional price. "
+                    + "Only confirm a promotion from this verified list:\n");
             appendPromos(sb, activePromos);
         } else {
             sb.append("No verified promotion is active today. Do not invent a promo or discount. "

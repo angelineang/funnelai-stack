@@ -3,6 +3,8 @@ package com.clinicbot.service;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.Instant;
+
 /** One retrieved company note, with the scores used to decide if it may enter the prompt. */
 @Getter
 @Setter
@@ -13,6 +15,10 @@ public class RagPassage {
     private String title;
     /** Source already stored on the chunk. Left empty when the chunk has none. */
     private String source;
+    /** Shared by chunks from one upload. Used to keep the newest price for an item. */
+    private String documentKey;
+    /** When this chunk was stored. */
+    private Instant uploadedAt;
     private double cosine;
     private double lexical;
     private boolean keyword;

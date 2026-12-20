@@ -5,6 +5,7 @@ import com.clinicbot.domain.*;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.PgVectorSql;
+import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.repository.UnansweredRepository;
 import com.clinicbot.service.ChatbotAgentService;
@@ -13,6 +14,7 @@ import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.EmotionService;
 import com.clinicbot.service.FollowUpSearch;
 import com.clinicbot.service.GraphNeighbors;
+import com.clinicbot.service.LatestPricePicker;
 import com.clinicbot.service.LlmChatService;
 import com.clinicbot.service.LocaleService;
 import com.clinicbot.service.OpenAiClientService;
@@ -32,6 +34,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -62,6 +66,7 @@ public class RagServiceImpl implements RagService {
     private final LocaleService localeService;
     private final SemanticGreetingService semanticGreeting;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final PromotionRepository promotionRepository;
     private final QaCacheEntryRepository qaCacheEntryRepository;
     private final ChatLogRepository chatLogRepository;
     private final UnansweredRepository unansweredRepository;
@@ -77,6 +82,7 @@ public class RagServiceImpl implements RagService {
                       LocaleService localeService,
                       SemanticGreetingService semanticGreeting,
                       KnowledgeChunkRepository knowledgeChunkRepository,
+                      PromotionRepository promotionRepository,
                       QaCacheEntryRepository qaCacheEntryRepository,
                       ChatLogRepository chatLogRepository,
                       UnansweredRepository unansweredRepository,
@@ -94,6 +100,7 @@ public class RagServiceImpl implements RagService {
         this.localeService = localeService;
         this.semanticGreeting = semanticGreeting;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.promotionRepository = promotionRepository;
         this.qaCacheEntryRepository = qaCacheEntryRepository;
         this.chatLogRepository = chatLogRepository;
         this.unansweredRepository = unansweredRepository;
@@ -241,7 +248,7 @@ public class RagServiceImpl implements RagService {
         }
         float[] vector = openAiClientService.embed(question);
         boolean followUp = FollowUpSearch.needsPlanner(question);
-        boolean useCache = persist && allowCache && agent == null && !followUp;
+        boolean useCache = persist && allowCache && agent == null && !followUp && !looksLikePriceAsk(question);
 
         CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), vector) : null;
         if (cacheHit != null) {
@@ -268,6 +275,12 @@ public class RagServiceImpl implements RagService {
         }
         int before = gathered == null ? 0 : gathered.size();
         List<RagPassage> kept = RagPassageFilter.keep(gathered, appProperties.getRag().getTopK(), KEYWORD_MIN_SCORE);
+        if (looksLikePriceAsk(question)) {
+            kept = LatestPricePicker.apply(question, kept,
+                    knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()),
+                    promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()),
+                    LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
+        }
         List<String> chunks = contents(kept);
         logRetrieve(tenant, true, before, chunks.size(), !chunks.isEmpty(), "ask");
         String detected = localeService.replyLocale(question, tenant.getLocale());
@@ -279,6 +292,11 @@ public class RagServiceImpl implements RagService {
         if (followUp && !allowGeneral) {
             system = system + "\nFor a suggestion or comparison, use only items and prices that appear in CONTEXT. "
                     + "If a price is missing, say it is not listed. Do not invent a price.";
+        }
+        if (looksLikePriceAsk(question) && !allowGeneral) {
+            system = system + "\nWhen CONTEXT shows more than one price for the same item, use the newest upload. "
+                    + "If an active promotion states a price for that item, use the promotional price. "
+                    + "Do not invent a price that is not stored.";
         }
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
@@ -755,6 +773,8 @@ public class RagServiceImpl implements RagService {
             passage.setContent(c.content);
             passage.setTitle(c.title);
             passage.setSource(c.source);
+            passage.setDocumentKey(c.documentKey);
+            passage.setUploadedAt(c.uploadedAt);
             passage.setCosine(c.cosine);
             passage.setLexical(c.lexical);
             passage.setKeyword(c.keywordHit);
@@ -1163,6 +1183,8 @@ public class RagServiceImpl implements RagService {
             if (chunk.getSource() != null && !chunk.getSource().trim().isEmpty()) {
                 candidate.source = chunk.getSource().trim();
             }
+            candidate.documentKey = chunk.getDocumentKey();
+            candidate.uploadedAt = chunk.getCreatedAt();
         }
     }
 
@@ -1243,6 +1265,8 @@ public class RagServiceImpl implements RagService {
         private boolean graphHop;
         private String title;
         private String source;
+        private String documentKey;
+        private Instant uploadedAt;
 
         private Candidate(String content, double cosine) {
             this.content = content;
