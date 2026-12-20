@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KnowledgeIngestTest {
 
-    private final DocumentTextExtractor extractor = new DocumentTextExtractor(null);
+    private final DocumentTextExtractor extractor = new DocumentTextExtractor(null, null);
 
     @Test
     void readsPdfAndWordText() throws Exception {

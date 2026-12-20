@@ -80,6 +80,11 @@ llama:
   base-url: ${LLAMA_BASE_URL:https://openrouter.ai/api/v1/chat/completions}
   max-tokens: ${LLAMA_MAX_TOKENS:1024}
 
+# PDF and office uploads. Empty base URL keeps the built-in reader. Token stays in the environment.
+mineru:
+  base-url: ${MINERU_BASE_URL:}
+  api-token: ${MINERU_API_TOKEN:}
+
 # Video via Runway Dev (hosts Runway gen4.5, Seedance, Kling). Prefer RUNWAY_API_KEY; RUNWAYML_API_SECRET also works.
 runway:
   api-key: ${RUNWAY_API_KEY:${RUNWAYML_API_SECRET:}}

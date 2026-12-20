@@ -12,14 +12,17 @@ import java.io.ByteArrayInputStream;
 
 /**
  * Reads an uploaded knowledge file into plain text. The original file is not stored.
+ * PDF and office files go through MinerU when {@code MINERU_BASE_URL} is set.
  */
 @Service
 public class DocumentTextExtractor {
 
     private final OpenAiClientService openAiClientService;
+    private final MinerUClient minerUClient;
 
-    public DocumentTextExtractor(OpenAiClientService openAiClientService) {
+    public DocumentTextExtractor(OpenAiClientService openAiClientService, MinerUClient minerUClient) {
         this.openAiClientService = openAiClientService;
+        this.minerUClient = minerUClient;
     }
 
     public String extract(String filename, byte[] bytes) {
@@ -30,6 +33,9 @@ public class DocumentTextExtractor {
         try {
             if (name.endsWith(".txt")) {
                 return new String(bytes, "UTF-8");
+            }
+            if (minerUClient != null && minerUClient.enabled() && minerUFile(name)) {
+                return minerUClient.parse(filename, bytes);
             }
             if (name.endsWith(".pdf")) {
                 PDDocument document = PDDocument.load(bytes);
@@ -77,5 +83,15 @@ public class DocumentTextExtractor {
             throw new IllegalArgumentException("That file could not be read. Use a text PDF, Word file, or a clear photo.");
         }
         throw new IllegalArgumentException("Use a PDF, Word, JPG, PNG, or TXT file.");
+    }
+
+    static boolean minerUFile(String lowerName) {
+        return lowerName.endsWith(".pdf")
+                || lowerName.endsWith(".doc")
+                || lowerName.endsWith(".docx")
+                || lowerName.endsWith(".ppt")
+                || lowerName.endsWith(".pptx")
+                || lowerName.endsWith(".xls")
+                || lowerName.endsWith(".xlsx");
     }
 }

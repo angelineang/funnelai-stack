@@ -38,6 +38,8 @@ services:
       LLAMA_MODEL: ${LLAMA_MODEL:-meta-llama/llama-3.3-70b-instruct}
       LLAMA_BASE_URL: ${LLAMA_BASE_URL:-https://openrouter.ai/api/v1/chat/completions}
       LLAMA_MAX_TOKENS: ${LLAMA_MAX_TOKENS:-1024}
+      MINERU_BASE_URL: ${MINERU_BASE_URL:-}
+      MINERU_API_TOKEN: ${MINERU_API_TOKEN:-}
       QWEN_API_KEY: ${QWEN_API_KEY:-}
       QWEN_MODEL: ${QWEN_MODEL:-qwen-plus}
       QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions}
