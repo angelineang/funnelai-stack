@@ -45,6 +45,7 @@ public class WhatsAppInboundService {
                 for (JsonNode change : changes) {
                     JsonNode value = change.path("value");
                     String phoneNumberId = value.path("metadata").path("phone_number_id").asText(null);
+                    handleStatuses(phoneNumberId, value.path("statuses"));
                     JsonNode messages = value.path("messages");
                     if (!messages.isArray() || messages.size() == 0) {
                         continue;
@@ -121,6 +122,70 @@ public class WhatsAppInboundService {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
         }, "whatsapp", profileName);
+    }
+
+    /**
+     * Delivery receipts Meta posts after a send: sent / delivered / read / failed.
+     * A failure (for example 131031, business account locked) means the reply shown
+     * in Antcore never reached WhatsApp, so log it loudly and record it in telemetry
+     * instead of dropping the payload. Successful receipts are only debug-logged so
+     * they do not flood telemetry with three rows per message.
+     */
+    private void handleStatuses(String phoneNumberId, JsonNode statuses) {
+        if (statuses == null || !statuses.isArray()) {
+            return;
+        }
+        for (JsonNode status : statuses) {
+            String state = status.path("status").asText("");
+            String wamid = status.path("id").asText("");
+            String recipient = status.path("recipient_id").asText("");
+            if (!"failed".equals(state)) {
+                log.debug("WhatsApp delivery status={} wamid={} phoneNumberId={} to={}",
+                        state, wamid, phoneNumberId, recipient);
+                continue;
+            }
+            String error = statusError(status);
+            log.error("WhatsApp delivery FAILED phoneNumberId={} to={} wamid={} error={}",
+                    phoneNumberId, recipient, wamid, error);
+            Tenant tenant = null;
+            try {
+                tenant = tenantService.requireByWhatsappTo(phoneNumberId);
+            } catch (RuntimeException ex) {
+                log.warn("WhatsApp delivery failure for unknown phoneNumberId={}: {}",
+                        phoneNumberId, ex.getMessage());
+            }
+            telemetryService.recordOutbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.deliveryFailed",
+                    phoneNumberId == null ? "" : phoneNumberId,
+                    "{\"status\":\"failed\",\"wamid\":\"" + safe(wamid)
+                            + "\",\"to\":\"" + safe(recipient)
+                            + "\",\"error\":\"" + safe(error) + "\"}",
+                    tenant == null ? null : tenant.getId(),
+                    tenant == null ? null : tenant.getCode(), 502);
+        }
+    }
+
+    /** "(#131031) Business Account locked — Business account has been locked." */
+    static String statusError(JsonNode status) {
+        JsonNode errors = status.path("errors");
+        if (!errors.isArray() || errors.size() == 0) {
+            return "no error detail from Meta";
+        }
+        JsonNode err = errors.get(0);
+        StringBuilder out = new StringBuilder();
+        int code = err.path("code").asInt(0);
+        if (code != 0) {
+            out.append("(#").append(code).append(") ");
+        }
+        String title = err.path("title").asText("");
+        if (title.isEmpty()) {
+            title = err.path("message").asText("");
+        }
+        out.append(title);
+        String details = err.path("error_data").path("details").asText("");
+        if (!details.isEmpty() && !details.equals(title)) {
+            out.append(" \u2014 ").append(details);
+        }
+        return out.toString().trim();
     }
 
     private static String safe(String value) {
