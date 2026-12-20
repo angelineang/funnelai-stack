@@ -18,6 +18,8 @@ public class KnowledgeIngestService {
 
     static final int PART_CHARS = 1800;
     static final int MAX_PARTS = 40;
+    /** Neighboring chunks share this many characters so a sentence cut at the boundary is still in the next chunk. */
+    static final int OVERLAP_CHARS = 200;
 
     private final RagService ragService;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
@@ -85,7 +87,11 @@ public class KnowledgeIngestService {
             if (!part.isEmpty()) {
                 parts.add(part);
             }
-            start = end;
+            if (end >= text.length()) {
+                break;
+            }
+            int next = end - OVERLAP_CHARS;
+            start = next > start ? next : end;
         }
         if (parts.isEmpty()) {
             throw new IllegalArgumentException("No text could be read. Type the update, or upload a file that contains text.");

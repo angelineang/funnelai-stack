@@ -283,7 +283,7 @@ public class RagServiceImpl implements RagService {
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
         }
-        String userPrompt = buildUserPrompt(chunks, question);
+        String userPrompt = buildUserPrompt(kept, question);
         String pinned = agent == null ? "" : agent.getLlmProvider();
         OpenAiClientService.LlmResult llm = llmChatService.chatRouted(tenant, system, userPrompt, pinned, question, vector);
         if (!persist && llm.isError()) {
@@ -588,6 +588,7 @@ public class RagServiceImpl implements RagService {
         }
         List<Candidate> pool = lists.size() > 1 ? fuse(lists) : primary;
         pool = expandGraph(tenantId, pool);
+        attachStoredLabels(tenantId, pool);
         return rerankTop(question, pool, topK);
     }
 
@@ -752,6 +753,8 @@ public class RagServiceImpl implements RagService {
             }
             RagPassage passage = new RagPassage();
             passage.setContent(c.content);
+            passage.setTitle(c.title);
+            passage.setSource(c.source);
             passage.setCosine(c.cosine);
             passage.setLexical(c.lexical);
             passage.setKeyword(c.keywordHit);
@@ -1014,7 +1017,9 @@ public class RagServiceImpl implements RagService {
                 ? "Company notes are empty for this question. Answer helpfully in 2-5 WhatsApp lines from general knowledge "
                         + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
                         + "or policies. Do not reply with only \"I'm not sure\". After the helpful answer, offer to check with the team."
-                : "Use CONTEXT only. Keep 2-5 WhatsApp lines.";
+                : "Use CONTEXT only. Keep 2-5 WhatsApp lines. "
+                        + "If CONTEXT does not answer the question, say you do not know, in the customer's language. "
+                        + "Do not invent prices, menu items, or policies.";
         String prompt = companyVoiceService.role(tenant)
                 + "\n" + companyVoiceService.industryGuard()
                 + "\n" + persona
@@ -1089,18 +1094,76 @@ public class RagServiceImpl implements RagService {
         return "Reply in English.";
     }
 
-    private String buildUserPrompt(List<String> chunks, String question) {
+    /**
+     * Pastes retrieved notes into the user prompt. Search still uses chunk text.
+     * Each note carries the stored document title, and the source when the chunk has one.
+     */
+    public static String buildUserPrompt(List<RagPassage> passages, String question) {
         StringBuilder sb = new StringBuilder();
         sb.append("CONTEXT:\n");
-        if (chunks.isEmpty()) {
+        if (passages == null || passages.isEmpty()) {
             sb.append("(empty)\n");
         } else {
-            for (String c : chunks) {
-                sb.append("- ").append(c).append("\n");
+            for (int i = 0; i < passages.size(); i++) {
+                RagPassage passage = passages.get(i);
+                if (passage == null || passage.getContent() == null || passage.getContent().isEmpty()) {
+                    continue;
+                }
+                sb.append("- ");
+                String title = passage.getTitle() == null ? "" : passage.getTitle().trim();
+                if (!title.isEmpty()) {
+                    sb.append("Title: ").append(title).append('\n');
+                }
+                String source = passage.getSource() == null ? "" : passage.getSource().trim();
+                if (!source.isEmpty()) {
+                    sb.append("Source: ").append(source).append('\n');
+                }
+                sb.append(passage.getContent()).append('\n');
             }
         }
         sb.append("\nUser: ").append(question);
         return sb.toString();
+    }
+
+    /** Copies the stored document title and source onto candidates. Retrieval itself is unchanged. */
+    private void attachStoredLabels(Long tenantId, List<Candidate> pool) {
+        if (pool == null || pool.isEmpty()) {
+            return;
+        }
+        List<String> texts = new ArrayList<String>();
+        for (int i = 0; i < pool.size(); i++) {
+            String content = pool.get(i).content;
+            if (content != null && !content.isEmpty() && !texts.contains(content)) {
+                texts.add(content);
+            }
+        }
+        if (texts.isEmpty()) {
+            return;
+        }
+        List<KnowledgeChunk> matched = knowledgeChunkRepository.findByTenantIdAndContentIn(tenantId, texts);
+        java.util.Map<String, KnowledgeChunk> byContent = new java.util.LinkedHashMap<String, KnowledgeChunk>();
+        for (int i = 0; i < matched.size(); i++) {
+            KnowledgeChunk chunk = matched.get(i);
+            if (chunk.getContent() != null && !byContent.containsKey(chunk.getContent())) {
+                byContent.put(chunk.getContent(), chunk);
+            }
+        }
+        for (int i = 0; i < pool.size(); i++) {
+            Candidate candidate = pool.get(i);
+            KnowledgeChunk chunk = byContent.get(candidate.content);
+            if (chunk == null) {
+                continue;
+            }
+            String documentTitle = chunk.getDocumentTitle() == null ? "" : chunk.getDocumentTitle().trim();
+            if (!documentTitle.isEmpty()) {
+                candidate.title = documentTitle;
+            } else if (chunk.getTitle() != null && !chunk.getTitle().trim().isEmpty()) {
+                candidate.title = chunk.getTitle().trim();
+            }
+            if (chunk.getSource() != null && !chunk.getSource().trim().isEmpty()) {
+                candidate.source = chunk.getSource().trim();
+            }
+        }
     }
 
     private void saveQaCache(Long tenantId, String question, String answer, float[] vector) {
@@ -1178,6 +1241,8 @@ public class RagServiceImpl implements RagService {
         private boolean keywordHit;
         /** Previous or next chunk of a retrieved passage in the same document. */
         private boolean graphHop;
+        private String title;
+        private String source;
 
         private Candidate(String content, double cosine) {
             this.content = content;

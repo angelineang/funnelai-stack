@@ -57,4 +57,22 @@ class KnowledgeIngestTest {
         assertTrue(parts.size() > 1);
         assertTrue(parts.size() <= KnowledgeIngestService.MAX_PARTS);
     }
+
+    @Test
+    void neighboringChunksOverlapSoABoundarySentenceStaysInTheNextChunk() {
+        String sentence = "The trial facial costs RM199 and must be booked ahead.";
+        StringBuilder text = new StringBuilder();
+        while (text.length() < KnowledgeIngestService.PART_CHARS - 20) {
+            text.append('a');
+        }
+        text.append(sentence);
+        while (text.length() < KnowledgeIngestService.PART_CHARS + 400) {
+            text.append('b');
+        }
+        List<String> parts = KnowledgeIngestService.split(text.toString());
+        assertTrue(parts.size() >= 2);
+        assertTrue(parts.get(0).contains(sentence.substring(0, 12)));
+        assertTrue(parts.get(1).contains(sentence));
+        assertTrue(parts.get(0).length() <= KnowledgeIngestService.PART_CHARS);
+    }
 }
