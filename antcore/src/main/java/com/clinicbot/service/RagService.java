@@ -57,6 +57,9 @@ public interface RagService {
         private final boolean handover;
         private final List<String> tags;
         private final boolean botPaused;
+        /** 0..1 retrieval confidence; -1 when not scored (greetings, staff, fixed replies). */
+        private final double confidence;
+        private final String confidenceBand;
 
         public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence) {
             this(answer, emotion, cacheHit, tokensUsed, lowConfidence, null, false, Collections.<String>emptyList(), false);
@@ -73,6 +76,52 @@ public interface RagService {
             this.handover = handover;
             this.tags = tags == null ? Collections.<String>emptyList() : tags;
             this.botPaused = botPaused;
+            this.confidence = -1.0d;
+            this.confidenceBand = null;
+        }
+
+        public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence,
+                         double confidence, String confidenceBand) {
+            this.answer = answer;
+            this.emotion = emotion;
+            this.cacheHit = cacheHit;
+            this.tokensUsed = tokensUsed;
+            this.lowConfidence = lowConfidence;
+            this.leadType = null;
+            this.handover = false;
+            this.tags = Collections.emptyList();
+            this.botPaused = false;
+            this.confidence = confidence;
+            this.confidenceBand = confidenceBand;
+        }
+
+        /** Copy with lead/handover context, keeping the confidence score. */
+        public AskResult withLead(Lead lead) {
+            AskResult base = fromLead(answer, emotion, cacheHit, tokensUsed, lowConfidence, lead, botPaused);
+            return new AskResult(base.answer, base.emotion, base.cacheHit, base.tokensUsed, base.lowConfidence,
+                    base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand);
+        }
+
+        public AskResult withLeadAndAnswer(Lead lead, String newAnswer) {
+            AskResult base = fromLead(newAnswer, emotion, cacheHit, tokensUsed, lowConfidence, lead, botPaused);
+            return new AskResult(base.answer, base.emotion, base.cacheHit, base.tokensUsed, base.lowConfidence,
+                    base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand);
+        }
+
+        private AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence,
+                          String leadType, boolean handover, List<String> tags, boolean botPaused,
+                          double confidence, String confidenceBand) {
+            this.answer = answer;
+            this.emotion = emotion;
+            this.cacheHit = cacheHit;
+            this.tokensUsed = tokensUsed;
+            this.lowConfidence = lowConfidence;
+            this.leadType = leadType;
+            this.handover = handover;
+            this.tags = tags == null ? Collections.<String>emptyList() : tags;
+            this.botPaused = botPaused;
+            this.confidence = confidence;
+            this.confidenceBand = confidenceBand;
         }
 
         public static AskResult paused(String answer, String emotion, Lead lead) {
@@ -115,5 +164,7 @@ public interface RagService {
         public boolean isHandover() { return handover; }
         public List<String> getTags() { return tags; }
         public boolean isBotPaused() { return botPaused; }
+        public double getConfidence() { return confidence; }
+        public String getConfidenceBand() { return confidenceBand; }
     }
 }

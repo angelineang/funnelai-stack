@@ -20,6 +20,24 @@ public class AppProperties {
     private String defaultLocale = "en";
     private String supportedLocales = "en,ms,zh";
     private final Mail mail = new Mail();
+    private final Intelligence intelligence = new Intelligence();
+
+    /**
+     * Bot-intelligence guardrails (app.intelligence.* / APP_INTELLIGENCE_* env).
+     * Defaults are conservative: only very weak retrieval hands over to a human.
+     */
+    @Getter
+    @Setter
+    public static class Intelligence {
+        /** Master switch for confidence gating in the customer message path. */
+        private boolean confidenceGatingEnabled = true;
+        /** Below this confidence the bot asks a clarifying question instead of only answering. */
+        private double clarifyThreshold = 0.35d;
+        /** Below this confidence the bot does not guess: it hands over to staff with a summary. */
+        private double handoverThreshold = 0.18d;
+        /** Minutes a proposed booking slot stays open awaiting the customer's YES. */
+        private int pendingActionTtlMinutes = 30;
+    }
 
     @Getter
     @Setter

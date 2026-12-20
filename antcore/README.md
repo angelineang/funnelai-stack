@@ -25,6 +25,39 @@ Alibaba Cloud ECS.
 - Business subscriptions + Stripe checkout (Billplz hook later)
 - RAG in Postgres/pgvector from each business's own uploaded knowledge
 
+## Bot intelligence
+
+- **Confidence gating** — every RAG answer gets a 0–1 confidence score from
+  retrieval evidence (cosine, margin, BM25, cache). Below
+  `app.intelligence.clarify-threshold` (default 0.35) the bot asks a clarifying
+  question; below `handover-threshold` (default 0.18) it does not guess — it
+  hands over to staff with a summary. Disable with
+  `app.intelligence.confidence-gating-enabled=false`.
+- **Customer memory** — per tenant + customer facts (name, interest, preferred
+  day/time, language, last booking) are remembered across conversations and
+  injected as context. Never shared across tenants.
+  `GET /api/bot/{tenantCode}/memory?waUser=...`
+- **Learn from corrections** — staff replies and unanswered/low-confidence
+  questions become clustered, owner-reviewable knowledge suggestions.
+  `GET /api/bot/{tenantCode}/suggestions`,
+  `POST .../suggestions/{id}/approve|reject` (approve ingests into knowledge).
+- **Guarded actions** — Antcore is not integrated with the business's real
+  booking system, so availability is never promised and bookings are never
+  auto-confirmed. The bot collects the preferred day/time, asks the customer
+  to confirm that preference (YES/NO; proposal expires after
+  `app.intelligence.pending-action-ttl-minutes`, default 30), then creates a
+  booking **request** (`SENT_TO_RECEPTIONIST`, lead `BOOKING_REQUESTED`,
+  funnel BOOKING stage). The team confirms/rejects through the existing
+  staff flow; only then is the customer told it is confirmed.
+- **Eval set** — seed cases for all 12 industry templates in EN/BM/中文
+  (unknown-price safety cases must not invent a number).
+  `POST /api/bot/{tenantCode}/eval/run` with optional `{"maxCases": 9}`
+  returns accuracy, handover rate, and average confidence. Run it after
+  model/prompt/knowledge changes; each case costs model tokens.
+
+New tables (`customer_memory`, `knowledge_suggestion`, `pending_action`) are
+created by Hibernate `ddl-auto: update` on deploy.
+
 ---
 
 ## ~USD 50 / month stack (free + low-cost)

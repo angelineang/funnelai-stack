@@ -65,6 +65,7 @@ public class ConversationService {
     private final TenantRepository tenantRepository;
     private final RouteScoreService routeScoreService;
     private final BookingAvailabilityService bookingAvailabilityService;
+    private final CorrectionLearningService correctionLearningService;
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -82,7 +83,8 @@ public class ConversationService {
                                RagService ragService,
                                TenantRepository tenantRepository,
                                RouteScoreService routeScoreService,
-                               BookingAvailabilityService bookingAvailabilityService) {
+                               BookingAvailabilityService bookingAvailabilityService,
+                               CorrectionLearningService correctionLearningService) {
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
         this.promotionRepository = promotionRepository;
@@ -100,6 +102,7 @@ public class ConversationService {
         this.tenantRepository = tenantRepository;
         this.routeScoreService = routeScoreService;
         this.bookingAvailabilityService = bookingAvailabilityService;
+        this.correctionLearningService = correctionLearningService;
     }
 
     /**
@@ -677,6 +680,16 @@ public class ConversationService {
 
     @Transactional
     public Lead staffReply(Tenant tenant, String waUser, String text) {
+        return staffReply(tenant, waUser, text, true);
+    }
+
+    /**
+     * @param learnFromReply false for system-composed staff messages (booking
+     *        confirm/reject notices, loyalty stamps): those are not human
+     *        corrections and must not become knowledge suggestions.
+     */
+    @Transactional
+    public Lead staffReply(Tenant tenant, String waUser, String text, boolean learnFromReply) {
         if (text == null || text.trim().isEmpty()) {
             throw new IllegalArgumentException("Reply text is required");
         }
@@ -699,6 +712,15 @@ public class ConversationService {
         log.setCacheHit(false);
         log.setTokensUsed(0);
         chatLogRepository.save(log);
+        // Learn from the human's answer: capture question + staff reply as a
+        // reviewable knowledge suggestion (owner approves before it is used).
+        try {
+            if (learnFromReply) {
+                correctionLearningService.captureStaffReply(tenant, waUser, text.trim());
+            }
+        } catch (RuntimeException e) {
+            ConversationService.log.warn("Correction capture failed for {}: {}", waUser, e.getMessage());
+        }
         // Keyword/medical handover already set lead.handover — that is not a model loss.
         // Only a voluntary staff step-in while the bot was still handling the chat counts.
         boolean voluntaryTakeover = !lead.isHandover();

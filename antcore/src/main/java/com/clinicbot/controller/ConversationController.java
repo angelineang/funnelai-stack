@@ -230,7 +230,7 @@ public class ConversationController {
         BookingRequest booking = conversationService.confirmByTeam(tenant, bookingId);
         String text = conversationService.bookingTeamConfirmedMessage(tenant, tenant.getLocale(), booking);
         try {
-            conversationService.staffReply(tenant, booking.getWaUser(), text);
+            conversationService.staffReply(tenant, booking.getWaUser(), text, false);
         } catch (RuntimeException ex) {
             log.warn("Booking confirm message failed for {}: {}", booking.getWaUser(), ex.getMessage());
         }
@@ -246,7 +246,7 @@ public class ConversationController {
         BookingRequest booking = conversationService.rejectByTeam(tenant, bookingId);
         String text = conversationService.bookingTeamRejectedMessage(tenant, tenant.getLocale(), booking);
         try {
-            conversationService.staffReply(tenant, booking.getWaUser(), text);
+            conversationService.staffReply(tenant, booking.getWaUser(), text, false);
         } catch (RuntimeException ex) {
             log.warn("Booking reject message failed for {}: {}", booking.getWaUser(), ex.getMessage());
         }

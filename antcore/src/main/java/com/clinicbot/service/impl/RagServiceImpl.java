@@ -24,6 +24,7 @@ import com.clinicbot.service.RagPassage;
 import com.clinicbot.service.RagPassageFilter;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.RagService.AskResult;
+import com.clinicbot.service.ConfidenceScorer;
 import com.clinicbot.service.RerankService;
 import com.clinicbot.service.TelemetryService;
 import com.clinicbot.service.SemanticGreetingService;
@@ -264,7 +265,11 @@ public class RagServiceImpl implements RagService {
             persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
                     true, 0, null, "", "", false);
             logRetrieve(tenant, false, 0, 0, true, "cache");
-            return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false);
+            ConfidenceScorer.Result cached = ConfidenceScorer.score(null, cacheHit.score, false, false,
+                    appProperties.getIntelligence().getClarifyThreshold(),
+                    appProperties.getIntelligence().getHandoverThreshold());
+            return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false,
+                    cached.score, cached.band);
         }
 
         List<RagPassage> gathered = topChunks(tenant.getId(), vector, search);
@@ -328,10 +333,14 @@ public class RagServiceImpl implements RagService {
         if (introduce && agent != null) {
             spoken = ConversationService.withAgentIntroduction(agent.getName(), spoken);
         }
+        ConfidenceScorer.Result confidence = ConfidenceScorer.score(kept, -1.0d, llm.isError(), allowGeneral,
+                appProperties.getIntelligence().getClarifyThreshold(),
+                appProperties.getIntelligence().getHandoverThreshold());
         // Empty KB + allowed general answer is not "low confidence" — do not append bot.fallback.
-        boolean lowConfidence = llm.isError() || (emptyKb && !allowGeneral);
+        boolean lowConfidence = llm.isError() || (emptyKb && !allowGeneral)
+                || ConfidenceScorer.BAND_LOW.equals(confidence.band);
         if (persist) {
-            if (emptyKb) {
+            if (emptyKb || ConfidenceScorer.BAND_LOW.equals(confidence.band)) {
                 saveUnanswered(tenant.getId(), question);
             } else if (useCache && !llm.isError()) {
                 saveQaCache(tenant.getId(), question, llm.getContent(), vector);
@@ -341,7 +350,8 @@ public class RagServiceImpl implements RagService {
                     llm.getTokens() + plannedTokens, agent,
                     llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence);
         }
-        return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence);
+        return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence,
+                confidence.score, confidence.band);
     }
 
     private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,

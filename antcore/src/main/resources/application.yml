@@ -152,6 +152,12 @@ payment:
     collection-id: ${BILLPLZ_COLLECTION_ID:}
 
 app:
+  intelligence:
+    # Confidence gating: clarify below 0.35, hand over to staff below 0.18.
+    confidence-gating-enabled: ${APP_INTELLIGENCE_CONFIDENCE_GATING_ENABLED:true}
+    clarify-threshold: ${APP_INTELLIGENCE_CLARIFY_THRESHOLD:0.35}
+    handover-threshold: ${APP_INTELLIGENCE_HANDOVER_THRESHOLD:0.18}
+    pending-action-ttl-minutes: ${APP_INTELLIGENCE_PENDING_ACTION_TTL_MINUTES:30}
   rag:
     top-k: 5
     # QA cache is pure cosine. BM25 is not mixed into this decision.

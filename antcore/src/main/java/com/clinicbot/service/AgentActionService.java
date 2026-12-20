@@ -1,0 +1,240 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadStatus;
+import com.clinicbot.domain.PendingAction;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.PendingActionRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+
+/**
+ * Guarded agent actions for booking requests.
+ *
+ * <p>Antcore is NOT integrated with the business's real booking system, so
+ * Antcore availability data is not authoritative. The bot must therefore
+ * never auto-confirm a booking, promise a slot, or tell a customer a time
+ * is available/confirmed. It may only:
+ * <ol>
+ *   <li>collect the customer's preferred day/time/service,</li>
+ *   <li>ask the customer to confirm that preference (YES/NO), and</li>
+ *   <li>create a booking REQUEST in {@link BookingRequest#SENT_TO_RECEPTIONIST}
+ *       state for the team to confirm or reject through the existing staff
+ *       flow ({@code ConversationService.confirmByTeam/rejectByTeam}).</li>
+ * </ol>
+ * Only after the team confirms is the customer told the booking is
+ * confirmed. The lead moves to BOOKING_REQUESTED (funnel BOOKING stage),
+ * never BOOKED, until the team confirms.
+ */
+@Service
+public class AgentActionService {
+
+    private final PendingActionRepository pendingActionRepository;
+    private final BookingRequestRepository bookingRequestRepository;
+    private final LeadRepository leadRepository;
+    private final FunnelTrackingService funnelTrackingService;
+    private final AppProperties appProperties;
+
+    public AgentActionService(PendingActionRepository pendingActionRepository,
+                              BookingRequestRepository bookingRequestRepository,
+                              LeadRepository leadRepository,
+                              FunnelTrackingService funnelTrackingService,
+                              AppProperties appProperties) {
+        this.pendingActionRepository = pendingActionRepository;
+        this.bookingRequestRepository = bookingRequestRepository;
+        this.leadRepository = leadRepository;
+        this.funnelTrackingService = funnelTrackingService;
+        this.appProperties = appProperties;
+    }
+
+    public static final class Outcome {
+        /** Reply to send to the customer, or null when no action applied. */
+        public final String reply;
+        /** True when a pending-team-confirmation booking request was created. */
+        public final boolean requestCreated;
+
+        Outcome(String reply, boolean requestCreated) {
+            this.reply = reply;
+            this.requestCreated = requestCreated;
+        }
+    }
+
+    /**
+     * If a booking-preference proposal is awaiting the customer's YES/NO,
+     * interpret this message. YES only confirms the customer's preference:
+     * it creates a booking request pending team confirmation — it does NOT
+     * confirm the booking. Returns null when there is no live proposal or
+     * the message is neither YES nor NO, so normal bot handling continues.
+     */
+    @Transactional
+    public Outcome handleConfirmation(Tenant tenant, Lead lead, String text, String locale) {
+        if (tenant == null || lead == null || text == null) {
+            return null;
+        }
+        PendingAction pending = pendingActionRepository
+                .findFirstByTenantIdAndWaUserAndStatusOrderByIdDesc(
+                        tenant.getId(), lead.getWaUser(), PendingAction.STATUS_PENDING)
+                .orElse(null);
+        if (pending == null) {
+            return null;
+        }
+        if (pending.getExpiresAt() != null && pending.getExpiresAt().isBefore(Instant.now())) {
+            pending.setStatus(PendingAction.STATUS_EXPIRED);
+            pendingActionRepository.save(pending);
+            return null;
+        }
+        if (isDecline(text)) {
+            pending.setStatus(PendingAction.STATUS_CANCELLED);
+            pendingActionRepository.save(pending);
+            return new Outcome(declineMessage(locale), false);
+        }
+        if (!isConfirm(text)) {
+            return null;
+        }
+        // Customer confirmed their preference only. Create a request for the
+        // team to confirm/reject — never a confirmed booking, no slot held.
+        BookingRequest booking = new BookingRequest();
+        booking.setTenantId(tenant.getId());
+        booking.setWaUser(lead.getWaUser());
+        booking.setName(lead.getName());
+        booking.setPhone(lead.getPhone());
+        booking.setTreatment(pending.getTreatment() != null
+                ? pending.getTreatment() : lead.getInterestTreatment());
+        booking.setPreferredDate(lead.getPreferredDay());
+        booking.setPreferredTime(lead.getPreferredTime());
+        booking.setVisitType(lead.getVisitType());
+        booking.setSlotStart(null);
+        booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+        booking.setNotifiedVia("dashboard");
+        booking.setSentAt(Instant.now());
+        bookingRequestRepository.save(booking);
+
+        pending.setStatus(PendingAction.STATUS_REQUEST_SENT);
+        pendingActionRepository.save(pending);
+
+        if (lead.getStatus() != LeadStatus.BOOKED && lead.getStatus() != LeadStatus.CONVERTED) {
+            lead.setStatus(LeadStatus.BOOKING_REQUESTED);
+        }
+        lead.setLastMessageAt(Instant.now());
+        leadRepository.save(lead);
+        funnelTrackingService.trackBooking(tenant, lead.getWaUser(),
+                booking.getTreatment(), tenant.getLocale());
+
+        return new Outcome(requestReceivedMessage(locale, preferenceLabel(lead)), true);
+    }
+
+    /**
+     * Propose sending the customer's preferred day/time to the team for
+     * confirmation. Does not check or promise availability (Antcore is not
+     * integrated with the real booking system). Returns null to fall
+     * through to the existing booking-intake/handover path when no
+     * preference has been collected yet.
+     */
+    @Transactional
+    public Outcome proposeBooking(Tenant tenant, Lead lead, String locale) {
+        if (tenant == null || lead == null) {
+            return null;
+        }
+        String day = lead.getPreferredDay();
+        String time = lead.getPreferredTime();
+        if ((day == null || day.trim().isEmpty()) && (time == null || time.trim().isEmpty())) {
+            return null;
+        }
+        // Replace any older live proposal for this customer.
+        pendingActionRepository
+                .findFirstByTenantIdAndWaUserAndStatusOrderByIdDesc(
+                        tenant.getId(), lead.getWaUser(), PendingAction.STATUS_PENDING)
+                .ifPresent(old -> {
+                    old.setStatus(PendingAction.STATUS_CANCELLED);
+                    pendingActionRepository.save(old);
+                });
+        PendingAction pending = new PendingAction();
+        pending.setTenantId(tenant.getId());
+        pending.setWaUser(lead.getWaUser());
+        pending.setType(PendingAction.TYPE_BOOKING);
+        pending.setStatus(PendingAction.STATUS_PENDING);
+        pending.setSlotStart(null);
+        pending.setTreatment(lead.getInterestTreatment());
+        int ttl = Math.max(1, appProperties.getIntelligence().getPendingActionTtlMinutes());
+        pending.setExpiresAt(Instant.now().plus(ttl, ChronoUnit.MINUTES));
+        pendingActionRepository.save(pending);
+        return new Outcome(proposalMessage(locale, preferenceLabel(lead)), false);
+    }
+
+    static String preferenceLabel(Lead lead) {
+        String day = lead == null || lead.getPreferredDay() == null ? "" : lead.getPreferredDay().trim();
+        String time = lead == null || lead.getPreferredTime() == null ? "" : lead.getPreferredTime().trim();
+        return (day + " " + time).trim();
+    }
+
+    static boolean isConfirm(String text) {
+        String t = normalize(text);
+        return t.equals("yes") || t.equals("ya") || t.equals("yep") || t.equals("yeah")
+                || t.equals("confirm") || t.equals("confirmed") || t.equals("ok") || t.equals("okay")
+                || t.equals("boleh") || t.equals("setuju") || t.equals("baik")
+                || t.equals("确认") || t.equals("好的") || t.equals("可以") || t.equals("是")
+                || t.equals("yes please") || t.equals("ya boleh") || t.equals("confirm please");
+    }
+
+    static boolean isDecline(String text) {
+        String t = normalize(text);
+        return t.equals("no") || t.equals("nope") || t.equals("cancel") || t.equals("tak nak")
+                || t.equals("tidak") || t.equals("batal") || t.equals("不要") || t.equals("取消")
+                || t.startsWith("no ") || t.startsWith("cancel ");
+    }
+
+    private static String normalize(String text) {
+        return text == null ? "" : text.trim().toLowerCase(Locale.ROOT)
+                .replaceAll("[.!。！]+$", "").trim();
+    }
+
+    static String proposalMessage(String locale, String preference) {
+        String when = preference == null || preference.isEmpty() ? "" : " (" + preference + ")";
+        if ("ms".equals(locale)) {
+            return "Anda mahu tempahan" + when + "? Balas YES dan saya akan hantar permintaan ini "
+                    + "kepada pasukan kami untuk sahkan ketersediaan — ia belum disahkan lagi. "
+                    + "Balas NO untuk batalkan.";
+        }
+        if ("zh".equals(locale)) {
+            return "您希望预约" + when + "吗？回复 YES，我会把这个请求发给我们的团队确认是否有空位"
+                    + "——目前尚未确认。回复 NO 取消。";
+        }
+        return "Would you like us to request" + when + " for you? Reply YES and I'll send this "
+                + "request to our team to confirm availability — it is not confirmed yet. "
+                + "Reply NO to cancel.";
+    }
+
+    static String requestReceivedMessage(String locale, String preference) {
+        String when = preference == null || preference.isEmpty() ? "" : " (" + preference + ")";
+        if ("ms".equals(locale)) {
+            return "Terima kasih — permintaan tempahan anda" + when + " telah diterima. "
+                    + "Pasukan kami akan sahkan ketersediaan dan balas di sini. "
+                    + "Ia belum disahkan lagi.";
+        }
+        if ("zh".equals(locale)) {
+            return "谢谢——我们已收到您的预约请求" + when + "。我们的团队会确认是否有空位，"
+                    + "并在这里回复您。目前尚未确认。";
+        }
+        return "Thanks — your booking request" + when + " has been received. "
+                + "Our team will confirm availability and reply here. "
+                + "It is not confirmed yet.";
+    }
+
+    private static String declineMessage(String locale) {
+        if ("ms".equals(locale)) {
+            return "Baik, permintaan itu dibatalkan. Beritahu saya jika anda mahu masa lain.";
+        }
+        if ("zh".equals(locale)) {
+            return "好的，已取消该请求。如果想改其他时间，请告诉我。";
+        }
+        return "No problem, I've cancelled that request. Let me know if you'd like another time.";
+    }
+}

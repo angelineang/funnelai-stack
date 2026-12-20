@@ -4,6 +4,7 @@ import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
+import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.service.RagService.AskResult;
@@ -43,6 +44,9 @@ public class CustomerMessageService {
     private final SemanticGreetingService semanticGreeting;
     private final LoyaltyService loyaltyService;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
+    private final CustomerMemoryService customerMemoryService;
+    private final AgentActionService agentActionService;
+    private final AppProperties appProperties;
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
                                   LeadConversionService leadConversionService,
@@ -53,7 +57,10 @@ public class CustomerMessageService {
                                   SemanticHandoverService semanticHandover,
                                   SemanticGreetingService semanticGreeting,
                                   LoyaltyService loyaltyService,
-                                  KnowledgeChunkRepository knowledgeChunkRepository) {
+                                  KnowledgeChunkRepository knowledgeChunkRepository,
+                                  CustomerMemoryService customerMemoryService,
+                                  AgentActionService agentActionService,
+                                  AppProperties appProperties) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.leadConversionService = leadConversionService;
         this.conversationService = conversationService;
@@ -64,6 +71,9 @@ public class CustomerMessageService {
         this.semanticGreeting = semanticGreeting;
         this.loyaltyService = loyaltyService;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
+        this.customerMemoryService = customerMemoryService;
+        this.agentActionService = agentActionService;
+        this.appProperties = appProperties;
     }
 
     /**
@@ -242,6 +252,18 @@ public class CustomerMessageService {
     private AskResult continueBotReply(Tenant tenant, String userId, String text, ReplySender sender,
                                        String channel, String replyLocale, Lead lead, String emotion,
                                        boolean greeting, LeadQualifier qualifier, ChatLog turn) {
+        // A YES/NO to a proposed booking executes/cancels that guarded action first.
+        AgentActionService.Outcome action = agentActionService.handleConfirmation(tenant, lead, text, replyLocale);
+        if (action != null && action.reply != null) {
+            ragService.closeTurn(turn, action.reply, emotion, false, 0);
+            try {
+                sender.send(action.reply);
+            } catch (RuntimeException e) {
+                log.warn("Agent action reply failed for {}: {}", userId, e.getMessage());
+            }
+            customerMemoryService.remember(tenant, lead, replyLocale, null);
+            return AskResult.fromLead(action.reply, emotion, false, 0, false, lead);
+        }
         // Keyword rules win. When none match, the cheap model may still ask for a person.
         String handoverReason = intakeSettings.detect(tenant, text, emotion);
         if (handoverReason == null && semanticHandover != null) {
@@ -305,10 +327,23 @@ public class CustomerMessageService {
             } catch (RuntimeException e) {
                 log.warn("Booking follow-up reply failed for {}: {}", userId, e.getMessage());
             }
+            customerMemoryService.remember(tenant, lead, replyLocale, null);
             return AskResult.fromLead(bookingFollowUp, emotion, false, 0, false, lead);
         }
 
         if (qualifier.wantsBooking(text)) {
+            // Guarded action: check availability and ask for explicit YES first.
+            AgentActionService.Outcome proposal = agentActionService.proposeBooking(tenant, lead, replyLocale);
+            if (proposal != null && proposal.reply != null) {
+                ragService.closeTurn(turn, proposal.reply, emotion, false, 0);
+                try {
+                    sender.send(proposal.reply);
+                } catch (RuntimeException e) {
+                    log.warn("Booking proposal send failed for {}: {}", userId, e.getMessage());
+                }
+                customerMemoryService.remember(tenant, lead, replyLocale, null);
+                return AskResult.fromLead(proposal.reply, emotion, false, 0, false, lead);
+            }
             lead = intakeSettings.clearPending(lead);
             conversationService.acceptDirectBooking(tenant, lead, text);
             lead = conversationService.markHandover(tenant, lead, "booking");
@@ -349,6 +384,10 @@ public class CustomerMessageService {
                 && !conversationService.asksPrice(text);
         String extra = conversationService.buildExtraInstructions(
                 tenant, lead, booking, activePromos, asksPromo, answerLocale);
+        String memory = customerMemoryService.contextFor(tenant, userId);
+        if (memory != null && !memory.isEmpty()) {
+            extra = extra + "\n" + memory;
+        }
 
         if (conversationService.asksPrice(text)) {
             String quoted = MenuPriceQuote.reply(text, lead == null ? null : lead.getInterestTreatment(),
@@ -360,6 +399,7 @@ public class CustomerMessageService {
                 } catch (RuntimeException e) {
                     log.warn("Price reply failed for {}: {}", userId, e.getMessage());
                 }
+                customerMemoryService.remember(tenant, lead, answerLocale, booking);
                 return AskResult.fromLead(quoted, emotion, false, 0, false, lead);
             }
         }
@@ -378,16 +418,57 @@ public class CustomerMessageService {
                 answer = confirmed + "\n\n" + answer;
             }
         }
-        if (result.isLowConfidence()) {
+        boolean gating = appProperties.getIntelligence().isConfidenceGatingEnabled()
+                && result.getConfidence() >= 0.0d;
+        if (gating && result.getConfidence()
+                < appProperties.getIntelligence().getHandoverThreshold()) {
+            // Too weak to guess: hand over to staff with a summary instead.
+            lead = conversationService.markHandover(tenant, lead, "low_confidence");
+            String customerMsg = conversationService.customerHandoverMessage(
+                    tenant, "low_confidence", answerLocale);
+            ragService.closeTurn(turn, customerMsg, result.getEmotion(), result.isCacheHit(),
+                    result.getTokensUsed());
+            try {
+                sender.send(customerMsg);
+            } catch (RuntimeException e) {
+                log.warn("Low-confidence handover send failed for {}: {}", userId, e.getMessage());
+            }
+            conversationService.notifyStaff(tenant,
+                    "Low-confidence handover (" + String.format("%.2f", result.getConfidence())
+                            + ") for " + userId + " on " + tenant.getCode()
+                            + ". Question: " + trimAlert(text)
+                            + " | Bot draft (not sent): " + trimAlert(answer));
+            customerMemoryService.remember(tenant, lead, answerLocale, booking);
+            return result.withLeadAndAnswer(lead, customerMsg);
+        }
+        boolean turnClosed = false;
+        if (gating && result.getConfidence()
+                < appProperties.getIntelligence().getClarifyThreshold()) {
+            answer = answer + "\n\n" + clarifyLine(answerLocale);
+            ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),
+                    result.getTokensUsed());
+            turnClosed = true;
+        } else if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
         }
-        if (result.isLowConfidence() || (spoken != null && answer != null && !answer.equals(spoken))) {
+        if (!turnClosed && (result.isLowConfidence()
+                || (spoken != null && answer != null && !answer.equals(spoken)))) {
             ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),
                     result.getTokensUsed());
         }
         sender.send(answer);
-        return AskResult.fromLead(answer, result.getEmotion(), result.isCacheHit(),
-                result.getTokensUsed(), result.isLowConfidence(), lead);
+        customerMemoryService.remember(tenant, lead, answerLocale, booking);
+        return result.withLeadAndAnswer(lead, answer);
+    }
+
+    private static String clarifyLine(String locale) {
+        if ("ms".equals(locale)) {
+            return "Boleh beri butiran lanjut supaya saya dapat sahkan dengan tepat?";
+        }
+        if ("zh".equals(locale)) {
+            return "您可以提供更多细节吗？这样我可以更准确地为您确认。";
+        }
+        return "Could you share a bit more detail so I can confirm this accurately for you?";
     }
 
     private void markChannel(Lead lead, String userId, String channel) {

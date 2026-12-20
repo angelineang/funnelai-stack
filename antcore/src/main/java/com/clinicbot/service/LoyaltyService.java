@@ -577,7 +577,7 @@ public class LoyaltyService {
 
     private String notifyCustomer(Tenant tenant, String waUser, String message) {
         try {
-            conversationService.staffReply(tenant, waUser, message);
+            conversationService.staffReply(tenant, waUser, message, false);
             return "";
         } catch (RuntimeException ex) {
             return ex.getMessage() == null ? "Could not send the stamp message." : ex.getMessage();

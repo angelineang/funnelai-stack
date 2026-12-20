@@ -56,6 +56,8 @@ public class AskController {
         out.put("cacheHit", result.isCacheHit());
         out.put("tokensUsed", result.getTokensUsed());
         out.put("lowConfidence", result.isLowConfidence());
+        out.put("confidence", result.getConfidence());
+        out.put("confidenceBand", result.getConfidenceBand());
         return out;
     }
 
