@@ -3,6 +3,8 @@ package com.clinicbot.service;
 import com.clinicbot.config.MinerUProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -18,6 +20,10 @@ import org.springframework.web.client.RestTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.Iterator;
 import java.util.zip.ZipEntry;
@@ -30,6 +36,7 @@ import java.util.zip.ZipInputStream;
 @Service
 public class MinerUClient {
 
+    private static final Logger log = LoggerFactory.getLogger(MinerUClient.class);
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final int POLL_LIMIT = 60;
     private static final long POLL_WAIT_MS = 2000L;
@@ -72,6 +79,7 @@ public class MinerUClient {
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
+            log.warn("MinerU could not read {}", name, ex);
             throw new IllegalArgumentException("That file could not be read by MinerU.");
         }
     }
@@ -121,9 +129,7 @@ public class MinerUClient {
         if (!hasText(batchId) || !urls.isArray() || urls.size() == 0) {
             throw new IllegalArgumentException("MinerU did not accept that file.");
         }
-        HttpHeaders putHeaders = new HttpHeaders();
-        putHeaders.setContentType(MediaType.APPLICATION_OCTET_STREAM);
-        http.exchange(urls.get(0).asText(), HttpMethod.PUT, new HttpEntity<byte[]>(bytes, putHeaders), String.class);
+        putSignedFile(urls.get(0).asText(), bytes);
 
         String zipUrl = "";
         for (int i = 0; i < POLL_LIMIT; i++) {
@@ -150,6 +156,40 @@ public class MinerUClient {
             throw new IllegalArgumentException("MinerU returned no text for that file.");
         }
         return markdown;
+    }
+
+    /**
+     * Puts the file on the signed MinerU URL. That signature allows no Content-Type header.
+     * RestTemplate adds application/octet-stream, and the store then rejects the upload.
+     */
+    static void putSignedFile(String url, byte[] bytes) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(180000);
+        conn.setRequestMethod("PUT");
+        conn.setDoOutput(true);
+        conn.setInstanceFollowRedirects(false);
+        conn.setFixedLengthStreamingMode(bytes.length);
+        OutputStream out = conn.getOutputStream();
+        try {
+            out.write(bytes);
+        } finally {
+            out.close();
+        }
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            InputStream err = conn.getErrorStream();
+            if (err != null) {
+                err.close();
+            }
+            conn.disconnect();
+            throw new IllegalArgumentException("MinerU did not accept that file.");
+        }
+        InputStream in = conn.getInputStream();
+        if (in != null) {
+            in.close();
+        }
+        conn.disconnect();
     }
 
     private String postJson(String url, String body) {
