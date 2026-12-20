@@ -426,6 +426,7 @@ export function Child({
   const [stampAdding, setStampAdding] = useState(false);
   const [stampEvents, setStampEvents] = useState<any[]>([]);
   const [stampCards, setStampCards] = useState<any[]>([]);
+  const [stampHistory, setStampHistory] = useState<any[]>([]);
   const [stampPromos, setStampPromos] = useState<any[]>([]);
   const [stampEventId, setStampEventId] = useState("");
   const [stampPromoId, setStampPromoId] = useState("");
@@ -1158,6 +1159,7 @@ export function Child({
                         const events = Array.isArray(loyalty.events) ? loyalty.events : [];
                         setStampEvents(events);
                         setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
+                        setStampHistory(Array.isArray(loyalty.history) ? loyalty.history : []);
                         setStampPromos(Array.isArray(promoBody.promotions) ? promoBody.promotions : []);
                         setStampEventId(events[0] ? String(events[0].id) : "");
                       })
@@ -1353,27 +1355,39 @@ export function Child({
             </button>
           </div>
           <div className="mt-3 space-y-2">
-            {stampCards.length === 0 && <p className="text-xs text-slate-500">{t.stampCustomerEmpty || "This customer has no stamp event."}</p>}
-            {stampCards.map((row) => {
+            {stampCards.filter((row) => !row.status || row.status === "active" || row.status === "expired").length === 0 && <p className="text-xs text-slate-500">{t.stampCustomerEmpty || "This customer has no stamp event."}</p>}
+            {stampCards.filter((row) => !row.status || row.status === "active" || row.status === "expired").map((row) => {
               const promo = stampPromos.find((item) => String(item.id) === String(row.promotionId || ""));
+              const expired = row.status === "expired" || (promo && promo.expired);
               return (
                 <div key={row.id} className="rounded-lg border border-slate-800 bg-[#101624] px-3 py-2">
                   <div className="text-sm text-slate-100">{row.event || row.name}</div>
-                  {(!row.status || row.status === "active") && !((promo && promo.expired) || row.status === "expired") && (
+                  {(!row.status || row.status === "active") && !expired && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {Array.from({ length: Math.max(0, Number(row.goal) || 0) }, (_, index) => (
                         <span key={index} className={"inline-block h-3 w-3 rounded-full border " + (index < Math.min(Number(row.stamps) || 0, Number(row.goal) || 0) ? "border-[#d8b46a] bg-[#d8b46a]" : "border-slate-600")} />
                       ))}
                     </div>
                   )}
-                  {(row.status === "claimed" || row.status === "expired" || (promo && promo.expired)) && (
-                    <div className="text-xs text-slate-400">
-                      {row.status === "claimed" ? (t.stampClaimed || "Claimed") : (t.promoExpired || "Expired")}
-                    </div>
+                  {expired && (
+                    <div className="text-xs text-slate-400">{t.promoExpired || "Expired"}</div>
                   )}
                 </div>
               );
             })}
+            {(stampHistory.some((row) => row && row.kind === "redeem") || stampCards.some((row) => row.status === "claimed")) && (
+              <div className="pt-2">
+                <div className="text-xs text-slate-400">{t.stampClaimHistory || "Claim history"}</div>
+                <ul className="mt-1 space-y-1 text-xs text-slate-300">
+                  {stampHistory.filter((row) => row && row.kind === "redeem").map((row) => (
+                    <li key={row.id}>{(t.stampClaimed || "Claimed") + " · " + (row.event || t.stampCard || "Stamp card")}</li>
+                  ))}
+                  {stampCards.filter((row) => row.status === "claimed" && !stampHistory.some((item) => item && item.kind === "redeem" && String(item.programId || "") === String(row.id))).map((row) => (
+                    <li key={"claimed-" + row.id}>{(t.stampClaimed || "Claimed") + " · " + (row.event || row.name || t.stampCard || "Stamp card")}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
           {stampEvents.length > 0 && (
             <div className="mt-3 flex gap-2">
@@ -1487,6 +1501,7 @@ export function Child({
                       const events = Array.isArray(loyalty.events) ? loyalty.events : [];
                       setStampEvents(events);
                       setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
+                      setStampHistory(Array.isArray(loyalty.history) ? loyalty.history : []);
                       setStampEventId(events[0] ? String(events[0].id) : "");
                       setStampAdding(false);
                       setStampPromoId("");

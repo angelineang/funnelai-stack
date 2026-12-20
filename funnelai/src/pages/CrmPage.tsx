@@ -588,13 +588,18 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
               {!card && customerCards.some((row) => row.status === "expired") && (
                 <p className="mt-4 text-sm text-slate-400">{t.promoExpired || "Expired"}</p>
               )}
-              {stampHistory.some((row) => row && row.kind === "redeem") && (
+              {(stampHistory.some((row) => row && row.kind === "redeem") || customerCards.some((row) => row.status === "claimed")) && (
                 <div className="mt-4 max-w-md">
                   <div className="text-xs text-slate-400">{t.stampClaimHistory || "Claim history"}</div>
                   <ul className="mt-1 space-y-1 text-xs text-slate-300">
                     {stampHistory.filter((row) => row && row.kind === "redeem").map((row) => (
                       <li key={row.id}>
                         {stampWhen(row.createdAt)}{" · "}{t.stampClaimed || "Claimed"}{" · "}{row.event || t.stampCard}
+                      </li>
+                    ))}
+                    {customerCards.filter((row) => row.status === "claimed" && !stampHistory.some((item) => item && item.kind === "redeem" && String(item.programId || "") === String(row.id))).map((row) => (
+                      <li key={"claimed-" + row.id}>
+                        {(t.stampClaimed || "Claimed") + " · " + (row.event || row.name || t.stampCard)}
                       </li>
                     ))}
                   </ul>

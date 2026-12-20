@@ -268,22 +268,41 @@ public class LoyaltyService {
 
     /** The customer asked to redeem. A full card is claimed and recorded. Otherwise the status is repeated. */
     public String customerRedeem(Tenant tenant, Lead lead) {
+        return customerRedeem(tenant, lead, null);
+    }
+
+    /** The customer asked to claim or redeem. A named full card is preferred when the message names it. */
+    public String customerRedeem(Tenant tenant, Lead lead, String text) {
         List<Map<String, Object>> enrolled = cards(tenant, lead);
         if (enrolled.isEmpty()) {
             return "You do not have a stamp card yet.";
         }
+        Map<String, Object> named = namedCard(enrolled, text);
+        if (named != null && !Boolean.TRUE.equals(named.get("full"))) {
+            if ("claimed".equals(String.valueOf(named.get("status")))) {
+                return "That stamp card is claimed.";
+            }
+            if ("expired".equals(String.valueOf(named.get("status")))) {
+                return "That stamp card has expired.";
+            }
+            return statusLines(activeCards(enrolled)) + "\nSay claim or redeem when a card is full.";
+        }
         String programId = "";
-        for (int i = 0; i < enrolled.size(); i++) {
-            Map<String, Object> row = enrolled.get(i);
-            if (Boolean.TRUE.equals(row.get("full"))) {
-                programId = String.valueOf(row.get("id"));
-                break;
+        if (named != null && Boolean.TRUE.equals(named.get("full"))) {
+            programId = String.valueOf(named.get("id"));
+        } else {
+            for (int i = 0; i < enrolled.size(); i++) {
+                Map<String, Object> row = enrolled.get(i);
+                if (Boolean.TRUE.equals(row.get("full"))) {
+                    programId = String.valueOf(row.get("id"));
+                    break;
+                }
             }
         }
         if (programId.isEmpty()) {
             List<Map<String, Object>> active = activeCards(enrolled);
             if (!active.isEmpty()) {
-                return statusLines(active) + "\nSay redeem when a card is full.";
+                return statusLines(active) + "\nSay claim or redeem when a card is full.";
             }
             for (int i = 0; i < enrolled.size(); i++) {
                 if ("claimed".equals(String.valueOf(enrolled.get(i).get("status")))) {
@@ -332,12 +351,74 @@ public class LoyaltyService {
             return false;
         }
         String value = text.toLowerCase();
-        return value.contains("redeem")
+        return hasWord(value, "redeem")
+                || hasWord(value, "claim")
                 || value.contains("tebus")
                 || value.contains("兑换")
                 || value.contains("换奖")
-                || value.contains("claim reward")
                 || value.contains("tukar ganjaran");
+    }
+
+    static boolean hasWord(String value, String word) {
+        if (value == null || word == null || word.isEmpty()) {
+            return false;
+        }
+        int from = 0;
+        while (from <= value.length() - word.length()) {
+            int at = value.indexOf(word, from);
+            if (at < 0) {
+                return false;
+            }
+            boolean startOk = at == 0 || !Character.isLetterOrDigit(value.charAt(at - 1));
+            int end = at + word.length();
+            boolean endOk = end == value.length() || !Character.isLetterOrDigit(value.charAt(end));
+            if (startOk && endOk) {
+                return true;
+            }
+            from = at + 1;
+        }
+        return false;
+    }
+
+    static Map<String, Object> namedCard(List<Map<String, Object>> enrolled, String text) {
+        if (enrolled == null || text == null || text.trim().isEmpty()) {
+            return null;
+        }
+        String value = text.toLowerCase();
+        Map<String, Object> best = null;
+        int bestLen = 0;
+        for (int i = 0; i < enrolled.size(); i++) {
+            Map<String, Object> row = enrolled.get(i);
+            if (row == null) {
+                continue;
+            }
+            String event = row.get("event") == null ? "" : String.valueOf(row.get("event")).trim().toLowerCase();
+            String name = row.get("name") == null ? "" : String.valueOf(row.get("name")).trim().toLowerCase();
+            String label = event.length() >= name.length() ? event : name;
+            int matched = mentionedLength(value, label);
+            if (matched > bestLen) {
+                best = row;
+                bestLen = matched;
+            }
+        }
+        return best;
+    }
+
+    static int mentionedLength(String message, String label) {
+        if (message == null || label == null || label.length() < 3) {
+            return 0;
+        }
+        if (message.contains(label)) {
+            return label.length();
+        }
+        String[] parts = label.split("\\s+");
+        if (parts.length >= 2) {
+            String head = parts[0] + " " + parts[1];
+            if (head.length() >= 5 && message.contains(head)) {
+                return head.length();
+            }
+        }
+        return 0;
     }
 
     static String chops(int stamps, int goal) {
@@ -363,7 +444,7 @@ public class LoyaltyService {
     static String stampMessage(String name, int stamps, int goal, String reward) {
         String card = name + "\n" + chops(stamps, goal) + "\n" + stamps + " of " + goal + ".";
         if (stamps >= goal) {
-            return card + " " + reward + " is ready. Say redeem when you want it.";
+            return card + " " + reward + " is ready. Say claim or redeem when you want it.";
         }
         return card;
     }
