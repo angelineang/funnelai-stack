@@ -3,6 +3,7 @@ package com.clinicbot.service;
 import com.clinicbot.config.MinerUProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +38,7 @@ public class MinerUClient {
     private final RestTemplate http;
     private final ObjectMapper json = new ObjectMapper();
 
+    @Autowired
     public MinerUClient(MinerUProperties properties) {
         this.properties = properties;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
