@@ -85,6 +85,12 @@ mineru:
   base-url: ${MINERU_BASE_URL:}
   api-token: ${MINERU_API_TOKEN:}
 
+# Original uploaded knowledge files. Empty bucket keeps them on disk. Keys stay in the environment.
+knowledge:
+  file-dir: ${KNOWLEDGE_FILE_DIR:data/knowledge-files}
+  s3-bucket: ${KNOWLEDGE_S3_BUCKET:}
+  s3-region: ${AWS_REGION:ap-southeast-1}
+
 # Video via Runway Dev (hosts Runway gen4.5, Seedance, Kling). Prefer RUNWAY_API_KEY; RUNWAYML_API_SECRET also works.
 runway:
   api-key: ${RUNWAY_API_KEY:${RUNWAYML_API_SECRET:}}

@@ -6,6 +6,7 @@ RUN mvn -q -DskipTests package \
  && find target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' -exec cp {} /tmp/app.jar \;
 FROM eclipse-temurin:8-jre
 WORKDIR /app
+RUN mkdir -p /data/knowledge-files
 COPY --from=build /tmp/app.jar app.jar
 EXPOSE 8080
 ENTRYPOINT ["java","-jar","/app/app.jar"]

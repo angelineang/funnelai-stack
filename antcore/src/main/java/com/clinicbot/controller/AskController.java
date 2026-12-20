@@ -105,6 +105,7 @@ public class AskController {
         try {
             byte[] bytes = file.getBytes();
             knowledgeUploadService.rememberSize(pending, bytes == null ? 0 : bytes.length);
+            knowledgeUploadService.rememberFile(pending, filename, bytes);
             String content = documentTextExtractor.extract(filename, bytes);
             int chunks = knowledgeUploadService.complete(tenant, pending, usedTitle, content, filename);
             Map<String, Object> out = new HashMap<String, Object>();

@@ -24,11 +24,14 @@ public class KnowledgeUploadService {
 
     private final KnowledgeDocumentRepository knowledgeDocumentRepository;
     private final KnowledgeIngestService knowledgeIngestService;
+    private final KnowledgeFileStore knowledgeFileStore;
 
     public KnowledgeUploadService(KnowledgeDocumentRepository knowledgeDocumentRepository,
-                                  KnowledgeIngestService knowledgeIngestService) {
+                                  KnowledgeIngestService knowledgeIngestService,
+                                  KnowledgeFileStore knowledgeFileStore) {
         this.knowledgeDocumentRepository = knowledgeDocumentRepository;
         this.knowledgeIngestService = knowledgeIngestService;
+        this.knowledgeFileStore = knowledgeFileStore;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -51,6 +54,26 @@ public class KnowledgeUploadService {
         doc.setStatus(KnowledgeDocument.EXTRACTING);
         doc.setCreatedAt(Instant.now());
         return knowledgeDocumentRepository.save(doc);
+    }
+
+    /** Keeps the original bytes before the file is read. A failed read still leaves the file on record. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void rememberFile(KnowledgeDocument pending, String filename, byte[] bytes) {
+        if (pending == null || pending.getId() == null) {
+            return;
+        }
+        String key = knowledgeFileStore.save(pending.getTenantId(), pending.getDocumentKey(), filename, bytes);
+        KnowledgeDocument doc = knowledgeDocumentRepository.findById(pending.getId()).orElse(null);
+        if (doc == null) {
+            knowledgeFileStore.delete(key);
+            throw new IllegalArgumentException("That upload could not be saved.");
+        }
+        doc.setStorageKey(key);
+        if (bytes != null && bytes.length > 0 && (doc.getFileSize() == null || doc.getFileSize().longValue() <= 0L)) {
+            doc.setFileSize(Long.valueOf(bytes.length));
+        }
+        knowledgeDocumentRepository.save(doc);
+        pending.setStorageKey(key);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

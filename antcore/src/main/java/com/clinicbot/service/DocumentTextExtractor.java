@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayInputStream;
 
 /**
- * Reads an uploaded knowledge file into plain text. The original file is not stored.
+ * Reads an uploaded knowledge file into plain text. The original file is kept separately by KnowledgeFileStore.
  * PDF and office files go through MinerU when {@code MINERU_BASE_URL} is set.
  */
 @Service

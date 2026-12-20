@@ -88,6 +88,11 @@ const sized = groupKnowledge([
 ]);
 assert(sized.length === 1 && sized[0].title === "Treatment menu Q4 2026" && sized[0].parts === 2, "uploaded file stays one document");
 assert(sized[0].fileName === "Aftercare_booklet_2026.pdf" && sized[0].status === "" && formatKnowledgeSize(sized[0].fileSize) === "2.3MB", "file name and size come from the upload");
+assert(sized[0].storedFile === false, "an older upload without a stored file stays unmarked");
+const kept = groupKnowledge([
+  { id: 3, title: "Menu (1)", documentKey: "kept", documentTitle: "Treatment menu Q4 2026", source: "Aftercare_booklet_2026.pdf", fileName: "Aftercare_booklet_2026.pdf", storedFile: true, content: "A" }
+]);
+assert(kept[0].storedFile === true, "a stored original file is marked for download");
 
 const addedOn = new Date(2026, 10, 30, 15, 0, 0);
 const failedOn = new Date(2026, 10, 29, 9, 0, 0);

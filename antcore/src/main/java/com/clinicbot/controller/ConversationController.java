@@ -16,6 +16,7 @@ import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
+import com.clinicbot.service.KnowledgeFileStore;
 import com.clinicbot.service.KnowledgeQuota;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
@@ -23,6 +24,9 @@ import com.clinicbot.service.WhatsAppInboundService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -55,6 +59,7 @@ public class ConversationController {
     private final SubscriptionBillingService subscriptionBillingService;
     private final PortalAuthService portalAuthService;
     private final WhatsAppInboundService whatsAppInboundService;
+    private final KnowledgeFileStore knowledgeFileStore;
 
     public ConversationController(ConversationService conversationService,
                                   LeadRepository leadRepository,
@@ -65,7 +70,8 @@ public class ConversationController {
                                   QaCacheEntryRepository qaCacheEntryRepository,
                                   SubscriptionBillingService subscriptionBillingService,
                                   PortalAuthService portalAuthService,
-                                  WhatsAppInboundService whatsAppInboundService) {
+                                  WhatsAppInboundService whatsAppInboundService,
+                                  KnowledgeFileStore knowledgeFileStore) {
         this.conversationService = conversationService;
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
@@ -76,6 +82,7 @@ public class ConversationController {
         this.subscriptionBillingService = subscriptionBillingService;
         this.portalAuthService = portalAuthService;
         this.whatsAppInboundService = whatsAppInboundService;
+        this.knowledgeFileStore = knowledgeFileStore;
     }
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
@@ -329,6 +336,24 @@ public class ConversationController {
         return out;
     }
 
+    @GetMapping("/knowledge/{tenantCode}/file/{documentKey}")
+    public ResponseEntity<byte[]> knowledgeFile(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @PathVariable String tenantCode,
+                                                @PathVariable String documentKey) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        List<KnowledgeDocument> docs = knowledgeDocumentRepository.findByTenantIdAndDocumentKey(tenant.getId(), documentKey);
+        if (docs.isEmpty() || docs.get(0).getStorageKey() == null || docs.get(0).getStorageKey().trim().isEmpty()) {
+            throw new IllegalArgumentException("That uploaded file is no longer stored.");
+        }
+        KnowledgeDocument doc = docs.get(0);
+        byte[] bytes = knowledgeFileStore.read(doc.getStorageKey());
+        String name = doc.getFileName() == null || doc.getFileName().trim().isEmpty() ? "upload.bin" : doc.getFileName().trim();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(name))
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(bytes);
+    }
+
     @GetMapping("/knowledge/{tenantCode}")
     public Map<String, Object> knowledge(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode) {
@@ -489,6 +514,9 @@ public class ConversationController {
         }
         List<KnowledgeDocument> docs = knowledgeDocumentRepository.findByTenantIdAndDocumentKey(tenantId, documentKey);
         if (!docs.isEmpty()) {
+            for (int i = 0; i < docs.size(); i++) {
+                knowledgeFileStore.delete(docs.get(i).getStorageKey());
+            }
             knowledgeDocumentRepository.deleteAll(docs);
             if (removed == 0) {
                 removed = docs.size();
@@ -533,6 +561,20 @@ public class ConversationController {
         }
     }
 
+    static String contentDisposition(String filename) {
+        String name = filename == null ? "" : filename.trim().replace("\"", "").replace("\r", "").replace("\n", "");
+        if (name.isEmpty()) {
+            name = "upload.bin";
+        }
+        String encoded;
+        try {
+            encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException ex) {
+            encoded = "upload.bin";
+        }
+        return "attachment; filename=\"" + name.replaceAll("[^\\x20-\\x7E]", "_") + "\"; filename*=UTF-8''" + encoded;
+    }
+
     private static boolean openStatus(String status) {
         return KnowledgeDocument.EXTRACTING.equals(status) || KnowledgeDocument.FAILED.equals(status);
     }
@@ -546,6 +588,9 @@ public class ConversationController {
         }
         if (doc.getFileSize() != null) {
             row.put("fileSize", doc.getFileSize());
+        }
+        if (doc.getStorageKey() != null && !doc.getStorageKey().trim().isEmpty()) {
+            row.put("storedFile", Boolean.TRUE);
         }
         if (!openStatus(doc.getStatus())) {
             return;

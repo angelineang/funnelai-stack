@@ -44,6 +44,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [selected, setSelected] = useState<string[]>([]);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const [viewing, setViewing] = useState<KnowledgeRecord | null>(null);
+  const [downloadingId, setDownloadingId] = useState("");
   const knowledgeLock = useRef("");
   const listToken = useRef(0);
   const loadGen = useRef(0);
@@ -53,7 +54,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const textDirty = (title.trim() !== "" || content.trim() !== "") && textNow !== textSnap;
   const deleting = deletingIds.length > 0;
   const selectionDeleting = deleting && selected.length > 0 && deletingIds.length === selected.length && deletingIds.every((id) => selected.includes(id));
-  const locked = saving !== "" || deleting || upgrade.busy !== "";
+  const locked = saving !== "" || deleting || downloadingId !== "" || upgrade.busy !== "";
   const allSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
   const atLimit = quota != null && !quota.unlimited && quota.included != null && quota.used >= quota.included;
 
@@ -190,6 +191,44 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       ...confirmCopy(t, "delete", targets.length),
       run: () => removeRows(targets)
     });
+  }
+
+  async function downloadFile(row: KnowledgeRecord) {
+    if (!row.documentKey || !row.storedFile || knowledgeLock.current || upgrade.held()) return;
+    knowledgeLock.current = "download";
+    setDownloadingId(row.id);
+    setError("");
+    try {
+      const headers = new Headers();
+      const token = sessionStorage.getItem("token");
+      if (token) headers.set("Authorization", "Bearer " + token);
+      const response = await fetch("/api/knowledge/" + company + "/file/" + encodeURIComponent(row.documentKey), { headers });
+      if (!response.ok) {
+        let message = response.statusText || "Request failed";
+        try {
+          const body = await response.json();
+          if (body && (body.message || body.error)) message = body.message || body.error;
+        } catch {
+          /* keep the status text */
+        }
+        if (response.status === 401) window.dispatchEvent(new Event("funnelai-session-end"));
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = row.fileName || row.source || "upload";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      knowledgeLock.current = "";
+      setDownloadingId("");
+    }
   }
 
   async function removeRows(targets: KnowledgeRecord[]) {
@@ -430,11 +469,19 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                     {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
                   </div>
                 </div>
-                <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => requestRemove([row])}>
-                  {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
-                  {rowDeleting ? t.knowledgeDeleting : t.knowledgeDelete}
-                  {rowDeleting && <SavingDots />}
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {row.storedFile && (
+                    <button type="button" className={"inline-flex items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked || downloadingId !== ""} onClick={() => downloadFile(row)}>
+                      {downloadingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                      {t.knowledgeDownload || "Download"}
+                    </button>
+                  )}
+                  <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => requestRemove([row])}>
+                    {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
+                    {rowDeleting ? t.knowledgeDeleting : t.knowledgeDelete}
+                    {rowDeleting && <SavingDots />}
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -455,9 +502,16 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                 </article>
               ))}
             </div>
-            <button type="button" className={"mt-4 rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => setViewing(null)}>
-              {t.usersCancel || "Cancel"}
-            </button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {viewing.storedFile && (
+                <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} disabled={downloadingId !== ""} onClick={() => downloadFile(viewing)}>
+                  {t.knowledgeDownload || "Download"}
+                </button>
+              )}
+              <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => setViewing(null)}>
+                {t.usersCancel || "Cancel"}
+              </button>
+            </div>
           </div>
         </div>
       )}

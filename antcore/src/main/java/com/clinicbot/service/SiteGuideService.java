@@ -290,9 +290,9 @@ public class SiteGuideService {
                     "在 CRM 里，「用通话预约」填写来电号码和对方说的话，包括日期和时间。这段文字可以订一个空档。网站不会接听或拨出电话。",
                     "phone", "call", "caller", "transcript", "panggilan", "电话", "来电"),
             new Topic(
-                    "Click Train the bot in the left menu. To type it: click Save text, fill in Title, type the prices, services, or questions, then click Save text again. To add a file: click Upload file, choose a PDF, Word file, JPG, PNG, or .txt, then click Upload file. The text is saved for this company. The original file is not kept.",
-                    "Klik Pengetahuan di menu kiri. Untuk taip: klik Simpan teks, isi Tajuk, taip harga, perkhidmatan, atau soalan, kemudian klik Simpan teks lagi. Untuk fail: klik Muat naik fail, pilih PDF, Word, JPG, PNG, atau .txt, kemudian klik Muat naik fail. Teks disimpan untuk syarikat ini. Fail asal tidak disimpan.",
-                    "在左侧菜单点击知识库。要自己输入：点击保存文字，填写标题，输入价格、服务或问题，再点一次保存文字。要加文件：点击上传文件，选择 PDF、Word、JPG、PNG 或 .txt，再点上传文件。文字会存入这家公司。原始文件不会保留。",
+                    "Click Train the bot in the left menu. To type it: click Save text, fill in Title, type the prices, services, or questions, then click Save text again. To add a file: click Upload file, choose a PDF, Word file, JPG, PNG, or .txt, then click Upload file. The text is saved for this company. The original file is kept so staff can download it later.",
+                    "Klik Pengetahuan di menu kiri. Untuk taip: klik Simpan teks, isi Tajuk, taip harga, perkhidmatan, atau soalan, kemudian klik Simpan teks lagi. Untuk fail: klik Muat naik fail, pilih PDF, Word, JPG, PNG, atau .txt, kemudian klik Muat naik fail. Teks disimpan untuk syarikat ini. Fail asal disimpan supaya kakitangan boleh memuat turunnya kemudian.",
+                    "在左侧菜单点击知识库。要自己输入：点击保存文字，填写标题，输入价格、服务或问题，再点一次保存文字。要加文件：点击上传文件，选择 PDF、Word、JPG、PNG 或 .txt，再点上传文件。文字会存入这家公司。原始文件会保留，职员之后可以下载。",
                     "knowledge", "train", "upload", "faq", "price", "harga", "latih", "知识", "上传", "训练"),
             new Topic(
                     "Connect WhatsApp and Messenger for the workspace. The same bot answers both. Staff read and reply in Chatbot. A handover stays with staff until Resume bot.",

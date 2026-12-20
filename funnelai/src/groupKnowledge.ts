@@ -11,6 +11,7 @@ export type KnowledgeChunkInput = {
   parts?: number | null;
   fileName?: string | null;
   fileSize?: number | string | null;
+  storedFile?: boolean | null;
   status?: string | null;
   error?: string | null;
 };
@@ -34,6 +35,7 @@ export type KnowledgeRecord = {
   createdAt: string;
   fileName: string;
   fileSize: number | null;
+  storedFile: boolean;
   status: KnowledgeStatus;
   error: string;
 };
@@ -83,6 +85,13 @@ function fileNameOf(chunks: KnowledgeChunkInput[]) {
     if (name) return name;
   }
   return "";
+}
+
+function storedFileOf(chunks: KnowledgeChunkInput[]) {
+  for (let i = 0; i < chunks.length; i++) {
+    if (chunks[i].storedFile === true) return true;
+  }
+  return false;
 }
 
 function fileSizeOf(chunks: KnowledgeChunkInput[]) {
@@ -184,6 +193,7 @@ function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): Knowledge
     createdAt: earliestAt(ordered),
     fileName: decodeDisplay(fileNameOf(ordered)),
     fileSize: fileSizeOf(ordered),
+    storedFile: storedFileOf(ordered),
     status: state.status,
     error: state.error
   };
@@ -251,6 +261,7 @@ function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
     createdAt: earliestAt([row]),
     fileName: decodeDisplay(fileNameOf([row])),
     fileSize: fileSizeOf([row]),
+    storedFile: storedFileOf([row]),
     status: state.status,
     error: state.error
   };

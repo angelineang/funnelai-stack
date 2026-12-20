@@ -46,6 +46,10 @@ public class KnowledgeDocument {
     @Column(name = "file_size")
     private Long fileSize;
 
+    /** Where the original upload is kept. Empty on older rows that were stored before files were kept. */
+    @Column(name = "storage_key", length = 512)
+    private String storageKey;
+
     /** {@link #EXTRACTING}, {@link #FAILED}, or null once the chunks are stored. */
     @Column(length = 32)
     private String status;
