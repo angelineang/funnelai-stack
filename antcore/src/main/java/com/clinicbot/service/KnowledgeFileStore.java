@@ -1,10 +1,12 @@
 package com.clinicbot.service;
 
 import com.amazonaws.auth.DefaultAWSCredentialsProviderChain;
+import com.amazonaws.client.builder.AwsClientBuilder.EndpointConfiguration;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.AmazonS3ClientBuilder;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.S3Object;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -15,7 +17,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 
 /**
- * Keeps the original uploaded knowledge file. S3 is used when KNOWLEDGE_S3_BUCKET is set.
+ * Keeps the original uploaded knowledge file. A bucket is used when KNOWLEDGE_S3_BUCKET is set.
+ * KNOWLEDGE_S3_ENDPOINT points that bucket at Alibaba OSS. An empty endpoint uses Amazon S3.
  * Otherwise the file is written under KNOWLEDGE_FILE_DIR. The extracted text stays in the knowledge chunks.
  */
 @Service
@@ -24,14 +27,22 @@ public class KnowledgeFileStore {
     private final String fileDir;
     private final String bucket;
     private final String region;
+    private final String endpoint;
     private volatile AmazonS3 s3;
 
+    @Autowired
     public KnowledgeFileStore(@Value("${knowledge.file-dir:data/knowledge-files}") String fileDir,
                               @Value("${knowledge.s3-bucket:}") String bucket,
-                              @Value("${knowledge.s3-region:ap-southeast-1}") String region) {
+                              @Value("${knowledge.s3-region:ap-southeast-1}") String region,
+                              @Value("${knowledge.s3-endpoint:}") String endpoint) {
         this.fileDir = fileDir == null || fileDir.trim().isEmpty() ? "data/knowledge-files" : fileDir.trim();
         this.bucket = bucket == null ? "" : bucket.trim();
         this.region = region == null || region.trim().isEmpty() ? "ap-southeast-1" : region.trim();
+        this.endpoint = endpoint == null ? "" : endpoint.trim();
+    }
+
+    KnowledgeFileStore(String fileDir, String bucket, String region) {
+        this(fileDir, bucket, region, "");
     }
 
     public String save(Long tenantId, String documentKey, String filename, byte[] bytes) {
@@ -133,10 +144,16 @@ public class KnowledgeFileStore {
         }
         synchronized (this) {
             if (s3 == null) {
-                s3 = AmazonS3ClientBuilder.standard()
-                        .withRegion(region)
-                        .withCredentials(DefaultAWSCredentialsProviderChain.getInstance())
-                        .build();
+                AmazonS3ClientBuilder builder = AmazonS3ClientBuilder.standard()
+                        .withCredentials(DefaultAWSCredentialsProviderChain.getInstance());
+                if (endpoint.isEmpty()) {
+                    builder.withRegion(region);
+                } else {
+                    builder.withEndpointConfiguration(new EndpointConfiguration(endpoint, region))
+                            .withPathStyleAccessEnabled(false)
+                            .withChunkedEncodingDisabled(true);
+                }
+                s3 = builder.build();
             }
             return s3;
         }

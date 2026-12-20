@@ -90,6 +90,7 @@ knowledge:
   file-dir: ${KNOWLEDGE_FILE_DIR:data/knowledge-files}
   s3-bucket: ${KNOWLEDGE_S3_BUCKET:}
   s3-region: ${AWS_REGION:ap-southeast-1}
+  s3-endpoint: ${KNOWLEDGE_S3_ENDPOINT:}
 
 # Video via Runway Dev (hosts Runway gen4.5, Seedance, Kling). Prefer RUNWAY_API_KEY; RUNWAYML_API_SECRET also works.
 runway:
