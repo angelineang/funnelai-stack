@@ -65,10 +65,43 @@ public final class LatestPricePicker {
             dropItemPrices(out, items);
             out.add(0, promoPassage(promo));
         }
+        dropWithheldPrices(out);
         return out;
     }
 
-    static List<String> itemTokens(String question) {
+    /** An older note that forbids prices stays only when no stored fee was found. */
+    private static void dropWithheldPrices(List<RagPassage> passages) {
+        boolean stored = false;
+        for (int i = 0; i < passages.size(); i++) {
+            RagPassage passage = passages.get(i);
+            if (passage != null && mentionsPrice(passage.getContent())) {
+                stored = true;
+                break;
+            }
+        }
+        if (!stored) {
+            return;
+        }
+        for (int i = passages.size() - 1; i >= 0; i--) {
+            RagPassage passage = passages.get(i);
+            if (passage != null && withholdsPrice(passage.getContent()) && !mentionsPrice(passage.getContent())) {
+                passages.remove(i);
+            }
+        }
+    }
+
+    static boolean withholdsPrice(String text) {
+        if (text == null) {
+            return false;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        return lower.contains("do not state a price")
+                || lower.contains("no treatment price")
+                || lower.contains("for the current fee")
+                || lower.contains("for the current price");
+    }
+
+    public static List<String> itemTokens(String question) {
         List<String> tokens = new ArrayList<String>();
         if (question == null) {
             return tokens;

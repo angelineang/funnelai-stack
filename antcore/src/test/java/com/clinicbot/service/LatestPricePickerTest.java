@@ -85,6 +85,27 @@ class LatestPricePickerTest {
         assertFalse(joined(chosen).contains("RM199"));
     }
 
+    @Test
+    void storedTrialPriceDropsTheOldDoNotQuoteNote() {
+        KnowledgeChunk menu = chunk("menu", "skin.pdf",
+                "Rejuran skin booster. Listed price: first trial from RM299.",
+                Instant.parse("2026-12-20T00:00:00Z"));
+        KnowledgeChunk withheld = chunk("old", "nuvo-public",
+                "No treatment price was visible. Do not state a price. Ask the guest to WhatsApp for the current fee.",
+                Instant.parse("2026-11-25T00:00:00Z"));
+
+        List<RagPassage> chosen = LatestPricePicker.apply(
+                "rejuran price",
+                Arrays.asList(passage(withheld), passage(menu)),
+                Arrays.asList(menu, withheld),
+                Collections.<Promotion>emptyList(),
+                TODAY);
+
+        assertTrue(joined(chosen).contains("RM299"));
+        assertFalse(joined(chosen).contains("Do not state a price"));
+        assertFalse(joined(chosen).contains("current fee"));
+    }
+
     private static KnowledgeChunk chunk(String key, String source, String content, Instant createdAt) {
         KnowledgeChunk chunk = new KnowledgeChunk();
         chunk.setDocumentKey(key);

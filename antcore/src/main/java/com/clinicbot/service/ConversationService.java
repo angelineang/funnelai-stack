@@ -1208,12 +1208,15 @@ public class ConversationService {
         sb.append("Coexistence: the customer stays on this clinic WhatsApp number. "
                 + "Never ask them to message another number. Never invent prices or discounts.\n");
         sb.append("Published menu prices in CONTEXT (including lines like First Trial / from RM…) may be quoted. "
-                + "If CONTEXT has a price, answer with it. Never invent a number that is not in CONTEXT. "
+                + "If CONTEXT has a price, answer with it, for example First Trial from RM299 when that line is stored. "
+                + "Do not say you cannot provide the exact price. Do not send the customer to another WhatsApp number when a price is in CONTEXT. "
+                + "Ignore older notes that say no price was listed. Never invent a number that is not in CONTEXT. "
                 + "When two uploads name a price for the same item, use the newest upload. "
                 + "If an active promotion covers that item and states a price, use the promotional price. "
                 + "Time-limited promotions/discounts are separate — only confirm those from the verified list below (if any).\n");
         sb.append("Known customer profile (only stated facts): ").append(profileLine(lead)).append("\n");
         if (lead != null && !blank(lead.getInterestTreatment())) {
+            sb.append("Discussed treatment: ").append(lead.getInterestTreatment().trim()).append("\n");
             sb.append("If they ask the price for \"all\" or speak vaguely, they mean ")
                     .append(lead.getInterestTreatment().trim())
                     .append(" and related options just discussed — use CONTEXT prices for those.\n");

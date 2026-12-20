@@ -251,7 +251,8 @@ public class RagServiceImpl implements RagService {
             }
             return finishGreeting(tenant, waUser, question, emotion, locale, agent, persist, openTurn);
         }
-        float[] vector = openAiClientService.embed(question);
+        String search = priceSearchQuestion(question, extraInstructions);
+        float[] vector = openAiClientService.embed(search);
         boolean followUp = FollowUpSearch.needsPlanner(question);
         boolean useCache = persist && allowCache && agent == null && !followUp && !looksLikePriceAsk(question)
                 && !briefTone(tenant, agent);
@@ -266,12 +267,14 @@ public class RagServiceImpl implements RagService {
             return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false);
         }
 
-        List<RagPassage> gathered = topChunks(tenant.getId(), vector, question);
-        // Vague "how much / price for all" often misses the price line — pull priced chunks too.
-        if (FollowUpSearch.needsPlanner(question) && looksLikePriceAsk(question) && !chunksMentionPrice(contents(gathered))) {
-            String feeQuery = question + " price";
-            gathered = mergePassages(gathered,
-                    topChunks(tenant.getId(), openAiClientService.embed(feeQuery), feeQuery), 8);
+        List<RagPassage> gathered = topChunks(tenant.getId(), vector, search);
+        // Vague "how much" often hits an old "no price listed" note — pull the stored fee too.
+        if (looksLikePriceAsk(question) && !chunksMentionPrice(contents(gathered))) {
+            String feeQuery = search.toLowerCase(Locale.ROOT).contains("price") ? search : search + " price";
+            if (!feeQuery.equals(search)) {
+                gathered = mergePassages(gathered,
+                        topChunks(tenant.getId(), openAiClientService.embed(feeQuery), feeQuery), 8);
+            }
         }
         int plannedTokens = 0;
         if (followUp) {
@@ -282,7 +285,7 @@ public class RagServiceImpl implements RagService {
         int before = gathered == null ? 0 : gathered.size();
         List<RagPassage> kept = RagPassageFilter.keep(gathered, appProperties.getRag().getTopK(), KEYWORD_MIN_SCORE);
         if (looksLikePriceAsk(question)) {
-            kept = LatestPricePicker.apply(question, kept,
+            kept = LatestPricePicker.apply(search, kept,
                     knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()),
                     promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()),
                     LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
@@ -302,6 +305,8 @@ public class RagServiceImpl implements RagService {
         if (looksLikePriceAsk(question) && !allowGeneral) {
             system = system + "\nWhen CONTEXT shows more than one price for the same item, use the newest upload. "
                     + "If an active promotion states a price for that item, use the promotional price. "
+                    + "If CONTEXT lists a menu price such as First Trial from RM, quote that price. "
+                    + "Do not say you cannot provide the exact price, and do not send the customer to another number. "
                     + "Do not invent a price that is not stored.";
         }
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
@@ -396,16 +401,41 @@ public class RagServiceImpl implements RagService {
             return false;
         }
         for (int i = 0; i < chunks.size(); i++) {
-            String c = chunks.get(i) == null ? "" : chunks.get(i).toLowerCase(Locale.ROOT);
-            if (c.contains("rm") || c.contains("price") || trialWord(c) || c.contains("harga") || c.contains("from rm")) {
+            if (LatestPricePicker.mentionsPrice(chunks.get(i))) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean trialWord(String lowerChunk) {
-        return lowerChunk.contains("first trial") || lowerChunk.contains("trial from");
+    /** A bare "how much" uses the treatment already discussed, so the stored fee can be found. */
+    public static String priceSearchQuestion(String question, String extra) {
+        String asked = question == null ? "" : question;
+        if (!looksLikePriceAsk(asked) || !LatestPricePicker.itemTokens(asked).isEmpty()) {
+            return asked;
+        }
+        String topic = discussedTreatment(extra);
+        if (topic.isEmpty()) {
+            return asked;
+        }
+        return topic + " price";
+    }
+
+    static String discussedTreatment(String extra) {
+        if (extra == null) {
+            return "";
+        }
+        String marker = "Discussed treatment:";
+        int at = extra.indexOf(marker);
+        if (at < 0) {
+            return "";
+        }
+        String rest = extra.substring(at + marker.length()).trim();
+        int end = rest.indexOf('\n');
+        if (end >= 0) {
+            rest = rest.substring(0, end).trim();
+        }
+        return rest;
     }
 
     private static List<RagPassage> mergePassages(List<RagPassage> primary, List<RagPassage> extra, int cap) {
