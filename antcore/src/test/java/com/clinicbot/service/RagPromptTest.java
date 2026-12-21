@@ -19,7 +19,7 @@ class RagPromptTest {
 
         String prompt = RagServiceImpl.buildUserPrompt(Collections.singletonList(passage), "How much is Botox?");
 
-        assertTrue(prompt.contains("Title: Price list"));
+        assertTrue(prompt.contains("[K1] Title: Price list"));
         assertTrue(prompt.contains("Source: prices.txt"));
         assertTrue(prompt.contains("Botox from RM200"));
     }
@@ -32,7 +32,7 @@ class RagPromptTest {
 
         String prompt = RagServiceImpl.buildUserPrompt(Collections.singletonList(passage), "When are you open?");
 
-        assertTrue(prompt.contains("Title: Hours"));
+        assertTrue(prompt.contains("[K1] Title: Hours"));
         assertFalse(prompt.contains("Source:"));
         assertTrue(prompt.contains("Open 10 to 7."));
     }

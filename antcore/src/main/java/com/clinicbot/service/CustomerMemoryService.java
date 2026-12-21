@@ -49,8 +49,7 @@ public class CustomerMemoryService {
             return "";
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("Customer memory (returning customer of THIS business; use naturally, ")
-                .append("do not recite it back as a list, and never mention other businesses):\n");
+        sb.append(PromptBuilder.memoryLabel()).append("\n");
         if (!blank(memory.getLanguage())) {
             sb.append("- Preferred language: ").append(memory.getLanguage()).append("\n");
         }

@@ -19,6 +19,7 @@ import com.clinicbot.service.LatestPricePicker;
 import com.clinicbot.service.LlmChatService;
 import com.clinicbot.service.LocaleService;
 import com.clinicbot.service.OpenAiClientService;
+import com.clinicbot.service.PromptBuilder;
 import com.clinicbot.service.RagChunkTrimmer;
 import com.clinicbot.service.RagPassage;
 import com.clinicbot.service.RagPassageFilter;
@@ -302,7 +303,7 @@ public class RagServiceImpl implements RagService {
         boolean emptyKb = chunks == null || chunks.isEmpty();
         // No matching notes: allow a general answer except for prices and bookings.
         boolean allowGeneral = emptyKb && allowsGeneralKnowledgeAnswer(question);
-        String system = buildSystemPrompt(tenant, emotion, locale, agent, allowGeneral);
+        String system = buildSystemPrompt(tenant, emotion, locale, agent, allowGeneral, question);
         if (followUp && !allowGeneral) {
             system = system + "\nFor a suggestion or comparison, use only items and prices that appear in CONTEXT. "
                     + "If a price is missing, do not invent a price.";
@@ -1071,12 +1072,8 @@ public class RagServiceImpl implements RagService {
         return value == null || value.trim().isEmpty();
     }
 
-    private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent) {
-        return buildSystemPrompt(tenant, emotion, locale, agent, false);
-    }
-
     private String buildSystemPrompt(Tenant tenant, String emotion, String locale, ChatbotAgent agent,
-                                     boolean allowGeneralKnowledge) {
+                                     boolean allowGeneralKnowledge, String question) {
         String bookingCta = localeService.msg("bot.booking.cta", locale);
         ChatbotAgent voice = agent == null ? companyAgent(tenant) : agent;
         String persona = voice == null ? tenant.getPersonaPrompt() : ChatbotAgentService.personaPrompt(voice);
@@ -1092,26 +1089,27 @@ public class RagServiceImpl implements RagService {
                             + "of what the customer asked. Do not invent this company's prices, menu items, packages, "
                             + "or policies. Do not reply with only \"I'm not sure\". After the helpful answer, offer to check with the team.";
         } else if (brief) {
-            knowledgeLine = "Use CONTEXT only. Reply in one or two short sentences. "
-                    + "Answer only what the customer asked. Do not add a promotion, package, or offer unless they asked about one. "
-                    + "If CONTEXT does not answer the question, say you do not know, in the customer's language. "
-                    + "Do not invent prices, menu items, or policies.";
+            knowledgeLine = "Use CONTEXT only. Answer only what the customer asked. "
+                    + "Do not add a promotion, package, or offer unless they asked about one. "
+                    + "If CONTEXT does not answer the question, say you do not know, in the customer's language.";
         } else {
-            knowledgeLine = "Use CONTEXT only. Keep 2-5 WhatsApp lines. "
-                    + "If CONTEXT does not answer the question, say you do not know, in the customer's language. "
-                    + "Do not invent prices, menu items, or policies.";
+            knowledgeLine = "Use CONTEXT only. "
+                    + "If CONTEXT does not answer the question, say you do not know, in the customer's language.";
         }
-        String prompt = companyVoiceService.role(tenant)
-                + "\n" + companyVoiceService.industryGuard()
-                + "\n" + persona
-                + "\nEmotion=" + emotion
-                + companyVoiceService.tone(emotion)
-                + "\n" + languageLine
-                + "\n" + knowledgeLine;
-        if (!brief && !"angry".equals(emotion)) {
-            prompt = prompt + "\nIf suitable, gently include: " + bookingCta;
-        }
-        return prompt;
+        String personality = voice == null ? tenant.getBrandVoice() : voice.getPersonality();
+        return PromptBuilder.systemPrompt(
+                companyVoiceService.role(tenant),
+                companyVoiceService.industryGuard(),
+                persona,
+                emotion,
+                companyVoiceService.tone(emotion),
+                languageLine,
+                knowledgeLine,
+                tenant.getIndustryTemplate(),
+                personality,
+                brief,
+                bookingCta,
+                question);
     }
 
     private ChatbotAgent companyAgent(Tenant tenant) {
@@ -1200,30 +1198,7 @@ public class RagServiceImpl implements RagService {
      * Each note carries the stored document title, and the source when the chunk has one.
      */
     public static String buildUserPrompt(List<RagPassage> passages, String question) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("CONTEXT:\n");
-        if (passages == null || passages.isEmpty()) {
-            sb.append("(empty)\n");
-        } else {
-            for (int i = 0; i < passages.size(); i++) {
-                RagPassage passage = passages.get(i);
-                if (passage == null || passage.getContent() == null || passage.getContent().isEmpty()) {
-                    continue;
-                }
-                sb.append("- ");
-                String title = passage.getTitle() == null ? "" : passage.getTitle().trim();
-                if (!title.isEmpty()) {
-                    sb.append("Title: ").append(title).append('\n');
-                }
-                String source = passage.getSource() == null ? "" : passage.getSource().trim();
-                if (!source.isEmpty()) {
-                    sb.append("Source: ").append(source).append('\n');
-                }
-                sb.append(passage.getContent()).append('\n');
-            }
-        }
-        sb.append("\nUser: ").append(question);
-        return sb.toString();
+        return PromptBuilder.userPrompt(passages, question);
     }
 
     /** Copies the stored document title and source onto candidates. Retrieval itself is unchanged. */
