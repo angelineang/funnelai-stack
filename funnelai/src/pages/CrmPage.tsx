@@ -90,10 +90,11 @@ function tagKey(rows: any[]) {
   return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
 }
 
-export function Crm({ company, t, initialTab }: { company: string; t: Record<string, string>; initialTab?: "prospects" | "requests" }) {
+export function Crm({ company, t, initialTab, initialSource }: { company: string; t: Record<string, string>; initialTab?: "prospects" | "requests"; initialSource?: string }) {
   const [tab, setTab] = useState<"prospects" | "requests" | "integration">(initialTab || "prospects");
   const [requests, setRequests] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
+  const [sourceFilter, setSourceFilter] = useState(initialSource || "");
   const [selected, setSelected] = useState<any>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [reply, setReply] = useState("");
@@ -495,9 +496,17 @@ export function Crm({ company, t, initialTab }: { company: string; t: Record<str
       {tab === "prospects" && <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
           <h2 className="text-sm text-slate-300">{t.leads}</h2>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {[["", t.leadSourceAll || "All"], ["facebook", t.leadSourceFacebook || "Facebook"], ["whatsapp", t.leadSourceWhatsapp || "WhatsApp"]].map(([value, label]) => (
+              <button key={value || "all"} type="button" onClick={() => setSourceFilter(value)}
+                className={"rounded-full px-2.5 py-1 text-xs " + (sourceFilter === value ? "bg-gold-grad font-semibold text-[#1a1206]" : "bg-slate-800 text-slate-300")}>
+                {label} ({value ? leads.filter((l) => (l.channel || "whatsapp") === value).length : leads.length})
+              </button>
+            ))}
+          </div>
           <ul className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto text-sm">
-            {leads.length === 0 && <li className="text-slate-500">{t.noLeads}</li>}
-            {leads.map((lead) => (
+            {leads.filter((lead) => !sourceFilter || (lead.channel || "whatsapp") === sourceFilter).length === 0 && <li className="text-slate-500">{sourceFilter === "facebook" ? (t.noFacebookLeads || t.noLeads) : t.noLeads}</li>}
+            {leads.filter((lead) => !sourceFilter || (lead.channel || "whatsapp") === sourceFilter).map((lead) => (
               <li key={lead.waUser}>
                 <button
                   type="button"
@@ -509,7 +518,7 @@ export function Crm({ company, t, initialTab }: { company: string; t: Record<str
                     {lead.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}</span>}
                     {lead.booking?.booked && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{t.bookedChip}</span>}
                   </div>
-                  <div className="mt-1 text-xs text-slate-400">{t.leadType}: {lead.leadType || "—"} · {lead.status}</div>
+                  <div className="mt-1 text-xs text-slate-400">{t.leadType}: {lead.leadType || "—"} · {lead.status}{lead.source ? " · " + lead.source : (lead.channel === "facebook" ? " · Facebook" : "")}</div>
                   {(lead.tags || []).length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {(lead.tags || []).map((tag: string) => (

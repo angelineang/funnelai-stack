@@ -30,6 +30,8 @@ final class LeadViews {
             return row;
         }
         row.put("waUser", lead.getWaUser());
+        row.put("channel", "facebook".equals(lead.getChannel()) ? "facebook" : "whatsapp");
+        row.put("source", lead.getReferralSource());
         row.put("name", lead.getName());
         row.put("phone", lead.getPhone());
         row.put("ic", SensitiveIds.maskIc(lead.getIc()));

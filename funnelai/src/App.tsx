@@ -158,6 +158,14 @@ const copy: Record<Lang, Record<string, string>> = {
     autoReplyReady: "Pull Page comments and reply with the company AI. Comments auto-sync every 30 seconds when Facebook is connected. Uses the Page token from Facebook Connect.",
     oneReply: "Draft one reply through the AI child",
     syncComments: "Sync comments",
+    syncFacebookLeads: "Sync Facebook leads",
+    facebookLeads: "Facebook leads",
+    facebookLeadsSynced: "Facebook leads synced",
+    facebookLeadAdsGated: "Lead Ads sync needs leads_retrieval Advanced Access (ads submission). Messenger and comment leads sync now.",
+    leadSourceAll: "All",
+    leadSourceFacebook: "Facebook",
+    leadSourceWhatsapp: "WhatsApp",
+    noFacebookLeads: "No Facebook leads yet. Use Sync Facebook leads on Dashboard.",
     turnOnAutoReply: "Turn on auto-reply",
     turnOffAutoReply: "Turn off auto-reply",
     pageComments: "Page comments",
@@ -916,6 +924,14 @@ const copy: Record<Lang, Record<string, string>> = {
     autoReplyReady: "Tarik komen Page dan balas dengan AI syarikat. Komen disegerakkan setiap 30 saat bila Facebook disambung. Menggunakan token Page selepas Facebook Connect.",
     oneReply: "Draf satu balasan melalui anak AI",
     syncComments: "Segerakkan komen",
+    syncFacebookLeads: "Segerakkan prospek Facebook",
+    facebookLeads: "Prospek Facebook",
+    facebookLeadsSynced: "Prospek Facebook disegerakkan",
+    facebookLeadAdsGated: "Penyegerakan Lead Ads memerlukan Advanced Access leads_retrieval (submission iklan). Prospek Messenger dan komen disegerakkan sekarang.",
+    leadSourceAll: "Semua",
+    leadSourceFacebook: "Facebook",
+    leadSourceWhatsapp: "WhatsApp",
+    noFacebookLeads: "Belum ada prospek Facebook. Guna Segerakkan prospek Facebook di Dashboard.",
     turnOnAutoReply: "Hidupkan balasan auto",
     turnOffAutoReply: "Matikan balasan auto",
     pageComments: "Komen Page",
@@ -1666,6 +1682,14 @@ const copy: Record<Lang, Record<string, string>> = {
     autoReplyReady: "拉取主页评论并用公司 AI 回复。Facebook 已连接时每 30 秒自动同步评论。使用 Facebook Connect 后的主页令牌。",
     oneReply: "通过 AI 助手起草一条回复",
     syncComments: "同步评论",
+    syncFacebookLeads: "同步 Facebook 线索",
+    facebookLeads: "Facebook 线索",
+    facebookLeadsSynced: "Facebook 线索已同步",
+    facebookLeadAdsGated: "Lead Ads 同步需要 leads_retrieval Advanced Access（广告审核）。Messenger 和评论线索现在可同步。",
+    leadSourceAll: "全部",
+    leadSourceFacebook: "Facebook",
+    leadSourceWhatsapp: "WhatsApp",
+    noFacebookLeads: "暂无 Facebook 线索。在 Dashboard 点击同步 Facebook 线索。",
     turnOnAutoReply: "开启自动回复",
     turnOffAutoReply: "关闭自动回复",
     pageComments: "主页评论",
@@ -2692,6 +2716,7 @@ export default function App() {
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>(storedPage);
   const [crmInitialTab, setCrmInitialTab] = useState<"prospects" | "requests">("prospects");
+  const [crmInitialSource, setCrmInitialSource] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
@@ -2700,6 +2725,7 @@ export default function App() {
   function choosePage(id: Page) {
     setAccountOpen(false);
     setCrmInitialTab("prospects");
+    setCrmInitialSource("");
     setPage(id);
     sessionStorage.setItem("page", id);
     if (window.innerWidth < 768) setNavOpen(false);
@@ -3149,12 +3175,12 @@ export default function App() {
             : "overflow-y-auto")
         }
       >
-        {screen === "dashboard" && <Dashboard company={company} t={t} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setPage("crm"); }} />}
+        {screen === "dashboard" && <Dashboard company={company} t={t} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
         {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
-        {screen === "crm" && <Crm company={company} t={t} initialTab={crmInitialTab} />}
+        {screen === "crm" && <Crm key={crmInitialTab + crmInitialSource} company={company} t={t} initialTab={crmInitialTab} initialSource={crmInitialSource} />}
         {screen === "intake" && <Intake company={company} t={t} />}
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}

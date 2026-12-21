@@ -1,4 +1,4 @@
-﻿import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
@@ -31,7 +31,7 @@ function canConnectAccounts() {
   }
 }
 
-export function Dashboard({ company, t, onOpenBookingRequests }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void }) {
+export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLeads }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void; onOpenFacebookLeads?: () => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
@@ -42,6 +42,8 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
   const [connectValue, setConnectValue] = useState("");
   const [openMenu, setOpenMenu] = useState("");
   const [metaGuide, setMetaGuide] = useState("");
+  const [leadSyncBusy, setLeadSyncBusy] = useState(false);
+  const [leadSyncNote, setLeadSyncNote] = useState("");
   const [pagePick, setPagePick] = useState<{ platform: string; selection: string } | null>(null);
   const companyRef = useRef(company);
   companyRef.current = company;
@@ -159,6 +161,24 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
       setChannelError(err instanceof Error ? err.message : "Cannot connect this channel");
     } finally {
       if (companyRef.current === forCompany) setChannelBusy("");
+    }
+  }
+
+  async function syncFacebookLeads() {
+    if (leadSyncBusy) return;
+    setLeadSyncBusy(true);
+    setLeadSyncNote("");
+    setChannelError("");
+    try {
+      const result = await api("/api/social/" + company + "/facebook-leads/sync", { method: "POST" });
+      const next = await api("/api/dashboard/" + company);
+      setData(next);
+      setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0)
+        + (result.message ? " · " + result.message : ""));
+    } catch (err) {
+      setChannelError(err instanceof Error ? err.message : "Facebook lead sync failed");
+    } finally {
+      setLeadSyncBusy(false);
     }
   }
 
@@ -423,6 +443,21 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
                   {t.connected || "Connected"}
                 </span>
                 {row.accountName && <p className="mt-1 text-xs text-slate-300">{row.accountName}</p>}
+                {row.id === "facebook" && (
+                  <div className="mt-2 space-y-1">
+                    <button type="button" className="block text-xs font-medium text-gold-200 underline" onClick={() => onOpenFacebookLeads && onOpenFacebookLeads()}>
+                      {String(data.facebookLeadCount ?? 0)} {t.facebookLeads || "Facebook leads"} →
+                    </button>
+                    {allowConnect && (
+                      <button type="button" disabled={leadSyncBusy} onClick={syncFacebookLeads}
+                        className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 disabled:opacity-60">
+                        {leadSyncBusy ? t.actionWorking : (t.syncFacebookLeads || "Sync Facebook leads")}
+                      </button>
+                    )}
+                    <p className="text-[11px] text-amber-200/80">{t.facebookLeadAdsGated || ""}</p>
+                    {leadSyncNote && <p className="text-[11px] text-slate-300">{leadSyncNote}</p>}
+                  </div>
+                )}
               </div>
             ) : (
               <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>

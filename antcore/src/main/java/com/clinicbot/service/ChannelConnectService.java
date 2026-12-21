@@ -51,6 +51,12 @@ public class ChannelConnectService {
     private final TenantRepository tenants;
     private final ObjectMapper objectMapper;
     private final TelegramInboundService telegramInboundService;
+    private FacebookLeadSyncService facebookLeadSyncService;
+
+    @Autowired(required = false)
+    public void setFacebookLeadSyncService(FacebookLeadSyncService facebookLeadSyncService) {
+        this.facebookLeadSyncService = facebookLeadSyncService;
+    }
     private final RestTemplate http;
     private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
     /** Multi-Page Meta logins waiting for the owner to pick a Page. Tokens stay server-side, 10 min TTL. */
@@ -425,6 +431,10 @@ public class ChannelConnectService {
         }
         pull(saved);
         channels.save(saved);
+        if ("facebook".equals(platform) && facebookLeadSyncService != null) {
+            // Existing Messenger conversations/comments become CRM leads without waiting for a manual sync.
+            facebookLeadSyncService.syncAsync(tenant.getId());
+        }
         return saved;
     }
 
@@ -743,6 +753,14 @@ public class ChannelConnectService {
             http.postForObject(url, null, String.class);
         } catch (RuntimeException ex) {
             // The company stays connected. Messenger delivery starts once the page subscription succeeds.
+        }
+        try {
+            // Lead Ads webhook; harmless if leads_retrieval is not approved yet.
+            String url = "https://graph.facebook.com/v21.0/" + enc(pageId)
+                    + "/subscribed_apps?subscribed_fields=leadgen&access_token=" + enc(pageToken);
+            http.postForObject(url, null, String.class);
+        } catch (RuntimeException ex) {
+            // Leadgen starts once the ads submission grants leads_retrieval.
         }
     }
 

@@ -82,6 +82,10 @@ public class ChatLog {
     @Column(length = 24)
     private String outcome;
 
+    /** External message id (e.g. Messenger mid) for imported-history dedupe. Null for live turns. */
+    @Column(name = "external_id", length = 128)
+    private String externalId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

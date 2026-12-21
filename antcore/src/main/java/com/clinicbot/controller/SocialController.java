@@ -7,6 +7,7 @@ import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.SocialAutoPostService;
 import com.clinicbot.service.SocialAutoPosterService;
+import com.clinicbot.service.FacebookLeadSyncService;
 import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.WeekdayPlanService;
@@ -28,6 +29,7 @@ public class SocialController {
     private final PortalAuthService portalAuthService;
     private final SocialAutoPosterService socialAutoPosterService;
     private final SocialCommentService socialCommentService;
+    private final FacebookLeadSyncService facebookLeadSyncService;
     private final SocialAutoPostService socialAutoPostService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
@@ -36,6 +38,7 @@ public class SocialController {
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
                             SocialCommentService socialCommentService,
+                            FacebookLeadSyncService facebookLeadSyncService,
                             SocialAutoPostService socialAutoPostService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService,
@@ -43,6 +46,7 @@ public class SocialController {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
+        this.facebookLeadSyncService = facebookLeadSyncService;
         this.socialAutoPostService = socialAutoPostService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
@@ -211,6 +215,27 @@ public class SocialController {
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }
+    }
+
+    /** Sync Facebook Messenger conversations + Page comments into CRM leads. Lead Ads gated until leads_retrieval approved. */
+    @PostMapping("/{tenantCode}/facebook-leads/sync")
+    public ResponseEntity<?> syncFacebookLeads(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(facebookLeadSyncService.sync(tenant));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/{tenantCode}/facebook-leads")
+    public Map<String, Object> facebookLeads(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return facebookLeadSyncService.statusFor(tenant);
     }
 
     @PutMapping("/{tenantCode}/auto-reply")

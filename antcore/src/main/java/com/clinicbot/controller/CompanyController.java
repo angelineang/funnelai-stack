@@ -161,6 +161,8 @@ public class CompanyController {
         out.put("activity", activity(tenant, leads));
         out.put("bookingRequests", bookingRequests);
         out.put("bookingWaitingCount", Long.valueOf(bookingRequests.size()));
+        long facebookLeadCount = leadRepository.countByTenantIdAndChannel(tenant.getId(), "facebook");
+        out.put("facebookLeadCount", Long.valueOf(facebookLeadCount));
         out.put("funnelPeople", funnelPeople(tenant, leads, bookingRequests));
         return out;
     }
