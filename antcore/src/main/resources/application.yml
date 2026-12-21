@@ -125,6 +125,8 @@ channels:
   public-base-url: ${APP_PUBLIC_BASE_URL:https://antcore.ai}
   facebook-app-id: ${META_APP_ID:}
   facebook-app-secret: ${META_APP_SECRET:}
+  facebook-login-config-id: ${META_FACEBOOK_LOGIN_CONFIG_ID:}
+  instagram-login-config-id: ${META_INSTAGRAM_LOGIN_CONFIG_ID:}
   tiktok-app-id: ${TIKTOK_APP_ID:}
   tiktok-app-secret: ${TIKTOK_APP_SECRET:}
   xhs-app-id: ${XHS_APP_ID:}

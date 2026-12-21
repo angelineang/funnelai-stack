@@ -14,6 +14,10 @@ public class ChannelProperties {
     private String publicBaseUrl = "https://antcore.ai";
     private String facebookAppId = "";
     private String facebookAppSecret = "";
+    /** Facebook Login for Business configuration id (Meta app dashboard). Empty = classic Facebook Login fallback. */
+    private String facebookLoginConfigId = "";
+    /** Optional separate Login for Business configuration for Instagram. Empty = reuse facebookLoginConfigId. */
+    private String instagramLoginConfigId = "";
     private String tiktokAppId = "";
     private String tiktokAppSecret = "";
     private String xhsAppId = "";

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
@@ -46,6 +47,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");
   const [channelError, setChannelError] = useState("");
+  const [metaGuide, setMetaGuide] = useState("");
   const action = useActionLock();
 
   useEffect(() => {
@@ -65,6 +67,11 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   ];
 
   async function connectChannel(platform: string) {
+    if (isMetaPlatform(platform)) {
+      setChannelError("");
+      setMetaGuide(platform);
+      return;
+    }
     if (!action.start("channel:" + platform)) return;
     setChannelError("");
     try {
@@ -238,6 +245,9 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
           </div>
         </div>
       </div>
+      {metaGuide !== "" && (
+        <MetaConnectGuide company={company} platform={metaGuide} t={t} onClose={() => setMetaGuide("")} onError={setChannelError} />
+      )}
     </section>
   );
 }

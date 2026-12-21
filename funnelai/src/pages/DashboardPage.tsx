@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 import { LearningDigestCard } from "../components/LearningDigest";
+import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
 function shown(value: unknown) {
@@ -40,6 +41,8 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
   const [openMenu, setOpenMenu] = useState("");
+  const [metaGuide, setMetaGuide] = useState("");
+  const [pagePick, setPagePick] = useState<{ platform: string; selection: string } | null>(null);
   const companyRef = useRef(company);
   companyRef.current = company;
 
@@ -56,7 +59,9 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
     const result = params.get("result");
     const channel = params.get("channel");
     if (!channel && !result) return;
-    if (result && result !== "connected") {
+    if (result === "choose-page" && channel && params.get("selection")) {
+      setPagePick({ platform: channel, selection: String(params.get("selection")) });
+    } else if (result && result !== "connected") {
       const name = platformLabel[channel || ""] || "This channel";
       const reason = (params.get("reason") || "").replace(/<EOL>/g, " ").replace(/\s+/g, " ").trim();
       setChannelError(reason
@@ -66,6 +71,7 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
     params.delete("channel");
     params.delete("result");
     params.delete("reason");
+    params.delete("selection");
     const rest = params.toString();
     window.history.replaceState({}, "", window.location.pathname + (rest ? "?" + rest : ""));
   }, [company]);
@@ -103,6 +109,10 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
     if (platform === "whatsapp" || platform === "telegram") {
       setConnectValue("");
       setConnectForm(platform);
+      return;
+    }
+    if (isMetaPlatform(platform)) {
+      setMetaGuide(platform);
       return;
     }
     setChannelBusy(platform);
@@ -483,6 +493,20 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
             </button>
           </form>
         </div>
+      )}
+      {metaGuide !== "" && (
+        <MetaConnectGuide company={company} platform={metaGuide} t={t} onClose={() => setMetaGuide("")} onError={setChannelError} />
+      )}
+      {pagePick && (
+        <MetaPagePicker
+          company={company}
+          platform={pagePick.platform}
+          selection={pagePick.selection}
+          t={t}
+          onClose={() => setPagePick(null)}
+          onError={setChannelError}
+          onConnected={() => { api("/api/dashboard/" + company).then(setData).catch(() => {}); }}
+        />
       )}
     </section>
   );

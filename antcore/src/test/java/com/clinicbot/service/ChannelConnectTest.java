@@ -187,6 +187,62 @@ class ChannelConnectTest {
                 || facebook.contains("https://antcore.ai/api/channels/callback/facebook")));
     }
 
+
+    @Test
+    void facebookLoginForBusinessUsesConfigIdWithoutScope() {
+        ChannelProperties properties = configured();
+        properties.setFacebookLoginConfigId("fb-config-123");
+        ChannelConnectService service = service(properties);
+        Tenant tenant = tenant(1L, "acme");
+
+        Map<String, Object> started = service.start(tenant, "facebook");
+        String facebook = String.valueOf(started.get("url"));
+        assertTrue(facebook.contains("config_id=fb-config-123"));
+        assertTrue(facebook.contains("response_type=code"));
+        assertFalse(facebook.contains("scope="));
+        assertEquals("facebook-login-for-business", started.get("flow"));
+        assertEquals("personal-profile-admin", started.get("guidance"));
+
+        // Instagram reuses the Facebook configuration unless its own is set.
+        String instagram = url(service, tenant, "instagram");
+        assertTrue(instagram.contains("config_id=fb-config-123"));
+        assertFalse(instagram.contains("extras="));
+        properties.setInstagramLoginConfigId("ig-config-456");
+        assertTrue(url(service, tenant, "instagram").contains("config_id=ig-config-456"));
+    }
+
+    @Test
+    void classicFacebookLoginFallbackAsksAgainAndReturnsScopes() {
+        ChannelConnectService service = service(configured());
+        Tenant tenant = tenant(1L, "acme");
+        Map<String, Object> started = service.start(tenant, "facebook");
+        String facebook = String.valueOf(started.get("url"));
+        assertTrue(facebook.contains("auth_type=rerequest"));
+        assertTrue(facebook.contains("return_scopes=true"));
+        assertTrue(facebook.contains("response_type=code"));
+        assertTrue(facebook.contains("business_management"));
+        assertFalse(facebook.contains("config_id="));
+        assertEquals("facebook-login", started.get("flow"));
+    }
+
+    @Test
+    void cancelledMetaLoginSaysNothingConnected() {
+        ChannelConnectService service = service(configured());
+        String redirect = service.finishDenied("facebook", "access_denied", "access_denied");
+        assertTrue(redirect.contains("result=failed"));
+        assertTrue(redirect.contains("cancelled") || redirect.contains("Cancelled"));
+    }
+
+    @Test
+    void pageSelectionIsTenantScopedAndExpires() {
+        ChannelConnectService service = service(configured());
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.pendingPages(tenant(2L, "other"), "facebook", "missing-selection"));
+        assertTrue(ex.getMessage().contains("expired"));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.selectPage(tenant(1L, "acme"), "facebook", "missing-selection", "123"));
+    }
+
     private static String message(ChannelConnectService service, Tenant tenant, String platform) {
         return assertThrows(IllegalArgumentException.class, () -> service.start(tenant, platform)).getMessage();
     }

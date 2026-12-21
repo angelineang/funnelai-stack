@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
@@ -75,6 +76,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [focusComment, setFocusComment] = useState<number | null>(null);
   const [channelBusy, setChannelBusy] = useState("");
+  const [metaGuide, setMetaGuide] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
   const scheduledAt = scheduleDate
@@ -202,6 +204,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     if (id === "telegram") {
       setConnectValue("");
       setConnectForm("telegram");
+      return;
+    }
+    if (isMetaPlatform(id)) {
+      setMetaGuide(id);
       return;
     }
     setChannelBusy(id);
@@ -1256,6 +1262,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             </button>
           </form>
         </div>
+      )}
+      {metaGuide !== "" && (
+        <MetaConnectGuide company={company} platform={metaGuide} t={t} onClose={() => setMetaGuide("")} onError={setError} />
       )}
     </section>
   );

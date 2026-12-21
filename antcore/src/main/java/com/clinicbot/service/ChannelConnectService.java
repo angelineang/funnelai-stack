@@ -26,6 +26,7 @@ import java.net.URLEncoder;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,6 +53,8 @@ public class ChannelConnectService {
     private final TelegramInboundService telegramInboundService;
     private final RestTemplate http;
     private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
+    /** Multi-Page Meta logins waiting for the owner to pick a Page. Tokens stay server-side, 10 min TTL. */
+    private final ConcurrentHashMap<String, Selection> selections = new ConcurrentHashMap<String, Selection>();
 
     public ChannelConnectService(ChannelProperties properties,
                                  CompanyChannelRepository channels,
@@ -85,6 +88,13 @@ public class ChannelConnectService {
         pending.put(state, new Pending(tenant.getCode(), kind, System.currentTimeMillis(), verifier));
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("url", authorizeUrl(kind, state, verifier));
+        if ("facebook".equals(kind) || "instagram".equals(kind) || "facebook-groups".equals(kind)) {
+            // Portal shows pre-connect guidance: Meta authorizes a personal profile
+            // that admins the Page/business, never the Page profile itself. Browsing
+            // Facebook as the Page makes Meta force a switch to that personal profile.
+            out.put("flow", blank(configIdFor(kind)) ? "facebook-login" : "facebook-login-for-business");
+            out.put("guidance", "personal-profile-admin");
+        }
         return out;
     }
 
@@ -110,6 +120,10 @@ public class ChannelConnectService {
             kind = "unknown";
         }
         String detail = blank(reason) ? (blank(error) ? "denied" : error.trim()) : reason.trim();
+        if ("access_denied".equalsIgnoreCase(detail) || "user_cancelled".equalsIgnoreCase(detail)
+                || detail.toLowerCase().contains("cancel")) {
+            detail = "Connect cancelled. No account was connected.";
+        }
         log.warn("Channel connect denied platform={} error={}", kind, sanitize(detail));
         return portalRedirect(kind, "failed", detail);
     }
@@ -140,6 +154,12 @@ public class ChannelConnectService {
             return portalRedirect(kind, "failed", "company not found");
         }
         try {
+            if ("facebook".equals(kind) || "instagram".equals(kind)) {
+                String meta = finishMeta(tenant, kind, granted);
+                if (meta != null) {
+                    return meta;
+                }
+            }
             CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), kind).orElse(new CompanyChannel());
             saved.setTenantId(tenant.getId());
             saved.setPlatform(kind);
@@ -253,6 +273,143 @@ public class ChannelConnectService {
             }
         }
         return rows;
+    }
+
+
+    /**
+     * Facebook/Instagram callback. Returns a portal redirect when handled here
+     * (connected, or choose-page when the admin manages several Pages), or null
+     * to fall through to the legacy single-account path (Facebook ad account
+     * when the login returned no Page at all).
+     */
+    private String finishMeta(Tenant tenant, String platform, String code) {
+        String userToken = facebookToken(code, platform);
+        List<PageChoice> pages = metaPages(platform, userToken);
+        if (pages.isEmpty()) {
+            if ("instagram".equals(platform)) {
+                throw new IllegalStateException("No Instagram professional account is linked to a Facebook Page you manage. "
+                        + "Sign in with the personal profile that admins the Page, select the business and Page, then try again.");
+            }
+            return null;
+        }
+        if (pages.size() > 1) {
+            String selectionId = UUID.randomUUID().toString().replace("-", "");
+            selections.put(selectionId, new Selection(tenant.getCode(), platform, userToken, pages, System.currentTimeMillis()));
+            return base() + "/login?channel=" + enc(platform) + "&result=choose-page&selection=" + enc(selectionId);
+        }
+        saveMetaPage(tenant, platform, userToken, pages.get(0));
+        return portalRedirect(platform, "connected");
+    }
+
+    /** Pages the signed-in personal profile admins. Instagram: only Pages with a linked IG professional account. */
+    private List<PageChoice> metaPages(String platform, String userToken) {
+        String fields = "instagram".equals(platform)
+                ? "id,name,access_token,instagram_business_account{id,username,name}"
+                : "id,name,access_token";
+        JsonNode data;
+        try {
+            data = get("https://graph.facebook.com/v21.0/me/accounts?fields=" + fields
+                    + "&access_token=" + enc(userToken)).path("data");
+        } catch (RuntimeException ex) {
+            log.warn("Meta me/accounts failed platform={}: {}", platform, sanitize(ex.getMessage()));
+            return new ArrayList<PageChoice>();
+        }
+        List<PageChoice> pages = new ArrayList<PageChoice>();
+        if (!data.isArray()) {
+            return pages;
+        }
+        for (int i = 0; i < data.size(); i++) {
+            JsonNode page = data.get(i);
+            String id = text(page, "id");
+            if (id.isEmpty()) {
+                continue;
+            }
+            JsonNode ig = page.path("instagram_business_account");
+            String igId = text(ig, "id");
+            if ("instagram".equals(platform) && igId.isEmpty()) {
+                continue;
+            }
+            String igName = text(ig, "username");
+            if (igName.isEmpty()) {
+                igName = text(ig, "name");
+            }
+            pages.add(new PageChoice(id, text(page, "name"), text(page, "access_token"), igId, igName));
+        }
+        return pages;
+    }
+
+    /** Page choices for the portal picker. Ids and names only — never tokens. */
+    public List<Map<String, Object>> pendingPages(Tenant tenant, String platform, String selectionId) {
+        Selection selection = requireSelection(tenant, platform, selectionId);
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (PageChoice page : selection.pages) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", page.id);
+            row.put("name", page.name.isEmpty() ? page.id : page.name);
+            if (!page.igName.isEmpty()) {
+                row.put("detail", "@" + page.igName.replaceFirst("^@", ""));
+            }
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** Owner picked a Page from the picker: store it on this tenant only. */
+    @Transactional
+    public Map<String, Object> selectPage(Tenant tenant, String platform, String selectionId, String pageId) {
+        Selection selection = requireSelection(tenant, platform, selectionId);
+        PageChoice chosen = null;
+        for (PageChoice page : selection.pages) {
+            if (page.id.equals(pageId == null ? "" : pageId.trim())) {
+                chosen = page;
+            }
+        }
+        if (chosen == null) {
+            throw new IllegalArgumentException("That Page was not in the list returned by Meta. Click Connect again.");
+        }
+        selections.remove(selectionId);
+        CompanyChannel saved = saveMetaPage(tenant, selection.platform, selection.userToken, chosen);
+        return savedView(saved);
+    }
+
+    private Selection requireSelection(Tenant tenant, String platform, String selectionId) {
+        String kind = normalize(platform);
+        Selection selection = selections.get(selectionId == null ? "" : selectionId);
+        if (selection == null || !kind.equals(selection.platform)
+                || !tenant.getCode().equals(selection.tenantCode)
+                || System.currentTimeMillis() - selection.created > STATE_MS) {
+            if (selection != null && System.currentTimeMillis() - selection.created > STATE_MS) {
+                selections.remove(selectionId);
+            }
+            throw new IllegalArgumentException("Page selection expired. Click Connect again.");
+        }
+        return selection;
+    }
+
+    private CompanyChannel saveMetaPage(Tenant tenant, String platform, String userToken, PageChoice page) {
+        CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), platform).orElse(new CompanyChannel());
+        saved.setTenantId(tenant.getId());
+        saved.setPlatform(platform);
+        if ("instagram".equals(platform)) {
+            String name = page.igName.isEmpty() ? page.name : page.igName;
+            saved.setAccessToken(page.pageToken.isEmpty() ? userToken : page.pageToken);
+            saved.setAccountId(page.igId);
+            saved.setAccountName(name.startsWith("@") ? name : "@" + name);
+        } else {
+            saved.setAccessToken(userToken);
+            saved.setAccountId(page.id);
+            saved.setAccountName(page.name.isEmpty() ? "Facebook Page" : page.name);
+        }
+        saved.setPageId(page.id);
+        if (!page.pageToken.isEmpty()) {
+            saved.setPageAccessToken(page.pageToken);
+            if ("facebook".equals(platform)) {
+                subscribeMessenger(page.id, page.pageToken);
+            }
+        }
+        pull(saved);
+        channels.save(saved);
+        return saved;
     }
 
     private void fillAccount(CompanyChannel row, String code, String verifier) {
@@ -594,7 +751,7 @@ public class ChannelConnectService {
         } catch (RuntimeException ex) {
             log.warn("Facebook me/adaccounts failed: {}", sanitize(ex.getMessage()));
         }
-        throw new IllegalStateException("No Facebook Page was returned. Use a Facebook account that manages a Page, then try again.");
+        throw new IllegalStateException("No Facebook Page was returned. Sign in with the personal profile that admins the Page (not as the Page itself), select the business and Page, then try again.");
     }
 
     private JsonNode tiktokToken(String code) {
@@ -722,8 +879,8 @@ public class ChannelConnectService {
         if ("instagram".equals(platform)) {
             // Facebook account login → Page → linked Instagram professional account.
             return facebookDialog(platform, state,
-                    "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management")
-                    + "&extras=" + enc("{\"setup\":{\"channel\":\"IG_API_ONBOARDING\"}}");
+                    "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management",
+                    "{\"setup\":{\"channel\":\"IG_API_ONBOARDING\"}}");
         }
         if ("tiktok".equals(platform)) {
             return "https://business-api.tiktok.com/portal/auth?app_id=" + enc(properties.getTiktokAppId())
@@ -761,10 +918,44 @@ public class ChannelConnectService {
     }
 
     private String facebookDialog(String platform, String state, String scope) {
-        return "https://www.facebook.com/v21.0/dialog/oauth?client_id=" + enc(properties.getFacebookAppId())
+        return facebookDialog(platform, state, scope, null);
+    }
+
+    /**
+     * Meta login dialog. With a Facebook Login for Business configuration id
+     * (META_FACEBOOK_LOGIN_CONFIG_ID / META_INSTAGRAM_LOGIN_CONFIG_ID) Meta
+     * shows business-portfolio + Page/IG asset selection and the permissions
+     * come from that configuration, so no scope is sent. Without one, classic
+     * Facebook Login: Meta authorizes the personal profile that admins the
+     * Page — if the browser is currently acting as the Page profile, Meta
+     * forces a switch to that personal profile first (forced_account_switch).
+     * That switch is Meta-side and cannot be skipped from here; the portal
+     * guidance pop-out explains it before redirecting.
+     */
+    private String facebookDialog(String platform, String state, String scope, String extras) {
+        String url = "https://www.facebook.com/v21.0/dialog/oauth?client_id=" + enc(properties.getFacebookAppId())
                 + "&redirect_uri=" + enc(redirect(platform))
                 + "&state=" + enc(state)
-                + "&scope=" + enc(scope);
+                + "&response_type=code";
+        String configId = configIdFor(platform);
+        if (!blank(configId)) {
+            return url + "&config_id=" + enc(configId.trim());
+        }
+        url = url + "&auth_type=rerequest&return_scopes=true&scope=" + enc(scope);
+        if (!blank(extras)) {
+            url = url + "&extras=" + enc(extras);
+        }
+        return url;
+    }
+
+    private String configIdFor(String platform) {
+        if ("instagram".equals(platform) && !blank(properties.getInstagramLoginConfigId())) {
+            return properties.getInstagramLoginConfigId();
+        }
+        if ("facebook".equals(platform) || "instagram".equals(platform)) {
+            return properties.getFacebookLoginConfigId();
+        }
+        return "";
     }
 
     private String googleDialog(String platform, String state, String scope) {
@@ -950,6 +1141,9 @@ public class ChannelConnectService {
             return "https://antcore.ai";
         }
         String lower = base.toLowerCase();
+        if (lower.equals("https://") || lower.equals("http://") || lower.equals("https:/") || lower.equals("http:/")) {
+            return "https://antcore.ai";
+        }
         if (!(lower.startsWith("https://") || lower.startsWith("http://"))) {
             // Path-only or scheme-less host: prefer https://host, else production origin.
             if (base.startsWith("/") || base.contains("://")) {
@@ -1111,6 +1305,38 @@ public class ChannelConnectService {
             return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
         } catch (Exception ex) {
             throw new IllegalStateException("Cannot start X login.");
+        }
+    }
+
+    private static final class PageChoice {
+        private final String id;
+        private final String name;
+        private final String pageToken;
+        private final String igId;
+        private final String igName;
+
+        private PageChoice(String id, String name, String pageToken, String igId, String igName) {
+            this.id = id;
+            this.name = name == null ? "" : name;
+            this.pageToken = pageToken == null ? "" : pageToken;
+            this.igId = igId == null ? "" : igId;
+            this.igName = igName == null ? "" : igName;
+        }
+    }
+
+    private static final class Selection {
+        private final String tenantCode;
+        private final String platform;
+        private final String userToken;
+        private final List<PageChoice> pages;
+        private final long created;
+
+        private Selection(String tenantCode, String platform, String userToken, List<PageChoice> pages, long created) {
+            this.tenantCode = tenantCode;
+            this.platform = platform;
+            this.userToken = userToken;
+            this.pages = pages;
+            this.created = created;
         }
     }
 

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -30,6 +31,36 @@ public class ChannelController {
         try {
             Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
             return ResponseEntity.ok(channelConnectService.start(tenant, platform));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    /** Pages returned by Meta when the admin manages several: portal picker list (no tokens). */
+    @GetMapping("/{tenantCode}/{platform}/pages")
+    public ResponseEntity<?> pendingPages(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @PathVariable String platform,
+                                          @RequestParam(value = "selection", required = false) String selection) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            List<Map<String, Object>> pages = channelConnectService.pendingPages(tenant, platform, selection);
+            return ResponseEntity.ok(pages);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    /** Owner picked which Page to connect. */
+    @PostMapping("/{tenantCode}/{platform}/select-page")
+    public ResponseEntity<Map<String, Object>> selectPage(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                          @PathVariable String tenantCode,
+                                                          @PathVariable String platform,
+                                                          @RequestBody(required = false) Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            return ResponseEntity.ok(channelConnectService.selectPage(
+                    tenant, platform, text(body, "selection"), text(body, "pageId")));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }
