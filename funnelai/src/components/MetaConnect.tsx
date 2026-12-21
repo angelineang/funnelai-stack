@@ -60,6 +60,7 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
           <p>{t.metaGuideProfile || "Meta connects through the personal Facebook profile that admins your Page and business portfolio — not the Page profile itself."}</p>
           <p>{t.metaGuideSwitch || "If Facebook asks you to switch accounts, switch to that personal admin profile, then choose your business portfolio and Page in the next Meta screens. That is the correct route; your Page is selected after the switch."}</p>
           <p>{t.metaGuidePick || "If you manage several Pages, Antcore will ask you to pick which Page to connect here."}</p>
+          <p className="text-amber-200/90">{t.metaGuideFeatureUnavailable || "If Meta shows \u201cFeature unavailable\u201d, the app owner must first grant Advanced Access for public_profile (App Review \u2192 Permissions and Features), add your personal profile under App Roles, complete App Settings \u2192 Basic, clear Required Actions, and switch the app to Live \u2014 then connect again."}</p>
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className={"rounded bg-slate-800 px-3 py-1.5 text-sm text-slate-200 disabled:opacity-60 " + hoverSlate} disabled={busy} onClick={onClose}>

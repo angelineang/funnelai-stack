@@ -221,6 +221,7 @@ class ChannelConnectTest {
         assertTrue(facebook.contains("return_scopes=true"));
         assertTrue(facebook.contains("response_type=code"));
         assertTrue(facebook.contains("business_management"));
+        assertTrue(facebook.contains("public_profile"));
         assertFalse(facebook.contains("config_id="));
         assertEquals("facebook-login", started.get("flow"));
     }
@@ -231,6 +232,17 @@ class ChannelConnectTest {
         String redirect = service.finishDenied("facebook", "access_denied", "access_denied");
         assertTrue(redirect.contains("result=failed"));
         assertTrue(redirect.contains("cancelled") || redirect.contains("Cancelled"));
+    }
+
+    @Test
+    void featureUnavailableErrorShowsMetaChecklist() {
+        ChannelConnectService service = service(configured());
+        String redirect = service.finishDenied("facebook", "server_error",
+                "Feature unavailable: Facebook Login is currently unavailable for this app "
+                        + "as we are updating additional details for this app.");
+        assertTrue(redirect.contains("result=failed"));
+        assertTrue(redirect.contains("public_profile"));
+        assertTrue(redirect.contains("App+Roles") || redirect.contains("App%20Roles"));
     }
 
     @Test

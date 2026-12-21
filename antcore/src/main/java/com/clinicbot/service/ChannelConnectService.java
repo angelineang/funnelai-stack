@@ -123,6 +123,22 @@ public class ChannelConnectService {
         if ("access_denied".equalsIgnoreCase(detail) || "user_cancelled".equalsIgnoreCase(detail)
                 || detail.toLowerCase().contains("cancel")) {
             detail = "Connect cancelled. No account was connected.";
+        } else if (detail.toLowerCase().contains("feature unavailable")
+                || detail.toLowerCase().contains("updating additional details")
+                || detail.toLowerCase().contains("app not active")
+                || detail.toLowerCase().contains("not available for this app")) {
+            detail = "Meta blocked Facebook Login for this app (Feature unavailable). "
+                    + "In developers.facebook.com open the app: 1) App Review > Permissions and Features "
+                    + "- request Advanced Access for public_profile; 2) add the personal profile you "
+                    + "log in with under App Roles (Admin/Developer/Tester) for immediate testing; "
+                    + "3) complete App Settings > Basic (privacy policy URL, data deletion, category, icon) "
+                    + "and clear Required Actions; 4) switch the app to Live. Then click Connect again.";
+        } else if (detail.toLowerCase().contains("invalid scopes")
+                || detail.toLowerCase().contains("invalid scope")) {
+            detail = "Meta rejected a requested permission (Invalid Scopes). In developers.facebook.com "
+                    + "enable the Pages/Messenger/Instagram use cases and permissions for this app, "
+                    + "or create a Facebook Login for Business configuration and set its ID on the server. "
+                    + "Then click Connect again. (" + detail + ")";
         }
         log.warn("Channel connect denied platform={} error={}", kind, sanitize(detail));
         return portalRedirect(kind, "failed", detail);
@@ -862,6 +878,9 @@ public class ChannelConnectService {
 
     private String authorizeUrl(String platform, String state, String verifier) {
         if ("facebook".equals(platform)) {
+            // public_profile must be requested explicitly: without it (and its
+            // Advanced Access) Meta blocks the dialog for profiles with no app
+            // role with "Feature unavailable ... updating additional details".
             // Messenger lead inbox needs pages_messaging + pages_manage_metadata
             // (subscribe Page to messages). Enable those on a Meta Pages/Messenger
             // use case first or login returns Invalid Scopes.
@@ -871,15 +890,15 @@ public class ChannelConnectService {
             // pages_manage_engagement: POST AI replies on those comments.
             // pages_manage_posts: schedule/publish. Messenger scopes for DM inbox.
             return facebookDialog(platform, state,
-                    "ads_read,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata");
+                    "public_profile,ads_read,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata");
         }
         if ("facebook-groups".equals(platform)) {
-            return facebookDialog(platform, state, "groups_access_member_info");
+            return facebookDialog(platform, state, "public_profile,groups_access_member_info");
         }
         if ("instagram".equals(platform)) {
             // Facebook account login → Page → linked Instagram professional account.
             return facebookDialog(platform, state,
-                    "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management",
+                    "public_profile,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management",
                     "{\"setup\":{\"channel\":\"IG_API_ONBOARDING\"}}");
         }
         if ("tiktok".equals(platform)) {
