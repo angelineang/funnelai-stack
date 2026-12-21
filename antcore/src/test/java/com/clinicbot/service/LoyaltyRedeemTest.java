@@ -246,16 +246,25 @@ class LoyaltyRedeemTest {
     }
 
     @Test
-    void removeHistoryCardHidesItFromHistory() {
+    void removeHistoryCardIsRejected() {
         card.setId(12L);
         card.setStatus("redeemed");
         card.setRedeemedAt(Instant.now());
         useInMemoryCards();
-        Map<String, Object> out = service.removeCard(tenant, "60123456789", 12L, "kopi", card.getYearMonth());
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> cards = (List<Map<String, Object>>) out.get("cards");
-        assertEquals(0, cards.size());
-        assertEquals("removed", card.getStatus());
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.removeCard(tenant, "60123456789", 12L, "kopi", card.getYearMonth()));
+        assertEquals("Stamp card history cannot be deleted. Only active stamp cards can be removed.",
+                ex.getMessage());
+        assertEquals("redeemed", card.getStatus());
+        // History stays visible and read-only.
+        List<Map<String, Object>> cards = service.cards(tenant, lead);
+        assertEquals(1, cards.size());
+        assertEquals("redeemed", cards.get(0).get("status"));
+        // Expired history is protected the same way.
+        card.setStatus("expired");
+        assertThrows(IllegalArgumentException.class,
+                () -> service.removeCard(tenant, "60123456789", 12L, "kopi", card.getYearMonth()));
+        assertEquals("expired", card.getStatus());
     }
 
     @Test

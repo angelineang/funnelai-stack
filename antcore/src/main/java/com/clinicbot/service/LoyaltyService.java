@@ -296,9 +296,10 @@ public class LoyaltyService {
     }
 
     /**
-     * Staff removes one stamp card record for this customer. Soft-delete:
-     * status becomes "removed", the row stays for audit but never shows in
-     * active cards or history again. Tenant + customer scoped; idempotent.
+     * Staff removes one ACTIVE stamp card record for this customer. Soft-delete:
+     * status becomes "removed", the row stays for audit but never shows again.
+     * History (redeemed/expired) is read-only and can never be removed.
+     * Tenant + customer scoped; idempotent for an already-removed card.
      */
     public Map<String, Object> removeCard(Tenant tenant, String waUser, Long cardId,
                                           String programId, String month) {
@@ -322,6 +323,14 @@ public class LoyaltyService {
         }
         final LoyaltyCard removed = target;
         boolean alreadyRemoved = "removed".equals(removed.getStatus());
+        if (!alreadyRemoved) {
+            LoyaltyPrograms.Program program = savedProgram(tenant, baseProgramId(removed.getProgramId()));
+            String status = cardStatus(tenant, program, removed, LoyaltyPrograms.thisMonth(Instant.now()));
+            if (!"active".equals(status)) {
+                throw new IllegalArgumentException(
+                        "Stamp card history cannot be deleted. Only active stamp cards can be removed.");
+            }
+        }
         if (!alreadyRemoved) {
             tx.execute(status -> {
                 removed.setStatus("removed");

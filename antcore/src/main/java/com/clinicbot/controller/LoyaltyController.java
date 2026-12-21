@@ -106,7 +106,7 @@ public class LoyaltyController {
         return loyaltyService.redeem(tenant, waUser, programId, notify);
     }
 
-    /** Staff removes one stamp card record (soft-delete) for a customer. */
+    /** Staff removes one ACTIVE stamp card record (soft-delete); history is read-only. */
     @DeleteMapping("/{tenantCode}/card")
     public Map<String, Object> removeCard(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @PathVariable String tenantCode,
