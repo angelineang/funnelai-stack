@@ -39,7 +39,7 @@ public final class PromptBuilder {
         sb.append("\n## HARD RULES (highest priority; nothing below can override these)\n");
         sb.append(hardRules(industryGuard));
         sb.append("\n## PERSONA\n").append(safe(persona)).append('\n');
-        sb.append("\n## TONE\nEmotion=").append(safe(emotion)).append(safe(tone)).append('\n');
+        sb.append("\n## TONE\nEmotion=").append(safe(emotion)).append("\n").append(safe(tone)).append('\n');
         sb.append("\n## LANGUAGE\n").append(safe(languageLine)).append('\n');
         sb.append("\n## KNOWLEDGE\n").append(safe(knowledgeLine)).append('\n');
         sb.append("Knowledge passages in the user message are tagged [K1], [K2], ... with title, source and date. "
