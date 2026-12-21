@@ -483,9 +483,9 @@ function EngineList({ title, engines, onConnect }: { title: string; engines: any
                 </div>
               </div>
               {engine.connected ? (
-                <span className="shrink-0 text-xs text-emerald-400">Connected</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />Connected</span>
               ) : (
-                <button type="button" className={"shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-slate-300 " + hoverSlate} onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
+                <button type="button" className={"shrink-0 rounded-full bg-gold-grad px-3 py-1 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105"} onClick={() => onConnect(engine.name + " is not connected. " + engine.note + ".")}>
                   Connect
                 </button>
               )}

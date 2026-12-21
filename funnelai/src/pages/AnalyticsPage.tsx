@@ -287,7 +287,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
             <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               {googleConnected === true && (
-                <span className="rounded-full bg-emerald-900/50 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                   {t.analyticsGoogleConnected || "Google connected"}
                 </span>
               )}
@@ -300,7 +300,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                 <button
                   type="button"
                   onClick={handleConnectGoogle}
-                  className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-teal-400"
+                  className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105"
                 >
                   <GoogleIcon />
                   {t.analyticsConnectGoogle || "Connect Google"}

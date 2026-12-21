@@ -432,7 +432,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   }
 
   function autoReplyBadge() {
-    if (autoReply === "live") return { label: t.live || "Live", tone: "bg-emerald-950 text-emerald-300" };
+    if (autoReply === "live") return { label: t.live || "Live", tone: "border border-gold-500/40 bg-gold-500/10 text-gold-200" };
     if (autoReply === "off") return { label: t.off || "Off", tone: "border border-slate-700 text-slate-400" };
     return { label: t.notConnected || "Not connected", tone: "border border-slate-700 text-slate-400" };
   }
@@ -578,7 +578,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
-            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "bg-emerald-950 text-emerald-300" : "border border-slate-700 text-slate-400")}>
+            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "border border-gold-500/40 bg-gold-500/10 text-gold-200" : "border border-slate-700 text-slate-400")}>
               {autoPostLive ? (t.live || "Live") : (t.inactive || "Inactive")}
             </span>
           </div>
@@ -896,14 +896,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 </div>
                 <div>
                   {linked ? (
-                    <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-emerald-950 px-2 text-xs font-medium text-emerald-300">
+                    <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 text-xs font-medium text-gold-200">
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
                       {t.connected || "Connected"}
                     </span>
                   ) : allowConnect ? (
                     <button
                       type="button"
-                      className={"inline-flex h-8 items-center justify-center rounded-md bg-teal-700 px-2 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                      className={"inline-flex h-8 items-center justify-center rounded-full bg-gold-grad px-3 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}
                       disabled={channelBusy !== ""}
                       onClick={() => connectPlatform(row.id)}
                     >
@@ -1090,7 +1090,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               value={connectValue}
               onChange={(event) => setConnectValue(event.target.value)}
             />
-            <button className={"mt-3 rounded bg-teal-700 px-3 py-1.5 text-sm text-white disabled:opacity-60 " + hoverTeal} type="submit" disabled={channelBusy !== "" || connectValue.trim() === ""}>
+            <button className={"mt-3 rounded-full bg-gold-grad px-4 py-1.5 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"} type="submit" disabled={channelBusy !== "" || connectValue.trim() === ""}>
               {channelBusy !== "" ? t.actionWorking : t.save}
             </button>
           </form>

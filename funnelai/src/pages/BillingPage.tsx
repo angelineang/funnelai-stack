@@ -48,7 +48,7 @@ function GoogleIntegration({ company }: { company: string }) {
         </svg>
         <h2 className="text-lg font-medium text-white">Google Integration</h2>
         {connected === true && (
-          <span className="ml-auto rounded-full bg-emerald-900/50 px-2.5 py-0.5 text-xs font-medium text-emerald-400">Connected</span>
+          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />Connected</span>
         )}
         {connected === false && (
           <span className="ml-auto rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">Not connected</span>
@@ -62,7 +62,7 @@ function GoogleIntegration({ company }: { company: string }) {
           <button
             type="button"
             onClick={handleConnect}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-teal-400"
+            className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
               <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>

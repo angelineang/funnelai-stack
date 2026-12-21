@@ -365,7 +365,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
             {row.connected ? (
               <div className="mt-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-xs font-medium text-gold-200">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                   {t.connected || "Connected"}
                 </span>
@@ -377,7 +377,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             {row.connectable && !row.connected && allowConnect && (
               <button
                 type="button"
-                className={"mt-2 rounded bg-teal-700 px-2 py-1 text-xs text-white disabled:opacity-60 " + hoverSlate}
+                className={"mt-2 rounded-full bg-gold-grad px-3 py-1 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}
                 disabled={channelBusy !== ""}
                 onClick={() => connectPlatform(row.id)}
               >
@@ -433,7 +433,7 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             {channelError && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
             <button
               type="submit"
-              className={"mt-3 rounded bg-teal-700 px-3 py-1.5 text-sm text-white disabled:opacity-60 " + hoverSlate}
+              className={"mt-3 rounded-full bg-gold-grad px-4 py-1.5 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}
               disabled={channelBusy !== "" || connectValue.trim() === ""}
             >
               {channelBusy !== "" ? t.actionWorking : t.save}

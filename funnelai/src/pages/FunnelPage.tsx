@@ -197,12 +197,12 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 const label = live && row?.accountName ? pill.label + " · " + row.accountName : pill.label;
                 if (connectable && live) {
                   return (
-                    <span key={pill.id} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-200">
+                    <span key={pill.id} className="inline-flex items-center gap-1 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-1 text-xs text-gold-200">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                       {label}
                       <button
                         type="button"
-                        className="rounded px-1 text-emerald-100 disabled:opacity-70"
+                        className="rounded px-1 text-gold-100 disabled:opacity-70"
                         disabled={action.busy !== ""}
                         onClick={() => disconnectChannel(pill.id)}
                       >
@@ -216,7 +216,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                     <button
                       key={pill.id}
                       type="button"
-                      className={"rounded-full border border-slate-800 bg-[#101828] px-3 py-1 text-xs text-slate-300 disabled:opacity-70 " + hoverSlate}
+                      className={"rounded-full bg-gold-grad px-3 py-1 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-70"}
                       disabled={action.busy !== ""}
                       onClick={() => connectChannel(pill.id)}
                     >
@@ -227,7 +227,7 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 return (
                   <span
                     key={pill.id}
-                    className={`rounded-full border px-3 py-1 text-xs ${live ? "border-sky-500/50 bg-sky-500/10 text-sky-200" : "border-slate-800 bg-[#101828] text-slate-500"}`}
+                    className={`rounded-full border px-3 py-1 text-xs ${live ? "border-gold-500/40 bg-gold-500/10 text-gold-200" : "border-slate-800 bg-[#101828] text-slate-500"}`}
                   >
                     {label}
                   </span>
