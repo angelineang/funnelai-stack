@@ -484,6 +484,26 @@ export function Child({
   const [stampGoal, setStampGoal] = useState("10");
   const [stampBusy, setStampBusy] = useState(false);
   const [stampNote, setStampNote] = useState("");
+  const stampTrackRef = useRef<HTMLDivElement | null>(null);
+  const [stampArrows, setStampArrows] = useState({ prev: false, next: false });
+  const syncStampArrows = () => {
+    const track = stampTrackRef.current;
+    if (!track) return;
+    const max = track.scrollWidth - track.clientWidth;
+    setStampArrows({ prev: track.scrollLeft > 4, next: track.scrollLeft < max - 4 });
+  };
+  const scrollStampCards = (direction: number) => {
+    const track = stampTrackRef.current;
+    if (!track) return;
+    const card = track.firstElementChild as HTMLElement | null;
+    const step = card ? card.offsetWidth + 12 : track.clientWidth;
+    track.scrollBy({ left: direction * step, behavior: "smooth" });
+  };
+  useEffect(() => {
+    if (!stampOpen) return;
+    const frame = requestAnimationFrame(syncStampArrows);
+    return () => cancelAnimationFrame(frame);
+  }, [stampOpen, stampCards]);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
@@ -1444,11 +1464,6 @@ export function Child({
             const statusLabel = (row: any) => row.status === "expired"
               ? (t.promoExpired || "Expired")
               : (t.stampRedeemed || "Redeemed");
-            const redeemedDate = (row: any) => {
-              if (!row.redeemedAt) return "";
-              const date = new Date(String(row.redeemedAt));
-              return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
-            };
             const dots = (row: any) => (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {Array.from({ length: Math.max(0, Number(row.goal) || 0) }, (_, index) => (
@@ -1456,49 +1471,131 @@ export function Child({
                 ))}
               </div>
             );
+            const historyDate = (row: any) => {
+              const raw = row.redeemedAt || row.expiredAt || row.updatedAt || "";
+              const date = raw ? new Date(String(raw)) : null;
+              return date && !Number.isNaN(date.getTime()) ? date : null;
+            };
+            const historyGroups: { label: string; rows: any[] }[] = [];
+            historyCards.forEach((row) => {
+              const date = historyDate(row);
+              const label = date
+                ? date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+                : (row.month ? (t.stampMonth || "Month") + ": " + row.month : (t.stampCardHistory || "Stamp card history"));
+              const group = historyGroups.find((item) => item.label === label);
+              if (group) group.rows.push(row);
+              else historyGroups.push({ label, rows: [row] });
+            });
+            const customerLine = (() => {
+              const name = String(selected.name || selected.contact || "").trim();
+              const wa = sessionWaUser(selected);
+              const masked = wa ? "•••• " + wa.slice(-4) : "";
+              return [name, masked].filter(Boolean).join("  ·  ");
+            })();
+            const arrowButton = (direction: number, enabled: boolean, label: string, glyph: string) => (
+              <button
+                type="button"
+                aria-label={label}
+                disabled={!enabled}
+                onClick={() => scrollStampCards(direction)}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-base leading-none text-[#d8b46a] transition hover:bg-[rgba(216,180,106,.14)] disabled:cursor-default disabled:text-slate-600 disabled:hover:bg-transparent"
+              >
+                {glyph}
+              </button>
+            );
             return (
               <div className="mt-4">
-                <div className="flex items-baseline justify-between gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampActive || "Active stamp card"}</h3>
-                  {activeCards.length > 1 && <span className="text-[11px] text-slate-500">{t.stampSwipe || "Scroll or swipe sideways for more cards"}</span>}
+                  {activeCards.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[#d8b46a]">{t.stampMoreCards || "More cards"}</span>
+                      {arrowButton(-1, stampArrows.prev, t.stampPrevCard || "Previous stamp card", "‹")}
+                      {arrowButton(1, stampArrows.next, t.stampNextCard || "Next stamp card", "›")}
+                    </div>
+                  )}
                 </div>
                 {stampBusy && stampCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.actionWorking || "Working"}…</p>}
                 {!stampBusy && activeCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.stampNoActive || "No active stamp card."}</p>}
                 {activeCards.length > 0 && (
-                  <div className="mt-2 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
-                    {activeCards.map((row) => (
-                      <div key={String(row.id) + "-" + String(row.month || "")} className="w-[85%] shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.35)] bg-[linear-gradient(135deg,rgba(216,180,106,.16),rgba(6,11,22,.55))] px-4 py-3.5 sm:w-[70%]">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="truncate text-sm font-semibold text-[#f4eee2]">{row.event || row.name}</div>
-                            {row.reward && <div className="mt-0.5 truncate text-xs text-slate-400">{row.reward}</div>}
+                  <div
+                    ref={stampTrackRef}
+                    onScroll={syncStampArrows}
+                    className="mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]"
+                  >
+                    {activeCards.map((row) => {
+                      const stamps = Number(row.stamps) || 0;
+                      const goal = Number(row.goal) || 0;
+                      const full = goal > 0 && stamps >= goal;
+                      return (
+                        <div key={String(row.id) + "-" + String(row.month || "")} className="w-[92%] shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-5 shadow-card sm:w-[78%]">
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t.stampCard || "Stamp card"}</div>
+                          <div className="mt-1.5 truncate text-lg font-bold leading-snug text-[#f4eee2]">{row.event || row.name}</div>
+                          {customerLine && <div className="mt-0.5 truncate text-xs tracking-wide text-slate-400">{customerLine}</div>}
+                          <div className="mt-4 flex items-baseline gap-2">
+                            <span className="text-4xl font-bold leading-none text-[#f4eee2]">{stamps}</span>
+                            <span className="text-sm font-medium text-slate-400">/ {goal} {t.stampGoal || "Stamps"}</span>
                           </div>
-                          <span className="shrink-0 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                            {Number(row.stamps) || 0}/{Number(row.goal) || 0}
-                          </span>
+                          {dots(row)}
+                          <div className="mt-4 space-y-1.5 text-sm">
+                            {row.reward && (
+                              <div className="flex items-baseline justify-between gap-4">
+                                <span className="shrink-0 text-slate-400">{t.stampReward || "Reward"}</span>
+                                <span className="truncate text-right font-medium text-emerald-300">{row.reward}</span>
+                              </div>
+                            )}
+                            {row.month && (
+                              <div className="flex items-baseline justify-between gap-4">
+                                <span className="shrink-0 text-slate-400">{t.stampMonth || "Month"}</span>
+                                <span className="text-right font-medium text-slate-200">{row.month}</span>
+                              </div>
+                            )}
+                            <div className="flex items-baseline justify-between gap-4">
+                              <span className="shrink-0 text-slate-400">{t.stampStatus || "Status"}</span>
+                              <span className="text-right font-medium text-emerald-300">{t.active || "Active"}</span>
+                            </div>
+                          </div>
+                          <div className="mt-5 flex justify-end">
+                            <span className={"rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wide " + (full ? "bg-gold-grad text-[#1a1206] shadow-gold" : "border border-[rgba(216,180,106,.45)] text-[#f1dba4]")}>
+                              {full ? (t.stampReadyToRedeem || "Ready to redeem") : fill(t.stampToGo || "{n} stamps to go", { n: Math.max(0, goal - stamps) })}
+                            </span>
+                          </div>
                         </div>
-                        {dots(row)}
-                        {row.month && <div className="mt-2 text-[11px] text-slate-500">{t.stampMonth || "Month"}: {row.month}</div>}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
-                <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampCardHistory || "Stamp card history"}</h3>
+                <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampCardHistory || "Stamp card history"}</h3>
                 {historyCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.stampNoHistory || "No stamp card history yet."}</p>}
-                {historyCards.length > 0 && (
-                  <div className="mt-2 space-y-2">
-                    {historyCards.map((row) => (
-                      <div key={String(row.id) + "-" + String(row.month || "") + "-" + String(row.status || "")} className="rounded-2xl border border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-3.5 py-2.5 opacity-90">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="min-w-0 truncate text-sm text-slate-100">{row.event || row.name}</div>
-                          <span className="shrink-0 rounded-full border border-[rgba(216,180,106,.4)] bg-[rgba(216,180,106,.1)] px-2 py-0.5 text-[10px] font-semibold text-[#f6e2ad]">{statusLabel(row)}</span>
+                {historyGroups.length > 0 && (
+                  <div className="mt-3 overflow-hidden rounded-2xl border border-[rgba(216,180,106,.18)] bg-[rgba(6,11,22,.45)]">
+                    {historyGroups.map((group) => (
+                      <div key={group.label}>
+                        <div className="bg-[rgba(216,180,106,.09)] px-4 py-2.5 text-sm font-medium text-slate-300">{group.label}</div>
+                        <div className="divide-y divide-[rgba(244,238,226,.07)]">
+                          {group.rows.map((row) => {
+                            const expired = row.status === "expired";
+                            const tone = expired ? "text-rose-300" : "text-emerald-300";
+                            return (
+                              <div key={String(row.id) + "-" + String(row.month || "") + "-" + String(row.status || "")} className="flex items-center justify-between gap-4 px-4 py-4">
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-medium uppercase tracking-wide text-slate-100">
+                                    {statusLabel(row)}: {row.event || row.name}
+                                  </div>
+                                  {(row.reward || row.month) && (
+                                    <div className="mt-1 truncate text-xs text-slate-500">
+                                      {[row.reward, row.month ? (t.stampMonth || "Month") + ": " + row.month : ""].filter(Boolean).join(" · ")}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <div className={"text-sm font-semibold " + tone}>{expired ? "−" : "+"}{Number(row.stamps) || 0}/{Number(row.goal) || 0}</div>
+                                  <div className={"mt-0.5 text-[11px] font-medium uppercase tracking-wide " + tone}>{statusLabel(row)}</div>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                        <div className="mt-1 text-xs text-slate-400">
-                          {Number(row.stamps) || 0}/{Number(row.goal) || 0}
-                          {row.month ? " · " + (t.stampMonth || "Month") + ": " + row.month : ""}
-                          {redeemedDate(row) ? " · " + (t.stampRedeemedOn || "Redeemed") + " " + redeemedDate(row) : ""}
-                        </div>
-                        {dots(row)}
                       </div>
                     ))}
                   </div>
@@ -1627,7 +1724,7 @@ export function Child({
                     .finally(() => setStampBusy(false));
                 }}
               >
-                {t.stampAdd || "Add collection"}
+                {t.stampAdd || "Add"}
               </button>
             </div>
           )}

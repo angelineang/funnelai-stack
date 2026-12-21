@@ -804,7 +804,7 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
             disabled={action.busy !== "" || !stampForm.promotionId || !stampForm.event.trim()}
             onClick={() => { void addCollection(); }}
           >
-            {action.busy === "collection" ? (t.actionWorking || "Working") : (t.stampAdd || "Add collection")}
+            {action.busy === "collection" ? (t.actionWorking || "Working") : (t.stampAdd || "Add")}
           </button>
         </div>
         </div>
