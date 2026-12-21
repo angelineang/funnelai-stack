@@ -783,7 +783,7 @@ public class TelemetryService {
         }
         String text = raw.length() > MAX_DETAIL ? raw.substring(0, MAX_DETAIL) + "…" : raw;
         String[] secrets = {
-                "password", "passwordHash", "apiKey", "api_key", "secret", "token", "accessToken",
+                "password", "passwordHash", "apiKey", "api_key", "secret", "token", "accessToken", "ic", "nric", "passport",
                 "access_token", "refreshToken", "authorization", "stripe", "webhookSecret"
         };
         for (int i = 0; i < secrets.length; i++) {
@@ -792,6 +792,8 @@ public class TelemetryService {
             text = text.replaceAll("(?i)(" + Pattern.quote(key) + "\\s*=\\s*)([^&\\s]+)", "$1***");
         }
         text = text.replaceAll("https://[^\\s\"']*(?:fbsbx\\.com|lookaside)[^\\s\"']*", "[media]");
+        // Malaysian IC anywhere in a body/detail: keep birthdate part only.
+        text = text.replaceAll("\\b(\\d{6})[- ]?\\d{2}[- ]?\\d{4}\\b", "$1-**-****");
         return text;
     }
 

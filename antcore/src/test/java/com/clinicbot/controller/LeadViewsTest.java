@@ -10,6 +10,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LeadViewsTest {
 
@@ -35,7 +36,7 @@ class LeadViewsTest {
         Map<String, Object> row = LeadViews.bookingDetail(booking, lead);
         assertEquals("Aina", row.get("name"));
         assertEquals("012-000", row.get("contact"));
-        assertEquals("901231-14-5678", row.get("ic"));
+        assertEquals("901231-**-****", row.get("ic"));
         assertEquals("Saturday", row.get("preferredDate"));
         assertEquals("acne", row.get("mainConcern"));
         assertEquals("teacher", row.get("occupation"));
@@ -69,7 +70,7 @@ class LeadViewsTest {
         Map<String, Object> row = LeadViews.bookingDetail(booking, lead);
         assertEquals("Mei", row.get("name"));
         assertEquals("601999", row.get("contact"));
-        assertEquals("880101-10-1234", row.get("ic"));
+        assertEquals("880101-**-****", row.get("ic"));
         assertEquals("Monday", row.get("preferredDate"));
         assertEquals("none stated", row.get("previousTreatments"));
         assertNull(row.get("occupation"));
@@ -118,5 +119,28 @@ class LeadViewsTest {
         Map<String, Object> row = LeadViews.chatActivity(chat, lead);
         assertEquals("facebook", row.get("channel"));
         assertEquals("Aina", row.get("name"));
+    }
+
+    @Test
+    void leadAndAnswersMaskIcEverywhere() {
+        Lead lead = new Lead();
+        lead.setWaUser("601111");
+        lead.setIc("901231145678");
+        lead.setCustomAnswers("{\"ic\":\"901231-14-5678\",\"note\":\"ok\"}");
+        Map<String, Object> row = LeadViews.lead(lead);
+        assertEquals("901231-**-****", row.get("ic"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> profile = (Map<String, Object>) row.get("profile");
+        assertEquals("901231-**-****", profile.get("ic"));
+        assertTrue(String.valueOf(row.get("customAnswers")).contains("901231-**-****"));
+        assertTrue(!String.valueOf(row.get("customAnswers")).contains("5678"));
+
+        BookingRequest booking = new BookingRequest();
+        booking.setWaUser("601111");
+        booking.setAnswers("[{\"field\":\"ic\",\"question\":\"IC number\",\"answer\":\"901231-14-5678\"},"
+                + "{\"field\":\"note\",\"question\":\"Note\",\"answer\":\"ok\"}]");
+        Map<String, Object> bookingRow = LeadViews.booking(booking);
+        assertTrue(String.valueOf(bookingRow.get("answers")).contains("901231-**-****"));
+        assertTrue(!String.valueOf(bookingRow.get("answers")).contains("5678"));
     }
 }

@@ -24,6 +24,7 @@ import com.clinicbot.service.TenantService;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.clinicbot.util.SensitiveIds;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.*;
 
@@ -436,7 +437,7 @@ public class CompanyController {
                     : event.getWaUser();
             row.put("name", name);
             row.put("contact", contact);
-            row.put("ic", lead == null ? null : lead.getIc());
+            row.put("ic", lead == null ? null : SensitiveIds.maskIc(lead.getIc()));
             row.put("mainConcern", lead == null ? null : lead.getMainConcern());
             row.put("occupation", lead == null ? null : lead.getOccupation());
             row.put("budget", lead == null ? null : lead.getBudget());

@@ -6,6 +6,7 @@ import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
+import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
 function stampWhen(value: unknown) {
   const date = new Date(String(value || ""));
@@ -552,13 +553,13 @@ export function Crm({ company, t, initialTab }: { company: string; t: Record<str
                   </button>
                 )}
               </div>
-              <StoredAnswers lead={selected} title={t.answers} />
+              <StoredAnswers lead={selected} title={t.answers} company={company} t={t} />
               {Array.isArray(selected.booking?.answers) && selected.booking.answers.length > 0 && (
                 <dl className="mt-2 grid gap-1 text-xs text-slate-400 sm:grid-cols-2">
                   {selected.booking.answers.map((row: any) => (
                     <div key={row.field || row.question}>
                       <dt className="text-slate-500">{row.question || row.field}</dt>
-                      <dd>{row.answer}</dd>
+                      <dd>{isSensitiveLabel(row.field) || isSensitiveLabel(row.question) ? <MaskedIc company={company} waUser={String(selected.waUser || "")} masked={row.answer} t={t} /> : row.answer}</dd>
                     </div>
                   ))}
                 </dl>
@@ -817,7 +818,7 @@ export function Crm({ company, t, initialTab }: { company: string; t: Record<str
   );
 }
 
-function StoredAnswers({ lead, title }: { lead: any; title: string }) {
+function StoredAnswers({ lead, title, company, t }: { lead: any; title: string; company: string; t: Record<string, string> }) {
   const profile = lead.profile || {};
   const rows = Object.keys(profile)
     .filter((key) => profile[key])
@@ -841,7 +842,7 @@ function StoredAnswers({ lead, title }: { lead: any; title: string }) {
         {rows.map((row) => (
           <div key={row.key}>
             <dt className="text-slate-500">{row.key}</dt>
-            <dd>{row.value}</dd>
+            <dd>{isSensitiveLabel(row.key) ? <MaskedIc company={company} waUser={String(lead.waUser || "")} masked={row.value} t={t} /> : row.value}</dd>
           </div>
         ))}
       </dl>

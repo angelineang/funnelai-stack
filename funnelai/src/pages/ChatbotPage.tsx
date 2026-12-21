@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
 import { hoverActive, hoverSlate } from "../lib/hover";
+import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 
 function fill(template: string, values: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -409,7 +410,7 @@ function tokenQuota(colony: string, company: string) {
   return colonyTokenQuota.sprout;
 }
 
-function CapturedFacts({ session, t }: { session: any; t: Record<string, string> }) {
+function CapturedFacts({ session, t, company }: { session: any; t: Record<string, string>; company: string }) {
   const facts = [
     [t.bookingName, session.facts.name],
     [t.bookingContact, session.facts.contact],
@@ -427,7 +428,7 @@ function CapturedFacts({ session, t }: { session: any; t: Record<string, string>
   const extra = Array.isArray(session.facts.answers) ? session.facts.answers : [];
   extra.forEach((row: any) => {
     const label = shown(row.question || row.field);
-    const value = shown(row.answer);
+    const value = isSensitiveLabel(row.field) || isSensitiveLabel(label) ? maskIc(row.answer) : shown(row.answer);
     if (!label || !value) return;
     if (facts.some((pair) => pair[0] === label)) return;
     facts.push([label, value]);
@@ -441,7 +442,7 @@ function CapturedFacts({ session, t }: { session: any; t: Record<string, string>
           {facts.map((pair) => (
             <div key={pair[0]} className="min-w-[8rem] rounded-xl border border-[rgba(216,180,106,.14)] bg-[#0f1a31] px-2.5 py-1.5">
               <div className="text-[10px] uppercase tracking-wide text-slate-500">{pair[0]}</div>
-              <div className="text-sm text-slate-100">{shown(pair[1])}</div>
+              <div className="text-sm text-slate-100">{pair[0] === t.bookingIc || isSensitiveLabel(pair[0]) ? <MaskedIc company={company} waUser={shown(session.facts.waUser || session.waUser)} masked={pair[1]} t={t} /> : shown(pair[1])}</div>
             </div>
           ))}
         </div>
@@ -1281,7 +1282,7 @@ export function Child({
                 </button>
             )}
             </div>
-            <CapturedFacts session={selected} t={t} />
+            <CapturedFacts session={selected} t={t} company={company} />
             {selected.facts?.bookingStatus === "CONFIRMED" && selected.facts?.bookedSlot && (
               <div className="shrink-0 px-4 pt-2">
                 <span className="inline-flex rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-300">{t.bookedChip} · {selected.facts.bookedSlot}</span>

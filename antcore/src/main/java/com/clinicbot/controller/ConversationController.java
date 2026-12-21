@@ -20,6 +20,8 @@ import com.clinicbot.service.KnowledgeFileStore;
 import com.clinicbot.service.KnowledgeQuota;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
+import com.clinicbot.service.TelemetryService;
+import com.clinicbot.domain.PortalUser;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +62,7 @@ public class ConversationController {
     private final PortalAuthService portalAuthService;
     private final WhatsAppInboundService whatsAppInboundService;
     private final KnowledgeFileStore knowledgeFileStore;
+    private final TelemetryService telemetryService;
 
     public ConversationController(ConversationService conversationService,
                                   LeadRepository leadRepository,
@@ -71,7 +74,8 @@ public class ConversationController {
                                   SubscriptionBillingService subscriptionBillingService,
                                   PortalAuthService portalAuthService,
                                   WhatsAppInboundService whatsAppInboundService,
-                                  KnowledgeFileStore knowledgeFileStore) {
+                                  KnowledgeFileStore knowledgeFileStore,
+                                  TelemetryService telemetryService) {
         this.conversationService = conversationService;
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
@@ -83,6 +87,7 @@ public class ConversationController {
         this.portalAuthService = portalAuthService;
         this.whatsAppInboundService = whatsAppInboundService;
         this.knowledgeFileStore = knowledgeFileStore;
+        this.telemetryService = telemetryService;
     }
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
@@ -97,6 +102,42 @@ public class ConversationController {
             answerHeldAfterHandback(tenant, waUser);
         }
         return LeadViews.lead(lead);
+    }
+
+
+    /**
+     * Reveal one customer's full IC on explicit staff click. Portal-authenticated,
+     * tenant-scoped (another company's customer is not found), audit-logged
+     * (actor, tenant, customer, time — never the IC value). List/detail APIs
+     * return the IC masked; this is the only endpoint that returns it in full.
+     */
+    @PostMapping("/leads/{tenantCode}/{waUser}/ic/reveal")
+    public Map<String, Object> revealIc(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode, @PathVariable String waUser) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        String ic = lead == null ? null : lead.getIc();
+        if (ic == null || ic.trim().isEmpty()) {
+            BookingRequest booking = conversationService.latestBooking(tenant, waUser);
+            ic = booking == null ? null : booking.getIc();
+        }
+        PortalUser actor = portalAuthService.findSessionUser(authorization);
+        String actorLabel = actor == null ? "unknown"
+                : (actor.getEmail() != null && !actor.getEmail().trim().isEmpty()
+                        ? actor.getEmail().trim()
+                        : (actor.getUsername() != null && !actor.getUsername().trim().isEmpty()
+                                ? actor.getUsername().trim() : "user#" + actor.getId()));
+        boolean found = ic != null && !ic.trim().isEmpty();
+        log.info("IC reveal tenant={} customer={} actor={} found={}",
+                tenant.getCode(), waUser, actorLabel, Boolean.valueOf(found));
+        if (telemetryService != null) {
+            telemetryService.recordEvent("privacy", "ic.reveal", waUser,
+                    "actor=" + actorLabel + " found=" + found,
+                    tenant.getId(), tenant.getCode(), found ? 200 : 404);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("ic", found ? ic.trim() : null);
+        return out;
     }
 
     @GetMapping("/inbox/{tenantCode}")

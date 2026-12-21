@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 import { LearningDigestCard } from "../components/LearningDigest";
+import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
 function shown(value: unknown) {
   if (value == null) return "";
@@ -348,13 +349,13 @@ export function Dashboard({ company, t, onOpenBookingRequests }: { company: stri
                 {person.answers.map((row: any) => (
                   <div key={row.field || row.question}>
                     <dt className="text-xs text-slate-500">{shown(row.question || row.field)}</dt>
-                    <dd className="break-words">{shown(row.answer)}</dd>
+                    <dd className="break-words">{isSensitiveLabel(row.field) || isSensitiveLabel(row.question) ? <MaskedIc company={company} waUser={shown(person.waUser)} masked={row.answer} t={t} /> : shown(row.answer)}</dd>
                   </div>
                 ))}
               </dl>
             ) : (
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs text-slate-500">{t.bookingIc}</dt><dd className="break-words">{shown(person.ic)}</dd></div>
+              <div><dt className="text-xs text-slate-500">{t.bookingIc}</dt><dd className="break-words"><MaskedIc company={company} waUser={shown(person.waUser)} masked={person.ic} t={t} /></dd></div>
               <div><dt className="text-xs text-slate-500">{t.bookingDate}</dt><dd className="break-words">{shown(person.preferredDate)}</dd></div>
               <div><dt className="text-xs text-slate-500">{t.bookingConcern}</dt><dd className="break-words">{shown(person.mainConcern)}</dd></div>
               <div><dt className="text-xs text-slate-500">{t.bookingOccupation}</dt><dd className="break-words">{shown(person.occupation)}</dd></div>

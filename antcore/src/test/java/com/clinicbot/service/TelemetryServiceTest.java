@@ -143,6 +143,9 @@ class TelemetryServiceTest {
         assertTrue(redacted.contains("\"name\":\"ok\""));
         assertTrue(!redacted.contains("sk-secret"));
         assertTrue(!redacted.contains("hunter2"));
+        String ic = TelemetryService.redact("{\"ic\":\"901231-14-5678\",\"note\":\"901231-14-5678\"}");
+        assertTrue(!ic.contains("5678"));
+        assertTrue(ic.contains("901231-**-****"));
     }
 
     @Test

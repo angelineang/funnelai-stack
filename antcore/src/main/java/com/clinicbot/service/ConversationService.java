@@ -1612,7 +1612,7 @@ public class ConversationService {
     private static String profileLine(Lead lead) {
         StringBuilder sb = new StringBuilder();
         appendPair(sb, "name", lead.getName());
-        appendPair(sb, "ic", lead.getIc());
+        // IC is never sent to the LLM (PDPA): profile facts for the model exclude national IDs.
         appendPair(sb, "age", lead.getAge());
         appendPair(sb, "gender", lead.getGender());
         appendPair(sb, "location", lead.getLocation());

@@ -9,6 +9,7 @@ import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.RouteScoreService;
 import com.clinicbot.util.LeadFieldGuard;
 import com.clinicbot.util.PhoneNumbers;
+import com.clinicbot.util.SensitiveIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ final class LeadViews {
         row.put("waUser", lead.getWaUser());
         row.put("name", lead.getName());
         row.put("phone", lead.getPhone());
-        row.put("ic", lead.getIc());
+        row.put("ic", SensitiveIds.maskIc(lead.getIc()));
         row.put("status", lead.getStatus() == null ? null : lead.getStatus().name());
         row.put("leadType", lead.getLeadType() == null ? null : lead.getLeadType().name());
         row.put("tags", tags(lead.getCrmTags()));
@@ -43,7 +44,7 @@ final class LeadViews {
         row.put("campaign", lead.getCampaign());
         row.put("preferredSlot", lead.getPreferredSlot());
         Map<String, Object> profile = new LinkedHashMap<String, Object>();
-        profile.put("ic", lead.getIc());
+        profile.put("ic", SensitiveIds.maskIc(lead.getIc()));
         profile.put("age", lead.getAge());
         profile.put("gender", lead.getGender());
         profile.put("location", lead.getLocation());
@@ -56,7 +57,7 @@ final class LeadViews {
         profile.put("visitType", lead.getVisitType());
         profile.put("previousTreatments", lead.getPreviousTreatments());
         row.put("profile", profile);
-        row.put("customAnswers", lead.getCustomAnswers());
+        row.put("customAnswers", maskCustomAnswers(lead.getCustomAnswers()));
         row.put("lastMessageAt", lead.getLastMessageAt());
         row.put("chatbotAgentId", lead.getChatbotAgentId());
         row.put("chatbotAgentUntil", instant(lead.getChatbotAgentUntil()));
@@ -69,7 +70,7 @@ final class LeadViews {
         row.put("waUser", b.getWaUser());
         row.put("name", b.getName());
         row.put("phone", b.getPhone());
-        row.put("ic", b.getIc());
+        row.put("ic", SensitiveIds.maskIc(b.getIc()));
         row.put("treatment", b.getTreatment());
         row.put("preferredDate", b.getPreferredDate());
         row.put("preferredTime", b.getPreferredTime());
@@ -83,7 +84,7 @@ final class LeadViews {
         row.put("createdAt", b.getCreatedAt());
         row.put("sentAt", b.getSentAt());
         row.put("remindedAt", b.getRemindedAt());
-        row.put("answers", BookingAnswers.read(b.getAnswers()));
+        row.put("answers", maskAnswers(BookingAnswers.read(b.getAnswers())));
         return row;
     }
 
@@ -96,7 +97,7 @@ final class LeadViews {
         }
         row.put("name", name);
         row.put("contact", first(b.getPhone(), lead == null ? null : lead.getPhone(), b.getWaUser()));
-        row.put("ic", emptyToNull(first(b.getIc(), lead == null ? null : lead.getIc())));
+        row.put("ic", SensitiveIds.maskIc(emptyToNull(first(b.getIc(), lead == null ? null : lead.getIc()))));
         if (blank(b.getPreferredDate()) && lead != null && !blank(lead.getPreferredDay())) {
             row.put("preferredDate", lead.getPreferredDay());
         }
@@ -145,7 +146,7 @@ final class LeadViews {
         row.put("interest", lead == null ? null : emptyToNull(lead.getInterestTreatment()));
         row.put("preferredTime", lead == null ? null : emptyToNull(lead.getPreferredTime()));
         row.put("preferredDate", lead == null ? null : emptyToNull(lead.getPreferredDay()));
-        row.put("ic", lead == null ? null : emptyToNull(lead.getIc()));
+        row.put("ic", lead == null ? null : SensitiveIds.maskIc(emptyToNull(lead.getIc())));
         row.put("mainConcern", lead == null ? null : (
                 LeadFieldGuard.validMainConcern(lead.getMainConcern()) ? emptyToNull(lead.getMainConcern()) : null));
         row.put("occupation", lead == null ? null : (
@@ -186,6 +187,57 @@ final class LeadViews {
         row.put("ratingReason", chat.getRatingReason());
         row.put("lowConfidence", Boolean.valueOf(chat.isLowConfidence()));
         row.put("rateable", Boolean.valueOf(RouteScoreService.scorable(chat)));
+    }
+
+
+    /** Booking Q&A rows with IC/passport answers masked before they leave the API. */
+    static List<Map<String, String>> maskAnswers(List<Map<String, String>> answers) {
+        if (answers == null) {
+            return answers;
+        }
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        for (Map<String, String> answer : answers) {
+            if (answer == null) {
+                continue;
+            }
+            Map<String, String> copy = new LinkedHashMap<String, String>(answer);
+            String field = copy.get("field");
+            String question = copy.get("question");
+            if (SensitiveIds.sensitiveLabel(field) || SensitiveIds.sensitiveLabel(question)) {
+                copy.put("answer", SensitiveIds.maskIc(copy.get("answer")));
+            }
+            out.add(copy);
+        }
+        return out;
+    }
+
+    /** Lead customAnswers JSON with IC/passport values masked; non-JSON passes through masked by pattern. */
+    static String maskCustomAnswers(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return json;
+        }
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper =
+                    new com.fasterxml.jackson.databind.ObjectMapper();
+            com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(json);
+            if (root != null && root.isObject()) {
+                com.fasterxml.jackson.databind.node.ObjectNode copy =
+                        (com.fasterxml.jackson.databind.node.ObjectNode) root.deepCopy();
+                java.util.Iterator<Map.Entry<String, com.fasterxml.jackson.databind.JsonNode>> it =
+                        copy.fields();
+                while (it.hasNext()) {
+                    Map.Entry<String, com.fasterxml.jackson.databind.JsonNode> entry = it.next();
+                    if (SensitiveIds.sensitiveLabel(entry.getKey())
+                            && entry.getValue() != null && entry.getValue().isTextual()) {
+                        copy.put(entry.getKey(), SensitiveIds.maskIc(entry.getValue().asText()));
+                    }
+                }
+                return mapper.writeValueAsString(copy);
+            }
+        } catch (Exception ignored) {
+            // fall through to pattern masking below
+        }
+        return json.replaceAll("\\b(\\d{6})[- ]?\\d{2}[- ]?\\d{4}\\b", "$1-**-****");
     }
 
     private static boolean facebook(Lead lead) {
