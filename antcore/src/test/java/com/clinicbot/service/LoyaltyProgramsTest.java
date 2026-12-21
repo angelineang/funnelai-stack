@@ -55,6 +55,23 @@ class LoyaltyProgramsTest {
         assertThrows(IllegalArgumentException.class, () -> LoyaltyPrograms.parseSave(Arrays.asList(badMonth())));
     }
 
+    @Test
+    void repeatedAddsOfOnePromotionCollapseToOneProgram() {
+        Map<String, Object> first = new LinkedHashMap<String, Object>();
+        first.put("event", "Skin Booster B2F1");
+        first.put("promotionId", "42");
+        Map<String, Object> again = new LinkedHashMap<String, Object>();
+        again.put("event", "Skin Booster B2F1");
+        again.put("promotionId", "42");
+        again.put("goal", "2");
+
+        // No client goal needed: the promotion configures it.
+        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.parseSave(Arrays.asList(first, again, again));
+        assertEquals(1, programs.size());
+        assertEquals(1, LoyaltyPrograms.view(programs, "2026-12").size());
+        assertEquals(1, LoyaltyPrograms.dedupe(programs).size());
+    }
+
     private static Map<String, Object> badMonth() {
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("event", "Rejuran");

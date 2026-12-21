@@ -117,13 +117,41 @@ public final class LoyaltyPrograms {
         return rows.toString();
     }
 
-    public static List<Map<String, Object>> view(List<Program> programs, String yearMonth) {
-        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        if (programs == null) {
-            return rows;
+    /** Identity of a stamp collection: its promotion, or name+month when it has no promotion. */
+    public static String key(Program program) {
+        if (program == null) {
+            return "";
         }
+        if (program.promotionId != null && !program.promotionId.trim().isEmpty()) {
+            return "promo:" + program.promotionId.trim();
+        }
+        String name = program.event == null || program.event.trim().isEmpty() ? program.name : program.event;
+        return "name:" + String.valueOf(name).trim().toLowerCase()
+                + "|" + (program.month == null ? "" : program.month.trim());
+    }
+
+    /** One entry per stamp collection. Repeated adds of the same promotion collapse to the first. */
+    public static List<Program> dedupe(List<Program> programs) {
+        List<Program> out = new ArrayList<Program>();
+        if (programs == null) {
+            return out;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<String>();
         for (int i = 0; i < programs.size(); i++) {
             Program program = programs.get(i);
+            if (program == null || !seen.add(key(program))) {
+                continue;
+            }
+            out.add(program);
+        }
+        return out;
+    }
+
+    public static List<Map<String, Object>> view(List<Program> programs, String yearMonth) {
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        List<Program> distinct = dedupe(programs);
+        for (int i = 0; i < distinct.size(); i++) {
+            Program program = distinct.get(i);
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("id", program.id);
             row.put("name", program.name);
@@ -166,7 +194,8 @@ public final class LoyaltyPrograms {
                 throw new IllegalArgumentException("Each stamp collection needs an event, such as Rejuran or a restaurant visit.");
             }
             program.promotionId = promotionId(map.get("promotionId"));
-            program.goal = goal(map.get("goal"));
+            // A promotion-backed card takes its goal from the promotion, not the client.
+            program.goal = program.promotionId.isEmpty() ? goal(map.get("goal")) : goalOrDefault(map.get("goal"));
             program.reward = text(map.get("reward"));
             if (program.reward.isEmpty()) {
                 program.reward = LoyaltyService.DEFAULT_REWARD;
@@ -181,7 +210,7 @@ public final class LoyaltyPrograms {
             }
             programs.add(program);
         }
-        return programs;
+        return dedupe(programs);
     }
 
     private static List<Program> readJson(String json) {
@@ -240,6 +269,15 @@ public final class LoyaltyPrograms {
 
     private static String text(Object value) {
         return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private static int goalOrDefault(Object value) {
+        try {
+            int parsed = Integer.parseInt(text(value));
+            return parsed < 2 || parsed > 24 ? LoyaltyService.DEFAULT_GOAL : parsed;
+        } catch (NumberFormatException ex) {
+            return LoyaltyService.DEFAULT_GOAL;
+        }
     }
 
     private static int goal(Object value) {

@@ -70,7 +70,7 @@ public class LoyaltyService {
     }
 
     public Map<String, Object> savePrograms(Tenant tenant, List<?> raw) {
-        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.parseSave(raw);
+        List<LoyaltyPrograms.Program> programs = applyPromotionGoals(tenant, LoyaltyPrograms.parseSave(raw));
         String json = LoyaltyPrograms.write(programs);
         tx.execute(status -> {
             tenant.setLoyaltyPrograms(json);
@@ -118,13 +118,13 @@ public class LoyaltyService {
     public List<Map<String, Object>> events(Tenant tenant) {
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         String json = tenant == null ? null : tenant.getLoyaltyPrograms();
-        return LoyaltyPrograms.view(LoyaltyPrograms.saved(json), month);
+        return LoyaltyPrograms.view(applyPromotionGoals(tenant, LoyaltyPrograms.saved(json)), month);
     }
 
     /** Every stamp card on this customer: active first, then redeemed/expired history, newest first. */
     public List<Map<String, Object>> cards(Tenant tenant, Lead lead) {
         String month = LoyaltyPrograms.thisMonth(Instant.now());
-        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.saved(tenant == null ? null : tenant.getLoyaltyPrograms());
+        List<LoyaltyPrograms.Program> programs = savedPrograms(tenant);
         List<LoyaltyCard> stored = lead == null || lead.getWaUser() == null || tenant == null
                 ? new ArrayList<LoyaltyCard>()
                 : loyaltyCardRepository.findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
@@ -142,10 +142,16 @@ public class LoyaltyService {
                 }
             }
             if (match == null) {
+                match = activeCardRow(tenant, lead, program, month);
+            }
+            if (match == null) {
                 continue;
             }
             seen.add(match.getProgramId() + "|" + match.getYearMonth());
-            rows.add(card(tenant, lead, program.id));
+            Map<String, Object> view = card(tenant, lead, program.id);
+            view.put("month", match.getYearMonth());
+            view.put("stamps", Integer.valueOf(Math.max(0, match.getStamps())));
+            rows.add(view);
         }
         for (int c = 0; c < stored.size(); c++) {
             LoyaltyCard row = stored.get(c);
@@ -160,6 +166,10 @@ public class LoyaltyService {
                 if (rank != 0) {
                     return rank;
                 }
+                int byMonth = String.valueOf(b.get("month")).compareTo(String.valueOf(a.get("month")));
+                if (byMonth != 0) {
+                    return byMonth;
+                }
                 Instant at = a.get("redeemedAt") instanceof Instant ? (Instant) a.get("redeemedAt") : null;
                 Instant bt = b.get("redeemedAt") instanceof Instant ? (Instant) b.get("redeemedAt") : null;
                 if (at == null && bt == null) return 0;
@@ -168,7 +178,23 @@ public class LoyaltyService {
                 return bt.compareTo(at);
             }
         });
-        return rows;
+        // Legacy duplicate active cards for one program: show the most recent only, keep the data.
+        List<Map<String, Object>> distinct = new ArrayList<Map<String, Object>>();
+        java.util.Set<String> activeSeen = new java.util.HashSet<String>();
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            if ("active".equals(String.valueOf(row.get("status")))) {
+                String promotionId = String.valueOf(row.get("promotionId"));
+                String key = promotionId == null || promotionId.trim().isEmpty() || "null".equals(promotionId)
+                        ? "name:" + String.valueOf(row.get("event")).trim().toLowerCase()
+                        : "promo:" + promotionId.trim();
+                if (!activeSeen.add(key)) {
+                    continue;
+                }
+            }
+            distinct.add(row);
+        }
+        return distinct;
     }
 
     private static int statusRank(String status) {
@@ -235,12 +261,18 @@ public class LoyaltyService {
             throw new IllegalArgumentException("Choose a stamp event.");
         }
         requireOpen(program, month);
-        tx.execute(status -> {
-            LoyaltyCard card = cardRow(tenant, lead, program, month);
-            loyaltyCardRepository.save(card);
-            return null;
-        });
+        // One active card per customer per program, whatever the month: reuse it.
+        LoyaltyCard existing = activeCardRow(tenant, lead, program, month);
+        boolean alreadyActive = existing != null;
+        if (!alreadyActive) {
+            tx.execute(status -> {
+                LoyaltyCard card = cardRow(tenant, lead, program, month);
+                loyaltyCardRepository.save(card);
+                return null;
+            });
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("alreadyActive", Boolean.valueOf(alreadyActive));
         out.put("cards", cards(tenant, lead));
         out.put("events", events(tenant));
         return out;
@@ -250,7 +282,7 @@ public class LoyaltyService {
         if (programId == null || programId.trim().isEmpty()) {
             return null;
         }
-        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.saved(tenant == null ? null : tenant.getLoyaltyPrograms());
+        List<LoyaltyPrograms.Program> programs = savedPrograms(tenant);
         for (int i = 0; i < programs.size(); i++) {
             LoyaltyPrograms.Program program = programs.get(i);
             if (programId.trim().equals(program.id)) {
@@ -315,7 +347,7 @@ public class LoyaltyService {
             event.setWaUser(lead.getWaUser());
             event.setStampsAfter(updated);
             event.setProgramId(program.id);
-            event.setYearMonth(cardMonth(program, month));
+            event.setYearMonth(card.getYearMonth());
             event.setKind("stamp");
             loyaltyStampRepository.save(event);
             return Integer.valueOf(updated);
@@ -353,7 +385,7 @@ public class LoyaltyService {
             event.setWaUser(lead.getWaUser());
             event.setStampsAfter(program.goal);
             event.setProgramId(program.id);
-            event.setYearMonth(cardMonth(program, month));
+            event.setYearMonth(card.getYearMonth());
             event.setKind("redeem");
             loyaltyStampRepository.save(event);
             return null;
@@ -466,7 +498,7 @@ public class LoyaltyService {
         if (tenant == null || lead == null || lead.getWaUser() == null) {
             return new ArrayList<Map<String, Object>>();
         }
-        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.saved(tenant.getLoyaltyPrograms());
+        List<LoyaltyPrograms.Program> programs = savedPrograms(tenant);
         List<LoyaltyStamp> stored = loyaltyStampRepository.findByTenantIdAndWaUserOrderByCreatedAtDesc(
                 tenant.getId(), lead.getWaUser());
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
@@ -604,10 +636,43 @@ public class LoyaltyService {
         if (lead == null || lead.getWaUser() == null || program == null) {
             return null;
         }
-        return loyaltyCardRepository
+        LoyaltyCard exact = loyaltyCardRepository
                 .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
                         tenant.getId(), lead.getWaUser(), program.id, cardMonth(program, month))
                 .orElse(null);
+        return exact != null ? exact : activeCardRow(tenant, lead, program, month);
+    }
+
+    /**
+     * The customer's one active card for this program, any month, including rows
+     * created under a duplicate program entry for the same promotion. Null when none.
+     */
+    private LoyaltyCard activeCardRow(Tenant tenant, Lead lead, LoyaltyPrograms.Program program, String month) {
+        if (tenant == null || tenant.getId() == null || lead == null || lead.getWaUser() == null || program == null) {
+            return null;
+        }
+        java.util.Set<String> programIds = new java.util.HashSet<String>();
+        programIds.add(program.id);
+        List<LoyaltyPrograms.Program> programs = savedPrograms(tenant);
+        for (int i = 0; i < programs.size(); i++) {
+            if (LoyaltyPrograms.key(programs.get(i)).equals(LoyaltyPrograms.key(program))) {
+                programIds.add(programs.get(i).id);
+            }
+        }
+        List<LoyaltyCard> stored = loyaltyCardRepository
+                .findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
+        LoyaltyCard best = null;
+        for (int i = 0; i < stored.size(); i++) {
+            LoyaltyCard row = stored.get(i);
+            if (!programIds.contains(row.getProgramId()) || !"active".equals(cardStatus(tenant, program, row, month))) {
+                continue;
+            }
+            if (best == null
+                    || String.valueOf(row.getYearMonth()).compareTo(String.valueOf(best.getYearMonth())) > 0) {
+                best = row;
+            }
+        }
+        return best;
     }
 
     private static int number(Object value) {
@@ -663,7 +728,39 @@ public class LoyaltyService {
     }
 
     private List<LoyaltyPrograms.Program> programsOf(Tenant tenant) {
-        return LoyaltyPrograms.read(tenant == null ? null : tenant.getLoyaltyPrograms(), tenant);
+        return applyPromotionGoals(tenant,
+                LoyaltyPrograms.read(tenant == null ? null : tenant.getLoyaltyPrograms(), tenant));
+    }
+
+    private List<LoyaltyPrograms.Program> savedPrograms(Tenant tenant) {
+        return applyPromotionGoals(tenant,
+                LoyaltyPrograms.saved(tenant == null ? null : tenant.getLoyaltyPrograms()));
+    }
+
+    /** The promotion configures how many stamps fill its card; a client-supplied goal is ignored. */
+    private List<LoyaltyPrograms.Program> applyPromotionGoals(Tenant tenant,
+                                                               List<LoyaltyPrograms.Program> programs) {
+        if (tenant == null || tenant.getId() == null || programs == null) {
+            return programs;
+        }
+        for (int i = 0; i < programs.size(); i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            if (program == null || program.promotionId == null || program.promotionId.trim().isEmpty()) {
+                continue;
+            }
+            Long id;
+            try {
+                id = Long.valueOf(program.promotionId.trim());
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            Promotion promo = promotionRepository.findByIdAndTenantId(id, tenant.getId()).orElse(null);
+            if (promo != null && promo.getStampGoal() != null
+                    && promo.getStampGoal().intValue() >= 2 && promo.getStampGoal().intValue() <= 24) {
+                program.goal = promo.getStampGoal().intValue();
+            }
+        }
+        return programs;
     }
 
     private LoyaltyPrograms.Program requireProgram(Tenant tenant, String programId, String month) {
@@ -688,13 +785,7 @@ public class LoyaltyService {
     }
 
     private int balance(Tenant tenant, Lead lead, LoyaltyPrograms.Program program, String month) {
-        if (lead == null || lead.getWaUser() == null) {
-            return 0;
-        }
-        LoyaltyCard card = loyaltyCardRepository
-                .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
-                        tenant.getId(), lead.getWaUser(), program.id, cardMonth(program, month))
-                .orElse(null);
+        LoyaltyCard card = storedCard(tenant, lead, program, month);
         return card == null ? 0 : Math.max(0, card.getStamps());
     }
 
@@ -704,6 +795,10 @@ public class LoyaltyService {
                 .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
                         tenant.getId(), lead.getWaUser(), program.id, yearMonth)
                 .orElse(null);
+        if (card != null) {
+            return card;
+        }
+        card = activeCardRow(tenant, lead, program, month);
         if (card != null) {
             return card;
         }

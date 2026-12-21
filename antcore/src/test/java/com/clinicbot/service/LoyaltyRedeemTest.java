@@ -131,6 +131,29 @@ class LoyaltyRedeemTest {
     }
 
     @Test
+    void applyReusesTheOneActiveCardInsteadOfCreatingAnother() {
+        card.setStamps(1);
+        Map<String, Object> out = service.apply(tenant, "60123456789", "kopi");
+        assertEquals(Boolean.TRUE, out.get("alreadyActive"));
+        verify(cardRepository, never()).save(any());
+    }
+
+    @Test
+    void applyReusesAnActiveCardFromAnEarlierMonth() {
+        card.setStamps(1);
+        card.setYearMonth("2020-01");
+        when(cardRepository.findByTenantIdAndWaUserAndProgramIdAndYearMonth(
+                anyLong(), anyString(), anyString(), anyString()))
+                .thenReturn(java.util.Optional.empty());
+        Map<String, Object> out = service.apply(tenant, "60123456789", "kopi");
+        assertEquals(Boolean.TRUE, out.get("alreadyActive"));
+        verify(cardRepository, never()).save(any());
+        List<Map<String, Object>> cards = service.cards(tenant, lead);
+        assertEquals(1, cards.size());
+        assertEquals("active", cards.get(0).get("status"));
+    }
+
+    @Test
     void legacyClaimedReadsAsRedeemed() {
         card.setStatus("claimed");
         List<Map<String, Object>> cards = service.cards(tenant, lead);

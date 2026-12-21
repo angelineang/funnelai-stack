@@ -481,10 +481,10 @@ export function Child({
   const [stampPromos, setStampPromos] = useState<any[]>([]);
   const [stampEventId, setStampEventId] = useState("");
   const [stampPromoId, setStampPromoId] = useState("");
-  const [stampGoal, setStampGoal] = useState("10");
   const [stampBusy, setStampBusy] = useState(false);
   const [stampNote, setStampNote] = useState("");
   const stampTrackRef = useRef<HTMLDivElement | null>(null);
+  const openStampAdd = () => setStampAdding(true);
   const [stampArrows, setStampArrows] = useState({ prev: false, next: false });
   const syncStampArrows = () => {
     const track = stampTrackRef.current;
@@ -499,6 +499,20 @@ export function Child({
     const step = card ? card.offsetWidth + 12 : track.clientWidth;
     track.scrollBy({ left: direction * step, behavior: "smooth" });
   };
+  const scrollStampTo = (key: string) => {
+    window.setTimeout(() => {
+      const track = stampTrackRef.current;
+      if (!track) return;
+      const el = track.querySelector('[data-stamp-key="' + key + '"]') as HTMLElement | null;
+      if (el) track.scrollTo({ left: el.offsetLeft - track.offsetLeft, behavior: "smooth" });
+      syncStampArrows();
+    }, 60);
+  };
+  const stampCardKey = (row: any) => String(row.id) + "|" + String(row.month || "");
+  const activeStampCardFor = (programId: string, promotionId: string) => stampCards.find((row) =>
+    row.status !== "redeemed" && row.status !== "claimed" && row.status !== "expired"
+    && ((programId && String(row.id) === programId)
+      || (promotionId && String(row.promotionId || "") === promotionId)));
   useEffect(() => {
     if (!stampOpen) return;
     const frame = requestAnimationFrame(syncStampArrows);
@@ -1459,7 +1473,15 @@ export function Child({
           </div>
           {(() => {
             const isHistory = (row: any) => row.status === "redeemed" || row.status === "claimed" || row.status === "expired";
-            const activeCards = stampCards.filter((row) => !isHistory(row));
+            const seenActive = new Set<string>();
+            const activeCards = stampCards.filter((row) => {
+              if (isHistory(row)) return false;
+              const key = row.promotionId ? "promo:" + row.promotionId
+                : "name:" + String(row.event || row.name || "").trim().toLowerCase();
+              if (seenActive.has(key)) return false;
+              seenActive.add(key);
+              return true;
+            });
             const historyCards = stampCards.filter(isHistory);
             const statusLabel = (row: any) => row.status === "expired"
               ? (t.promoExpired || "Expired")
@@ -1507,16 +1529,40 @@ export function Child({
               <div className="mt-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampActive || "Active stamp card"}</h3>
-                  {activeCards.length > 1 && (
-                    <div className="flex items-center gap-1">
-                      <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[#d8b46a]">{t.stampMoreCards || "More cards"}</span>
-                      {arrowButton(-1, stampArrows.prev, t.stampPrevCard || "Previous stamp card", "‹")}
-                      {arrowButton(1, stampArrows.next, t.stampNextCard || "Next stamp card", "›")}
-                    </div>
-                  )}
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={openStampAdd}
+                      className="mr-1 rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1 text-[11px] font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.14)]"
+                    >
+                      + {t.stampAddCard || "Add stamp card"}
+                    </button>
+                    {activeCards.length > 1 && (
+                      <>
+                        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[#d8b46a]">{t.stampMoreCards || "More cards"}</span>
+                        {arrowButton(-1, stampArrows.prev, t.stampPrevCard || "Previous stamp card", "‹")}
+                        {arrowButton(1, stampArrows.next, t.stampNextCard || "Next stamp card", "›")}
+                      </>
+                    )}
+                  </div>
                 </div>
                 {stampBusy && stampCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.actionWorking || "Working"}…</p>}
-                {!stampBusy && activeCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.stampNoActive || "No active stamp card."}</p>}
+                {!stampBusy && activeCards.length === 0 && (
+                  <div className="mt-3 w-[92%] rounded-2xl border border-dashed border-[rgba(216,180,106,.35)] bg-[linear-gradient(160deg,rgba(28,44,78,.55),rgba(11,20,38,.55))] p-5 sm:w-[78%]">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">{t.stampCard || "Stamp card"}</div>
+                    <div className="mt-1.5 text-lg font-bold leading-snug text-slate-300">{t.stampNoActive || "No active stamp card."}</div>
+                    <div className="mt-4 flex items-baseline gap-2 opacity-50">
+                      <span className="text-4xl font-bold leading-none text-slate-400">0</span>
+                      <span className="text-sm font-medium text-slate-500">/ 0 {t.stampGoal || "Stamps"}</span>
+                    </div>
+                    <div className="mt-3 flex gap-1.5 opacity-50">
+                      {Array.from({ length: 5 }, (_, index) => (
+                        <span key={index} className="inline-block h-3.5 w-3.5 rounded-full border border-dashed border-slate-600" />
+                      ))}
+                    </div>
+                    <p className="mt-5 text-xs text-slate-500">{t.stampNoActiveHint || "Add a stamp card below and it will appear here."}</p>
+                  </div>
+                )}
                 {activeCards.length > 0 && (
                   <div
                     ref={stampTrackRef}
@@ -1528,7 +1574,7 @@ export function Child({
                       const goal = Number(row.goal) || 0;
                       const full = goal > 0 && stamps >= goal;
                       return (
-                        <div key={String(row.id) + "-" + String(row.month || "")} className="w-[92%] shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-5 shadow-card sm:w-[78%]">
+                        <div key={String(row.id) + "-" + String(row.month || "")} data-stamp-key={stampCardKey(row)} className="w-[92%] shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-5 shadow-card sm:w-[78%]">
                           <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t.stampCard || "Stamp card"}</div>
                           <div className="mt-1.5 truncate text-lg font-bold leading-snug text-[#f4eee2]">{row.event || row.name}</div>
                           {customerLine && <div className="mt-0.5 truncate text-xs tracking-wide text-slate-400">{customerLine}</div>}
@@ -1566,7 +1612,12 @@ export function Child({
                   </div>
                 )}
                 <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampCardHistory || "Stamp card history"}</h3>
-                {historyCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.stampNoHistory || "No stamp card history yet."}</p>}
+                {historyCards.length === 0 && (
+                  <div className="mt-3 overflow-hidden rounded-2xl border border-dashed border-[rgba(216,180,106,.25)] bg-[rgba(6,11,22,.35)]">
+                    <div className="bg-[rgba(216,180,106,.06)] px-4 py-2.5 text-sm font-medium text-slate-500">{t.stampCardHistory || "Stamp card history"}</div>
+                    <p className="px-4 py-4 text-xs text-slate-500">{t.stampNoHistory || "No stamp card history yet."}</p>
+                  </div>
+                )}
                 {historyGroups.length > 0 && (
                   <div className="mt-3 overflow-hidden rounded-2xl border border-[rgba(216,180,106,.18)] bg-[rgba(6,11,22,.45)]">
                     {historyGroups.map((group) => (
@@ -1610,8 +1661,12 @@ export function Child({
                 value={stampEventId}
                 onChange={(event) => setStampEventId(event.target.value)}
               >
-                {stampEvents.map((row) => (
-                  <option key={row.id} value={row.id}>{row.event || row.name}</option>
+                {stampEvents.filter((row, index, rows) => rows.findIndex((item) =>
+                  (row.promotionId && String(item.promotionId || "") === String(row.promotionId))
+                  || String(item.id) === String(row.id)) === index).map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.event || row.name}{activeStampCardFor(String(row.id), String(row.promotionId || "")) ? " · " + (t.stampAlreadyActive || "Already active") : ""}
+                  </option>
                 ))}
               </select>
               <button
@@ -1621,6 +1676,13 @@ export function Child({
                 onClick={() => {
                   const waUser = sessionWaUser(selected);
                   if (!waUser || stampBusy || stampEventId === "") return;
+                  const eventRow = stampEvents.find((row) => String(row.id) === stampEventId);
+                  const existing = activeStampCardFor(stampEventId, String(eventRow?.promotionId || ""));
+                  if (existing) {
+                    setStampNote(t.stampAlreadyActive || "Already active");
+                    scrollStampTo(stampCardKey(existing));
+                    return;
+                  }
                   setStampBusy(true);
                   setStampNote("");
                   api("/api/loyalty/" + company + "/apply", {
@@ -1629,9 +1691,13 @@ export function Child({
                     body: JSON.stringify({ waUser, programId: stampEventId })
                   })
                     .then((body) => {
-                      setStampCards(Array.isArray(body.cards) ? body.cards : []);
+                      const cards = Array.isArray(body.cards) ? body.cards : [];
+                      setStampCards(cards);
                       if (Array.isArray(body.events)) setStampEvents(body.events);
-                      setStampNote(t.saved || "Saved");
+                      setStampNote(body.alreadyActive ? (t.stampAlreadyActive || "Already active") : (t.saved || "Saved"));
+                      const shown = cards.find((row: any) => row.status !== "redeemed" && row.status !== "claimed"
+                        && row.status !== "expired" && String(row.id) === stampEventId);
+                      if (shown) scrollStampTo(stampCardKey(shown));
                     })
                     .catch((err) => setStampNote(String(err.message || err)))
                     .finally(() => setStampBusy(false));
@@ -1641,65 +1707,105 @@ export function Child({
               </button>
             </div>
           )}
-          <button
-            type="button"
-            className="mt-3 text-xs text-slate-300"
-            onClick={() => setStampAdding((open) => !open)}
-          >
-            {t.stampAddCard || "Add stamp card"}
-          </button>
           {stampAdding && (
-            <div className="mt-2 space-y-2">
-              {stampPromos.some((promo) => promo.category === "stamp") && (
-                <select
-                  className="w-full rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-3 py-2 text-xs text-[#f4eee2]"
-                  value={stampPromoId}
-                  onChange={(event) => {
-                    const id = event.target.value;
-                    setStampPromoId(id);
-                    const promo = stampPromos.find((row) => String(row.id) === id);
-                    if (promo && promo.stampGoal) setStampGoal(String(promo.stampGoal));
-                  }}
-                >
-                  <option value="">{t.stampEvent || "Event"}</option>
-                  {stampPromos.filter((promo) => promo.category === "stamp").map((promo) => (
-                    <option key={promo.id} value={promo.id}>
-                      {promo.title}{promo.stampGoal ? " · " + promo.stampGoal : ""}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <input
-                className="w-full rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-3 py-2 text-xs text-[#f4eee2]"
-                placeholder={t.stampGoal || "Stamps"}
-                value={stampGoal}
-                onChange={(event) => setStampGoal(event.target.value)}
-              />
-              <button
-                type="button"
-                className="rounded-full border border-[rgba(216,180,106,.35)] px-3 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-60"
-                disabled={stampBusy || stampPromoId === ""}
+            <div
+              className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+              onClick={() => setStampAdding(false)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={t.stampAddCard || "Add stamp card"}
+                className="max-h-[min(40rem,86vh)] w-full max-w-lg overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.35)] bg-card-grad p-5 shadow-lift"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="text-sm font-medium text-white">{t.stampAddCard || "Add stamp card"}</h2>
+                  <button type="button" className="text-xs text-slate-400" onClick={() => setStampAdding(false)}>
+                    {t.usersCancel || "Cancel"}
+                  </button>
+                </div>
+                <div className="mt-4 space-y-2">
+                  {stampPromos.filter((promo, index, rows) => promo.category === "stamp"
+                    && rows.findIndex((item) => String(item.id) === String(promo.id)
+                      || String(item.title || "").trim().toLowerCase() === String(promo.title || "").trim().toLowerCase()) === index)
+                    .map((promo) => {
+                      const already = Boolean(activeStampCardFor("", String(promo.id)));
+                      const disabled = already || Boolean(promo.expired);
+                      const chosen = stampPromoId === String(promo.id);
+                      return (
+                        <button
+                          key={promo.id}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setStampPromoId(String(promo.id))}
+                          className={"flex w-full items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 text-left transition "
+                            + (chosen
+                              ? "border-[rgba(216,180,106,.8)] bg-[linear-gradient(135deg,rgba(216,180,106,.22),rgba(6,11,22,.5))]"
+                              : "border-[rgba(216,180,106,.2)] bg-[rgba(6,11,22,.45)] hover:border-[rgba(216,180,106,.45)]")
+                            + (disabled ? " cursor-default opacity-60" : "")}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-[#f4eee2]">{promo.title}</span>
+                            {promo.details && <span className="mt-0.5 block truncate text-xs text-slate-400">{promo.details}</span>}
+                            <span className="mt-1 block text-[11px] text-slate-500">
+                              {promo.stampGoal ? promo.stampGoal + " " + (t.stampGoal || "Stamps") : ""}
+                              {promo.endsOn ? " · " + promo.endsOn : ""}
+                            </span>
+                          </span>
+                          {already
+                            ? <span className="shrink-0 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-300">{t.stampAlreadyActive || "Already active"}</span>
+                            : promo.expired
+                              ? <span className="shrink-0 rounded-full border border-rose-400/40 bg-rose-500/10 px-2.5 py-1 text-[10px] font-semibold text-rose-300">{t.promoExpired || "Expired"}</span>
+                              : <span className={"flex h-5 w-5 shrink-0 items-center justify-center rounded-full border " + (chosen ? "border-[#d8b46a] bg-[#d8b46a] text-[#1a1206]" : "border-slate-600 text-transparent")}>✓</span>}
+                        </button>
+                      );
+                    })}
+                  {!stampPromos.some((promo) => promo.category === "stamp") && (
+                    <p className="rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] px-4 py-6 text-center text-xs text-slate-500">
+                      {t.stampNoEvent || "No stamp event yet."}
+                    </p>
+                  )}
+                </div>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    className="rounded-full border border-[rgba(216,180,106,.35)] px-4 py-2 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"
+                    onClick={() => setStampAdding(false)}
+                  >
+                    {t.usersCancel || "Cancel"}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-full bg-gold-grad px-5 py-2 text-xs font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
+                    disabled={stampBusy || stampPromoId === ""}
                 onClick={() => {
                   const promo = stampPromos.find((row) => String(row.id) === stampPromoId);
                   const waUser = sessionWaUser(selected);
                   if (!promo || !waUser || stampBusy) return;
-                  const goal = Number(stampGoal);
-                  const kept = stampEvents.filter((row) => row.id && row.id !== "default");
+                  const existing = activeStampCardFor("", String(promo.id));
+                  if (existing) {
+                    setStampAdding(false);
+                    setStampNote(t.stampAlreadyActive || "Already active");
+                    scrollStampTo(stampCardKey(existing));
+                    return;
+                  }
+                  const seenKept = new Set<string>();
+                  const kept = stampEvents.filter((row) => {
+                    if (!row.id || row.id === "default") return false;
+                    const key = row.promotionId ? "promo:" + row.promotionId
+                      : "name:" + String(row.event || row.name || "").trim().toLowerCase();
+                    if (seenKept.has(key)) return false;
+                    seenKept.add(key);
+                    return true;
+                  });
                   setStampBusy(true);
                   setStampNote("");
                   api("/api/loyalty/" + company, {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                      programs: kept.concat([{
-                        id: "",
-                        name: promo.title,
-                        event: promo.title,
-                        goal: Number.isFinite(goal) ? goal : 10,
-                        reward: "",
-                        month: "",
-                        promotionId: String(promo.id)
-                      }]).map((row) => ({
+                      programs: kept.map((row) => ({
                         id: row.id || "",
                         name: row.name || row.event,
                         event: row.event || row.name,
@@ -1707,25 +1813,53 @@ export function Child({
                         reward: row.reward || "",
                         month: row.month || "",
                         promotionId: row.promotionId || ""
-                      }))
+                      })).concat([{
+                        id: "",
+                        name: promo.title,
+                        event: promo.title,
+                        reward: "",
+                        month: "",
+                        promotionId: String(promo.id)
+                      } as any])
                     })
                   })
                     .then(() => api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser)))
                     .then((loyalty) => {
                       const events = Array.isArray(loyalty.events) ? loyalty.events : [];
-                      setStampEvents(events);
-                      setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
-                      setStampEventId(events[0] ? String(events[0].id) : "");
-                      setStampAdding(false);
-                      setStampPromoId("");
-                      setStampNote(t.saved || "Saved");
+                      const program = events.find((row: any) => String(row.promotionId || "") === String(promo.id));
+                      if (!program) {
+                        setStampEvents(events);
+                        setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
+                        setStampAdding(false);
+                        setStampPromoId("");
+                        setStampNote(t.saved || "Saved");
+                        return null;
+                      }
+                      return api("/api/loyalty/" + company + "/apply", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ waUser, programId: String(program.id) })
+                      }).then((body) => {
+                        const cards = Array.isArray(body.cards) ? body.cards : [];
+                        setStampEvents(Array.isArray(body.events) ? body.events : events);
+                        setStampCards(cards);
+                        setStampEventId(String(program.id));
+                        setStampAdding(false);
+                        setStampPromoId("");
+                        setStampNote(body.alreadyActive ? (t.stampAlreadyActive || "Already active") : (t.saved || "Saved"));
+                        const shown = cards.find((row: any) => row.status !== "redeemed" && row.status !== "claimed"
+                          && row.status !== "expired" && String(row.promotionId || "") === String(promo.id));
+                        if (shown) scrollStampTo(stampCardKey(shown));
+                      });
                     })
                     .catch((err) => setStampNote(String(err.message || err)))
                     .finally(() => setStampBusy(false));
                 }}
-              >
-                {t.stampAdd || "Add"}
-              </button>
+                  >
+                    {stampBusy ? (t.actionWorking || "Working") : (t.stampAdd || "Add")}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
           {stampNote && <p className="mt-2 text-xs text-slate-300">{stampNote}</p>}
