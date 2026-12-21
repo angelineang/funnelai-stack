@@ -730,6 +730,20 @@ const copy: Record<Lang, Record<string, string>> = {
     chatCharacterNone: "Create a chatbot before choosing a character.",
     chatCharacterBot: "Chatbot",
     soon: "Soon",
+    digestTitle: "Bot learning digest",
+    digestSummary: "{n} waiting for review: {u} unanswered, {c} corrections.",
+    digestOldest: "Oldest waiting {d} day(s).",
+    digestAllClear: "All clear — no corrections or unanswered questions waiting.",
+    digestReview: "Review",
+    digestDismiss: "Dismiss for today",
+    digestReviewTitle: "Review bot learning",
+    digestReviewLead: "Approve to add to the bot's knowledge. Nothing is learned until you approve.",
+    digestUnanswered: "Unanswered",
+    digestCorrection: "Correction",
+    digestBotSaid: "Bot said:",
+    digestAnswerPlaceholder: "Write the correct answer…",
+    digestApprove: "Approve",
+    digestReject: "Reject",
     usersFilter: "Filter",
     usersEdit: "Edit",
     usersDelete: "Delete",
@@ -1439,6 +1453,20 @@ const copy: Record<Lang, Record<string, string>> = {
     chatCharacterNone: "Cipta chatbot sebelum memilih watak.",
     chatCharacterBot: "Chatbot",
     soon: "Soon",
+    digestTitle: "Ringkasan pembelajaran bot",
+    digestSummary: "{n} menunggu semakan: {u} tidak dijawab, {c} pembetulan.",
+    digestOldest: "Paling lama menunggu {d} hari.",
+    digestAllClear: "Semua selesai — tiada pembetulan atau soalan tidak dijawab menunggu.",
+    digestReview: "Semak",
+    digestDismiss: "Tutup untuk hari ini",
+    digestReviewTitle: "Semak pembelajaran bot",
+    digestReviewLead: "Luluskan untuk tambah ke pengetahuan bot. Tiada apa dipelajari sehingga anda luluskan.",
+    digestUnanswered: "Tidak dijawab",
+    digestCorrection: "Pembetulan",
+    digestBotSaid: "Bot kata:",
+    digestAnswerPlaceholder: "Tulis jawapan yang betul…",
+    digestApprove: "Luluskan",
+    digestReject: "Tolak",
     usersFilter: "Tapis",
     usersEdit: "Sunting",
     usersDelete: "Padam",
@@ -2161,6 +2189,20 @@ const copy: Record<Lang, Record<string, string>> = {
     chatCharacterNone: "请先创建聊天机器人，再选择性格。",
     chatCharacterBot: "聊天机器人",
     soon: "Soon",
+    digestTitle: "机器人学习日报",
+    digestSummary: "{n} 项待审核：{u} 个未回答，{c} 个纠正。",
+    digestOldest: "最久已等 {d} 天。",
+    digestAllClear: "全部清完 — 没有待处理的纠正或未回答问题。",
+    digestReview: "审核",
+    digestDismiss: "今天不再显示",
+    digestReviewTitle: "审核机器人学习",
+    digestReviewLead: "批准后加入机器人知识库。未批准前不会学习任何内容。",
+    digestUnanswered: "未回答",
+    digestCorrection: "纠正",
+    digestBotSaid: "机器人说：",
+    digestAnswerPlaceholder: "写下正确答案…",
+    digestApprove: "批准",
+    digestReject: "拒绝",
     usersFilter: "筛选",
     usersEdit: "编辑",
     usersDelete: "删除",
@@ -2543,6 +2585,19 @@ export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
+  const [learningPending, setLearningPending] = useState(0);
+  useEffect(() => {
+    if (!company) { setLearningPending(0); return; }
+    let live = true;
+    const loadPending = () => {
+      api("/api/bot/" + company + "/learning-digest")
+        .then((d: any) => { if (live) setLearningPending(Number(d.pendingCount || 0)); })
+        .catch(() => { if (live) setLearningPending(0); });
+    };
+    loadPending();
+    window.addEventListener("learning-digest-changed", loadPending);
+    return () => { live = false; window.removeEventListener("learning-digest-changed", loadPending); };
+  }, [company]);
   const [industry, setIndustry] = useState(sessionStorage.getItem("industry") || "");
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
   const [logoCustom, setLogoCustom] = useState(() => sessionStorage.getItem("logoCustom") === "1");
@@ -2917,6 +2972,11 @@ export default function App() {
                     <NavGlyph id={item.id} />
                   </span>
                   <span className="min-w-0 break-words">{t[item.key]}</span>
+                  {item.id === "child" && learningPending > 0 && (
+                    <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(learningPending)}>
+                      {learningPending}
+                    </span>
+                  )}
                   {item.soon && <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>}
                   {!item.soon && !item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
                 </button>
@@ -2967,6 +3027,9 @@ export default function App() {
                   onClick={() => choosePage(item.id)}
                 >
                   <NavGlyph id={item.id} />
+                  {item.id === "child" && learningPending > 0 && (
+                    <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]">{learningPending}</span>
+                  )}
                   {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
                 </button>
               ))}

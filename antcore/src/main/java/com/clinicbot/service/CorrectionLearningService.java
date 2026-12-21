@@ -169,6 +169,7 @@ public class CorrectionLearningService {
             row.put("status", KnowledgeSuggestion.STATUS_PENDING);
             row.put("hitCount", u.getHitCount());
             row.put("needsAnswer", Boolean.TRUE);
+            row.put("createdAt", u.getLastAskedAt() == null ? null : u.getLastAskedAt().toString());
             out.add(row);
         }
         return out;
@@ -204,6 +205,41 @@ public class CorrectionLearningService {
         return suggestionRepository.save(s);
     }
 
+    /**
+     * Approve a legacy unanswered cluster (no suggestion row yet): capture it
+     * as a suggestion with the owner's answer, ingest, and clear the legacy row.
+     */
+    @Transactional
+    public KnowledgeSuggestion approveUnanswered(Tenant tenant, String question, String answer) {
+        if (question == null || question.trim().isEmpty()) {
+            throw new IllegalArgumentException("Question is required.");
+        }
+        if (answer == null || answer.trim().isEmpty()) {
+            throw new IllegalArgumentException("An answer is required before this can be added to knowledge.");
+        }
+        KnowledgeSuggestion s = upsert(tenant.getId(), question.trim(), "", answer.trim(),
+                KnowledgeSuggestion.SOURCE_UNANSWERED);
+        KnowledgeSuggestion approved = approve(tenant, s.getId(), answer.trim());
+        unansweredRepository.findByTenantIdAndQuestionIgnoreCase(tenant.getId(), question.trim())
+                .ifPresent(unansweredRepository::delete);
+        return approved;
+    }
+
+    /** Reject a legacy unanswered cluster: remove it from the queue. */
+    @Transactional
+    public boolean rejectUnanswered(Tenant tenant, String question) {
+        if (question == null || question.trim().isEmpty()) {
+            throw new IllegalArgumentException("Question is required.");
+        }
+        return unansweredRepository
+                .findByTenantIdAndQuestionIgnoreCase(tenant.getId(), question.trim())
+                .map(u -> {
+                    unansweredRepository.delete(u);
+                    return Boolean.TRUE;
+                })
+                .orElse(Boolean.FALSE);
+    }
+
     private KnowledgeSuggestion requireOwned(Tenant tenant, Long suggestionId) {
         if (suggestionId == null) {
             throw new IllegalArgumentException("Suggestion id is required.");
@@ -227,6 +263,7 @@ public class CorrectionLearningService {
         row.put("hitCount", s.getHitCount());
         row.put("needsAnswer", Boolean.valueOf(
                 s.getSuggestedAnswer() == null || s.getSuggestedAnswer().trim().isEmpty()));
+        row.put("createdAt", s.getCreatedAt() == null ? null : s.getCreatedAt().toString());
         row.put("updatedAt", s.getUpdatedAt() == null ? null : s.getUpdatedAt().toString());
         return row;
     }

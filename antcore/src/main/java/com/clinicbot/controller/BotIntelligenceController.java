@@ -5,6 +5,7 @@ import com.clinicbot.domain.Tenant;
 import com.clinicbot.service.BotEvalService;
 import com.clinicbot.service.CorrectionLearningService;
 import com.clinicbot.service.CustomerMemoryService;
+import com.clinicbot.service.LearningDigestService;
 import com.clinicbot.service.PortalAuthService;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,15 +27,18 @@ public class BotIntelligenceController {
     private final CorrectionLearningService correctionLearningService;
     private final CustomerMemoryService customerMemoryService;
     private final BotEvalService botEvalService;
+    private final LearningDigestService learningDigestService;
 
     public BotIntelligenceController(PortalAuthService portalAuthService,
                                      CorrectionLearningService correctionLearningService,
                                      CustomerMemoryService customerMemoryService,
-                                     BotEvalService botEvalService) {
+                                     BotEvalService botEvalService,
+                                     LearningDigestService learningDigestService) {
         this.portalAuthService = portalAuthService;
         this.correctionLearningService = correctionLearningService;
         this.customerMemoryService = customerMemoryService;
         this.botEvalService = botEvalService;
+        this.learningDigestService = learningDigestService;
     }
 
     /** Pending knowledge suggestions + unanswered clusters, most-asked first. */
@@ -69,6 +73,43 @@ public class BotIntelligenceController {
             @PathVariable String tenantCode, @PathVariable Long id) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         return view(correctionLearningService.reject(tenant, id));
+    }
+
+    /**
+     * Daily learning digest (09:00 Asia/Kuala_Lumpur snapshot, portal only).
+     * Before the 9am run, today's digest is computed live.
+     */
+    @GetMapping("/{tenantCode}/learning-digest")
+    public Map<String, Object> learningDigest(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return learningDigestService.digestFor(tenant);
+    }
+
+    /** Approve a legacy unanswered question with the owner's answer. */
+    @PostMapping("/{tenantCode}/suggestions/approve-unanswered")
+    public Map<String, Object> approveUnanswered(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode,
+            @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String question = body == null ? null : body.get("question");
+        String answer = body == null ? null : body.get("answer");
+        return view(correctionLearningService.approveUnanswered(tenant, question, answer));
+    }
+
+    /** Reject a legacy unanswered question. */
+    @PostMapping("/{tenantCode}/suggestions/reject-unanswered")
+    public Map<String, Object> rejectUnanswered(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode,
+            @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String question = body == null ? null : body.get("question");
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("rejected", correctionLearningService.rejectUnanswered(tenant, question));
+        return out;
     }
 
     /** What the bot remembers about one customer of this tenant. */
