@@ -288,7 +288,7 @@ public class CustomerMessageService {
         if (LoyaltyService.wantsRedeem(text)) {
             String reply;
             try {
-                reply = loyaltyService.customerRedeem(tenant, lead);
+                reply = loyaltyService.customerRedeem(tenant, lead, replyLocale);
             } catch (RuntimeException ex) {
                 reply = ex.getMessage() == null ? "The card is not full yet." : ex.getMessage();
             }

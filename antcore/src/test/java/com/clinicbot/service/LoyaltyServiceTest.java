@@ -27,7 +27,7 @@ class LoyaltyServiceTest {
     void missingProgramUsesTheClinicDefaults() {
         assertEquals("Stamp card", LoyaltyService.cardName(new Tenant()));
         assertEquals(10, LoyaltyService.goal(null));
-        assertEquals("a reward from the clinic", LoyaltyService.reward(new Tenant()));
+        assertEquals("a reward", LoyaltyService.reward(new Tenant()));
     }
 
     @Test
@@ -35,7 +35,12 @@ class LoyaltyServiceTest {
         assertTrue(LoyaltyService.wantsRedeem("I wan to redeem"));
         assertTrue(LoyaltyService.wantsRedeem("nak tebus"));
         assertTrue(LoyaltyService.wantsRedeem("我要兑换"));
+        assertTrue(LoyaltyService.wantsRedeem("I want to claim my stamp card"));
+        assertTrue(LoyaltyService.wantsRedeem("nak tuntut kad setem"));
+        assertTrue(LoyaltyService.wantsRedeem("我要领取印章卡奖励"));
+        assertTrue(LoyaltyService.wantsRedeem("can I use my stamp card?"));
         assertFalse(LoyaltyService.wantsRedeem("hi"));
+        assertFalse(LoyaltyService.wantsRedeem("how much is the treatment?"));
         assertEquals("●●○○", LoyaltyService.chops(2, 4));
     }
 }

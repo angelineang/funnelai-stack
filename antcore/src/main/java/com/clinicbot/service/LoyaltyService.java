@@ -21,13 +21,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Stamp card on a customer record. The customer redeems a full card in chat. It stays claimed until staff add another. */
+/** Stamp card on a customer record. The customer redeems a full card in chat; it then moves to history as redeemed. */
 @Service
 public class LoyaltyService {
 
     static final String DEFAULT_NAME = "Stamp card";
     static final int DEFAULT_GOAL = 10;
-    static final String DEFAULT_REWARD = "a reward from the clinic";
+    static final String DEFAULT_REWARD = "a reward";
 
     private final LeadRepository leadRepository;
     private final LoyaltyStampRepository loyaltyStampRepository;
@@ -121,14 +121,16 @@ public class LoyaltyService {
         return LoyaltyPrograms.view(LoyaltyPrograms.saved(json), month);
     }
 
-    /** Stamp events already on this customer. */
+    /** Every stamp card on this customer: active first, then redeemed/expired history, newest first. */
     public List<Map<String, Object>> cards(Tenant tenant, Lead lead) {
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.saved(tenant == null ? null : tenant.getLoyaltyPrograms());
-        List<LoyaltyCard> stored = lead == null || lead.getWaUser() == null
+        List<LoyaltyCard> stored = lead == null || lead.getWaUser() == null || tenant == null
                 ? new ArrayList<LoyaltyCard>()
                 : loyaltyCardRepository.findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
+        Map<String, Instant> legacyRedeemedAt = legacyRedeemedAt(tenant, lead);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
         for (int i = 0; i < programs.size(); i++) {
             LoyaltyPrograms.Program program = programs.get(i);
             String yearMonth = cardMonth(program, month);
@@ -142,10 +144,86 @@ public class LoyaltyService {
             if (match == null) {
                 continue;
             }
-            Map<String, Object> out = card(tenant, lead, program.id);
-            rows.add(out);
+            seen.add(match.getProgramId() + "|" + match.getYearMonth());
+            rows.add(card(tenant, lead, program.id));
         }
+        for (int c = 0; c < stored.size(); c++) {
+            LoyaltyCard row = stored.get(c);
+            if (seen.contains(row.getProgramId() + "|" + row.getYearMonth())) {
+                continue;
+            }
+            rows.add(storedCardView(programs, row, month, legacyRedeemedAt));
+        }
+        java.util.Collections.sort(rows, new java.util.Comparator<Map<String, Object>>() {
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                int rank = statusRank(String.valueOf(a.get("status"))) - statusRank(String.valueOf(b.get("status")));
+                if (rank != 0) {
+                    return rank;
+                }
+                Instant at = a.get("redeemedAt") instanceof Instant ? (Instant) a.get("redeemedAt") : null;
+                Instant bt = b.get("redeemedAt") instanceof Instant ? (Instant) b.get("redeemedAt") : null;
+                if (at == null && bt == null) return 0;
+                if (at == null) return 1;
+                if (bt == null) return -1;
+                return bt.compareTo(at);
+            }
+        });
         return rows;
+    }
+
+    private static int statusRank(String status) {
+        return "active".equals(status) ? 0 : 1;
+    }
+
+    /** Redeem timestamps for legacy claimed cards, from their redeem stamp events. */
+    private Map<String, Instant> legacyRedeemedAt(Tenant tenant, Lead lead) {
+        Map<String, Instant> out = new LinkedHashMap<String, Instant>();
+        if (tenant == null || lead == null || lead.getWaUser() == null) {
+            return out;
+        }
+        List<LoyaltyStamp> events = loyaltyStampRepository.findByTenantIdAndWaUserOrderByCreatedAtDesc(
+                tenant.getId(), lead.getWaUser());
+        for (int i = 0; i < events.size(); i++) {
+            LoyaltyStamp event = events.get(i);
+            if ("redeem".equals(event.getKind())) {
+                String key = event.getProgramId() + "|" + event.getYearMonth();
+                if (!out.containsKey(key)) {
+                    out.put(key, event.getCreatedAt());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A stored card whose program/month is no longer current: history view. */
+    private Map<String, Object> storedCardView(List<LoyaltyPrograms.Program> programs, LoyaltyCard row,
+                                               String month, Map<String, Instant> legacyRedeemedAt) {
+        LoyaltyPrograms.Program program = null;
+        for (int i = 0; i < programs.size(); i++) {
+            if (programs.get(i).id.equals(row.getProgramId())) {
+                program = programs.get(i);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("id", row.getProgramId());
+        out.put("name", program == null ? DEFAULT_NAME : program.name);
+        out.put("event", program == null ? DEFAULT_NAME : label(program));
+        out.put("promotionId", program == null || program.promotionId == null ? "" : program.promotionId);
+        out.put("goal", Integer.valueOf(program == null ? Math.max(1, row.getStamps()) : program.goal));
+        out.put("reward", program == null ? DEFAULT_REWARD : program.reward);
+        out.put("month", row.getYearMonth());
+        String status = isRedeemedStatus(row.getStatus()) ? "redeemed" : "expired";
+        out.put("open", Boolean.FALSE);
+        out.put("stamps", Integer.valueOf(Math.max(0, row.getStamps())));
+        out.put("status", status);
+        out.put("full", Boolean.FALSE);
+        Instant redeemedAt = row.getRedeemedAt();
+        if (redeemedAt == null && "redeemed".equals(status)) {
+            redeemedAt = legacyRedeemedAt.get(row.getProgramId() + "|" + row.getYearMonth());
+        }
+        out.put("redeemedAt", redeemedAt);
+        out.put("redeemedSource", row.getRedeemedSource() == null ? "" : row.getRedeemedSource());
+        return out;
     }
 
     /** Puts one existing stamp event on a customer. A second apply leaves the stamps as they are. */
@@ -199,6 +277,13 @@ public class LoyaltyService {
         out.put("stamps", Integer.valueOf(stamps));
         out.put("status", status);
         out.put("full", Boolean.valueOf("active".equals(status) && stamps >= program.goal));
+        LoyaltyCard stored = storedCard(tenant, lead, program, month);
+        Instant redeemedAt = stored == null ? null : stored.getRedeemedAt();
+        if (redeemedAt == null && "redeemed".equals(status)) {
+            redeemedAt = legacyRedeemedAt(tenant, lead).get(program.id + "|" + cardMonth(program, month));
+        }
+        out.put("redeemedAt", redeemedAt);
+        out.put("redeemedSource", stored == null || stored.getRedeemedSource() == null ? "" : stored.getRedeemedSource());
         return out;
     }
 
@@ -214,8 +299,8 @@ public class LoyaltyService {
         int next = tx.execute(status -> {
             LoyaltyCard card = cardRow(tenant, lead, program, month);
             String cardState = cardStatus(tenant, program, card, month);
-            if ("claimed".equals(cardState)) {
-                throw new IllegalArgumentException("This stamp card is claimed.");
+            if ("redeemed".equals(cardState)) {
+                throw new IllegalArgumentException("This stamp card is redeemed.");
             }
             if ("expired".equals(cardState)) {
                 throw new IllegalArgumentException("This stamp card has expired.");
@@ -240,16 +325,27 @@ public class LoyaltyService {
     }
 
     public Map<String, Object> redeem(Tenant tenant, String waUser, String programId, boolean notify) {
+        return redeem(tenant, waUser, programId, notify, "staff");
+    }
+
+    public Map<String, Object> redeem(Tenant tenant, String waUser, String programId, boolean notify, String source) {
         Lead lead = requireLead(tenant, waUser);
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
         requireOpen(program, month);
+        final boolean[] already = new boolean[1];
         tx.execute(status -> {
             LoyaltyCard card = cardRow(tenant, lead, program, month);
+            if ("redeemed".equals(cardStatus(tenant, program, card, month))) {
+                already[0] = true;
+                return null;
+            }
             if (!"active".equals(cardStatus(tenant, program, card, month)) || card.getStamps() < program.goal) {
                 throw new IllegalArgumentException("The card is not full yet.");
             }
-            card.setStatus("claimed");
+            card.setStatus("redeemed");
+            card.setRedeemedAt(Instant.now());
+            card.setRedeemedSource(source == null || source.trim().isEmpty() ? "staff" : source.trim());
             loyaltyCardRepository.save(card);
             leadRepository.save(lead);
             LoyaltyStamp event = new LoyaltyStamp();
@@ -262,39 +358,103 @@ public class LoyaltyService {
             loyaltyStampRepository.save(event);
             return null;
         });
-        String message = label(program) + " is claimed.";
+        String message = label(program) + (already[0] ? " is already redeemed." : " is redeemed.");
         return finish(tenant, lead, program.id, message, notify);
     }
 
-    /** The customer asked to redeem. A full card is claimed and recorded. Otherwise the status is repeated. */
+    /** The customer asked to redeem. A full active card becomes redeemed and moves to history. */
     public String customerRedeem(Tenant tenant, Lead lead) {
+        return customerRedeem(tenant, lead, "en");
+    }
+
+    public String customerRedeem(Tenant tenant, Lead lead, String locale) {
         List<Map<String, Object>> enrolled = cards(tenant, lead);
         if (enrolled.isEmpty()) {
-            return "You do not have a stamp card yet.";
+            return noCardReply(locale);
         }
-        String programId = "";
+        Map<String, Object> full = null;
+        Map<String, Object> active = null;
+        boolean redeemed = false;
         for (int i = 0; i < enrolled.size(); i++) {
             Map<String, Object> row = enrolled.get(i);
-            if (Boolean.TRUE.equals(row.get("full"))) {
-                programId = String.valueOf(row.get("id"));
-                break;
+            if (Boolean.TRUE.equals(row.get("full")) && full == null) {
+                full = row;
+            }
+            if ("active".equals(String.valueOf(row.get("status"))) && active == null) {
+                active = row;
+            }
+            if ("redeemed".equals(String.valueOf(row.get("status")))) {
+                redeemed = true;
             }
         }
-        if (programId.isEmpty()) {
-            List<Map<String, Object>> active = activeCards(enrolled);
-            if (!active.isEmpty()) {
-                return statusLines(active) + "\nSay redeem when a card is full.";
-            }
-            for (int i = 0; i < enrolled.size(); i++) {
-                if ("claimed".equals(String.valueOf(enrolled.get(i).get("status")))) {
-                    return "That stamp card is claimed.";
-                }
-            }
-            return "That stamp card has expired.";
+        if (full != null) {
+            redeem(tenant, lead.getWaUser(), String.valueOf(full.get("id")), false, "customer_message");
+            return redeemedReply(locale, String.valueOf(full.get("event")), String.valueOf(full.get("reward")));
         }
-        Map<String, Object> after = redeem(tenant, lead.getWaUser(), programId, false);
-        Object message = after.get("message");
-        return message == null ? "" : String.valueOf(message);
+        if (active != null) {
+            return notFullReply(locale, active);
+        }
+        if (redeemed) {
+            return alreadyRedeemedReply(locale);
+        }
+        return expiredReply(locale);
+    }
+
+    static String redeemedReply(String locale, String name, String reward) {
+        if ("ms".equals(locale)) {
+            return "Siap! Kad setem " + name + " anda telah ditebus. Ganjaran anda: " + reward
+                    + ". Kad ini kini dalam sejarah kad setem anda.";
+        }
+        if ("zh".equals(locale)) {
+            return "好了！您的" + name + "印章卡已兑换。您的奖励：" + reward + "。这张卡已移入您的印章卡记录。";
+        }
+        return "Done! Your " + name + " stamp card is redeemed. Your reward: " + reward
+                + ". The card is now in your stamp card history.";
+    }
+
+    static String alreadyRedeemedReply(String locale) {
+        if ("ms".equals(locale)) {
+            return "Kad setem itu telah ditebus dan berada dalam sejarah kad setem anda.";
+        }
+        if ("zh".equals(locale)) {
+            return "这张印章卡已经兑换过了，已在您的印章卡记录里。";
+        }
+        return "That stamp card is already redeemed and is in your stamp card history.";
+    }
+
+    static String noCardReply(String locale) {
+        if ("ms".equals(locale)) {
+            return "Anda belum mempunyai kad setem.";
+        }
+        if ("zh".equals(locale)) {
+            return "您还没有印章卡。";
+        }
+        return "You do not have a stamp card yet.";
+    }
+
+    static String expiredReply(String locale) {
+        if ("ms".equals(locale)) {
+            return "Kad setem itu telah tamat tempoh.";
+        }
+        if ("zh".equals(locale)) {
+            return "这张印章卡已经过期了。";
+        }
+        return "That stamp card has expired.";
+    }
+
+    static String notFullReply(String locale, Map<String, Object> active) {
+        String name = active.get("event") == null ? "Stamp card" : String.valueOf(active.get("event"));
+        int stamps = number(active.get("stamps"));
+        int goal = number(active.get("goal"));
+        int left = Math.max(0, goal - stamps);
+        String lines = name + "\n" + chops(stamps, goal) + "\n" + stamps + " of " + goal + ".";
+        if ("ms".equals(locale)) {
+            return lines + "\nLagi " + left + " setem untuk penuh. Taip tebus apabila kad penuh.";
+        }
+        if ("zh".equals(locale)) {
+            return lines + "\n还差 " + left + " 个印章就满了。满卡后回复“兑换”即可。";
+        }
+        return lines + "\n" + left + " more stamp" + (left == 1 ? "" : "s") + " to go. Say redeem when the card is full.";
     }
 
     /** A hello only mentions stamp events that are still active, with the card chops. */
@@ -326,18 +486,27 @@ public class LoyaltyService {
         return rows;
     }
 
-    /** True when the customer is asking to use a full stamp card. */
+    /** True when the customer is asking to redeem/claim their stamp card (EN/BM/中文). */
     public static boolean wantsRedeem(String text) {
         if (text == null) {
             return false;
         }
         String value = text.toLowerCase();
-        return value.contains("redeem")
-                || value.contains("tebus")
-                || value.contains("兑换")
-                || value.contains("换奖")
-                || value.contains("claim reward")
-                || value.contains("tukar ganjaran");
+        if (value.contains("redeem") || value.contains("tebus")
+                || value.contains("兑换") || value.contains("换奖")) {
+            return true;
+        }
+        boolean action = value.contains("claim") || value.contains("tuntut")
+                || value.contains("领取") || value.contains("use my") || value.contains("guna")
+                || value.contains("用我") || value.contains("用印章");
+        boolean subject = value.contains("stamp") || value.contains("setem") || value.contains("印章")
+                || value.contains("reward") || value.contains("ganjaran") || value.contains("奖")
+                || value.contains("card") || value.contains("kad") || value.contains("卡");
+        return action && subject;
+    }
+
+    static boolean isRedeemedStatus(String status) {
+        return "redeemed".equals(status) || "claimed".equals(status);
     }
 
     static String chops(int stamps, int goal) {
@@ -401,8 +570,8 @@ public class LoyaltyService {
     }
 
     private String cardStatus(Tenant tenant, LoyaltyPrograms.Program program, LoyaltyCard card, String month) {
-        if (card != null && "claimed".equals(card.getStatus())) {
-            return "claimed";
+        if (card != null && isRedeemedStatus(card.getStatus())) {
+            return "redeemed";
         }
         if (program != null && program.month != null && !program.month.trim().isEmpty()
                 && program.month.trim().compareTo(month) < 0) {

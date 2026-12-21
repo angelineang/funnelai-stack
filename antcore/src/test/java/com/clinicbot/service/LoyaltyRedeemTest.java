@@ -1,0 +1,141 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LoyaltyCard;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.LoyaltyCardRepository;
+import com.clinicbot.repository.LoyaltyStampRepository;
+import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.repository.TenantRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class LoyaltyRedeemTest {
+
+    private LeadRepository leadRepository;
+    private LoyaltyStampRepository stampRepository;
+    private LoyaltyCardRepository cardRepository;
+    private LoyaltyService service;
+    private Tenant tenant;
+    private Lead lead;
+    private LoyaltyCard card;
+
+    @BeforeEach
+    void setUp() {
+        leadRepository = mock(LeadRepository.class);
+        stampRepository = mock(LoyaltyStampRepository.class);
+        cardRepository = mock(LoyaltyCardRepository.class);
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        service = new LoyaltyService(leadRepository, stampRepository, cardRepository,
+                mock(TenantRepository.class), mock(PromotionRepository.class),
+                mock(ConversationService.class), txManager);
+
+        tenant = new Tenant();
+        tenant.setId(7L);
+        tenant.setLoyaltyPrograms("[{\"id\":\"kopi\",\"name\":\"Kopi Card\",\"event\":\"Kopi Card\","
+                + "\"promotionId\":\"\",\"goal\":3,\"reward\":\"a free drink\",\"month\":\"\"}]");
+        lead = new Lead();
+        lead.setTenantId(7L);
+        lead.setWaUser("60123456789");
+        card = new LoyaltyCard();
+        card.setTenantId(7L);
+        card.setWaUser("60123456789");
+        card.setProgramId("kopi");
+        card.setYearMonth(LoyaltyPrograms.thisMonth(Instant.now()));
+        card.setStamps(3);
+
+        when(leadRepository.findByTenantIdAndWaUser(7L, "60123456789")).thenReturn(Optional.of(lead));
+        when(cardRepository.findByTenantIdAndWaUserOrderByIdAsc(7L, "60123456789"))
+                .thenReturn(Collections.singletonList(card));
+        when(cardRepository.findByTenantIdAndWaUserAndProgramIdAndYearMonth(
+                anyLong(), anyString(), anyString(), anyString())).thenReturn(Optional.of(card));
+        when(stampRepository.findByTenantIdAndWaUserOrderByCreatedAtDesc(anyLong(), anyString()))
+                .thenReturn(new ArrayList<com.clinicbot.domain.LoyaltyStamp>());
+    }
+
+    @Test
+    void customerRedeemMovesFullCardToRedeemedHistory() {
+        String reply = service.customerRedeem(tenant, lead, "en");
+        assertTrue(reply.contains("redeemed"), reply);
+        assertEquals("redeemed", card.getStatus());
+        assertNotNull(card.getRedeemedAt());
+        assertEquals("customer_message", card.getRedeemedSource());
+        List<Map<String, Object>> cards = service.cards(tenant, lead);
+        assertEquals(1, cards.size());
+        assertEquals("redeemed", cards.get(0).get("status"));
+        assertNotNull(cards.get(0).get("redeemedAt"));
+    }
+
+    @Test
+    void repeatedRedeemIsIdempotent() {
+        service.customerRedeem(tenant, lead, "ms");
+        Instant first = card.getRedeemedAt();
+        String reply = service.customerRedeem(tenant, lead, "ms");
+        assertTrue(reply.contains("telah ditebus"), reply);
+        assertEquals(first, card.getRedeemedAt());
+        verify(stampRepository, times(1)).save(any());
+    }
+
+    @Test
+    void notFullCardIsNotRedeemed() {
+        card.setStamps(2);
+        String reply = service.customerRedeem(tenant, lead, "zh");
+        assertTrue(reply.contains("还差 1"), reply);
+        assertEquals(null, card.getStatus());
+        verify(stampRepository, never()).save(any());
+    }
+
+    @Test
+    void noCardChangesNothing() {
+        when(cardRepository.findByTenantIdAndWaUserOrderByIdAsc(7L, "60123456789"))
+                .thenReturn(new ArrayList<LoyaltyCard>());
+        String reply = service.customerRedeem(tenant, lead, "en");
+        assertTrue(reply.contains("do not have a stamp card"), reply);
+        verify(cardRepository, never()).save(any());
+        verify(stampRepository, never()).save(any());
+    }
+
+    @Test
+    void otherTenantSeesNoCard() {
+        Tenant other = new Tenant();
+        other.setId(99L);
+        other.setLoyaltyPrograms(tenant.getLoyaltyPrograms());
+        when(cardRepository.findByTenantIdAndWaUserOrderByIdAsc(99L, "60123456789"))
+                .thenReturn(new ArrayList<LoyaltyCard>());
+        String reply = service.customerRedeem(other, lead, "en");
+        assertTrue(reply.contains("do not have a stamp card"), reply);
+        assertEquals(null, card.getStatus());
+    }
+
+    @Test
+    void legacyClaimedReadsAsRedeemed() {
+        card.setStatus("claimed");
+        List<Map<String, Object>> cards = service.cards(tenant, lead);
+        assertEquals("redeemed", cards.get(0).get("status"));
+        String reply = service.customerRedeem(tenant, lead, "en");
+        assertTrue(reply.contains("already redeemed"), reply);
+    }
+}
