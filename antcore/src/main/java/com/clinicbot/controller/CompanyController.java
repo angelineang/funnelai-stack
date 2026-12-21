@@ -115,6 +115,9 @@ public class CompanyController {
     public Map<String, Object> dashboard(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        // Same backfill the CRM booking list runs, so a stated booking request
+        // appears on the dashboard and in CRM at the same time.
+        conversationService.ensureListedBookings(tenant);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         Instant serverNow = Instant.now();
         conversationService.expireAgentSessions(tenant.getId(), leads, serverNow);
@@ -124,6 +127,17 @@ public class CompanyController {
         long aiActionsToday = chatLogRepository
                 .countByTenantIdAndCreatedAtGreaterThanEqual(tenant.getId(), startOfToday);
         Map<String, Object> funnel = funnelTrackingService.summary(tenant.getId(), tenant.getLocale());
+        // "Requested a booking" is the CRM waiting list, not funnel BOOKING
+        // events: same BookingRequest rows, same waiting statuses, so the
+        // dashboard count/list and CRM Booking requests always agree. Other
+        // funnel steps stay event counts.
+        List<Map<String, Object>> bookingRequests = waitingBookingRequests(tenant, leads);
+        Object funnelCounts = funnel.get("counts");
+        if (funnelCounts instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, Long> counts = (Map<String, Long>) funnelCounts;
+            counts.put("BOOKING", Long.valueOf(bookingRequests.size()));
+        }
         long leadCount = leads.size();
         long converted = funnelCount(funnel, "CONVERTED");
         double conversionPercent = leadCount == 0
@@ -144,7 +158,9 @@ public class CompanyController {
         out.put("serverNow", serverNow.toString());
         out.put("today", todayOps(tenant, leads));
         out.put("activity", activity(tenant, leads));
-        out.put("funnelPeople", funnelPeople(tenant, leads));
+        out.put("bookingRequests", bookingRequests);
+        out.put("bookingWaitingCount", Long.valueOf(bookingRequests.size()));
+        out.put("funnelPeople", funnelPeople(tenant, leads, bookingRequests));
         return out;
     }
 
@@ -340,8 +356,38 @@ public class CompanyController {
         return trimmed.length() > 0 && !"changeme".equalsIgnoreCase(trimmed);
     }
 
+    /**
+     * Waiting booking requests exactly as CRM lists them: BookingRequest rows
+     * for this tenant, newest first, status COLLECTING or SENT_TO_RECEPTIONIST
+     * (the CRM "Waiting for the team" set). Confirmed/rejected requests leave
+     * this list, so team confirm/reject shows on the dashboard on refresh.
+     */
+    private List<Map<String, Object>> waitingBookingRequests(Tenant tenant, List<Lead> leads) {
+        Map<String, Lead> byWa = new HashMap<String, Lead>();
+        for (Lead lead : leads) {
+            if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
+                byWa.put(lead.getWaUser(), lead);
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (BookingRequest booking : bookingRequestRepository
+                .findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (!BookingRequest.COLLECTING.equals(booking.getStatus())
+                    && !BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())) {
+                continue;
+            }
+            Map<String, Object> row = LeadViews.bookingDetail(booking, byWa.get(booking.getWaUser()));
+            row.put("step", "BOOKING");
+            row.put("time", booking.getCreatedAt() == null ? null : booking.getCreatedAt().toString());
+            row.put("note", booking.getTreatment());
+            rows.add(row);
+        }
+        return rows;
+    }
+
     /** People behind each funnel count. At most 40 recent events per step. */
-    private List<Map<String, Object>> funnelPeople(Tenant tenant, List<Lead> leads) {
+    private List<Map<String, Object>> funnelPeople(Tenant tenant, List<Lead> leads,
+                                                   List<Map<String, Object>> bookingRequests) {
         Map<String, Lead> byWa = new HashMap<String, Lead>();
         for (Lead lead : leads) {
             if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
@@ -349,9 +395,11 @@ public class CompanyController {
             }
         }
         Map<String, Integer> seen = new HashMap<String, Integer>();
-        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>(bookingRequests);
         for (FunnelEvent event : funnelEventRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
-            if (event.getStep() == null) {
+            if (event.getStep() == null || "BOOKING".equals(event.getStep().name())) {
+                // BOOKING rows come from waitingBookingRequests (CRM source of
+                // truth), never from funnel events.
                 continue;
             }
             String step = event.getStep().name();

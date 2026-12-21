@@ -29,7 +29,7 @@ function canConnectAccounts() {
   }
 }
 
-export function Dashboard({ company, t }: { company: string; t: Record<string, string> }) {
+export function Dashboard({ company, t, onOpenBookingRequests }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
@@ -172,7 +172,11 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
 
   const platforms = data.platforms || [];
   const allowConnect = canConnectAccounts();
-  const people = (data.funnelPeople || []).filter((row: any) => row.step === step);
+  // BOOKING rows are the CRM waiting booking requests (same source of truth);
+  // other funnel steps list funnel-event people.
+  const people = step === "BOOKING" && Array.isArray(data.bookingRequests)
+    ? data.bookingRequests
+    : (data.funnelPeople || []).filter((row: any) => row.step === step);
   const stepTitle = step ? (t[funnelCopyKey(step)] || labels[step] || step) : "";
   const person = openRow != null ? people[openRow] : null;
   const leads = Number(data.leadCount);
@@ -234,7 +238,18 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
-              <h3 className="text-lg text-slate-100">{stepTitle}</h3>
+              <div>
+                <h3 className="text-lg text-slate-100">{stepTitle}</h3>
+                {step === "BOOKING" && onOpenBookingRequests && (
+                  <button
+                    type="button"
+                    className="mt-1 text-sm text-teal-300 underline-offset-2 hover:underline"
+                    onClick={onOpenBookingRequests}
+                  >
+                    {t.bookingRequests || "Booking requests"} →
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate}
@@ -252,21 +267,46 @@ export function Dashboard({ company, t }: { company: string; t: Record<string, s
                     <tr className="text-xs text-slate-500">
                       <th className="px-3 py-2 font-medium">{t.bookingName}</th>
                       <th className="px-3 py-2 font-medium">{t.bookingContact}</th>
-                      <th className="px-3 py-2 font-medium">{t.funnelWhen}</th>
-                      <th className="px-3 py-2 font-medium">{t.funnelNote}</th>
+                      {step === "BOOKING" ? (
+                        <>
+                          <th className="px-3 py-2 font-medium">{t.bookingTreatment || "Treatment"}</th>
+                          <th className="px-3 py-2 font-medium">{t.bookingDate || "Preferred date"}</th>
+                          <th className="px-3 py-2 font-medium">{t.bookingTime || "Time"}</th>
+                          <th className="px-3 py-2 font-medium">{t.bookingStatus || "Status"}</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="px-3 py-2 font-medium">{t.funnelWhen}</th>
+                          <th className="px-3 py-2 font-medium">{t.funnelNote}</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {people.map((row: any, i: number) => (
                       <tr
-                        key={i}
+                        key={row.id ?? i}
                         className="cursor-pointer border-t border-slate-800 hover:bg-slate-900"
-                        onClick={() => setOpenRow(i)}
+                        onClick={() => {
+                          if (step === "BOOKING" && onOpenBookingRequests) onOpenBookingRequests();
+                          else setOpenRow(i);
+                        }}
                       >
                         <td className="px-3 py-2">{shown(row.name)}</td>
                         <td className="px-3 py-2">{shown(row.contact)}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
-                        <td className="px-3 py-2">{shown(row.note || row.preferredDate)}</td>
+                        {step === "BOOKING" ? (
+                          <>
+                            <td className="px-3 py-2">{shown(row.treatment || row.note)}</td>
+                            <td className="px-3 py-2">{shown(row.preferredDate) || "—"}</td>
+                            <td className="px-3 py-2">{shown(row.preferredTime) || "—"}</td>
+                            <td className="px-3 py-2 text-amber-200">{t.bookingWaiting || "Waiting for the team"}</td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
+                            <td className="px-3 py-2">{shown(row.note || row.preferredDate)}</td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>

@@ -2652,6 +2652,7 @@ export default function App() {
   const [colony, setColony] = useState(() => colonyCode(sessionStorage.getItem("colony"), sessionStorage.getItem("company")));
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>(storedPage);
+  const [crmInitialTab, setCrmInitialTab] = useState<"prospects" | "requests">("prospects");
   const [accountOpen, setAccountOpen] = useState(false);
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
@@ -2659,6 +2660,7 @@ export default function App() {
 
   function choosePage(id: Page) {
     setAccountOpen(false);
+    setCrmInitialTab("prospects");
     setPage(id);
     sessionStorage.setItem("page", id);
     if (window.innerWidth < 768) setNavOpen(false);
@@ -3108,12 +3110,12 @@ export default function App() {
             : "overflow-y-auto")
         }
       >
-        {screen === "dashboard" && <Dashboard company={company} t={t} />}
+        {screen === "dashboard" && <Dashboard company={company} t={t} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setPage("crm"); }} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
         {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
-        {screen === "crm" && <Crm company={company} t={t} />}
+        {screen === "crm" && <Crm company={company} t={t} initialTab={crmInitialTab} />}
         {screen === "intake" && <Intake company={company} t={t} />}
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}

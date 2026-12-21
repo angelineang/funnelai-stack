@@ -89,8 +89,8 @@ function tagKey(rows: any[]) {
   return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
 }
 
-export function Crm({ company, t }: { company: string; t: Record<string, string> }) {
-  const [tab, setTab] = useState<"prospects" | "requests" | "integration">("prospects");
+export function Crm({ company, t, initialTab }: { company: string; t: Record<string, string>; initialTab?: "prospects" | "requests" }) {
+  const [tab, setTab] = useState<"prospects" | "requests" | "integration">(initialTab || "prospects");
   const [requests, setRequests] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
@@ -171,6 +171,9 @@ export function Crm({ company, t }: { company: string; t: Record<string, string>
 
   useEffect(() => {
     Promise.all([loadLeads(), loadPromos(), loadTags()]).catch((err) => setError(String(err.message || err)));
+    if (initialTab === "requests") {
+      loadRequests().catch((err) => setError(String(err.message || err)));
+    }
   }, [company]);
 
   async function loadCard(waUser: string, programId?: string) {
