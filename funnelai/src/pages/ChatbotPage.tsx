@@ -476,6 +476,7 @@ export function Child({
   const [characterNote, setCharacterNote] = useState("");
   const [stampOpen, setStampOpen] = useState(false);
   const [stampAdding, setStampAdding] = useState(false);
+  const [stampRemoving, setStampRemoving] = useState<any | null>(null);
   const [stampEvents, setStampEvents] = useState<any[]>([]);
   const [stampCards, setStampCards] = useState<any[]>([]);
   const [stampPromos, setStampPromos] = useState<any[]>([]);
@@ -1455,7 +1456,7 @@ export function Child({
       {stampOpen && selected && sessionChannel(selected) === "WhatsApp" && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
-          onClick={() => { setStampOpen(false); setStampAdding(false); }}
+          onClick={() => { setStampOpen(false); setStampAdding(false); setStampRemoving(null); }}
         >
         <div
           role="dialog"
@@ -1465,7 +1466,7 @@ export function Child({
         >
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-sm font-medium text-white">{t.viewStamp || "View stamp card"}</h2>
-            <button type="button" className="text-xs text-slate-400" onClick={() => { setStampOpen(false); setStampAdding(false); }}>
+            <button type="button" className="text-xs text-slate-400" onClick={() => { setStampOpen(false); setStampAdding(false); setStampRemoving(null); }}>
               {t.usersCancel || "Cancel"}
             </button>
           </div>
@@ -1583,7 +1584,19 @@ export function Child({
                       const full = goal > 0 && stamps >= goal;
                       return (
                         <div key={String(row.id) + "-" + String(row.month || "")} data-stamp-key={stampCardKey(row)} className="w-[92%] shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-5 shadow-card sm:w-[78%]">
-                          <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t.stampCard || "Stamp card"}</div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t.stampCard || "Stamp card"}</div>
+                            <button
+                              type="button"
+                              aria-label={(t.stampRemoveCard || "Remove card") + ": " + String(row.event || row.name || "")}
+                              title={t.stampRemoveCard || "Remove card"}
+                              disabled={stampBusy}
+                              onClick={() => setStampRemoving(row)}
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm leading-none text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                            >
+                              🗑
+                            </button>
+                          </div>
                           <div className="mt-1.5 truncate text-lg font-bold leading-snug text-[#f4eee2]">{row.event || row.name}</div>
                           {customerLine && <div className="mt-0.5 truncate text-xs tracking-wide text-slate-400">{customerLine}</div>}
                           <div className="mt-4 flex items-baseline gap-2">
@@ -1672,9 +1685,21 @@ export function Child({
                                     {[row.reward, row.month ? (t.stampMonth || "Month") + ": " + row.month : "", historyTimestamp(row)].filter(Boolean).join(" · ")}
                                   </div>
                                 </div>
-                                <div className="shrink-0 text-right">
-                                  <div className={"text-sm font-semibold " + tone}>{expired ? "−" : "+"}{Number(row.stamps) || 0}/{Number(row.goal) || 0}</div>
-                                  <div className={"mt-0.5 text-[11px] font-medium uppercase tracking-wide " + tone}>{statusLabel(row)}</div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <div className="text-right">
+                                    <div className={"text-sm font-semibold " + tone}>{expired ? "−" : "+"}{Number(row.stamps) || 0}/{Number(row.goal) || 0}</div>
+                                    <div className={"mt-0.5 text-[11px] font-medium uppercase tracking-wide " + tone}>{statusLabel(row)}</div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    aria-label={(t.stampRemoveCard || "Remove card") + ": " + String(row.event || row.name || "")}
+                                    title={t.stampRemoveCard || "Remove card"}
+                                    disabled={stampBusy}
+                                    onClick={() => setStampRemoving(row)}
+                                    className="flex h-7 w-7 items-center justify-center rounded-full text-sm leading-none text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                                  >
+                                    🗑
+                                  </button>
                                 </div>
                               </div>
                             );
@@ -1836,6 +1861,61 @@ export function Child({
                 }}
                   >
                     {stampBusy ? (t.actionWorking || "Working") : (t.stampAdd || "Add")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {stampRemoving && (
+            <div
+              className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+              onClick={() => setStampRemoving(null)}
+            >
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-label={t.stampRemoveCard || "Remove card"}
+                className="w-full max-w-sm rounded-[20px] border border-[rgba(216,180,106,.35)] bg-card-grad p-5 shadow-lift"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <h2 className="text-sm font-semibold text-white">{t.stampRemoveCard || "Remove card"}</h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  {fill(t.stampRemoveConfirm || "Remove the {name} stamp card record for this customer? It will disappear from active cards and history.", { name: String(stampRemoving.event || stampRemoving.name || "") })}
+                </p>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    className="rounded-full border border-[rgba(216,180,106,.35)] px-4 py-2 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"
+                    onClick={() => setStampRemoving(null)}
+                  >
+                    {t.usersCancel || "Cancel"}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-full bg-rose-500 px-5 py-2 text-xs font-bold text-white transition hover:bg-rose-400 disabled:opacity-60"
+                    disabled={stampBusy}
+                    onClick={() => {
+                      const waUser = sessionWaUser(selected);
+                      const row = stampRemoving;
+                      if (!waUser || !row || stampBusy) return;
+                      setStampBusy(true);
+                      setStampNote("");
+                      api("/api/loyalty/" + company + "/card", {
+                        method: "DELETE",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ waUser, cardId: row.cardId ?? null, programId: String(row.id || ""), month: String(row.month || "") })
+                      })
+                        .then((body) => {
+                          setStampCards(Array.isArray(body.cards) ? body.cards : []);
+                          if (Array.isArray(body.events)) setStampEvents(body.events);
+                          setStampRemoving(null);
+                          setStampNote(t.stampCardRemoved || "Stamp card removed");
+                        })
+                        .catch((err) => setStampNote(String(err.message || err)))
+                        .finally(() => setStampBusy(false));
+                    }}
+                  >
+                    {stampBusy ? (t.actionWorking || "Working") : (t.stampRemove || "Remove")}
                   </button>
                 </div>
               </div>

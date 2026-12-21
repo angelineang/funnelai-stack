@@ -22,6 +22,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -226,5 +227,86 @@ class LoyaltyRedeemTest {
         assertEquals("active", cards.get(0).get("status"));
         assertEquals("expired", cards.get(1).get("status"));
         assertNotNull(cards.get(1).get("expiredAt"));
+    }
+
+    @Test
+    void removeActiveCardSoftDeletesAndHidesIt() {
+        card.setId(11L);
+        card.setStamps(1);
+        useInMemoryCards();
+        Map<String, Object> out = service.removeCard(tenant, "60123456789", 11L, "kopi", card.getYearMonth());
+        assertEquals(Boolean.TRUE, out.get("removed"));
+        assertEquals("removed", card.getStatus());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cards = (List<Map<String, Object>>) out.get("cards");
+        assertEquals(0, cards.size());
+        // Idempotent: removing again changes nothing.
+        Map<String, Object> again = service.removeCard(tenant, "60123456789", 11L, "kopi", card.getYearMonth());
+        assertEquals(Boolean.TRUE, again.get("alreadyRemoved"));
+    }
+
+    @Test
+    void removeHistoryCardHidesItFromHistory() {
+        card.setId(12L);
+        card.setStatus("redeemed");
+        card.setRedeemedAt(Instant.now());
+        useInMemoryCards();
+        Map<String, Object> out = service.removeCard(tenant, "60123456789", 12L, "kopi", card.getYearMonth());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cards = (List<Map<String, Object>>) out.get("cards");
+        assertEquals(0, cards.size());
+        assertEquals("removed", card.getStatus());
+    }
+
+    @Test
+    void removeIsTenantAndCustomerScoped() {
+        card.setId(13L);
+        useInMemoryCards();
+        Tenant other = new Tenant();
+        other.setId(99L);
+        other.setLoyaltyPrograms(tenant.getLoyaltyPrograms());
+        when(leadRepository.findByTenantIdAndWaUser(99L, "60123456789")).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.removeCard(other, "60123456789", 13L, "kopi", card.getYearMonth()));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.removeCard(tenant, "60123456789", 999L, "nope", card.getYearMonth()));
+        assertEquals(null, card.getStatus());
+    }
+
+    @Test
+    void reAddAfterRemoveCreatesFreshActiveCard() {
+        card.setId(14L);
+        card.setStamps(1);
+        List<LoyaltyCard> rows = useInMemoryCards();
+        service.removeCard(tenant, "60123456789", 14L, "kopi", card.getYearMonth());
+        Map<String, Object> out = service.apply(tenant, "60123456789", "kopi");
+        assertEquals(Boolean.FALSE, out.get("alreadyActive"));
+        assertEquals(2, rows.size());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cards = (List<Map<String, Object>>) out.get("cards");
+        assertEquals(1, cards.size());
+        assertEquals("active", cards.get(0).get("status"));
+        assertEquals(Integer.valueOf(0), cards.get(0).get("stamps"));
+        // One-active rule still holds for the fresh card.
+        Map<String, Object> again = service.apply(tenant, "60123456789", "kopi");
+        assertEquals(Boolean.TRUE, again.get("alreadyActive"));
+        assertEquals(2, rows.size());
+    }
+
+    @Test
+    void legacyDefaultCardHiddenWhenRealProgramsExist() {
+        card.setStamps(2);
+        LoyaltyCard legacy = new LoyaltyCard();
+        legacy.setId(15L);
+        legacy.setTenantId(7L);
+        legacy.setWaUser("60123456789");
+        legacy.setProgramId("default");
+        legacy.setYearMonth(card.getYearMonth());
+        legacy.setStamps(1);
+        List<LoyaltyCard> rows = useInMemoryCards();
+        rows.add(legacy);
+        List<Map<String, Object>> cards = service.cards(tenant, lead);
+        assertEquals(1, cards.size());
+        assertEquals("Kopi Card", cards.get(0).get("event"));
     }
 }

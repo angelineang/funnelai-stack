@@ -125,9 +125,22 @@ public class LoyaltyService {
     public List<Map<String, Object>> cards(Tenant tenant, Lead lead) {
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         List<LoyaltyPrograms.Program> programs = savedPrograms(tenant);
-        List<LoyaltyCard> stored = lead == null || lead.getWaUser() == null || tenant == null
+        List<LoyaltyCard> storedAll = lead == null || lead.getWaUser() == null || tenant == null
                 ? new ArrayList<LoyaltyCard>()
                 : loyaltyCardRepository.findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
+        List<LoyaltyCard> stored = new ArrayList<LoyaltyCard>();
+        for (int i = 0; i < storedAll.size(); i++) {
+            LoyaltyCard row = storedAll.get(i);
+            if ("removed".equals(row.getStatus())) {
+                continue;
+            }
+            // Legacy synthetic "default" card from before real stamp events existed:
+            // once the company has real programs it is a leftover, not a second card.
+            if (!programs.isEmpty() && "default".equals(baseProgramId(row.getProgramId()))) {
+                continue;
+            }
+            stored.add(row);
+        }
         Map<String, Instant> legacyRedeemedAt = legacyRedeemedAt(tenant, lead);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         java.util.Set<String> seen = new java.util.HashSet<String>();
@@ -150,6 +163,7 @@ public class LoyaltyService {
             }
             seen.add(match.getProgramId() + "|" + match.getYearMonth());
             Map<String, Object> view = card(tenant, lead, program.id);
+            view.put("cardId", match.getId());
             view.put("month", match.getYearMonth());
             view.put("stamps", Integer.valueOf(Math.max(0, match.getStamps())));
             rows.add(view);
@@ -232,6 +246,7 @@ public class LoyaltyService {
             }
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("cardId", row.getId());
         out.put("id", row.getProgramId());
         out.put("name", program == null ? DEFAULT_NAME : program.name);
         out.put("event", program == null ? DEFAULT_NAME : label(program));
@@ -280,6 +295,57 @@ public class LoyaltyService {
         return out;
     }
 
+    /**
+     * Staff removes one stamp card record for this customer. Soft-delete:
+     * status becomes "removed", the row stays for audit but never shows in
+     * active cards or history again. Tenant + customer scoped; idempotent.
+     */
+    public Map<String, Object> removeCard(Tenant tenant, String waUser, Long cardId,
+                                          String programId, String month) {
+        Lead lead = requireLead(tenant, waUser);
+        List<LoyaltyCard> stored = loyaltyCardRepository
+                .findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
+        LoyaltyCard target = null;
+        for (int i = 0; i < stored.size(); i++) {
+            LoyaltyCard row = stored.get(i);
+            if (cardId != null) {
+                if (cardId.equals(row.getId())) {
+                    target = row;
+                }
+            } else if (programId != null && programId.trim().equals(row.getProgramId())
+                    && (month == null || month.trim().isEmpty() || month.trim().equals(row.getYearMonth()))) {
+                target = row;
+            }
+        }
+        if (target == null) {
+            throw new IllegalArgumentException("Stamp card not found.");
+        }
+        final LoyaltyCard removed = target;
+        boolean alreadyRemoved = "removed".equals(removed.getStatus());
+        if (!alreadyRemoved) {
+            tx.execute(status -> {
+                removed.setStatus("removed");
+                loyaltyCardRepository.save(removed);
+                LoyaltyStamp event = new LoyaltyStamp();
+                event.setTenantId(tenant.getId());
+                event.setWaUser(lead.getWaUser());
+                event.setStampsAfter(Math.max(0, removed.getStamps()));
+                event.setProgramId(removed.getProgramId());
+                event.setYearMonth(removed.getYearMonth());
+                event.setKind("remove");
+                loyaltyStampRepository.save(event);
+                return null;
+            });
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("removed", Boolean.TRUE);
+        out.put("alreadyRemoved", Boolean.valueOf(alreadyRemoved));
+        out.put("cardId", removed.getId());
+        out.put("cards", cards(tenant, lead));
+        out.put("events", events(tenant));
+        return out;
+    }
+
     private LoyaltyPrograms.Program savedProgram(Tenant tenant, String programId) {
         if (programId == null || programId.trim().isEmpty()) {
             return null;
@@ -312,6 +378,7 @@ public class LoyaltyService {
         out.put("status", status);
         out.put("full", Boolean.valueOf("active".equals(status) && stamps >= program.goal));
         LoyaltyCard stored = storedCard(tenant, lead, program, month);
+        out.put("cardId", stored == null ? null : stored.getId());
         Instant redeemedAt = stored == null ? null : stored.getRedeemedAt();
         if (redeemedAt == null && "redeemed".equals(status)) {
             redeemedAt = legacyRedeemedAt(tenant, lead).get(program.id + "|" + cardMonth(program, month));
@@ -606,6 +673,9 @@ public class LoyaltyService {
     }
 
     private String cardStatus(Tenant tenant, LoyaltyPrograms.Program program, LoyaltyCard card, String month) {
+        if (card != null && "removed".equals(card.getStatus())) {
+            return "removed";
+        }
         if (card != null && isRedeemedStatus(card.getStatus())) {
             return "redeemed";
         }
@@ -647,10 +717,11 @@ public class LoyaltyService {
         if (active != null) {
             return active;
         }
-        return loyaltyCardRepository
+        LoyaltyCard exact = loyaltyCardRepository
                 .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
                         tenant.getId(), lead.getWaUser(), program.id, cardMonth(program, month))
                 .orElse(null);
+        return exact == null || "removed".equals(exact.getStatus()) ? null : exact;
     }
 
     /**
@@ -878,6 +949,9 @@ public class LoyaltyService {
                 .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
                         tenant.getId(), lead.getWaUser(), program.id, yearMonth)
                 .orElse(null);
+        if (card != null && "removed".equals(card.getStatus())) {
+            return newActiveCardRow(tenant, lead, program, month);
+        }
         if (card != null) {
             return card;
         }

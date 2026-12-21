@@ -5,6 +5,7 @@ import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.service.LoyaltyService;
 import com.clinicbot.service.PortalAuthService;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -103,6 +104,29 @@ public class LoyaltyController {
         String programId = body == null ? "" : text(body.get("programId"));
         boolean notify = body == null || body.get("notify") == null || Boolean.parseBoolean(String.valueOf(body.get("notify")));
         return loyaltyService.redeem(tenant, waUser, programId, notify);
+    }
+
+    /** Staff removes one stamp card record (soft-delete) for a customer. */
+    @DeleteMapping("/{tenantCode}/card")
+    public Map<String, Object> removeCard(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String waUser = body == null ? "" : text(body.get("waUser"));
+        Long cardId = body == null ? null : longValue(body.get("cardId"));
+        String programId = body == null ? "" : text(body.get("programId"));
+        String month = body == null ? "" : text(body.get("month"));
+        return loyaltyService.removeCard(tenant, waUser, cardId, programId, month);
+    }
+
+    private static Long longValue(Object value) {
+        if (value == null || String.valueOf(value).trim().isEmpty()) {
+            return null;
+        }
+        if (value instanceof Number) {
+            return Long.valueOf(((Number) value).longValue());
+        }
+        return Long.valueOf(String.valueOf(value).trim());
     }
 
     private static String text(Object value) {
