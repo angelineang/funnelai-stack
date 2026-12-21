@@ -170,7 +170,29 @@ public class SocialController {
             if (body != null && body.get("hour") instanceof Number) {
                 hour = Integer.valueOf(((Number) body.get("hour")).intValue());
             }
-            return ResponseEntity.ok(socialAutoPostService.setAutoPost(tenant, enabled, days, hour));
+            Integer minute = null;
+            if (body != null && body.get("minute") instanceof Number) {
+                minute = Integer.valueOf(((Number) body.get("minute")).intValue());
+            }
+            String content = null;
+            if (body != null && body.get("content") != null) {
+                content = String.valueOf(body.get("content"));
+            } else if (body != null && body.get("contentDescription") != null) {
+                content = String.valueOf(body.get("contentDescription"));
+            }
+            // Accept "time": "HH:mm" as a convenience alongside hour/minute.
+            if (body != null && body.get("time") != null) {
+                String[] parts = String.valueOf(body.get("time")).trim().split(":");
+                if (parts.length == 2) {
+                    try {
+                        hour = Integer.valueOf(Integer.parseInt(parts[0].trim()));
+                        minute = Integer.valueOf(Integer.parseInt(parts[1].trim()));
+                    } catch (NumberFormatException ex) {
+                        throw new IllegalArgumentException("Auto-post time must be HH:mm.");
+                    }
+                }
+            }
+            return ResponseEntity.ok(socialAutoPostService.setAutoPost(tenant, enabled, days, hour, minute, content));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(error(ex.getMessage()));
         } catch (IllegalArgumentException ex) {

@@ -55,6 +55,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [autoPostEnabled, setAutoPostEnabled] = useState(false);
   const [autoPostWeek, setAutoPostWeek] = useState<any[]>([]);
   const [autoPostHour, setAutoPostHour] = useState(9);
+  const [autoPostMinute, setAutoPostMinute] = useState(0);
+  const [autoPostContent, setAutoPostContent] = useState("");
+  const [autoPostDays, setAutoPostDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
+  const [autoPostOpen, setAutoPostOpen] = useState(false);
+  const [autoPostFormContent, setAutoPostFormContent] = useState("");
+  const [autoPostFormTime, setAutoPostFormTime] = useState("09:00");
+  const [autoPostFormDays, setAutoPostFormDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
+  const [autoPostFormError, setAutoPostFormError] = useState("");
   const [facebookConnected, setFacebookConnected] = useState(false);
   const [tab, setTab] = useState<"posts" | "video" | "voice">("posts");
   const [commandText, setCommandText] = useState("");
@@ -124,6 +132,11 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setAutoPostEnabled(social.autoPostEnabled === true);
       setAutoPostWeek(Array.isArray(social.autoPostWeek) ? social.autoPostWeek : []);
       setAutoPostHour(typeof social.autoPostHour === "number" ? social.autoPostHour : 9);
+      setAutoPostMinute(typeof social.autoPostMinute === "number" ? social.autoPostMinute : 0);
+      setAutoPostContent(String(social.autoPostContent || ""));
+      if (Array.isArray(social.autoPostDays) && social.autoPostDays.length > 0) {
+        setAutoPostDays(social.autoPostDays.map((d: any) => Number(d)));
+      }
       setFacebookConnected(social.facebookConnected === true);
     }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
@@ -364,15 +377,61 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
   }
 
-  async function toggleAutoPost() {
-    if (!facebookConnected) return;
+  function openAutoPostSetup() {
+    setAutoPostFormContent(autoPostContent);
+    setAutoPostFormTime(String(autoPostHour).padStart(2, "0") + ":" + String(autoPostMinute).padStart(2, "0"));
+    setAutoPostFormDays(autoPostDays.length > 0 ? [...autoPostDays] : [1, 2, 3, 4, 5, 6, 7]);
+    setAutoPostFormError("");
+    setAutoPostOpen(true);
+  }
+
+  async function saveAutoPostSetup(event: FormEvent) {
+    event.preventDefault();
+    if (autoPostFormContent.trim() === "") {
+      setAutoPostFormError(t.autoPostContentRequired || "Describe the content first, so the AI knows what to post.");
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(autoPostFormTime)) {
+      setAutoPostFormError(t.autoPostTimeRequired || "Set a posting time.");
+      return;
+    }
+    if (autoPostFormDays.length === 0) {
+      setAutoPostFormError(t.autoPostDaysRequired || "Choose at least one weekday.");
+      return;
+    }
+    if (!action.start("autoPost")) return;
+    setError("");
+    setAutoPostFormError("");
+    try {
+      const parts = autoPostFormTime.split(":");
+      const body = await api("/api/social/" + company + "/auto-post", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: true,
+          days: [...autoPostFormDays].sort((a, b) => a - b),
+          hour: Number(parts[0]),
+          minute: Number(parts[1]),
+          content: autoPostFormContent.trim()
+        })
+      });
+      applyAutoPostBody(body);
+      setAutoPostOpen(false);
+    } catch (err) {
+      setAutoPostFormError(err instanceof Error ? err.message : "Auto-post update failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function turnOffAutoPost() {
     if (!action.start("autoPost")) return;
     setError("");
     try {
       const body = await api("/api/social/" + company + "/auto-post", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !autoPostEnabled, hour: autoPostHour })
+        body: JSON.stringify({ enabled: false })
       });
       applyAutoPostBody(body);
     } catch (err) {
@@ -411,6 +470,11 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setAutoPostEnabled(body?.autoPostEnabled === true);
     setAutoPostWeek(Array.isArray(body?.autoPostWeek) ? body.autoPostWeek : []);
     setAutoPostHour(typeof body?.autoPostHour === "number" ? body.autoPostHour : 9);
+    setAutoPostMinute(typeof body?.autoPostMinute === "number" ? body.autoPostMinute : 0);
+    if (typeof body?.autoPostContent === "string") setAutoPostContent(body.autoPostContent);
+    if (Array.isArray(body?.autoPostDays) && body.autoPostDays.length > 0) {
+      setAutoPostDays(body.autoPostDays.map((d: any) => Number(d)));
+    }
     setFacebookConnected(body?.facebookConnected === true);
   }
 
@@ -585,33 +649,47 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           <p className="mt-2 text-sm leading-6 text-slate-400">
             {facebookConnected
               ? (t.autoPostReady || "When live, antcore schedules one AI Facebook post on selected weekdays (Asia/Kuala_Lumpur). Uses the Page token from Facebook Connect.")
-              : (t.autoPostOff || "Auto-post is not live.")}
+              : (t.autoPostConnectFirst || "Connect your Facebook Page first, then turn on auto-post.")}
           </p>
+          {(autoPostEnabled || autoPostContent.trim() !== "") && (
+            <div className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-3 text-sm text-slate-300">
+              <div>
+                {autoPostDays.slice().sort((a, b) => a - b).map((d) => days[d - 1]).join(" · ")}
+                {" — " + String(autoPostHour).padStart(2, "0") + ":" + String(autoPostMinute).padStart(2, "0") + " MYT"}
+              </div>
+              {autoPostContent.trim() !== "" && (
+                <p className="mt-1 line-clamp-2 text-slate-400">{autoPostContent}</p>
+              )}
+            </div>
+          )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={"inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white disabled:opacity-60 " + (autoPostEnabled ? "bg-slate-700 " + hoverSlateMid : "bg-teal-600 " + hoverTeal)}
+              className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"
               disabled={!facebookConnected || action.busy !== ""}
-              onClick={() => toggleAutoPost()}
+              onClick={() => openAutoPostSetup()}
             >
-              {action.busy === "autoPost" && <BusySpinner onDark />}
-              {action.busy === "autoPost"
-                ? t.actionWorking
-                : autoPostEnabled
-                  ? (t.turnOffAutoPost || "Turn off auto-post")
-                  : (t.turnOnAutoPost || "Turn on auto-post")}
+              {autoPostEnabled
+                ? (t.editAutoPostSettings || "Edit settings")
+                : (t.turnOnAutoPost || "Turn on auto-post")}
             </button>
             {autoPostEnabled && (
-              <span className="text-xs text-slate-500">
-                {(t.autoPostHourLabel || "Post around") + " " + String(autoPostHour).padStart(2, "0") + ":00 MYT"}
-              </span>
+              <button
+                type="button"
+                className={"inline-flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-60 " + hoverSlateMid}
+                disabled={action.busy !== ""}
+                onClick={() => turnOffAutoPost()}
+              >
+                {action.busy === "autoPost" && <BusySpinner onDark />}
+                {action.busy === "autoPost" ? t.actionWorking : (t.turnOffAutoPost || "Turn off auto-post")}
+              </button>
             )}
           </div>
           <div className="mt-4 grid grid-cols-7 overflow-hidden rounded-xl border border-slate-800">
             {days.map((day, index) => {
               const isoDay = index + 1;
               const cell = autoPostWeek.find((row) => Number(row.isoDay) === isoDay) || {};
-              const on = cell.enabled === true;
+              const on = (cell.selected ?? cell.enabled) === true;
               const hasPost = cell.hasPost === true;
               return (
                 <button
@@ -624,7 +702,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <div className="text-[11px] font-medium uppercase tracking-wide text-slate-300">{day}</div>
                   <div className={"mx-auto mt-2 h-1.5 w-1.5 rounded-full " + (on ? (hasPost ? "bg-emerald-400" : "bg-teal-400") : "bg-slate-600")} />
                   <div className={"mt-2 text-[10px] " + (on ? "text-teal-300" : "text-slate-500")}>
-                    {on ? (hasPost ? (t.posted || "posted") : (t.live || "Live")) : (t.inactive || "Inactive")}
+                    {on && autoPostEnabled ? (hasPost ? (t.posted || "posted") : (t.live || "Live")) : on ? (t.selected || "Selected") : (t.inactive || "Inactive")}
                   </div>
                 </button>
               );
@@ -721,6 +799,89 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           )}
         </ul>
       </section>
+      {autoPostOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
+          onClick={() => setAutoPostOpen(false)}
+        >
+          <form
+            onSubmit={saveAutoPostSetup}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="social-auto-post-title"
+            className="flex max-h-[min(42rem,86vh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gold-500/30 bg-[#0f1a31] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+              <h2 id="social-auto-post-title" className="text-base font-medium text-slate-100">
+                {autoPostEnabled ? (t.editAutoPostSettings || "Edit settings") : (t.turnOnAutoPost || "Turn on auto-post")}
+              </h2>
+              <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label={t.close || "Close"} onClick={() => setAutoPostOpen(false)}>×</button>
+            </div>
+            <div className="overflow-y-auto px-4 py-4">
+              <label className="block">
+                <span className={labelClass}>{t.autoPostContentLabel || "Describe the content"}</span>
+                <textarea
+                  className={fieldClass + " min-h-[7.5rem] resize-y"}
+                  value={autoPostFormContent}
+                  placeholder={t.autoPostContentHint || "e.g. Promote our lunch set and new menu, warm friendly tone, in English and Chinese. Mention WhatsApp booking."}
+                  onChange={(e) => setAutoPostFormContent(e.target.value)}
+                />
+              </label>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className={labelClass}>{(t.autoPostTimeLabel || "Posting time") + " (Asia/Kuala_Lumpur)"}</span>
+                  <input className={fieldClass} type="time" value={autoPostFormTime} onChange={(e) => setAutoPostFormTime(e.target.value)} />
+                </label>
+                <div>
+                  <span className={labelClass}>{t.autoPostDaysLabel || "Weekdays"}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {days.map((day, index) => {
+                      const isoDay = index + 1;
+                      const on = autoPostFormDays.indexOf(isoDay) >= 0;
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={on}
+                          className={"rounded-full px-3 py-1.5 text-xs font-medium transition " + (on ? "bg-gold-grad text-[#1a1206] shadow-gold" : "border border-slate-700 text-slate-300 " + hoverSlate)}
+                          onClick={() => setAutoPostFormDays(on ? autoPostFormDays.filter((d) => d !== isoDay) : [...autoPostFormDays, isoDay])}
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+              {autoPostFormError && <p className="mt-3 text-sm text-red-300">{autoPostFormError}</p>}
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  className={"rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-200 " + hoverSlateMid}
+                  onClick={() => setAutoPostOpen(false)}
+                >
+                  {t.cancel || "Cancel"}
+                </button>
+                <button
+                  className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"
+                  type="submit"
+                  disabled={action.busy !== ""}
+                >
+                  {action.busy === "autoPost" && <BusySpinner onDark />}
+                  {action.busy === "autoPost"
+                    ? t.actionWorking
+                    : autoPostEnabled
+                      ? (t.save || "Save")
+                      : (t.turnOnAutoPost || "Turn on auto-post")}
+                  {action.busy === "autoPost" && <SavingDots />}
+                </button>
+              </div>
+              {action.busy === "autoPost" && <BusyLine label={t.actionWorking} />}
+            </div>
+          </form>
+        </div>
+      )}
       {scheduleOpen && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"

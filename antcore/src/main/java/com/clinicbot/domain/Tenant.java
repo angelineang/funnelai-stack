@@ -216,6 +216,14 @@ public class Tenant {
     @Column(name = "social_auto_post_hour")
     private Integer socialAutoPostHour;
 
+    /** Local minute (0–59) to schedule the daily auto-post. Null means 0. */
+    @Column(name = "social_auto_post_minute")
+    private Integer socialAutoPostMinute;
+
+    /** Owner's content direction for AI auto-posts (topics, tone, language). */
+    @Column(name = "social_auto_post_content", columnDefinition = "text")
+    private String socialAutoPostContent;
+
     /**
      * When true (default), a complete booking request reserves a free clinic slot and
      * is marked CONFIRMED. Null means on. Set false to keep receptionist-only confirm.
@@ -348,6 +356,16 @@ public class Tenant {
             return 9;
         }
         return hour;
+    }
+    public int getSocialAutoPostMinuteOrDefault() {
+        if (socialAutoPostMinute == null) {
+            return 0;
+        }
+        int minute = socialAutoPostMinute.intValue();
+        if (minute < 0 || minute > 59) {
+            return 0;
+        }
+        return minute;
     }
     public int getChatSessionMinutes() { return TimeoutPolicy.chatMinutes(chatSessionMinutes); }
     public void setChatSessionMinutes(int chatSessionMinutes) {

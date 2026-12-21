@@ -2,11 +2,15 @@ package com.clinicbot.service;
 
 import org.junit.jupiter.api.Test;
 
+import com.clinicbot.domain.Tenant;
+
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SocialAutoPostServiceTest {
@@ -22,6 +26,25 @@ class SocialAutoPostServiceTest {
         assertEquals(7, days.size());
         assertTrue(days.contains(Integer.valueOf(1)));
         assertTrue(days.contains(Integer.valueOf(7)));
+    }
+
+    @Test
+    void postTimeUsesSavedHourAndMinute() {
+        Tenant tenant = new Tenant();
+        assertEquals(LocalTime.of(9, 0), SocialAutoPostService.postTimeFor(tenant));
+        tenant.setSocialAutoPostHour(Integer.valueOf(18));
+        tenant.setSocialAutoPostMinute(Integer.valueOf(30));
+        assertEquals(LocalTime.of(18, 30), SocialAutoPostService.postTimeFor(tenant));
+        assertFalse(SocialAutoPostService.isDue(LocalTime.of(18, 29), LocalTime.of(18, 30)));
+        assertTrue(SocialAutoPostService.isDue(LocalTime.of(18, 30), LocalTime.of(18, 30)));
+    }
+
+    @Test
+    void captionInstructionsIncludeOwnerContentDirection() {
+        String instructions = SocialAutoPostService.captionInstructions("Promote beef lunch set, warm tone, in Chinese");
+        assertTrue(instructions.contains("Promote beef lunch set"));
+        assertEquals(SocialAutoPostService.captionInstructions("  "),
+                SocialAutoPostService.captionInstructions(null));
     }
 
     @Test

@@ -68,11 +68,18 @@ public class SocialAutoPostService {
         out.put("autoPostEnabled", Boolean.valueOf(enabled));
         out.put("autoPostLive", Boolean.valueOf(connected && enabled));
         out.put("autoPostHour", Integer.valueOf(tenant == null ? 9 : tenant.getSocialAutoPostHourOrDefault()));
+        out.put("autoPostMinute", Integer.valueOf(tenant == null ? 0 : tenant.getSocialAutoPostMinuteOrDefault()));
+        out.put("autoPostTime", String.format("%02d:%02d",
+                Integer.valueOf(tenant == null ? 9 : tenant.getSocialAutoPostHourOrDefault()),
+                Integer.valueOf(tenant == null ? 0 : tenant.getSocialAutoPostMinuteOrDefault())));
+        out.put("autoPostContent", tenant == null || tenant.getSocialAutoPostContent() == null
+                ? "" : tenant.getSocialAutoPostContent());
         out.put("autoPostDays", new ArrayList<Integer>(days));
         List<Map<String, Object>> week = new ArrayList<Map<String, Object>>();
         for (int iso = 1; iso <= 7; iso++) {
             Map<String, Object> cell = new LinkedHashMap<String, Object>();
             cell.put("isoDay", Integer.valueOf(iso));
+            cell.put("selected", Boolean.valueOf(days.contains(Integer.valueOf(iso))));
             cell.put("enabled", Boolean.valueOf(enabled && days.contains(Integer.valueOf(iso))));
             boolean hasPost = false;
             if (iso == today.getDayOfWeek().getValue()) {
@@ -88,8 +95,17 @@ public class SocialAutoPostService {
 
     @Transactional
     public Map<String, Object> setAutoPost(Tenant tenant, boolean enabled, List<Integer> days, Integer hour) {
+        return setAutoPost(tenant, enabled, days, hour, null, null);
+    }
+
+    @Transactional
+    public Map<String, Object> setAutoPost(Tenant tenant, boolean enabled, List<Integer> days, Integer hour,
+                                           Integer minute, String content) {
         if (enabled && !facebookConnected(tenant)) {
             throw new IllegalStateException("Connect Facebook Page before turning on auto-post.");
+        }
+        if (enabled && days != null && days.isEmpty()) {
+            throw new IllegalArgumentException("Choose at least one weekday for auto-post.");
         }
         tenant.setSocialAutoPost(enabled);
         if (days != null && !days.isEmpty()) {
@@ -103,6 +119,20 @@ public class SocialAutoPostService {
                 throw new IllegalArgumentException("Auto-post hour must be 0–23.");
             }
             tenant.setSocialAutoPostHour(Integer.valueOf(h));
+        }
+        if (minute != null) {
+            int m = minute.intValue();
+            if (m < 0 || m > 59) {
+                throw new IllegalArgumentException("Auto-post minute must be 0–59.");
+            }
+            tenant.setSocialAutoPostMinute(Integer.valueOf(m));
+        }
+        if (content != null) {
+            String trimmed = content.trim();
+            if (trimmed.length() > 2000) {
+                trimmed = trimmed.substring(0, 2000);
+            }
+            tenant.setSocialAutoPostContent(trimmed);
         }
         tenantRepository.save(tenant);
         if (enabled) {
@@ -142,7 +172,7 @@ public class SocialAutoPostService {
         if (!parseDays(tenant.getSocialAutoPostDays()).contains(Integer.valueOf(iso))) {
             return null;
         }
-        if (now.getHour() < tenant.getSocialAutoPostHourOrDefault()) {
+        if (!isDue(now.toLocalTime(), postTimeFor(tenant))) {
             return null;
         }
         String campaign = campaignFor(now.toLocalDate());
@@ -150,7 +180,7 @@ public class SocialAutoPostService {
             return null;
         }
         String caption = generateCaption(tenant);
-        Instant when = now.with(LocalTime.of(tenant.getSocialAutoPostHourOrDefault(), 0)).toInstant();
+        Instant when = now.with(postTimeFor(tenant)).toInstant();
         if (when.isBefore(Instant.now().minusSeconds(60))) {
             when = Instant.now();
         }
@@ -165,7 +195,7 @@ public class SocialAutoPostService {
             RagService.AskResult result = ragService.draft(
                     tenant,
                     "Write today's Facebook Page post.",
-                    CAPTION_INSTRUCTIONS,
+                    captionInstructions(tenant.getSocialAutoPostContent()),
                     null);
             if (result != null && result.getAnswer() != null && !result.getAnswer().trim().isEmpty()) {
                 return result.getAnswer().trim();
@@ -175,6 +205,23 @@ public class SocialAutoPostService {
         }
         String name = tenant.getName() == null ? "us" : tenant.getName().trim();
         return "Hello from " + name + "! Message us on WhatsApp — we are happy to help.";
+    }
+
+    static LocalTime postTimeFor(Tenant tenant) {
+        return LocalTime.of(tenant.getSocialAutoPostHourOrDefault(), tenant.getSocialAutoPostMinuteOrDefault());
+    }
+
+    static boolean isDue(LocalTime now, LocalTime postTime) {
+        return now != null && postTime != null && !now.isBefore(postTime);
+    }
+
+    static String captionInstructions(String content) {
+        if (content == null || content.trim().isEmpty()) {
+            return CAPTION_INSTRUCTIONS;
+        }
+        return CAPTION_INSTRUCTIONS
+                + " Follow the owner's content direction for topic, tone, products to promote and language: "
+                + content.trim();
     }
 
     private boolean facebookConnected(Tenant tenant) {
