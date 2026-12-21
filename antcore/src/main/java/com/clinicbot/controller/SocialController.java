@@ -222,7 +222,7 @@ public class SocialController {
     public ResponseEntity<?> syncFacebookLeads(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                @PathVariable String tenantCode) {
         try {
-            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
             return ResponseEntity.ok(facebookLeadSyncService.sync(tenant));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(error(ex.getMessage()));

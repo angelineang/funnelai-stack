@@ -309,8 +309,9 @@ public class FacebookLeadSyncService {
             if (c.isFromPage() || blank(c.getAuthorId()) || pageId.equals(c.getAuthorId())) {
                 continue;
             }
-            boolean existed = leads.findByTenantIdAndWaUser(tenant.getId(), c.getAuthorId()).isPresent();
-            upsertLead(tenant, c.getAuthorId(), c.getAuthorName(), "Facebook comment",
+            String key = "fb-comment:" + c.getAuthorId();
+            boolean existed = leads.findByTenantIdAndWaUser(tenant.getId(), key).isPresent();
+            upsertLead(tenant, key, c.getAuthorName(), "Facebook comment",
                     c.getCommentedAt() == null ? Instant.now() : c.getCommentedAt());
             if (!existed) {
                 created++;
