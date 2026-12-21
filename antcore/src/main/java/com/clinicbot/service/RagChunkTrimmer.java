@@ -29,6 +29,38 @@ public final class RagChunkTrimmer {
     private RagChunkTrimmer() {
     }
 
+    public static List<RagPassage> trimAll(String question, List<RagPassage> passages, int maxChars) {
+        List<RagPassage> out = trimAll(question, passages);
+        if (maxChars > 0) {
+            for (RagPassage passage : out) {
+                String content = passage.getContent();
+                if (content != null && content.length() > maxChars) {
+                    passage.setContent(capKeepingPriceLines(content, maxChars));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Cap length, preferring to keep price/date lines when truncating. */
+    static String capKeepingPriceLines(String content, int maxChars) {
+        if (content == null || content.length() <= maxChars) {
+            return content;
+        }
+        String[] lines = content.split("\n");
+        StringBuilder kept = new StringBuilder();
+        for (String line : lines) {
+            if (PRICE.matcher(line).find() || DATE.matcher(line).find()) {
+                if (kept.length() + line.length() + 1 <= maxChars) {
+                    kept.append(line).append('\n');
+                }
+            }
+        }
+        String head = content.substring(0, Math.max(0, maxChars - kept.length()));
+        String out = (head + "\n" + kept.toString()).trim();
+        return out.length() > maxChars ? out.substring(0, maxChars) : out;
+    }
+
     public static List<RagPassage> trimAll(String question, List<RagPassage> passages) {
         List<RagPassage> out = new ArrayList<RagPassage>();
         if (passages == null) {

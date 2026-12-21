@@ -42,6 +42,15 @@ public class QaCacheEntry {
     @Column(name = "hit_count", nullable = false)
     private int hitCount = 0;
 
+    /**
+     * Fingerprint of tenant knowledge+promotions when this answer was cached.
+     * A hit is only served while the fingerprint still matches, so price/promo
+     * or knowledge edits never serve a stale cached answer. Null on old rows
+     * (treated as stale).
+     */
+    @Column(name = "knowledge_version", length = 96)
+    private String knowledgeVersion;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

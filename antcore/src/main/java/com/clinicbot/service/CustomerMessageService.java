@@ -47,6 +47,12 @@ public class CustomerMessageService {
     private final CustomerMemoryService customerMemoryService;
     private final AgentActionService agentActionService;
     private final AppProperties appProperties;
+    private DeterministicReplyService deterministicReplyService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDeterministicReplyService(DeterministicReplyService deterministicReplyService) {
+        this.deterministicReplyService = deterministicReplyService;
+    }
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
                                   LeadConversionService leadConversionService,
@@ -125,7 +131,7 @@ public class CustomerMessageService {
         String emotion = ragService.emotionOf(tenant, question);
         lead = conversationService.enrichLead(tenant, lead, question, emotion);
         ChatLog turn = ragService.openTurn(tenant, userId, question, emotion);
-        ragService.closeTurn(turn, answer, emotion, false, 0);
+        ragService.closeTurnMeta(turn, answer, emotion, false, 0, ReplyIntent.classify(question), true, "deterministic");
         try {
             sender.send(answer);
         } catch (RuntimeException e) {
@@ -172,7 +178,7 @@ public class CustomerMessageService {
 
         if (invalidIntakeAnswer) {
             String retry = invalidIntakeLine(tenant, pendingField, replyLocale);
-            ragService.closeTurn(turn, retry, emotion, false, 0);
+            ragService.closeTurnMeta(turn, retry, emotion, false, 0, ReplyIntent.classify(text), true, "clarify");
             try {
                 sender.send(retry);
             } catch (RuntimeException e) {
@@ -190,7 +196,7 @@ public class CustomerMessageService {
                         "New message while handover (" + safe(lead.getHandoverReason()) + ") from "
                                 + userId + ": " + trimAlert(text));
                 // Must close the open turn — empty answer left the Conversation typing dots forever after handback.
-                ragService.closeTurn(turn, HELD_ANSWER, emotion, false, 0);
+                ragService.closeTurnMeta(turn, HELD_ANSWER, emotion, false, 0, ReplyIntent.HANDOVER, true, "handover");
                 return AskResult.paused("", emotion, lead);
             }
         }
@@ -238,7 +244,7 @@ public class CustomerMessageService {
                     && !HELD_ANSWER.equals(existing.trim());
             String shown = keepExisting ? existing.trim() : rescue;
             if (!keepExisting) {
-                ragService.closeTurn(held, shown, emotion, false, 0);
+                ragService.closeTurnMeta(held, shown, emotion, false, 0, ReplyIntent.classify(text), true, greeting ? "greeting" : "deterministic");
             }
             try {
                 sender.send(shown);
@@ -255,7 +261,7 @@ public class CustomerMessageService {
         // A YES/NO to a proposed booking executes/cancels that guarded action first.
         AgentActionService.Outcome action = agentActionService.handleConfirmation(tenant, lead, text, replyLocale);
         if (action != null && action.reply != null) {
-            ragService.closeTurn(turn, action.reply, emotion, false, 0);
+            ragService.closeTurnMeta(turn, action.reply, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
                 sender.send(action.reply);
             } catch (RuntimeException e) {
@@ -272,7 +278,7 @@ public class CustomerMessageService {
         if (handoverReason != null) {
             lead = conversationService.markHandover(tenant, lead, handoverReason);
             String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason, replyLocale);
-            ragService.closeTurn(turn, customerMsg, emotion, false, 0);
+            ragService.closeTurnMeta(turn, customerMsg, emotion, false, 0, ReplyIntent.HANDOVER, true, "handover");
             try {
                 sender.send(customerMsg);
             } catch (RuntimeException e) {
@@ -292,13 +298,32 @@ public class CustomerMessageService {
             } catch (RuntimeException ex) {
                 reply = ex.getMessage() == null ? "The card is not full yet." : ex.getMessage();
             }
-            ragService.closeTurn(turn, reply, emotion, false, 0);
+            ragService.closeTurnMeta(turn, reply, emotion, false, 0, ReplyIntent.STAMP, true, "deterministic");
             try {
                 sender.send(reply);
             } catch (RuntimeException e) {
                 log.warn("Redeem reply failed for {}: {}", userId, e.getMessage());
             }
             return AskResult.fromLead(reply, emotion, false, 0, false, lead);
+        }
+
+        // Zero-token deterministic answers (stamp balance / booking status / hours / location)
+        // when intent is clear and stored data exists; otherwise fall through to RAG.
+        if (deterministicReplyService != null && !greeting) {
+            DeterministicReplyService.Reply deterministic =
+                    deterministicReplyService.reply(tenant, lead, userId, text, replyLocale);
+            if (deterministic != null) {
+                ragService.closeTurnMeta(turn, deterministic.text, emotion, false, 0,
+                        deterministic.intent, true, "deterministic");
+                try {
+                    sender.send(deterministic.text);
+                } catch (RuntimeException e) {
+                    log.warn("Deterministic reply failed for {}: {}", userId, e.getMessage());
+                }
+                customerMemoryService.remember(tenant, lead, replyLocale, null);
+                return AskResult.fromLead(deterministic.text, emotion, false, 0, false, lead)
+                        .withMeta(deterministic.intent, true, "deterministic");
+            }
         }
 
         // Pure greetings (semantic, any language) skip intake + knowledge; LLM writes a very warm hello.
@@ -308,7 +333,7 @@ public class CustomerMessageService {
             String status = loyaltyService.statusForCustomer(tenant, lead);
             if (status != null && !status.isEmpty()) {
                 hello = hello + "\n\n" + status;
-                ragService.closeTurn(turn, hello, greet.getEmotion(), false, greet.getTokensUsed());
+                ragService.closeTurnMeta(turn, hello, greet.getEmotion(), false, greet.getTokensUsed(), ReplyIntent.GREETING, greet.getTokensUsed() == 0, "greeting");
             }
             try {
                 sender.send(hello);
@@ -321,7 +346,7 @@ public class CustomerMessageService {
 
         String bookingFollowUp = bookingFollowUp(tenant, lead, text, replyLocale);
         if (bookingFollowUp != null) {
-            ragService.closeTurn(turn, bookingFollowUp, emotion, false, 0);
+            ragService.closeTurnMeta(turn, bookingFollowUp, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
                 sender.send(bookingFollowUp);
             } catch (RuntimeException e) {
@@ -335,7 +360,7 @@ public class CustomerMessageService {
             // Guarded action: check availability and ask for explicit YES first.
             AgentActionService.Outcome proposal = agentActionService.proposeBooking(tenant, lead, replyLocale);
             if (proposal != null && proposal.reply != null) {
-                ragService.closeTurn(turn, proposal.reply, emotion, false, 0);
+                ragService.closeTurnMeta(turn, proposal.reply, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
                 try {
                     sender.send(proposal.reply);
                 } catch (RuntimeException e) {
@@ -348,7 +373,7 @@ public class CustomerMessageService {
             conversationService.acceptDirectBooking(tenant, lead, text);
             lead = conversationService.markHandover(tenant, lead, "booking");
             String customerMsg = conversationService.bookingReceivedMessage(tenant, replyLocale);
-            ragService.closeTurn(turn, customerMsg, emotion, false, 0);
+            ragService.closeTurnMeta(turn, customerMsg, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
                 sender.send(customerMsg);
             } catch (RuntimeException e) {
@@ -362,7 +387,7 @@ public class CustomerMessageService {
             if (next != null) {
                 String question = intakeLine(tenant, next, replyLocale);
                 lead = intakeSettings.remember(lead, next.field);
-                ragService.closeTurn(turn, question, emotion, false, 0);
+                ragService.closeTurnMeta(turn, question, emotion, false, 0, ReplyIntent.classify(text), true, "clarify");
                 sender.send(question);
                 return AskResult.fromLead(question, emotion, false, 0, false, lead);
             }
@@ -393,7 +418,7 @@ public class CustomerMessageService {
             String quoted = MenuPriceQuote.reply(text, lead == null ? null : lead.getInterestTreatment(),
                     knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()));
             if (quoted != null) {
-                ragService.closeTurn(turn, quoted, emotion, false, 0);
+                ragService.closeTurnMeta(turn, quoted, emotion, false, 0, ReplyIntent.PRICE, true, "deterministic");
                 try {
                     sender.send(quoted);
                 } catch (RuntimeException e) {
@@ -426,8 +451,8 @@ public class CustomerMessageService {
             lead = conversationService.markHandover(tenant, lead, "low_confidence");
             String customerMsg = conversationService.customerHandoverMessage(
                     tenant, "low_confidence", answerLocale);
-            ragService.closeTurn(turn, customerMsg, result.getEmotion(), result.isCacheHit(),
-                    result.getTokensUsed());
+            ragService.closeTurnMeta(turn, customerMsg, result.getEmotion(), result.isCacheHit(),
+                    result.getTokensUsed(), ReplyIntent.classify(text), false, "handover");
             try {
                 sender.send(customerMsg);
             } catch (RuntimeException e) {
@@ -445,16 +470,17 @@ public class CustomerMessageService {
         if (gating && result.getConfidence()
                 < appProperties.getIntelligence().getClarifyThreshold()) {
             answer = answer + "\n\n" + clarifyLine(answerLocale);
-            ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),
-                    result.getTokensUsed());
+            ragService.closeTurnMeta(turn, answer, result.getEmotion(), result.isCacheHit(),
+                    result.getTokensUsed(), ReplyIntent.classify(text), false, "clarify");
             turnClosed = true;
         } else if (result.isLowConfidence()) {
             answer = answer + "\n\n" + localeService.msg("bot.fallback", answerLocale);
         }
         if (!turnClosed && (result.isLowConfidence()
                 || (spoken != null && answer != null && !answer.equals(spoken)))) {
-            ragService.closeTurn(turn, answer, result.getEmotion(), result.isCacheHit(),
-                    result.getTokensUsed());
+            ragService.closeTurnMeta(turn, answer, result.getEmotion(), result.isCacheHit(),
+                    result.getTokensUsed(), ReplyIntent.classify(text), result.isDeterministic(),
+                    result.isCacheHit() ? "cache" : "answered");
         }
         sender.send(answer);
         customerMemoryService.remember(tenant, lead, answerLocale, booking);

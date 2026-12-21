@@ -53,8 +53,17 @@ public class CustomerMemoryService {
         if (!blank(memory.getLanguage())) {
             sb.append("- Preferred language: ").append(memory.getLanguage()).append("\n");
         }
+        // Context diet: short facts only, capped count/length.
+        int shown = 0;
         for (Map.Entry<String, String> e : facts.entrySet()) {
-            sb.append("- ").append(e.getKey()).append(": ").append(e.getValue()).append("\n");
+            if (shown++ >= 6) {
+                break;
+            }
+            String value = e.getValue() == null ? "" : e.getValue().trim();
+            if (value.length() > 80) {
+                value = value.substring(0, 80);
+            }
+            sb.append("- ").append(e.getKey()).append(": ").append(value).append("\n");
         }
         if (!blank(memory.getLastBooking())) {
             sb.append("- Last booking: ").append(memory.getLastBooking()).append("\n");

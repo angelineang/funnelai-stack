@@ -39,6 +39,10 @@ public interface RagService {
     void closeTurn(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
                    ChatbotAgent agent, String model, String routeStage, boolean lowConfidence);
 
+    /** Close a turn and record token-usage metadata (intent / deterministic / outcome). */
+    void closeTurnMeta(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
+                       String intent, boolean deterministic, String outcome);
+
     String emotionOf(Tenant tenant, String question);
 
     void logOnly(Tenant tenant, String waUser, String question, String answer, String emotion);
@@ -60,6 +64,9 @@ public interface RagService {
         /** 0..1 retrieval confidence; -1 when not scored (greetings, staff, fixed replies). */
         private final double confidence;
         private final String confidenceBand;
+        private String intent;
+        private boolean deterministic;
+        private String outcome;
 
         public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence) {
             this(answer, emotion, cacheHit, tokensUsed, lowConfidence, null, false, Collections.<String>emptyList(), false);
@@ -99,13 +106,15 @@ public interface RagService {
         public AskResult withLead(Lead lead) {
             AskResult base = fromLead(answer, emotion, cacheHit, tokensUsed, lowConfidence, lead, botPaused);
             return new AskResult(base.answer, base.emotion, base.cacheHit, base.tokensUsed, base.lowConfidence,
-                    base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand);
+                    base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand)
+                    .withMeta(intent, deterministic, outcome);
         }
 
         public AskResult withLeadAndAnswer(Lead lead, String newAnswer) {
             AskResult base = fromLead(newAnswer, emotion, cacheHit, tokensUsed, lowConfidence, lead, botPaused);
             return new AskResult(base.answer, base.emotion, base.cacheHit, base.tokensUsed, base.lowConfidence,
-                    base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand);
+                    base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand)
+                    .withMeta(intent, deterministic, outcome);
         }
 
         private AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence,
@@ -166,5 +175,15 @@ public interface RagService {
         public boolean isBotPaused() { return botPaused; }
         public double getConfidence() { return confidence; }
         public String getConfidenceBand() { return confidenceBand; }
+        public String getIntent() { return intent; }
+        public boolean isDeterministic() { return deterministic; }
+        public String getOutcome() { return outcome; }
+
+        public AskResult withMeta(String intent, boolean deterministic, String outcome) {
+            this.intent = intent;
+            this.deterministic = deterministic;
+            this.outcome = outcome;
+            return this;
+        }
     }
 }

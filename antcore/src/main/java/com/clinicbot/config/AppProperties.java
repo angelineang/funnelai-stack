@@ -5,6 +5,9 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 @Component
 @ConfigurationProperties(prefix = "app")
 @Getter
@@ -21,6 +24,7 @@ public class AppProperties {
     private String supportedLocales = "en,ms,zh";
     private final Mail mail = new Mail();
     private final Intelligence intelligence = new Intelligence();
+    private final TokenUsage tokenUsage = new TokenUsage();
 
     /**
      * Bot-intelligence guardrails (app.intelligence.* / APP_INTELLIGENCE_* env).
@@ -49,6 +53,52 @@ public class AppProperties {
         private boolean multiQuery = true;
         private double multiQueryWeakCosine = 0.35d;
         private int multiQueryVariants = 3;
+        /** Passages actually placed in the prompt after rerank (context diet). */
+        private int promptTopK = 3;
+        /** Hard cap on characters per passage in the prompt after trimming. */
+        private int maxChunkChars = 900;
+    }
+
+    /**
+     * Token-usage reporting + waste cuts (app.token-usage.*).
+     * Prices are ESTIMATES in RM per 1,000 total tokens, blended input/output,
+     * for dashboard guidance only — not billing. Override per provider in yml/env.
+     */
+    @Getter
+    @Setter
+    public static class TokenUsage {
+        private Map<String, Double> pricePer1kRm = defaultPrices();
+        private double defaultPricePer1kRm = 0.01d;
+        /** Alert when today exceeds the prior 7-day average by this fraction. */
+        private double alertThreshold = 0.30d;
+        /** Providers preferred for simple/high-confidence questions, cheapest first. */
+        private String cheapProviders = "gemini,deepseek,qwen,llama,openai,grok,claude";
+        /** Providers preferred for complaint/booking/complex/low-confidence. */
+        private String strongProviders = "claude,openai,gemini,grok,deepseek,qwen,llama";
+        /** Retry once on a strong provider when confidence is in the low band. */
+        private boolean escalateOnLowConfidence = true;
+
+        private static Map<String, Double> defaultPrices() {
+            Map<String, Double> m = new LinkedHashMap<String, Double>();
+            m.put("openai", 0.01d);
+            m.put("claude", 0.05d);
+            m.put("gemini", 0.005d);
+            m.put("deepseek", 0.004d);
+            m.put("qwen", 0.004d);
+            m.put("llama", 0.003d);
+            m.put("grok", 0.02d);
+            return m;
+        }
+
+        public double priceFor(String provider) {
+            if (provider != null && pricePer1kRm != null) {
+                Double v = pricePer1kRm.get(provider.trim().toLowerCase());
+                if (v != null) {
+                    return v.doubleValue();
+                }
+            }
+            return defaultPricePer1kRm;
+        }
     }
 
     @Getter

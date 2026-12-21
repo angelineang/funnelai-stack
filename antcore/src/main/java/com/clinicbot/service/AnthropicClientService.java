@@ -99,7 +99,15 @@ public class AnthropicClientService {
             int maxTokens = properties.getMaxTokens() > 0 ? properties.getMaxTokens() : 1024;
             body.put("max_tokens", maxTokens);
             if (hasText(systemPrompt)) {
-                body.put("system", systemPrompt);
+                // Prompt caching: static structured system block first, marked
+                // ephemeral so repeat replies reuse it at cache-read price.
+                ArrayNode system = body.putArray("system");
+                ObjectNode block = system.addObject();
+                block.put("type", "text");
+                block.put("text", systemPrompt);
+                if (systemPrompt.length() >= 1024) {
+                    block.putObject("cache_control").put("type", "ephemeral");
+                }
             }
             ArrayNode messages = body.putArray("messages");
             ObjectNode user = messages.addObject();

@@ -1,0 +1,243 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatLogRepository;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Token-usage aggregation for the portal dashboard (Phase 1 measure).
+ * Day boundaries are Asia/Kuala_Lumpur. Cost is an ESTIMATE from the
+ * configurable per-provider price table (RM per 1k total tokens).
+ */
+@Service
+public class TokenUsageService {
+
+    public static final ZoneId KL = ZoneId.of("Asia/Kuala_Lumpur");
+
+    private final ChatLogRepository chatLogRepository;
+    private final AppProperties appProperties;
+
+    public TokenUsageService(ChatLogRepository chatLogRepository, AppProperties appProperties) {
+        this.chatLogRepository = chatLogRepository;
+        this.appProperties = appProperties;
+    }
+
+    public Map<String, Object> usage(Tenant tenant, int days) {
+        int window = Math.max(1, Math.min(days, 90));
+        LocalDate today = LocalDate.now(KL);
+        // Include 7 prior days for the spike baseline even on short windows.
+        LocalDate from = today.minusDays(Math.max(window, 8) - 1L);
+        Instant start = from.atStartOfDay(KL).toInstant();
+        Instant end = today.plusDays(1).atStartOfDay(KL).toInstant();
+        List<ChatLog> rows = chatLogRepository
+                .findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(
+                        tenant.getId(), start, end);
+        return summarize(rows, today, window, appProperties.getTokenUsage());
+    }
+
+    /** Pure aggregation, unit-tested. Rows outside [today-window+1, today] only feed the baseline. */
+    public static Map<String, Object> summarize(List<ChatLog> rows, LocalDate today, int window,
+                                                AppProperties.TokenUsage prices) {
+        LocalDate windowStart = today.minusDays(window - 1L);
+        Map<String, Agg> byIntent = new LinkedHashMap<String, Agg>();
+        Map<String, Agg> byModel = new LinkedHashMap<String, Agg>();
+        Agg total = new Agg();
+        Agg todayAgg = new Agg();
+        double priorTokensPerReplySum = 0;
+        int priorDays = 0;
+        double priorCostSum = 0;
+
+        Map<LocalDate, Agg> allDays = new TreeMap<LocalDate, Agg>();
+        if (rows != null) {
+            for (ChatLog row : rows) {
+                if (row == null || row.getCreatedAt() == null || !isReply(row)) {
+                    continue;
+                }
+                LocalDate day = row.getCreatedAt().atZone(KL).toLocalDate();
+                if (day.isAfter(today)) {
+                    continue;
+                }
+                Agg dayAgg = allDays.get(day);
+                if (dayAgg == null) {
+                    dayAgg = new Agg();
+                    allDays.put(day, dayAgg);
+                }
+                add(dayAgg, row, prices);
+                if (!day.isBefore(windowStart)) {
+                    add(total, row, prices);
+                    add(bucket(byIntent, intentOf(row)), row, prices);
+                    add(bucket(byModel, modelOf(row)), row, prices);
+                }
+                if (day.equals(today)) {
+                    add(todayAgg, row, prices);
+                }
+            }
+        }
+        for (int i = 1; i <= 7; i++) {
+            Agg prior = allDays.get(today.minusDays(i));
+            if (prior != null && prior.replies > 0) {
+                priorTokensPerReplySum += prior.tokensPerReply();
+                priorCostSum += prior.costRm;
+                priorDays++;
+            }
+        }
+
+        List<Map<String, Object>> daily = new ArrayList<Map<String, Object>>();
+        for (int i = window - 1; i >= 0; i--) {
+            LocalDate day = today.minusDays(i);
+            Agg agg = allDays.get(day);
+            Map<String, Object> point = new LinkedHashMap<String, Object>();
+            point.put("date", day.toString());
+            point.put("tokens", agg == null ? 0L : agg.tokens);
+            point.put("replies", agg == null ? 0 : agg.replies);
+            point.put("tokensPerReply", agg == null ? 0d : round1(agg.tokensPerReply()));
+            point.put("estimatedCostRm", agg == null ? 0d : round4(agg.costRm));
+            daily.add(point);
+        }
+
+        double baselineTpr = priorDays == 0 ? 0 : priorTokensPerReplySum / priorDays;
+        double baselineCost = priorDays == 0 ? 0 : priorCostSum / priorDays;
+        double threshold = prices == null ? 0.30d : prices.getAlertThreshold();
+        boolean alert = priorDays >= 2 && todayAgg.replies >= 3
+                && ((baselineTpr > 0 && todayAgg.tokensPerReply() > baselineTpr * (1 + threshold))
+                || (baselineCost > 0 && todayAgg.costRm > baselineCost * (1 + threshold)));
+
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("days", window);
+        out.put("timezone", "Asia/Kuala_Lumpur");
+        out.put("today", view(todayAgg));
+        out.put("total", view(total));
+        out.put("daily", daily);
+        out.put("byIntent", views(byIntent));
+        out.put("byModel", views(byModel));
+        out.put("baselineTokensPerReply", round1(baselineTpr));
+        out.put("baselineDailyCostRm", round4(baselineCost));
+        out.put("alert", alert);
+        out.put("alertThresholdPercent", Math.round(threshold * 100));
+        out.put("costIsEstimate", true);
+        out.put("pricePer1kRm", prices == null ? new LinkedHashMap<String, Double>() : prices.getPricePer1kRm());
+        return out;
+    }
+
+    static boolean isReply(ChatLog row) {
+        return row.getAnswer() != null && !row.getAnswer().trim().isEmpty();
+    }
+
+    static String intentOf(ChatLog row) {
+        if (row.getIntent() != null && !row.getIntent().trim().isEmpty()) {
+            return row.getIntent().trim();
+        }
+        return ReplyIntent.classify(row.getQuestion());
+    }
+
+    static String modelOf(ChatLog row) {
+        if (row.isCacheHit()) {
+            return "cache";
+        }
+        if (row.isDeterministic() || (row.getTokensUsed() == 0
+                && (row.getReplyModel() == null || row.getReplyModel().trim().isEmpty()))) {
+            return "deterministic";
+        }
+        String model = row.getReplyModel();
+        return model == null || model.trim().isEmpty() ? "unknown" : model.trim().toLowerCase();
+    }
+
+    private static Agg bucket(Map<String, Agg> map, String key) {
+        Agg agg = map.get(key);
+        if (agg == null) {
+            agg = new Agg();
+            map.put(key, agg);
+        }
+        return agg;
+    }
+
+    private static void add(Agg agg, ChatLog row, AppProperties.TokenUsage prices) {
+        agg.replies++;
+        agg.tokens += Math.max(0, row.getTokensUsed());
+        if (row.isCacheHit()) {
+            agg.cacheHits++;
+        }
+        boolean deterministic = row.isDeterministic()
+                || "deterministic".equals(row.getOutcome())
+                || (row.getTokensUsed() == 0 && !row.isCacheHit()
+                && (row.getReplyModel() == null || row.getReplyModel().trim().isEmpty()));
+        if (deterministic) {
+            agg.deterministic++;
+        }
+        if ("clarify".equals(row.getOutcome())) {
+            agg.clarify++;
+        }
+        if ("handover".equals(row.getOutcome())) {
+            agg.handover++;
+        }
+        if (row.isLowConfidence()) {
+            agg.lowConfidence++;
+        }
+        double price = prices == null ? 0.01d : prices.priceFor(modelOf(row));
+        agg.costRm += Math.max(0, row.getTokensUsed()) / 1000.0d * price;
+    }
+
+    private static Map<String, Object> view(Agg agg) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("replies", agg.replies);
+        out.put("tokens", agg.tokens);
+        out.put("tokensPerReply", round1(agg.tokensPerReply()));
+        out.put("cacheHitPercent", percent(agg.cacheHits, agg.replies));
+        out.put("deterministicPercent", percent(agg.deterministic, agg.replies));
+        out.put("clarifyPercent", percent(agg.clarify, agg.replies));
+        out.put("handoverPercent", percent(agg.handover, agg.replies));
+        out.put("lowConfidencePercent", percent(agg.lowConfidence, agg.replies));
+        out.put("estimatedCostRm", round4(agg.costRm));
+        return out;
+    }
+
+    private static List<Map<String, Object>> views(Map<String, Agg> map) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, Agg> e : map.entrySet()) {
+            Map<String, Object> row = view(e.getValue());
+            row.put("key", e.getKey());
+            out.add(row);
+        }
+        out.sort((a, b) -> Long.compare(((Number) b.get("tokens")).longValue(),
+                ((Number) a.get("tokens")).longValue()));
+        return out;
+    }
+
+    private static double percent(int part, int whole) {
+        return whole == 0 ? 0d : Math.round(part * 1000.0d / whole) / 10.0d;
+    }
+
+    private static double round1(double v) {
+        return Math.round(v * 10.0d) / 10.0d;
+    }
+
+    private static double round4(double v) {
+        return Math.round(v * 10000.0d) / 10000.0d;
+    }
+
+    static class Agg {
+        int replies;
+        long tokens;
+        int cacheHits;
+        int deterministic;
+        int clarify;
+        int handover;
+        int lowConfidence;
+        double costRm;
+
+        double tokensPerReply() {
+            return replies == 0 ? 0 : (double) tokens / replies;
+        }
+    }
+}

@@ -18,4 +18,6 @@ public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk, 
     List<KnowledgeChunk> findByTenantIdAndContentIn(Long tenantId, List<String> contents);
     long countByTenantId(Long tenantId);
     Optional<KnowledgeChunk> findByIdAndTenantId(Long id, Long tenantId);
+    @Query("select count(c), coalesce(max(c.id),0) from KnowledgeChunk c where c.tenantId = :tenantId")
+    List<Object[]> countAndMaxId(@Param("tenantId") Long tenantId);
 }

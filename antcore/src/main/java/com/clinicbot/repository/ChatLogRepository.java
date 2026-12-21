@@ -23,6 +23,9 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     long countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(Long tenantId, Instant start, Instant end);
     long countByTenantIdAndCreatedAtGreaterThanEqualAndCacheHit(Long tenantId, Instant createdAt, boolean cacheHit);
 
+    List<ChatLog> findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(
+            Long tenantId, Instant start, Instant end);
+
     /** Null when this company has no chat rows in the window. */
     @Query("select sum(c.tokensUsed) from ChatLog c where c.tenantId = ?1 and c.createdAt >= ?2")
     Long sumTokensUsedSince(Long tenantId, Instant since);

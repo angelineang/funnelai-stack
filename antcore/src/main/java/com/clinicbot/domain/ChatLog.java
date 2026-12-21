@@ -70,6 +70,18 @@ public class ChatLog {
     @Column(name = "route_stage", length = 16)
     private String routeStage;
 
+    /** Coarse intent label (price/booking/stamp/...) for token-usage reporting. Null on old rows. */
+    @Column(length = 32)
+    private String intent;
+
+    /** True when answered without an LLM (template/DB answer, 0 tokens). */
+    @Column(name = "deterministic", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean deterministic;
+
+    /** answered / cache / deterministic / clarify / handover / greeting. Null on old rows. */
+    @Column(length = 24)
+    private String outcome;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

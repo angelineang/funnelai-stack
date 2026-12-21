@@ -25,6 +25,7 @@ import com.clinicbot.service.RagPassage;
 import com.clinicbot.service.RagPassageFilter;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.RagService.AskResult;
+import com.clinicbot.service.ReplyIntent;
 import com.clinicbot.service.ConfidenceScorer;
 import com.clinicbot.service.RerankService;
 import com.clinicbot.service.TelemetryService;
@@ -203,19 +204,35 @@ public class RagServiceImpl implements RagService {
     }
 
     @Transactional
+    public void closeTurnMeta(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
+                              String intent, boolean deterministic, String outcome) {
+        closeTurnInternal(openTurn, answer, emotion, cacheHit, tokens, null, "", "", false,
+                intent, deterministic, outcome);
+    }
+
+    @Transactional
     public void closeTurn(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
                           ChatbotAgent agent, String model, String routeStage, boolean lowConfidence) {
+        closeTurnInternal(openTurn, answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
+                null, false, null);
+    }
+
+    private void closeTurnInternal(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
+                          ChatbotAgent agent, String model, String routeStage, boolean lowConfidence,
+                          String intent, boolean deterministic, String outcome) {
         if (openTurn == null || openTurn.getId() == null) {
             if (openTurn != null) {
                 saveLog(openTurn.getTenantId(), openTurn.getWaUser(), openTurn.getQuestion(),
-                        answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+                        answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
+                        intent, deterministic, outcome);
             }
             return;
         }
         ChatLog row = chatLogRepository.findById(openTurn.getId()).orElse(null);
         if (row == null) {
             saveLog(openTurn.getTenantId(), openTurn.getWaUser(), openTurn.getQuestion(),
-                    answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+                    answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
+                    intent, deterministic, outcome);
             return;
         }
         row.setAnswer(answer == null ? "" : answer);
@@ -225,6 +242,7 @@ public class RagServiceImpl implements RagService {
         row.setCacheHit(cacheHit);
         row.setTokensUsed(tokens);
         row.setLowConfidence(lowConfidence);
+        applyMeta(row, intent, deterministic, outcome, cacheHit, tokens);
         if (model != null && !model.trim().isEmpty()) {
             String name = model.trim();
             row.setReplyModel(name.length() > 32 ? name.substring(0, 32) : name);
@@ -259,18 +277,19 @@ public class RagServiceImpl implements RagService {
         boolean useCache = persist && allowCache && agent == null && !followUp && !looksLikePriceAsk(question)
                 && !briefTone(tenant, agent);
 
+        String intent = ReplyIntent.classify(question);
         CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), vector) : null;
         if (cacheHit != null) {
             cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
             qaCacheEntryRepository.save(cacheHit.entry);
             persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
-                    true, 0, null, "", "", false);
+                    true, 0, null, "", "", false, intent, false, "cache");
             logRetrieve(tenant, false, 0, 0, true, "cache");
             ConfidenceScorer.Result cached = ConfidenceScorer.score(null, cacheHit.score, false, false,
                     appProperties.getIntelligence().getClarifyThreshold(),
                     appProperties.getIntelligence().getHandoverThreshold());
             return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false,
-                    cached.score, cached.band);
+                    cached.score, cached.band).withMeta(intent, false, "cache");
         }
 
         List<RagPassage> gathered = topChunks(tenant.getId(), vector, search);
@@ -318,10 +337,16 @@ public class RagServiceImpl implements RagService {
         if (extraInstructions != null && !extraInstructions.isEmpty()) {
             system = system + "\n" + extraInstructions;
         }
-        kept = RagChunkTrimmer.trimAll(question, kept);
+        int promptTopK = Math.max(1, appProperties.getRag().getPromptTopK());
+        if (kept != null && kept.size() > promptTopK && !looksLikePriceAsk(question)) {
+            kept = new ArrayList<RagPassage>(kept.subList(0, promptTopK));
+        }
+        kept = RagChunkTrimmer.trimAll(question, kept, appProperties.getRag().getMaxChunkChars());
         String userPrompt = buildUserPrompt(kept, question);
         String pinned = agent == null ? "" : agent.getLlmProvider();
-        OpenAiClientService.LlmResult llm = llmChatService.chatRouted(tenant, system, userPrompt, pinned, question, vector);
+        String difficulty = difficultyOf(intent, question, emotion, kept);
+        OpenAiClientService.LlmResult llm = llmChatService.chatRoutedDifficulty(
+                tenant, system, userPrompt, pinned, question, vector, difficulty);
         if (!persist && llm.isError()) {
             throw new IllegalStateException(llm.getContent() == null || llm.getContent().trim().isEmpty()
                     ? "No reply was generated." : llm.getContent());
@@ -337,6 +362,23 @@ public class RagServiceImpl implements RagService {
         ConfidenceScorer.Result confidence = ConfidenceScorer.score(kept, -1.0d, llm.isError(), allowGeneral,
                 appProperties.getIntelligence().getClarifyThreshold(),
                 appProperties.getIntelligence().getHandoverThreshold());
+        int escalatedTokens = 0;
+        if (persist && !llm.isError() && ConfidenceScorer.BAND_LOW.equals(confidence.band)
+                && appProperties.getTokenUsage().isEscalateOnLowConfidence()
+                && llmChatService.isCheapProvider(llm.getProvider())) {
+            OpenAiClientService.LlmResult strong = llmChatService.chatRoutedDifficulty(
+                    tenant, system, userPrompt, pinned, question, vector, LlmChatService.DIFFICULTY_COMPLEX);
+            if (strong != null && !strong.isError() && strong.getContent() != null
+                    && !strong.getContent().trim().isEmpty()
+                    && !strong.getProvider().equals(llm.getProvider())) {
+                escalatedTokens = llm.getTokens();
+                llm = strong;
+                spoken = llm.getContent();
+                if (introduce && agent != null) {
+                    spoken = ConversationService.withAgentIntroduction(agent.getName(), spoken);
+                }
+            }
+        }
         // Empty KB + allowed general answer is not "low confidence" — do not append bot.fallback.
         boolean lowConfidence = llm.isError() || (emptyKb && !allowGeneral)
                 || ConfidenceScorer.BAND_LOW.equals(confidence.band);
@@ -348,21 +390,68 @@ public class RagServiceImpl implements RagService {
             }
             // A failed call is not the model's answer, so it gets no rule and cannot be scored.
             persistAnswer(openTurn, tenant.getId(), waUser, question, spoken, emotion, false,
-                    llm.getTokens() + plannedTokens, agent,
-                    llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence);
+                    llm.getTokens() + plannedTokens + escalatedTokens, agent,
+                    llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence,
+                    intent, false, "answered");
         }
-        return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens, lowConfidence,
-                confidence.score, confidence.band);
+        return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens + escalatedTokens, lowConfidence,
+                confidence.score, confidence.band).withMeta(intent, false, "answered");
     }
 
     private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,
                                String emotion, boolean cacheHit, int tokens, ChatbotAgent agent,
                                String model, String routeStage, boolean lowConfidence) {
+        persistAnswer(openTurn, tenantId, waUser, question, answer, emotion, cacheHit, tokens, agent,
+                model, routeStage, lowConfidence, null, false, null);
+    }
+
+    private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,
+                               String emotion, boolean cacheHit, int tokens, ChatbotAgent agent,
+                               String model, String routeStage, boolean lowConfidence,
+                               String intent, boolean deterministic, String outcome) {
         if (openTurn != null && openTurn.getId() != null) {
-            closeTurn(openTurn, answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+            closeTurnInternal(openTurn, answer, emotion, cacheHit, tokens, agent, model, routeStage,
+                    lowConfidence, intent, deterministic, outcome);
             return;
         }
-        saveLog(tenantId, waUser, question, answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence);
+        saveLog(tenantId, waUser, question, answer, emotion, cacheHit, tokens, agent, model, routeStage,
+                lowConfidence, intent, deterministic, outcome);
+    }
+
+    static void applyMeta(ChatLog row, String intent, boolean deterministic, String outcome,
+                          boolean cacheHit, int tokens) {
+        if (intent != null && !intent.trim().isEmpty()) {
+            row.setIntent(intent.trim());
+        } else if (row.getIntent() == null || row.getIntent().trim().isEmpty()) {
+            row.setIntent(ReplyIntent.classify(row.getQuestion()));
+        }
+        if (deterministic) {
+            row.setDeterministic(true);
+        }
+        if (outcome != null && !outcome.trim().isEmpty()) {
+            row.setOutcome(outcome.trim());
+        } else if (row.getOutcome() == null || row.getOutcome().trim().isEmpty()) {
+            row.setOutcome(cacheHit ? "cache" : (tokens == 0 ? "deterministic" : "answered"));
+            if (tokens == 0 && !cacheHit) {
+                row.setDeterministic(true);
+            }
+        }
+    }
+
+    /** Simple FAQ with evidence routes cheap; complaint/booking/complex routes strong. */
+    static String difficultyOf(String intent, String question, String emotion, List<RagPassage> kept) {
+        if (ReplyIntent.COMPLAINT.equals(intent) || ReplyIntent.BOOKING.equals(intent)
+                || ReplyIntent.HANDOVER.equals(intent) || "angry".equals(emotion)
+                || "frustrated".equals(emotion)) {
+            return LlmChatService.DIFFICULTY_COMPLEX;
+        }
+        if (question != null && question.trim().length() > 240) {
+            return LlmChatService.DIFFICULTY_COMPLEX;
+        }
+        if (kept == null || kept.isEmpty()) {
+            return LlmChatService.DIFFICULTY_COMPLEX;
+        }
+        return LlmChatService.DIFFICULTY_SIMPLE;
     }
 
     /**
@@ -577,6 +666,30 @@ public class RagServiceImpl implements RagService {
         pgVectorSql.writeChunkEmbedding(saved.getId(), vector);
     }
 
+    /** Fingerprint of knowledge+promotions; any ingest/edit/delete changes it. */
+    String knowledgeVersion(Long tenantId) {
+        return fingerprint(countAndMax(knowledgeChunkRepository.countAndMaxId(tenantId)),
+                countAndMax(promotionRepository.countAndMaxId(tenantId)));
+    }
+
+    public static String fingerprint(long[] knowledge, long[] promotions) {
+        return "k" + knowledge[0] + ":" + knowledge[1] + "|p" + promotions[0] + ":" + promotions[1];
+    }
+
+    private static long[] countAndMax(java.util.List<Object[]> rows) {
+        if (rows == null || rows.isEmpty() || rows.get(0) == null || rows.get(0).length < 2) {
+            return new long[]{0L, 0L};
+        }
+        Object[] row = rows.get(0);
+        return new long[]{row[0] instanceof Number ? ((Number) row[0]).longValue() : 0L,
+                row[1] instanceof Number ? ((Number) row[1]).longValue() : 0L};
+    }
+
+    public static boolean cacheVersionCurrent(QaCacheEntry entry, String currentVersion) {
+        return entry != null && currentVersion != null
+                && currentVersion.equals(entry.getKnowledgeVersion());
+    }
+
     private CachedHit findCacheHit(Long tenantId, float[] vector) {
         if (pgVectorSql.hasCacheVectors(tenantId, vector)) {
             try {
@@ -604,6 +717,9 @@ public class RagServiceImpl implements RagService {
             if (entry.getExpiresAt() != null && entry.getExpiresAt().isBefore(Instant.now())) {
                 continue;
             }
+            if (!cacheVersionCurrent(entry, knowledgeVersion(tenantId))) {
+                continue;
+            }
             if (hit.getSimilarity() >= min) {
                 return new CachedHit(entry, hit.getSimilarity());
             }
@@ -616,8 +732,12 @@ public class RagServiceImpl implements RagService {
         double min = appProperties.getRag().getCacheMinScore();
         QaCacheEntry best = null;
         double bestScore = -1.0d;
+        String currentVersion = knowledgeVersion(tenantId);
         for (QaCacheEntry entry : qaCacheEntryRepository.findByTenantId(tenantId)) {
             if (entry.getExpiresAt() != null && entry.getExpiresAt().isBefore(Instant.now())) {
+                continue;
+            }
+            if (!cacheVersionCurrent(entry, currentVersion)) {
                 continue;
             }
             double score = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(entry.getEmbeddingJson()));
@@ -1019,9 +1139,10 @@ public class RagServiceImpl implements RagService {
         }
         if (persist) {
             persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, tokens,
-                    agent, model, routeStage, false);
+                    agent, model, routeStage, false, ReplyIntent.GREETING, tokens == 0, "greeting");
         }
-        return new AskResult(hello, emotion, false, tokens, false);
+        return new AskResult(hello, emotion, false, tokens, false)
+                .withMeta(ReplyIntent.GREETING, tokens == 0, "greeting");
     }
 
     /**
@@ -1250,6 +1371,7 @@ public class RagServiceImpl implements RagService {
         entry.setQuestion(question);
         entry.setAnswer(answer);
         entry.setEmbeddingJson(VectorUtils.toJson(vector));
+        entry.setKnowledgeVersion(knowledgeVersion(tenantId));
         entry.setExpiresAt(Instant.now().plus(30, ChronoUnit.DAYS));
         QaCacheEntry saved = qaCacheEntryRepository.saveAndFlush(entry);
         pgVectorSql.writeCacheEmbedding(saved.getId(), vector);
@@ -1261,6 +1383,13 @@ public class RagServiceImpl implements RagService {
 
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
                          ChatbotAgent agent, String model, String routeStage, boolean lowConfidence) {
+        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
+                null, false, null);
+    }
+
+    private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
+                         ChatbotAgent agent, String model, String routeStage, boolean lowConfidence,
+                         String intent, boolean deterministic, String outcome) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenantId);
         log.setWaUser(waUser);
@@ -1270,6 +1399,7 @@ public class RagServiceImpl implements RagService {
         log.setCacheHit(cacheHit);
         log.setTokensUsed(tokens);
         log.setLowConfidence(lowConfidence);
+        applyMeta(log, intent, deterministic, outcome, cacheHit, tokens);
         if (model != null && !model.trim().isEmpty()) {
             String name = model.trim();
             log.setReplyModel(name.length() > 32 ? name.substring(0, 32) : name);

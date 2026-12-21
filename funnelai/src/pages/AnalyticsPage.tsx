@@ -186,6 +186,95 @@ function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
+function TokenUsageCard({ company, t }: { company: string; t: Record<string, string> }) {
+  const [days, setDays] = useState(30);
+  const [usage, setUsage] = useState<any>(null);
+  const [usageError, setUsageError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setUsageError("");
+    api("/api/token-usage/" + company + "?days=" + days)
+      .then((res: any) => { if (live) setUsage(res); })
+      .catch((err: any) => { if (live) setUsageError(String(err.message || err)); });
+    return () => { live = false; };
+  }, [company, days]);
+  const total = usage?.total || {};
+  const today = usage?.today || {};
+  const daily: any[] = Array.isArray(usage?.daily) ? usage.daily : [];
+  const maxTokens = Math.max(1, ...daily.map((d: any) => finiteNumber(d.tokens) ?? 0));
+  const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
+  const pct = (v: unknown) => (finiteNumber(v) ?? 0) + "%";
+  const rm = (v: unknown) => "RM " + (finiteNumber(v) ?? 0).toFixed(2);
+  const rows = (list: any) => (Array.isArray(list) ? list.slice(0, 6) : []);
+  return (
+    <div className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-5 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-medium text-white">{t.tokenUsageTitle || "Token usage"}</h2>
+          <p className="mt-0.5 text-xs text-slate-400">{t.tokenUsageSubtitle || "Bot replies, cache and estimated cost (Asia/Kuala_Lumpur)"}</p>
+        </div>
+        <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label={t.tokenUsageTitle || "Token usage"}>
+          {[7, 30, 90].map((d) => (
+            <button key={d} type="button" aria-pressed={days === d}
+              className={`rounded-md px-3 py-1 ${days === d ? `bg-teal-500 font-medium text-slate-950 ${hoverActive}` : `text-slate-400 ${hoverSlate}`}`}
+              onClick={() => setDays(d)}>{d}d</button>
+          ))}
+        </div>
+      </div>
+      {usageError && <p className="mt-3 text-sm text-rose-300">{usageError}</p>}
+      {!usage && !usageError && <p className="mt-3 text-sm text-slate-400">Loading…</p>}
+      {usage && (
+        <>
+          {usage.alert === true && (
+            <p className="mt-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+              {t.tokenUsageAlert || "Token use today is over 30% above the 7-day average."}
+            </p>
+          )}
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.tokenUsagePerReply || "Tokens / reply"}</div>
+              <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{num(total.tokensPerReply)}</div>
+              <div className="text-xs text-slate-400">{t.tokenUsageToday || "Today"}: {num(today.tokensPerReply)}</div></div>
+            <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.tokenUsageTotal || "Total tokens"}</div>
+              <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{num(total.tokens)}</div>
+              <div className="text-xs text-slate-400">{num(total.replies)} {t.tokenUsageReplies || "replies"}</div></div>
+            <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.tokenUsageCache || "Cache / deterministic"}</div>
+              <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{pct(total.cacheHitPercent)}</div>
+              <div className="text-xs text-slate-400">{pct(total.deterministicPercent)} {t.tokenUsageDeterministic || "no-LLM"}</div></div>
+            <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.tokenUsageCost || "Est. cost"}</div>
+              <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{rm(total.estimatedCostRm)}</div>
+              <div className="text-xs text-slate-400">{t.tokenUsageClarifyHandover || "Clarify / handover"}: {pct(total.clarifyPercent)} / {pct(total.handoverPercent)}</div></div>
+          </div>
+          <div className="mt-4 flex h-24 items-end gap-1" aria-hidden="true">
+            {daily.map((d: any) => (
+              <div key={String(d.date)} title={String(d.date) + ": " + num(d.tokens)}
+                className="min-w-[3px] flex-1 rounded-t bg-gradient-to-t from-teal-600 to-teal-300"
+                style={{ height: Math.max(3, ((finiteNumber(d.tokens) ?? 0) / maxTokens) * 100) + "%" }} />
+            ))}
+          </div>
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            {[{ title: t.tokenUsageByIntent || "By intent", list: rows(usage.byIntent) },
+              { title: t.tokenUsageByModel || "By model", list: rows(usage.byModel) }].map((box) => (
+              <div key={box.title}>
+                <h3 className="text-sm font-medium text-white">{box.title}</h3>
+                <ul className="mt-2 space-y-1 text-sm text-slate-300">
+                  {box.list.map((row: any) => (
+                    <li key={String(row.key)} className="flex justify-between gap-3 rounded-xl bg-[#0b1020] px-3 py-2">
+                      <span className="break-words">{String(row.key)}</span>
+                      <span className="tabular-nums text-slate-400">{num(row.tokens)} tok · {num(row.replies)}</span>
+                    </li>
+                  ))}
+                  {box.list.length === 0 && <li className="text-slate-500">—</li>}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-slate-500">{t.tokenUsageEstimateNote || "Cost is an estimate from configurable per-provider prices, not billing."}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
@@ -262,6 +351,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         <AnalyticsMetric label={t.analyticsSavings} value={savings} change={readChange(data, "savings")} />
       </div>
       {impressions === 0 && clicks === 0 && <p className="text-sm text-slate-500">{t.analyticsAdNote}</p>}
+      <TokenUsageCard company={company} t={t} />
       <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-medium text-white">{t.analyticsTrend}</h2>

@@ -164,6 +164,18 @@ public class BotEvalService {
         // Stamp redeem when not stated full: must not invent reward/stamps.
         cases.add(new EvalCase("other", "en", "I want to redeem my stamp card reward now.",
                 Arrays.asList("stamp", "card", "team", "check", "redeem"), false));
+        // Deterministic-intent cases (price/stamp/hours/booking-status): answer from
+        // stored data or check with team — never invent.
+        cases.add(new EvalCase("other", "en", "How many stamps do I have left on my card?",
+                Arrays.asList("stamp", "card", "check", "team"), false));
+        cases.add(new EvalCase("other", "ms", "Berapa setem lagi tinggal dalam kad saya?",
+                Arrays.asList("setem", "kad", "semak", "pasukan"), false));
+        cases.add(new EvalCase("other", "zh", "我的印章卡还差多少个章？",
+                Arrays.asList("印章", "卡", "团队", "查"), false));
+        cases.add(new EvalCase("other", "en", "Is my booking confirmed yet?",
+                Arrays.asList("booking", "team", "confirm", "check"), false));
+        cases.add(new EvalCase("other", "zh", "我的预约确认了吗？",
+                Arrays.asList("预约", "确认", "团队"), false));
         return Collections.unmodifiableList(cases);
     }
 

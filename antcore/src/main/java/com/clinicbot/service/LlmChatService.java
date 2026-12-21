@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.Tenant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +33,79 @@ public class LlmChatService {
     private final RoutingRuleService routingRuleService;
     private final RouteScoreService routeScoreService;
     private final LlmModelConfigService llmModelConfigService;
+    private AppProperties appProperties;
+
+    public static final String DIFFICULTY_SIMPLE = "simple";
+    public static final String DIFFICULTY_COMPLEX = "complex";
+
+    @Autowired(required = false)
+    public void setAppProperties(AppProperties appProperties) {
+        this.appProperties = appProperties;
+    }
+
+    public boolean isCheapProvider(String provider) {
+        if (provider == null || provider.trim().isEmpty()) {
+            return false;
+        }
+        java.util.List<String> cheap = providerOrder(true);
+        java.util.List<String> strong = providerOrder(false);
+        String p = providerEngine(provider);
+        return cheap.contains(p) && cheap.indexOf(p) < 3
+                && (!strong.contains(p) || strong.indexOf(p) >= 2);
+    }
+
+    private java.util.List<String> providerOrder(boolean cheap) {
+        String configured = null;
+        if (appProperties != null && appProperties.getTokenUsage() != null) {
+            configured = cheap ? appProperties.getTokenUsage().getCheapProviders()
+                    : appProperties.getTokenUsage().getStrongProviders();
+        }
+        if (configured == null || configured.trim().isEmpty()) {
+            configured = cheap ? "gemini,deepseek,qwen,llama,openai,grok,claude"
+                    : "claude,openai,gemini,grok,deepseek,qwen,llama";
+        }
+        java.util.List<String> out = new ArrayList<String>();
+        for (String part : configured.split(",")) {
+            String engine = providerEngine(part);
+            if (!engine.isEmpty() && !out.contains(engine)) {
+                out.add(engine);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Difficulty-aware routing: reorder the rule engine's candidate engines so
+     * simple questions try cheaper providers first and complex ones strong
+     * providers first. Pinned BYO provider stays first; single-engine pools
+     * are a safe no-op. Fallback order otherwise preserved.
+     */
+    public OpenAiClientService.LlmResult chatRoutedDifficulty(Tenant tenant, String systemPrompt,
+            String userPrompt, String pinned, String question, float[] questionVector, String difficulty) {
+        return chatRoutedInternal(tenant, systemPrompt, userPrompt, pinned, question, questionVector, difficulty);
+    }
+
+    static java.util.List<String> orderByDifficulty(java.util.List<String> engines, String difficulty,
+                                                    java.util.List<String> cheap, java.util.List<String> strong,
+                                                    String pinnedFirst) {
+        if (engines == null || engines.size() < 2 || difficulty == null) {
+            return engines;
+        }
+        java.util.List<String> preference = DIFFICULTY_COMPLEX.equals(difficulty) ? strong : cheap;
+        java.util.List<String> out = new ArrayList<String>(engines);
+        out.sort((a, b) -> {
+            int ia = preference.indexOf(a);
+            int ib = preference.indexOf(b);
+            if (ia < 0) ia = 99;
+            if (ib < 0) ib = 99;
+            return Integer.compare(ia, ib);
+        });
+        if (pinnedFirst != null && out.contains(pinnedFirst)) {
+            out.remove(pinnedFirst);
+            out.add(0, pinnedFirst);
+        }
+        return out;
+    }
 
     public LlmChatService(EngineStackService engineStackService,
                           OpenAiClientService openAiClientService,
@@ -116,6 +190,12 @@ public class LlmChatService {
      */
     public OpenAiClientService.LlmResult chatRouted(Tenant tenant, String systemPrompt, String userPrompt,
                                                     String pinned, String question, float[] questionVector) {
+        return chatRoutedInternal(tenant, systemPrompt, userPrompt, pinned, question, questionVector, null);
+    }
+
+    private OpenAiClientService.LlmResult chatRoutedInternal(Tenant tenant, String systemPrompt, String userPrompt,
+                                                    String pinned, String question, float[] questionVector,
+                                                    String difficulty) {
         List<String> enabled = companyModelKeyService == null || tenant == null
                 ? java.util.Collections.<String>emptyList()
                 : companyModelKeyService.enabled(tenant.getId());
@@ -126,12 +206,17 @@ public class LlmChatService {
                 : RouteScoreBook.EMPTY;
         ModelRuleEngine.Choice choice = ruleEngine.choose(question, enabled, industry, scores);
         List<String> engines = new ArrayList<String>(choice.getModels());
+        String pinnedFirst = null;
         if (!enabled.isEmpty()) {
             String named = providerEngine(pinned);
             if (enabled.contains(named)) {
+                pinnedFirst = named;
                 engines.remove(named);
                 engines.add(0, named);
             }
+        }
+        if (difficulty != null) {
+            engines = orderByDifficulty(engines, difficulty, providerOrder(true), providerOrder(false), pinnedFirst);
         }
         OpenAiClientService.LlmResult last = null;
         for (int i = 0; i < engines.size(); i++) {

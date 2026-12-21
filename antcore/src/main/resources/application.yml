@@ -177,6 +177,23 @@ app:
     multi-query: ${RAG_MULTI_QUERY:true}
     multi-query-weak-cosine: 0.35
     multi-query-variants: 3
+    # Context diet: passages placed in the prompt after rerank, and per-passage char cap.
+    prompt-top-k: ${RAG_PROMPT_TOP_K:3}
+    max-chunk-chars: ${RAG_MAX_CHUNK_CHARS:900}
+  token-usage:
+    # ESTIMATES only (RM per 1k total tokens, blended) for the dashboard, not billing.
+    alert-threshold: 0.30
+    cheap-providers: ${TOKEN_CHEAP_PROVIDERS:gemini,deepseek,qwen,llama,openai,grok,claude}
+    strong-providers: ${TOKEN_STRONG_PROVIDERS:claude,openai,gemini,grok,deepseek,qwen,llama}
+    escalate-on-low-confidence: ${TOKEN_ESCALATE_LOW_CONFIDENCE:true}
+    price-per1k-rm:
+      openai: 0.01
+      claude: 0.05
+      gemini: 0.005
+      deepseek: 0.004
+      qwen: 0.004
+      llama: 0.003
+      grok: 0.02
   # All mocks ON by default = $0 local demo
   mock-ai:
     enabled: ${APP_MOCK_AI:true}
