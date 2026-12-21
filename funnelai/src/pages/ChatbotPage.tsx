@@ -84,8 +84,19 @@ function sessionStatus(session: any, t: Record<string, string>) {
 }
 
 function sessionChannel(session: any) {
-  const raw = session && session.facts ? session.facts.channel : "";
-  return String(raw || "").toLowerCase() === "facebook" ? "Facebook" : "WhatsApp";
+  const raw = String(session && session.facts ? session.facts.channel || "" : "").toLowerCase();
+  if (raw === "facebook" || raw === "messenger") return "Facebook";
+  if (raw === "instagram") return "Instagram";
+  return "WhatsApp";
+}
+
+function sessionMatches(session: any, channelFilter: string, query: string) {
+  if (channelFilter !== "All" && sessionChannel(session) !== channelFilter) return false;
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [session.name, session.contact, session.key]
+    .map((v) => String(v || "").toLowerCase()).join(" ");
+  return hay.indexOf(q) >= 0;
 }
 
 function initialsOf(value: unknown) {
@@ -110,10 +121,15 @@ function Avatar({ label, tone, small }: { label: string; tone: "customer" | "bot
 }
 
 function ChannelBadge({ channel }: { channel: string }) {
-  const wa = channel === "WhatsApp";
+  const tone = channel === "WhatsApp"
+    ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-300"
+    : channel === "Instagram"
+      ? "border-pink-400/40 bg-pink-500/10 text-pink-300"
+      : "border-sky-400/40 bg-sky-500/10 text-sky-300";
+  const dot = channel === "WhatsApp" ? "bg-emerald-400" : channel === "Instagram" ? "bg-pink-400" : "bg-sky-400";
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${wa ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-300" : "border-sky-400/40 bg-sky-500/10 text-sky-300"}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${wa ? "bg-emerald-400" : "bg-sky-400"}`} aria-hidden="true" />
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
       {channel}
     </span>
   );
@@ -523,6 +539,8 @@ export function Child({
   const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
   const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
+  const [channelFilter, setChannelFilter] = useState("All");
+  const [sessionSearch, setSessionSearch] = useState("");
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
   const [threadError, setThreadError] = useState("");
@@ -648,6 +666,8 @@ export function Child({
   useEffect(() => {
     let stopped = false;
     setActivity(null);
+    setChannelFilter("All");
+    setSessionSearch("");
     setSessionKey(storedChatbotSession(company));
     setReplyText("");
     setThreadError("");
@@ -825,7 +845,20 @@ export function Child({
   }, [activity, sessionKey, company, floorId]);
 
   const sessions = conversationSessions((activity && activity.activity) || []);
-  const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+  const visibleSessions = sessions.filter((row) => sessionMatches(row, channelFilter, sessionSearch));
+  const selected = visibleSessions.find((row) => row.key === sessionKey) || visibleSessions[0] || null;
+  const channelCounts: Record<string, number> = { All: sessions.length, WhatsApp: 0, Facebook: 0, Instagram: 0 };
+  sessions.forEach((row) => { channelCounts[sessionChannel(row)] += 1; });
+  const channelChips = ["All", "WhatsApp", "Facebook", "Instagram"]
+    .filter((name) => name === "All" || channelCounts[name] > 0);
+
+  useEffect(() => {
+    if (visibleSessions.length === 0) return;
+    if (!visibleSessions.some((row) => row.key === sessionKey)) {
+      setSessionKey(visibleSessions[0].key);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelFilter, sessionSearch, activity]);
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
   const waitingForBot = threadWaitingForBot(threadMessages, selected ? selected.handover === true : false);
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
@@ -1188,20 +1221,53 @@ export function Child({
       {!activity && !threadError && <div className="flex flex-1 items-center justify-center rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-8 text-sm text-slate-400">Loading…</div>}
       {!activity && threadError && <p className="text-sm text-red-300">{threadError}</p>}
       {sessions.length === 0 && activity && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p></div>}
-      {sessions.length > 0 && selected && (
+      {sessions.length > 0 && (
         <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
           <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
-            <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span><span className="rounded-full border border-[rgba(216,180,106,.3)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4]">{sessions.length}</span></div>
+            <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span><span className="rounded-full border border-[rgba(216,180,106,.3)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4]">{visibleSessions.length}/{sessions.length}</span></div>
+            <div className="relative mt-2">
+              <input
+                type="search"
+                value={sessionSearch}
+                onChange={(e) => setSessionSearch(e.target.value)}
+                placeholder={t.searchUsername || "Search username"}
+                aria-label={t.searchUsername || "Search username"}
+                className="w-full rounded-full border border-[rgba(216,180,106,.3)] bg-[rgba(6,11,22,.55)] px-3.5 py-2 pr-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#d8b46a] focus:outline-none"
+              />
+              {sessionSearch && (
+                <button type="button" aria-label={t.clearFilter || "Clear"} onClick={() => setSessionSearch("")}
+                  className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-[rgba(216,180,106,.15)] hover:text-[#f1dba4]">×</button>
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {channelChips.map((name) => (
+                <button key={name} type="button" onClick={() => setChannelFilter(name)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${channelFilter === name ? "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold" : "border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"}`}>
+                  {name === "All" ? (t.filterAll || "All") : name} {channelCounts[name]}
+                </button>
+              ))}
+              {(channelFilter !== "All" || sessionSearch) && (
+                <button type="button" onClick={() => { setChannelFilter("All"); setSessionSearch(""); }}
+                  className="rounded-full border border-transparent px-2.5 py-1 text-[11px] font-semibold text-slate-400 underline hover:text-[#f1dba4]">
+                  {t.clearFilter || "Clear"}
+                </button>
+              )}
+            </div>
+            {visibleSessions.length === 0 && (
+              <div className="mt-3 rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
+                {t.noSessionsMatch || "No sessions match this filter."}
+              </div>
+            )}
             <div className="mt-2 space-y-2">
-              {sessions.map((row) => {
+              {visibleSessions.map((row) => {
                 const awaitingStaff = sessionAwaitingStaff(row);
                 return (
                 <button
                   key={row.key}
                   type="button"
-                  className={`w-full rounded-2xl border px-3 py-2.5 text-left ${selected.key === row.key ? `border-[#d8b46a] bg-[rgba(216,180,106,.09)] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}` : `border-transparent bg-[rgba(6,11,22,.35)] hover:border-[rgba(216,180,106,.3)] ${hoverSlate}`}`}
+                  className={`w-full rounded-2xl border px-3 py-2.5 text-left ${selected && selected.key === row.key ? `border-[#d8b46a] bg-[rgba(216,180,106,.09)] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}` : `border-transparent bg-[rgba(6,11,22,.35)] hover:border-[rgba(216,180,106,.3)] ${hoverSlate}`}`}
                   onClick={() => {
-                    if (row.key !== selected.key) {
+                    if (!selected || row.key !== selected.key) {
                       setReplyText("");
                       setThreadError("");
                     }
@@ -1240,6 +1306,16 @@ export function Child({
               })}
             </div>
           </div>
+          {!selected && (
+            <div className="flex min-h-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center">
+              <p className="max-w-sm text-sm text-slate-400">{t.noSessionsMatch || "No sessions match this filter."}</p>
+              <button type="button" onClick={() => { setChannelFilter("All"); setSessionSearch(""); }}
+                className="rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105">
+                {t.clearFilter || "Clear"}
+              </button>
+            </div>
+          )}
+          {selected && (
           <div className="flex min-h-0 flex-col overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0d1830_0%,#060b16_100%)] shadow-card">
             <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-4 py-3">
               <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />
@@ -1452,6 +1528,7 @@ export function Child({
               )}
             </div>
           </div>
+          )}
         </div>
       )}
       {stampOpen && selected && sessionChannel(selected) === "WhatsApp" && (
