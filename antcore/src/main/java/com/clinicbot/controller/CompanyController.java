@@ -46,6 +46,9 @@ import java.util.Set;
 public class CompanyController {
 
     private static final Logger log = LoggerFactory.getLogger(CompanyController.class);
+    /** Booking backfill runs in background, never inside the dashboard request. */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean> ENSURING =
+            new java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean>();
 
     private final PortalAuthService portalAuthService;
     private final TenantService tenantService;
@@ -115,10 +118,12 @@ public class CompanyController {
     @GetMapping("/dashboard/{tenantCode}")
     public Map<String, Object> dashboard(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode) {
+        long dashboardStarted = System.currentTimeMillis();
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        // Same backfill the CRM booking list runs, so a stated booking request
-        // appears on the dashboard and in CRM at the same time.
-        conversationService.ensureListedBookings(tenant);
+        // Booking backfill is a write scan; run it in the background (CRM also
+        // runs it) so this GET only reads DB rows and returns fast. No Graph
+        // or sync work ever runs inline in the dashboard request.
+        ensureListedBookingsAsync(tenant);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         Instant serverNow = Instant.now();
         conversationService.expireAgentSessions(tenant.getId(), leads, serverNow);
@@ -164,7 +169,38 @@ public class CompanyController {
         long facebookLeadCount = leadRepository.countByTenantIdAndChannel(tenant.getId(), "facebook");
         out.put("facebookLeadCount", Long.valueOf(facebookLeadCount));
         out.put("funnelPeople", funnelPeople(tenant, leads, bookingRequests));
+        long dashboardMs = System.currentTimeMillis() - dashboardStarted;
+        if (dashboardMs > 2000L) {
+            log.warn("dashboard tenant={} slow ms={} leads={}", tenant.getCode(), dashboardMs, leads.size());
+        } else {
+            log.info("dashboard tenant={} ms={} leads={}", tenant.getCode(), dashboardMs, leads.size());
+        }
         return out;
+    }
+
+    private void ensureListedBookingsAsync(final Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            return;
+        }
+        final java.util.concurrent.atomic.AtomicBoolean flag = ENSURING.computeIfAbsent(
+                tenant.getId(), k -> new java.util.concurrent.atomic.AtomicBoolean(false));
+        if (!flag.compareAndSet(false, true)) {
+            return;
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    conversationService.ensureListedBookings(tenant);
+                } catch (RuntimeException ex) {
+                    log.warn("ensureListedBookings failed tenant={}: {}", tenant.getCode(), ex.getMessage());
+                } finally {
+                    flag.set(false);
+                }
+            }
+        }, "ensure-bookings-" + tenant.getId());
+        t.setDaemon(true);
+        t.start();
     }
 
     @GetMapping("/analytics/{tenantCode}")

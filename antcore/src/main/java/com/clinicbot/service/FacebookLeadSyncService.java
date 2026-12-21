@@ -20,16 +20,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Imports Facebook Page leads into CRM under the core permissions already
@@ -63,6 +65,17 @@ public class FacebookLeadSyncService {
     private final AppProperties appProperties;
     private final RestTemplate restTemplate;
     private final ObjectMapper mapper = new ObjectMapper();
+    // Bounded first sync: recent conversations/messages/comments/forms only.
+    static final int MAX_CONVERSATIONS = 50;
+    static final int MAX_MESSAGES_PER_CONVERSATION = 10;
+    static final int MAX_COMMENT_LEADS = 200;
+    static final int MAX_LEADGEN_FORMS = 10;
+    static final int MAX_LEADS_PER_FORM = 50;
+    /** One running sync per tenant; job state for status polling. */
+    private final ConcurrentHashMap<Long, Map<String, Object>> jobs =
+            new ConcurrentHashMap<Long, Map<String, Object>>();
+    private final ConcurrentHashMap<Long, AtomicBoolean> running =
+            new ConcurrentHashMap<Long, AtomicBoolean>();
 
     public FacebookLeadSyncService(CompanyChannelRepository channels,
                                    LeadRepository leads,
@@ -81,7 +94,25 @@ public class FacebookLeadSyncService {
         this.socialCommentService = socialCommentService;
         this.messenger = messenger;
         this.appProperties = appProperties;
-        this.restTemplate = restTemplate;
+        this.restTemplate = graphTemplate(restTemplate);
+    }
+
+    /**
+     * Graph calls get short timeouts (5s connect / 15s read), not the shared
+     * 60s read timeout: a slow Graph response must never hold a request or a
+     * DB connection long enough to 504 the dashboard behind nginx (60s).
+     */
+    static RestTemplate graphTemplate(RestTemplate base) {
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory =
+                new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(15000);
+        RestTemplate graph = new RestTemplate(factory);
+        if (base != null && base.getInterceptors() != null) {
+            graph.setInterceptors(new ArrayList<org.springframework.http.client.ClientHttpRequestInterceptor>(
+                    base.getInterceptors()));
+        }
+        return graph;
     }
 
     /** Counts + gating state for dashboard / CRM. Never includes tokens. */
@@ -96,6 +127,12 @@ public class FacebookLeadSyncService {
                 ? 0L : leads.countByTenantIdAndChannel(tenant.getId(), "facebook")));
         out.put("leadAdsAccess", connected ? "gated" : "not_connected");
         out.put("leadAdsMessage", LEAD_ADS_GATED_MESSAGE);
+        if (tenant != null && tenant.getId() != null) {
+            Map<String, Object> job = jobs.get(tenant.getId());
+            if (job != null) {
+                out.put("syncJob", new LinkedHashMap<String, Object>(job));
+            }
+        }
         return out;
     }
 
@@ -104,26 +141,103 @@ public class FacebookLeadSyncService {
      * sync) -> leads. Lead Ads forms are attempted and reported gated when
      * Graph rejects for missing leads_retrieval.
      */
-    @Transactional
+    /**
+     * Start sync in the background and return immediately with job state.
+     * The HTTP request never waits on Graph; the portal polls
+     * GET facebook-leads for syncJob status. One run per tenant at a time.
+     */
+    public Map<String, Object> startSync(final Tenant tenant) {
+        requireChannel(tenant);
+        final Long tenantId = tenant.getId();
+        AtomicBoolean flag = running.computeIfAbsent(tenantId, k -> new AtomicBoolean(false));
+        if (!flag.compareAndSet(false, true)) {
+            Map<String, Object> out = statusFor(tenant);
+            out.put("syncStarted", Boolean.FALSE);
+            out.put("message", "Facebook lead sync is already running in the background.");
+            return out;
+        }
+        final Map<String, Object> job = new ConcurrentHashMap<String, Object>();
+        job.put("status", "running");
+        job.put("startedAt", Instant.now().toString());
+        jobs.put(tenantId, job);
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                long started = System.currentTimeMillis();
+                try {
+                    Tenant fresh = tenants.findById(tenantId).orElse(tenant);
+                    Map<String, Object> result = sync(fresh);
+                    job.putAll(result);
+                    job.put("status", "done");
+                } catch (RuntimeException ex) {
+                    job.put("status", "failed");
+                    job.put("error", safeMsg(ex));
+                    log.warn("Facebook lead sync failed tenant {} after {}ms: {}",
+                            tenantId, System.currentTimeMillis() - started, safeMsg(ex));
+                } finally {
+                    job.put("finishedAt", Instant.now().toString());
+                    job.put("durationMs", Long.valueOf(System.currentTimeMillis() - started));
+                    flag.set(false);
+                }
+            }
+        }, "fb-lead-sync-" + tenantId);
+        t.setDaemon(true);
+        t.start();
+        Map<String, Object> out = statusFor(tenant);
+        out.put("syncStarted", Boolean.TRUE);
+        out.put("syncJob", new LinkedHashMap<String, Object>(job));
+        return out;
+    }
+
+    /**
+     * Synchronous sync body. Deliberately NOT @Transactional: Graph calls
+     * (up to 15s each) must not hold a DB connection / row locks, which
+     * starved the dashboard into nginx 504s. Each repository save commits
+     * on its own; dedupe keys make re-runs idempotent. Phases are isolated
+     * so one slow/failing phase still returns partial progress counts.
+     */
     public Map<String, Object> sync(Tenant tenant) {
+        long started = System.currentTimeMillis();
         CompanyChannel row = requireChannel(tenant);
         String pageId = FacebookMessengerService.pageId(row);
         String token = FacebookMessengerService.sendToken(row);
-        int[] conv = syncConversations(tenant, pageId, token);
-        int commentLeads = 0;
+        java.util.List<String> errors = new ArrayList<String>();
+        int[] conv = new int[]{0, 0};
+        long phase = System.currentTimeMillis();
+        try {
+            conv = syncConversations(tenant, pageId, token);
+        } catch (RuntimeException ex) {
+            errors.add("conversations: " + safeMsg(ex));
+            log.warn("Facebook conversation sync failed for {}: {}", tenant.getCode(), safeMsg(ex));
+        }
+        log.info("fb-lead-sync tenant={} phase=conversations count={} messages={} ms={}",
+                tenant.getCode(), conv[0], conv[1], System.currentTimeMillis() - phase);
+        phase = System.currentTimeMillis();
         try {
             socialCommentService.syncComments(tenant);
         } catch (RuntimeException ex) {
+            errors.add("comments: " + safeMsg(ex));
             log.warn("Facebook comment sync during lead sync failed for {}: {}",
-                    tenant.getCode(), ex.getMessage());
+                    tenant.getCode(), safeMsg(ex));
         }
-        commentLeads = leadsFromComments(tenant, pageId);
+        int commentLeads = leadsFromComments(tenant, pageId);
+        log.info("fb-lead-sync tenant={} phase=comments newLeads={} ms={}",
+                tenant.getCode(), commentLeads, System.currentTimeMillis() - phase);
+        phase = System.currentTimeMillis();
         Map<String, Object> leadAds = syncLeadAdsForms(tenant, pageId, token);
+        log.info("fb-lead-sync tenant={} phase=leadAds access={} ms={} totalMs={}",
+                tenant.getCode(), leadAds.get("leadAdsAccess"),
+                System.currentTimeMillis() - phase, System.currentTimeMillis() - started);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("synced", Integer.valueOf(conv[0] + commentLeads));
         out.put("conversations", Integer.valueOf(conv[0]));
         out.put("messagesImported", Integer.valueOf(conv[1]));
         out.put("commentLeads", Integer.valueOf(commentLeads));
+        out.put("durationMs", Long.valueOf(System.currentTimeMillis() - started));
+        if (!errors.isEmpty()) {
+            out.put("partial", Boolean.TRUE);
+            out.put("errors", errors);
+        }
         out.putAll(leadAds);
         out.putAll(statusFor(tenant));
         if ("gated".equals(String.valueOf(leadAds.get("leadAdsAccess")))) {
@@ -133,28 +247,21 @@ public class FacebookLeadSyncService {
     }
 
     /** Fire-and-forget after Facebook Connect so existing conversations appear without a click. */
-    public void syncAsync(final Long tenantId) {
+    public void syncAsync(Long tenantId) {
         if (tenantId == null) {
             return;
         }
-        Thread t = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    Tenant tenant = tenants.findById(tenantId).orElse(null);
-                    if (tenant != null) {
-                        sync(tenant);
-                    }
-                } catch (RuntimeException ex) {
-                    log.warn("Facebook lead auto-sync failed tenant {}: {}", tenantId, ex.getMessage());
-                }
+        Tenant tenant = tenants.findById(tenantId).orElse(null);
+        if (tenant != null) {
+            try {
+                startSync(tenant);
+            } catch (RuntimeException ex) {
+                log.warn("Facebook lead auto-sync not started tenant {}: {}", tenantId, safeMsg(ex));
             }
-        }, "fb-lead-sync-" + tenantId);
-        t.setDaemon(true);
-        t.start();
+        }
     }
 
-    /** Periodic refresh for connected Pages (comments already sync every 30s in SocialCommentService). */
+    /** Periodic refresh for connected Pages; background + one-at-a-time per tenant. */
     @Scheduled(fixedDelay = 600000L, initialDelay = 120000L)
     public void syncDue() {
         for (CompanyChannel channel : channels.findByPlatform("facebook")) {
@@ -166,9 +273,9 @@ public class FacebookLeadSyncService {
                 continue;
             }
             try {
-                sync(tenant);
+                startSync(tenant);
             } catch (RuntimeException ex) {
-                log.warn("Facebook lead sync failed for {}: {}", tenant.getCode(), ex.getMessage());
+                log.warn("Facebook lead sync not started for {}: {}", tenant.getCode(), safeMsg(ex));
             }
         }
     }
@@ -223,8 +330,8 @@ public class FacebookLeadSyncService {
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + pageId + "/conversations")
                 .queryParam("platform", "messenger")
-                .queryParam("fields", "id,updated_time,participants,messages.limit(10){id,message,from,created_time}")
-                .queryParam("limit", "50")
+                .queryParam("fields", "id,updated_time,participants,messages.limit(" + MAX_MESSAGES_PER_CONVERSATION + "){id,message,from,created_time}")
+                .queryParam("limit", String.valueOf(MAX_CONVERSATIONS))
                 .queryParam("access_token", token)
                 .build().encode().toUri();
         JsonNode data;
@@ -304,7 +411,7 @@ public class FacebookLeadSyncService {
     int leadsFromComments(Tenant tenant, String pageId) {
         int created = 0;
         List<SocialComment> rows = comments.findByTenantIdOrderByCommentedAtDesc(
-                tenant.getId(), PageRequest.of(0, 200));
+                tenant.getId(), PageRequest.of(0, MAX_COMMENT_LEADS));
         for (SocialComment c : rows) {
             if (c.isFromPage() || blank(c.getAuthorId()) || pageId.equals(c.getAuthorId())) {
                 continue;
@@ -332,6 +439,7 @@ public class FacebookLeadSyncService {
         try {
             URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + pageId + "/leadgen_forms")
                     .queryParam("fields", "id,name,status")
+                    .queryParam("limit", String.valueOf(MAX_LEADGEN_FORMS))
                     .queryParam("access_token", token)
                     .build().encode().toUri();
             ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
@@ -359,7 +467,7 @@ public class FacebookLeadSyncService {
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + formId + "/leads")
                 .queryParam("fields", "id,created_time,field_data")
-                .queryParam("limit", "50")
+                .queryParam("limit", String.valueOf(MAX_LEADS_PER_FORM))
                 .queryParam("access_token", token)
                 .build().encode().toUri();
         try {

@@ -55,6 +55,9 @@ public class SocialCommentService {
     private final TelemetryService telemetryService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    /** One comment pull per tenant at a time (scheduler + manual + lead sync overlap). */
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean> syncing =
+            new java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean>();
 
     public SocialCommentService(SocialCommentRepository socialCommentRepository,
                                 CompanyChannelRepository companyChannelRepository,
@@ -71,7 +74,7 @@ public class SocialCommentService {
         this.appProperties = appProperties;
         this.ragService = ragService;
         this.telemetryService = telemetryService;
-        this.restTemplate = restTemplate;
+        this.restTemplate = FacebookLeadSyncService.graphTemplate(restTemplate);
     }
 
     public Map<String, Object> statusFor(Tenant tenant) {
@@ -112,15 +115,35 @@ public class SocialCommentService {
         return statusFor(tenant);
     }
 
-    @Transactional
+    // NOT @Transactional: the Graph feed call must not hold a DB connection /
+    // row locks (dashboard 504s). Each comment upsert commits on its own.
     public Map<String, Object> syncComments(Tenant tenant) {
-        PageCreds creds = requirePage(tenant);
-        int upserted = pullFeedComments(tenant, creds);
-        Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("synced", Integer.valueOf(upserted));
-        out.put("comments", listComments(tenant, 50));
-        out.putAll(statusFor(tenant));
-        return out;
+        java.util.concurrent.atomic.AtomicBoolean flag = tenant == null || tenant.getId() == null
+                ? new java.util.concurrent.atomic.AtomicBoolean(false)
+                : syncing.computeIfAbsent(tenant.getId(),
+                        k -> new java.util.concurrent.atomic.AtomicBoolean(false));
+        if (!flag.compareAndSet(false, true)) {
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("synced", Integer.valueOf(0));
+            out.put("skipped", "already-running");
+            out.put("comments", listComments(tenant, 50));
+            out.putAll(statusFor(tenant));
+            return out;
+        }
+        long started = System.currentTimeMillis();
+        try {
+            PageCreds creds = requirePage(tenant);
+            int upserted = pullFeedComments(tenant, creds);
+            log.info("fb-comment-sync tenant={} upserted={} ms={}",
+                    tenant.getCode(), upserted, System.currentTimeMillis() - started);
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("synced", Integer.valueOf(upserted));
+            out.put("comments", listComments(tenant, 50));
+            out.putAll(statusFor(tenant));
+            return out;
+        } finally {
+            flag.set(false);
+        }
     }
 
     /**
@@ -146,7 +169,7 @@ public class SocialCommentService {
      * Every 30 seconds: pull Page comments for every Facebook-connected company.
      * AI replies run only when that company turned on auto-reply.
      */
-    @Scheduled(fixedDelay = 30000L, initialDelay = 30000L)
+    @Scheduled(fixedDelay = 60000L, initialDelay = 30000L)
     public void syncAndAutoReplyDue() {
         List<CompanyChannel> channels = companyChannelRepository.findByPlatform("facebook");
         for (int i = 0; i < channels.size(); i++) {

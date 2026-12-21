@@ -223,7 +223,7 @@ public class SocialController {
                                                @PathVariable String tenantCode) {
         try {
             Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
-            return ResponseEntity.ok(facebookLeadSyncService.sync(tenant));
+            return ResponseEntity.accepted().body(facebookLeadSyncService.startSync(tenant));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(error(ex.getMessage()));
         } catch (IllegalArgumentException ex) {

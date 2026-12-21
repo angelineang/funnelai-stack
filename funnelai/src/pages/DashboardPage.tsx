@@ -44,6 +44,8 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   const [metaGuide, setMetaGuide] = useState("");
   const [leadSyncBusy, setLeadSyncBusy] = useState(false);
   const [leadSyncNote, setLeadSyncNote] = useState("");
+  const [leadSyncElapsed, setLeadSyncElapsed] = useState(0);
+  const leadSyncStopRef = useRef(false);
   const [pagePick, setPagePick] = useState<{ platform: string; selection: string } | null>(null);
   const companyRef = useRef(company);
   companyRef.current = company;
@@ -169,8 +171,31 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     setLeadSyncBusy(true);
     setLeadSyncNote("");
     setChannelError("");
+    setLeadSyncElapsed(0);
+    leadSyncStopRef.current = false;
+    const startedAt = Date.now();
     try {
-      const result = await api("/api/social/" + company + "/facebook-leads/sync", { method: "POST" });
+      // Server starts the sync in the background and returns immediately;
+      // poll job status instead of holding one long request open.
+      await api("/api/social/" + company + "/facebook-leads/sync", { method: "POST" });
+      let result: any = null;
+      for (let attempt = 0; attempt < 45; attempt++) {
+        if (leadSyncStopRef.current) {
+          setLeadSyncNote(t.facebookLeadsSyncBackground || "Sync continues in the background — refresh in a minute.");
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        setLeadSyncElapsed(Math.round((Date.now() - startedAt) / 1000));
+        const status = await api("/api/social/" + company + "/facebook-leads");
+        const job = status.syncJob;
+        if (job && job.status === "done") { result = { ...status, ...job }; break; }
+        if (job && job.status === "failed") throw new Error(job.error || "Facebook lead sync failed");
+        if (!job) { result = status; break; }
+      }
+      if (!result) {
+        setLeadSyncNote(t.facebookLeadsSyncBackground || "Sync continues in the background — refresh in a minute.");
+        return;
+      }
       const next = await api("/api/dashboard/" + company);
       setData(next);
       setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0)
@@ -179,6 +204,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       setChannelError(err instanceof Error ? err.message : "Facebook lead sync failed");
     } finally {
       setLeadSyncBusy(false);
+      setLeadSyncElapsed(0);
     }
   }
 
@@ -451,7 +477,13 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                     {allowConnect && (
                       <button type="button" disabled={leadSyncBusy} onClick={syncFacebookLeads}
                         className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 disabled:opacity-60">
-                        {leadSyncBusy ? t.actionWorking : (t.syncFacebookLeads || "Sync Facebook leads")}
+                        {leadSyncBusy ? (t.actionWorking + (leadSyncElapsed > 0 ? " " + leadSyncElapsed + "s" : "")) : (t.syncFacebookLeads || "Sync Facebook leads")}
+                      </button>
+                    )}
+                    {leadSyncBusy && (
+                      <button type="button" onClick={() => { leadSyncStopRef.current = true; }}
+                        className="rounded-full border border-slate-500/40 px-3 py-1 text-xs text-slate-200">
+                        {t.facebookLeadsSyncStopWaiting || "Stop waiting"}
                       </button>
                     )}
                     <p className="text-[11px] text-amber-200/80">{t.facebookLeadAdsGated || ""}</p>

@@ -90,6 +90,15 @@ class FacebookLeadSyncServiceTest {
     }
 
     @Test
+    void graphTemplateHasShortTimeouts() throws Exception {
+        RestTemplate graph = FacebookLeadSyncService.graphTemplate(new RestTemplate());
+        java.lang.reflect.Field f = org.springframework.http.client.SimpleClientHttpRequestFactory.class
+                .getDeclaredField("readTimeout");
+        f.setAccessible(true);
+        assertEquals(15000, f.getInt(graph.getRequestFactory()));
+    }
+
+    @Test
     void leadgenDetection() {
         assertTrue(FacebookLeadSyncService.isLeadgen(
                 "{\"object\":\"page\",\"entry\":[{\"changes\":[{\"field\":\"leadgen\"}]}]}"));
