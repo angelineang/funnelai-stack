@@ -161,4 +161,70 @@ class LoyaltyRedeemTest {
         String reply = service.customerRedeem(tenant, lead, "en");
         assertTrue(reply.contains("already redeemed"), reply);
     }
+
+    /** In-memory card store so apply() creating a new cycle row is visible to cards(). */
+    private List<LoyaltyCard> useInMemoryCards() {
+        final List<LoyaltyCard> rows = new ArrayList<LoyaltyCard>();
+        rows.add(card);
+        when(cardRepository.findByTenantIdAndWaUserOrderByIdAsc(7L, "60123456789"))
+                .thenAnswer(invocation -> new ArrayList<LoyaltyCard>(rows));
+        when(cardRepository.findByTenantIdAndWaUserAndProgramIdAndYearMonth(
+                anyLong(), anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> {
+                    String programId = invocation.getArgument(2);
+                    String month = invocation.getArgument(3);
+                    for (LoyaltyCard row : rows) {
+                        if (row.getProgramId().equals(programId) && row.getYearMonth().equals(month)) {
+                            return Optional.of(row);
+                        }
+                    }
+                    return Optional.empty();
+                });
+        when(cardRepository.save(any(LoyaltyCard.class))).thenAnswer(invocation -> {
+            LoyaltyCard row = invocation.getArgument(0);
+            if (!rows.contains(row)) {
+                rows.add(row);
+            }
+            return row;
+        });
+        return rows;
+    }
+
+    @Test
+    void applyAfterRedeemCreatesNewActiveCardAndKeepsHistory() {
+        card.setStatus("redeemed");
+        card.setRedeemedAt(Instant.now());
+        List<LoyaltyCard> rows = useInMemoryCards();
+        Map<String, Object> out = service.apply(tenant, "60123456789", "kopi");
+        assertEquals(Boolean.FALSE, out.get("alreadyActive"));
+        assertEquals(2, rows.size());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cards = (List<Map<String, Object>>) out.get("cards");
+        assertEquals(2, cards.size());
+        assertEquals("active", cards.get(0).get("status"));
+        assertEquals(Integer.valueOf(0), cards.get(0).get("stamps"));
+        assertEquals("redeemed", cards.get(1).get("status"));
+        assertNotNull(cards.get(1).get("redeemedAt"));
+        // Stamping goes to the new active card, not the redeemed history row.
+        service.stamp(tenant, "60123456789", "kopi", false);
+        assertEquals(1, rows.get(1).getStamps());
+        assertEquals(3, card.getStamps());
+        assertEquals("redeemed", card.getStatus());
+    }
+
+    @Test
+    void applyAfterExpireCreatesNewActiveCardAndKeepsHistory() {
+        card.setStatus("expired");
+        card.setStamps(1);
+        List<LoyaltyCard> rows = useInMemoryCards();
+        Map<String, Object> out = service.apply(tenant, "60123456789", "kopi");
+        assertEquals(Boolean.FALSE, out.get("alreadyActive"));
+        assertEquals(2, rows.size());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cards = (List<Map<String, Object>>) out.get("cards");
+        assertEquals(2, cards.size());
+        assertEquals("active", cards.get(0).get("status"));
+        assertEquals("expired", cards.get(1).get("status"));
+        assertNotNull(cards.get(1).get("expiredAt"));
+    }
 }

@@ -479,7 +479,6 @@ export function Child({
   const [stampEvents, setStampEvents] = useState<any[]>([]);
   const [stampCards, setStampCards] = useState<any[]>([]);
   const [stampPromos, setStampPromos] = useState<any[]>([]);
-  const [stampEventId, setStampEventId] = useState("");
   const [stampPromoId, setStampPromoId] = useState("");
   const [stampBusy, setStampBusy] = useState(false);
   const [stampNote, setStampNote] = useState("");
@@ -1272,7 +1271,6 @@ export function Child({
                         setStampEvents(events);
                         setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
                         setStampPromos(Array.isArray(promoBody.promotions) ? promoBody.promotions : []);
-                        setStampEventId(events[0] ? String(events[0].id) : "");
                       })
                       .catch((err) => setStampNote(String(err.message || err)))
                       .finally(() => setStampBusy(false));
@@ -1498,11 +1496,21 @@ export function Child({
               const date = raw ? new Date(String(raw)) : null;
               return date && !Number.isNaN(date.getTime()) ? date : null;
             };
+            const historyTimestamp = (row: any) => {
+              const date = historyDate(row);
+              if (!date) return row.month ? String(row.month) + " --:--" : "--:--";
+              const parts = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", hour12: false
+              }).formatToParts(date);
+              const part = (type: string) => (parts.find((item) => item.type === type) || {}).value || "";
+              return part("year") + "-" + part("month") + "-" + part("day") + " " + part("hour") + ":" + part("minute");
+            };
             const historyGroups: { label: string; rows: any[] }[] = [];
             historyCards.forEach((row) => {
               const date = historyDate(row);
               const label = date
-                ? date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+                ? date.toLocaleDateString(undefined, { timeZone: "Asia/Kuala_Lumpur", weekday: "long", day: "numeric", month: "long", year: "numeric" })
                 : (row.month ? (t.stampMonth || "Month") + ": " + row.month : (t.stampCardHistory || "Stamp card history"));
               const group = historyGroups.find((item) => item.label === label);
               if (group) group.rows.push(row);
@@ -1601,7 +1609,34 @@ export function Child({
                               <span className="text-right font-medium text-emerald-300">{t.active || "Active"}</span>
                             </div>
                           </div>
-                          <div className="mt-5 flex justify-end">
+                          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={stampBusy || full}
+                              onClick={() => {
+                                const waUser = sessionWaUser(selected);
+                                if (!waUser || stampBusy || full) return;
+                                setStampBusy(true);
+                                setStampNote("");
+                                api("/api/loyalty/" + company + "/stamp", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ waUser, programId: String(row.id), notify: true })
+                                })
+                                  .then((body) => api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser))
+                                    .then((loyalty) => {
+                                      setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
+                                      if (Array.isArray(loyalty.events)) setStampEvents(loyalty.events);
+                                      setStampNote(body.notifyError ? String(body.notifyError)
+                                        : (t.stampStampAdded || "Stamp added") + " · " + String(body.stamps ?? (stamps + 1)) + "/" + goal);
+                                    }))
+                                  .catch((err) => setStampNote(String(err.message || err)))
+                                  .finally(() => setStampBusy(false));
+                              }}
+                              className="rounded-full bg-gold-grad px-4 py-2 text-xs font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:cursor-default disabled:opacity-50 disabled:shadow-none"
+                            >
+                              + {t.addStamp || "Add stamp"}
+                            </button>
                             <span className={"rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wide " + (full ? "bg-gold-grad text-[#1a1206] shadow-gold" : "border border-[rgba(216,180,106,.45)] text-[#f1dba4]")}>
                               {full ? (t.stampReadyToRedeem || "Ready to redeem") : fill(t.stampToGo || "{n} stamps to go", { n: Math.max(0, goal - stamps) })}
                             </span>
@@ -1633,11 +1668,9 @@ export function Child({
                                   <div className="truncate text-sm font-medium uppercase tracking-wide text-slate-100">
                                     {statusLabel(row)}: {row.event || row.name}
                                   </div>
-                                  {(row.reward || row.month) && (
-                                    <div className="mt-1 truncate text-xs text-slate-500">
-                                      {[row.reward, row.month ? (t.stampMonth || "Month") + ": " + row.month : ""].filter(Boolean).join(" · ")}
-                                    </div>
-                                  )}
+                                  <div className="mt-1 truncate text-xs tabular-nums text-slate-500">
+                                    {[row.reward, row.month ? (t.stampMonth || "Month") + ": " + row.month : "", historyTimestamp(row)].filter(Boolean).join(" · ")}
+                                  </div>
                                 </div>
                                 <div className="shrink-0 text-right">
                                   <div className={"text-sm font-semibold " + tone}>{expired ? "−" : "+"}{Number(row.stamps) || 0}/{Number(row.goal) || 0}</div>
@@ -1654,59 +1687,6 @@ export function Child({
               </div>
             );
           })()}
-          {stampEvents.length > 0 && (
-            <div className="mt-3 flex gap-2">
-              <select
-                className="min-w-0 flex-1 rounded-full border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-3 py-2 text-xs text-[#f4eee2]"
-                value={stampEventId}
-                onChange={(event) => setStampEventId(event.target.value)}
-              >
-                {stampEvents.filter((row, index, rows) => rows.findIndex((item) =>
-                  (row.promotionId && String(item.promotionId || "") === String(row.promotionId))
-                  || String(item.id) === String(row.id)) === index).map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.event || row.name}{activeStampCardFor(String(row.id), String(row.promotionId || "")) ? " · " + (t.stampAlreadyActive || "Already active") : ""}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="rounded-full bg-gold-grad px-4 py-2 text-xs font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
-                disabled={stampBusy || stampEventId === ""}
-                onClick={() => {
-                  const waUser = sessionWaUser(selected);
-                  if (!waUser || stampBusy || stampEventId === "") return;
-                  const eventRow = stampEvents.find((row) => String(row.id) === stampEventId);
-                  const existing = activeStampCardFor(stampEventId, String(eventRow?.promotionId || ""));
-                  if (existing) {
-                    setStampNote(t.stampAlreadyActive || "Already active");
-                    scrollStampTo(stampCardKey(existing));
-                    return;
-                  }
-                  setStampBusy(true);
-                  setStampNote("");
-                  api("/api/loyalty/" + company + "/apply", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ waUser, programId: stampEventId })
-                  })
-                    .then((body) => {
-                      const cards = Array.isArray(body.cards) ? body.cards : [];
-                      setStampCards(cards);
-                      if (Array.isArray(body.events)) setStampEvents(body.events);
-                      setStampNote(body.alreadyActive ? (t.stampAlreadyActive || "Already active") : (t.saved || "Saved"));
-                      const shown = cards.find((row: any) => row.status !== "redeemed" && row.status !== "claimed"
-                        && row.status !== "expired" && String(row.id) === stampEventId);
-                      if (shown) scrollStampTo(stampCardKey(shown));
-                    })
-                    .catch((err) => setStampNote(String(err.message || err)))
-                    .finally(() => setStampBusy(false));
-                }}
-              >
-                {stampBusy ? (t.actionWorking || "Working") : (t.applyStamp || "Apply stamp card")}
-              </button>
-            </div>
-          )}
           {stampAdding && (
             <div
               className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
@@ -1843,10 +1823,9 @@ export function Child({
                         const cards = Array.isArray(body.cards) ? body.cards : [];
                         setStampEvents(Array.isArray(body.events) ? body.events : events);
                         setStampCards(cards);
-                        setStampEventId(String(program.id));
                         setStampAdding(false);
                         setStampPromoId("");
-                        setStampNote(body.alreadyActive ? (t.stampAlreadyActive || "Already active") : (t.saved || "Saved"));
+                        setStampNote(body.alreadyActive ? (t.stampAlreadyActive || "Already active") : (t.stampCardAdded || "Stamp card added"));
                         const shown = cards.find((row: any) => row.status !== "redeemed" && row.status !== "claimed"
                           && row.status !== "expired" && String(row.promotionId || "") === String(promo.id));
                         if (shown) scrollStampTo(stampCardKey(shown));
