@@ -420,8 +420,26 @@ function ThumbIcon({ kind }: { kind: "up" | "down" }) {
 function threadPieces(messages: any[]) {
   const pieces: Array<{ kind: "date"; key: string; label: string } | { kind: "bubble"; key: string; bubble: ThreadBubble }> = [];
   let lastDay = "";
+  let lastBotText = "";
+  let lastBotTime = "";
   messages.forEach((row, index) => {
     conversationBubbles(row).forEach((bubble, bubbleIndex) => {
+      // Collapse the sync-imported copy of a bot reply: identical bot
+      // bubble repeated at the same minute (one carries tokens, the
+      // imported copy does not). Backend hides these too; this keeps the
+      // thread clean even if an older backend serves the rows.
+      const norm = bubble.text.replace(/\s+/g, " ").trim();
+      if ((bubble.side === "bot" || bubble.side === "staff") && norm
+        && norm === lastBotText && bubble.time === lastBotTime) {
+        return;
+      }
+      if (bubble.side === "bot" || bubble.side === "staff") {
+        lastBotText = norm;
+        lastBotTime = bubble.time;
+      } else {
+        lastBotText = "";
+        lastBotTime = "";
+      }
       if (bubble.day && bubble.day !== lastDay) {
         pieces.push({ kind: "date", key: "day-" + index + "-" + bubbleIndex, label: bubble.dayLabel });
       }

@@ -606,16 +606,19 @@ public class ConversationService {
                     && row.getAnswer() != null && !row.getAnswer().trim().isEmpty();
             if (importedCopy) {
                 boolean twin = false;
+                String mine = normalizeAnswer(row.getAnswer());
                 for (ChatLog other : rows) {
                     if (other == row || other == null || "imported".equals(other.getOutcome())) {
                         continue;
                     }
-                    String a = other.getAnswer() == null ? "" : other.getAnswer().trim();
-                    if ((a.equals(row.getAnswer().trim())
-                            || a.equals("[staff] " + row.getAnswer().trim()))
+                    // Graph body vs stored answer can differ in whitespace /
+                    // line breaks; compare normalized. Window is wide because
+                    // imported created_at is the Graph send time while the
+                    // turn row is stamped when the customer message arrived.
+                    if (mine.equals(normalizeAnswer(other.getAnswer()))
                             && row.getCreatedAt() != null && other.getCreatedAt() != null
                             && Math.abs(row.getCreatedAt().getEpochSecond()
-                                    - other.getCreatedAt().getEpochSecond()) <= 900) {
+                                    - other.getCreatedAt().getEpochSecond()) <= 21600) {
                         twin = true;
                         break;
                     }
@@ -627,6 +630,14 @@ public class ConversationService {
             out.add(row);
         }
         return out;
+    }
+
+    static String normalizeAnswer(String answer) {
+        if (answer == null) {
+            return "";
+        }
+        return answer.replaceFirst("^\\[staff\\]\\s*", "")
+                .replaceAll("\\s+", " ").trim();
     }
 
     public List<ChatLog> inbox(Tenant tenant, String waUser) {
