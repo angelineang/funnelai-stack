@@ -14,7 +14,6 @@ function tierRank(code: string) {
 }
 
 function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
-  const chunks = (row.parts === 1 ? labels.knowledgeChunk : labels.knowledgeChunks).replace("{n}", String(row.parts));
   const addedDate = formatKnowledgeDate(row.createdAt);
   const added = addedDate ? labels.knowledgeAdded.replace("{date}", addedDate) : "";
   const hover = formatKnowledgeHover(row.createdAt);
@@ -25,7 +24,6 @@ function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
     const size = formatKnowledgeSize(row.fileSize);
     if (size) bits.push(size);
   }
-  bits.push(chunks);
   return { lead: bits.join(" · "), added, hover };
 }
 
@@ -131,7 +129,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       setContent("");
       setTextSnap(title + "\n");
       setComposer("");
-      setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
+      setNote(t.saved);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
@@ -161,7 +159,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       const data = await api("/api/ingest/file", { method: "POST", body: form });
       setFile(null);
       setComposer("");
-      setNote(t.saved + (data.chunks ? " · " + data.chunks : ""));
+      setNote(t.saved);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
