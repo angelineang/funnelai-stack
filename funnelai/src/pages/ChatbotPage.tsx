@@ -722,7 +722,6 @@ export function Child({
   }, [sessionKey, company]);
 
   useEffect(() => {
-    useEffect(() => {
     let stopped = false;
     api("/api/social/" + company)
       .then((body: any) => { if (!stopped) setSocialCounts(body); })
@@ -730,7 +729,8 @@ export function Child({
     return () => { stopped = true; };
   }, [company]);
 
-  const sessions = conversationSessions((activity && activity.activity) || []);
+  useEffect(() => {
+    const sessions = conversationSessions((activity && activity.activity) || []);
     if (sessions.length === 0 || sessions.some((row) => row.key === sessionKey)) return;
     setSessionKey(sessions[0].key);
   }, [activity, sessionKey]);
