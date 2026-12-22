@@ -467,6 +467,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   }
 
   function clearPermissions(row: any) {
+    if (!superuser) return;
     if (isSuperuserPermission(row.code)) {
       setNote("");
       setError(t.superuserPermissionKept || SUPERUSER_PERMISSION_KEPT);
@@ -602,6 +603,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   }
 
   function deleteCurrentSelected() {
+    if (!superuser) return;
     if (tab === "company") {
       if (!superuser) return;
       const rows = chosen("company", companies, (row) => String(row.code));
@@ -714,9 +716,11 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
             <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
               <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
             </DisabledHint>
+            {superuser && (
             <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDelete || "Please select a record to delete") : undefined}>
               <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deleteCurrentSelected}>{t.usersDeleteSelected || "Delete selected"}</button>
             </DisabledHint>
+            )}
           </div>
         )}
       </div>
@@ -927,7 +931,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("role-active", "/api/admin/roles/" + row.id + "/active", { active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={locked || action.busy !== ""} onClick={() => { if (locked) return; remove("role-delete", "/api/admin/roles/" + row.id); }}>{t.usersDelete}</button>
+                        {superuser && <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={locked || action.busy !== ""} onClick={() => { if (locked) return; remove("role-delete", "/api/admin/roles/" + row.id); }}>{t.usersDelete}</button>}
                       </td>
                     </tr>
                   );
@@ -1137,7 +1141,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                       <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
                         <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser({ login: row.login, email: row.email || "", baseEmail: row.email || "", name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner }); }}>{t.usersEdit}</button>
-                        <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={!superuser && row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>
+                        {superuser && <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>}
                       </td>
                     </tr>
                   );

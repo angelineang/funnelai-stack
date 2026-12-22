@@ -12,6 +12,8 @@ import com.clinicbot.repository.PortalRoleRepository;
 import com.clinicbot.repository.PortalUserRepository;
 import com.clinicbot.repository.PortalUserRoleRepository;
 import com.clinicbot.repository.TenantRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,11 @@ public class AdminDirectoryService {
     /** The Antcore superuser permission (role code superuser, name Superuser) cannot be deleted. */
     public static final String SUPERUSER_PERMISSION_KEPT = "The Antcore superuser permission cannot be deleted.";
 
+    /** Only a superuser may delete anything in User Configuration. */
+    public static final String SUPERUSER_DELETE_ONLY = "Only a superuser can delete in User Configuration.";
+
+    private static final Logger log = LoggerFactory.getLogger(AdminDirectoryService.class);
+
     private final TenantRepository tenantRepository;
     private final TenantService tenantService;
     private final PortalAuthService portalAuthService;
@@ -41,6 +48,7 @@ public class AdminDirectoryService {
     private final PortalUserRepository portalUserRepository;
     private final PortalUserRoleRepository userRoleRepository;
     private final SubscriptionBillingService subscriptionBillingService;
+    private final TelemetryService telemetryService;
 
     public AdminDirectoryService(TenantRepository tenantRepository,
                                  TenantService tenantService,
@@ -51,7 +59,8 @@ public class AdminDirectoryService {
                                  PortalRolePermissionRepository rolePermissionRepository,
                                  PortalUserRepository portalUserRepository,
                                  PortalUserRoleRepository userRoleRepository,
-                                 SubscriptionBillingService subscriptionBillingService) {
+                                 SubscriptionBillingService subscriptionBillingService,
+                                 TelemetryService telemetryService) {
         this.tenantRepository = tenantRepository;
         this.tenantService = tenantService;
         this.portalAuthService = portalAuthService;
@@ -62,6 +71,7 @@ public class AdminDirectoryService {
         this.portalUserRepository = portalUserRepository;
         this.userRoleRepository = userRoleRepository;
         this.subscriptionBillingService = subscriptionBillingService;
+        this.telemetryService = telemetryService;
     }
 
     @Transactional
@@ -289,7 +299,7 @@ public class AdminDirectoryService {
 
     @Transactional
     public Map<String, Object> deleteCompany(String code, PortalUser actor) {
-        requirePlatform(actor);
+        requireSuperuserDelete(actor, "company", code);
         Tenant tenant = companyAny(code);
         if (signedInCompany(actor, tenant)) {
             throw new IllegalArgumentException("You cannot delete the company you are signed in to.");
@@ -297,6 +307,7 @@ public class AdminDirectoryService {
         tenant.setActive(false);
         tenant.setRemoved(true);
         tenantService.save(tenant);
+        auditDelete(actor, "company", tenant.getCode(), "deleted", 200);
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("code", tenant.getCode());
         row.put("deleted", Boolean.TRUE);
@@ -374,6 +385,7 @@ public class AdminDirectoryService {
 
     @Transactional
     public Map<String, Object> deleteRole(Long roleId, PortalUser actor) {
+        requireSuperuserDelete(actor, "role", String.valueOf(roleId));
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
         if (protectedSuperuserPermission(role.getCode())) {
@@ -391,6 +403,7 @@ public class AdminDirectoryService {
             userRoleRepository.delete(link);
         }
         roleRepository.delete(role);
+        auditDelete(actor, "role", String.valueOf(roleId), "deleted", 200);
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", roleId);
         row.put("deleted", Boolean.TRUE);
@@ -406,6 +419,7 @@ public class AdminDirectoryService {
      */
     @Transactional
     public Map<String, Object> deletePermission(Long roleId, PortalUser actor) {
+        requireSuperuserDelete(actor, "permission", String.valueOf(roleId));
         PortalRole role = roleRepository.findById(roleId)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
         if (protectedSuperuserPermission(role.getCode())) {
@@ -418,6 +432,7 @@ public class AdminDirectoryService {
         for (PortalUserRole link : userRoleRepository.findByRoleId(role.getId())) {
             userRoleRepository.delete(link);
         }
+        auditDelete(actor, "permission", String.valueOf(roleId), "deleted", 200);
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", roleId);
         row.put("deleted", Boolean.TRUE);
@@ -550,6 +565,7 @@ public class AdminDirectoryService {
 
     @Transactional
     public Map<String, Object> deleteUser(String login, PortalUser actor) {
+        requireSuperuserDelete(actor, "user", login == null ? "" : login.trim());
         String userLogin = login == null ? "" : login.trim();
         PortalUser user = portalUserRepository.findByEmailIgnoreCase(userLogin).orElse(null);
         if (user == null) {
@@ -569,6 +585,7 @@ public class AdminDirectoryService {
             userRoleRepository.delete(link);
         }
         portalUserRepository.delete(user);
+        auditDelete(actor, "user", userLogin, "deleted", 200);
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("login", userLogin);
         row.put("deleted", Boolean.TRUE);
@@ -898,6 +915,43 @@ public class AdminDirectoryService {
             return;
         }
         throw new PortalForbiddenException("You can only manage users of your own company.");
+    }
+
+    /** True only when the actor may delete in User Configuration (superuser). */
+    public static boolean superuserDeleteAllowed(boolean superuser) {
+        return superuser;
+    }
+
+    /**
+     * Every User Configuration delete (company, role, permission, user) is
+     * superuser-only. Company owner/admin may create, edit and deactivate,
+     * never delete. Denied attempts are audited before the 403 is thrown.
+     */
+    private void requireSuperuserDelete(PortalUser actor, String targetType, String targetId) {
+        if (superuserDeleteAllowed(platform(actor))) {
+            return;
+        }
+        auditDelete(actor, targetType, targetId, "denied_not_superuser", 403);
+        throw new PortalForbiddenException(SUPERUSER_DELETE_ONLY);
+    }
+
+    private void auditDelete(PortalUser actor, String targetType, String targetId, String outcome, int status) {
+        String actorLogin = actor == null || actor.getEmail() == null ? "unknown" : actor.getEmail();
+        String detail = "user_config.delete actor=" + actorLogin
+                + " targetType=" + targetType + " targetId=" + targetId + " outcome=" + outcome;
+        if (status >= 400) {
+            log.warn(detail);
+        } else {
+            log.info(detail);
+        }
+        try {
+            Long tenantId = actor != null && actor.getTenant() != null ? actor.getTenant().getId() : null;
+            String tenantCode = actor != null && actor.getTenant() != null ? actor.getTenant().getCode() : null;
+            telemetryService.recordEvent(TelemetryService.MODULE_ADMIN, "user_config.delete",
+                    targetType + ":" + targetId, detail, tenantId, tenantCode, status);
+        } catch (RuntimeException ex) {
+            log.warn("user_config.delete audit telemetry failed: {}", ex.getMessage());
+        }
     }
 
     private void requirePlatform(PortalUser actor) {
