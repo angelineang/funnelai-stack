@@ -32,7 +32,18 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
   const [eventForm, setEventForm] = useState(emptyEvent);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const eventDirty = eventForm.title.trim() !== "" && eventForm.startsOn !== "";
+  const [initialForm, setInitialForm] = useState(emptyEvent);
+  const [detailPromo, setDetailPromo] = useState<any | null>(null);
+  const formChanged = JSON.stringify(eventForm) !== JSON.stringify(initialForm);
+  const stampValid = eventForm.category !== "stamp" || (Number(eventForm.stampGoal) >= 2 && Number(eventForm.stampGoal) <= 24);
+  const scheduleValid = !eventForm.schedule || (
+    (eventForm.mode !== "monthly" || (Number(eventForm.dayOfMonth) >= 1 && Number(eventForm.dayOfMonth) <= 31)) &&
+    (eventForm.mode !== "every-n-days" || (Number(eventForm.intervalDays) >= 1 && Number(eventForm.intervalDays) <= 366)) &&
+    (eventForm.mode !== "once" || eventForm.runOn !== "")
+  );
+  const datesValid = !eventForm.endsOn || eventForm.endsOn > eventForm.startsOn;
+  const eventValid = eventForm.title.trim() !== "" && eventForm.startsOn !== "" && stampValid && scheduleValid && datesValid;
+  const eventDirty = formChanged && eventValid;
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [note, setNote] = useState("");
@@ -90,12 +101,13 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
     setEditingId(null);
     setFormError("");
     setEventForm(emptyEvent);
+    setInitialForm(emptyEvent);
   }
 
   function openEdit(promo: any) {
     const linked = rows.filter((row) => String(row.promotionId) === String(promo.id) && row.enabled !== false);
     const schedule = linked[0];
-    setEventForm({
+    const form = {
       title: promo.title || "",
       details: promo.details || "",
       remarks: promo.remarks || "",
@@ -108,7 +120,10 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
       dayOfMonth: schedule && schedule.dayOfMonth ? String(schedule.dayOfMonth) : "1",
       intervalDays: schedule && schedule.intervalDays ? String(schedule.intervalDays) : "7",
       runOn: schedule && schedule.runOn ? String(schedule.runOn).slice(0, 10) : ""
-    });
+    };
+    setEventForm(form);
+    setInitialForm(form);
+    setDetailPromo(null);
     setFormError("");
     setEditingId(Number(promo.id));
     setAdding(true);
@@ -188,6 +203,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           await saveSchedule(promotionId);
         } catch (scheduleErr) {
           setEventForm(emptyEvent);
+          setInitialForm(emptyEvent);
           setEditingId(null);
           setAdding(false);
           await load();
@@ -195,6 +211,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
         }
       }
       setEventForm(emptyEvent);
+      setInitialForm(emptyEvent);
       setEditingId(null);
       setAdding(false);
       setNote(t.saved);
@@ -275,6 +292,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           className={"shrink-0 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] "}
           onClick={() => {
             setEventForm(emptyEvent);
+            setInitialForm(emptyEvent);
             setEditingId(null);
             setFormError("");
             setAdding(true);
@@ -371,12 +389,35 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
             </>
           )}
         </div>
-        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-70 "} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
+        <button type="button" className={"mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] disabled:opacity-40 disabled:cursor-not-allowed "} title={!formChanged ? (t.noChanges || "No changes") : undefined} disabled={!eventDirty || action.busy !== ""} onClick={() => { void createEvent(); }}>
           {action.busy === "event" && <BusySpinner />}
           {action.busy === "event" ? t.actionWorking : (editingId != null ? (t.save || "Save") : (eventForm.schedule ? (t.promoAddSchedule || "Add promo event and schedule") : (t.addPromo || "Add promo event")))}
           {action.busy === "event" && <SavingDots />}
         </button>
         {action.busy === "event" && <BusyLine label={t.actionWorking} />}
+      </div>
+      </div>
+      )}
+
+      {detailPromo && (
+      <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setDetailPromo(null)}>
+      <div className="mt-8 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" role="dialog" aria-label={detailPromo.title || "Promo event"} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-base font-medium text-white">{detailPromo.title}</h2>
+          <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate} aria-label={t.close || "Close"} onClick={() => setDetailPromo(null)}>×</button>
+        </div>
+        <dl className="mt-3 grid gap-3 text-sm md:grid-cols-2">
+          <div><dt className="text-xs text-slate-500">{t.promoCategory || "Category"}</dt><dd className="mt-1 text-slate-200">{categoryLabel(detailPromo.category)}{detailPromo.category === "stamp" && detailPromo.stampGoal ? " · " + detailPromo.stampGoal + " " + (t.stampGoal || "Stamps") : ""}</dd></div>
+          <div><dt className="text-xs text-slate-500">{t.status || "Status"}</dt><dd className="mt-1 text-slate-200">{detailPromo.expired ? (t.promoExpired || "Expired") : detailPromo.active ? (t.active || "Active") : t.inactive}</dd></div>
+          <div className="md:col-span-2"><dt className="text-xs text-slate-500">{t.promoDescription || "Description"}</dt><dd className="mt-1 whitespace-pre-wrap text-slate-200">{detailPromo.details || "—"}</dd></div>
+          <div className="md:col-span-2"><dt className="text-xs text-slate-500">{t.promoRemarks || "Remarks"}</dt><dd className="mt-1 whitespace-pre-wrap text-slate-400">{detailPromo.remarks || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{t.promoStarts || "Starts"}</dt><dd className="mt-1 text-slate-200">{detailPromo.startsOn || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{t.promoEnds || "Ends"}</dt><dd className="mt-1 text-slate-200">{detailPromo.endsOn || "—"}</dd></div>
+          <div className="md:col-span-2"><dt className="text-xs text-slate-500">{t.promoScheduleBox || "Schedule?"}</dt><dd className="mt-1 text-slate-200">{(() => { const linked = rows.filter((row) => String(row.promotionId) === String(detailPromo.id)); return linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", "); })()}</dd></div>
+        </dl>
+        <button type="button" className="mt-4 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-bold text-[#1a1206]" disabled={action.busy !== ""} onClick={() => openEdit(detailPromo)}>
+          {t.promoEdit || "Edit"}
+        </button>
       </div>
       </div>
       )}
@@ -403,7 +444,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
               {promos.map((promo) => {
                 const linked = rows.filter((row) => String(row.promotionId) === String(promo.id));
                 return (
-                  <tr key={promo.id} className="border-b border-slate-800 align-top">
+                  <tr key={promo.id} className="cursor-pointer border-b border-slate-800 align-top hover:bg-slate-900" onClick={() => setDetailPromo(promo)}>
                     <td className="px-4 py-2 font-medium">{promo.title}</td>
                     <td className="px-4 py-2 text-slate-300">{categoryLabel(promo.category)}{promo.category === "stamp" && promo.stampGoal ? " · " + promo.stampGoal : ""}</td>
                     <td className="max-w-xs px-4 py-2 text-slate-400">{promo.details || "—"}</td>
@@ -413,18 +454,18 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
                     <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", ")}</td>
                     <td className="px-4 py-2">
                       <div className="flex gap-2">
-                        <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} disabled={action.busy !== ""} onClick={() => openEdit(promo)}>
+                        <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); openEdit(promo); }}>
                           {t.promoEdit || "Edit"}
                         </button>
                         {promo.active && (
-                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => requestDeactivate(promo.id)}>
+                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestDeactivate(promo.id); }}>
                             {action.busy === "off:" + promo.id && <BusySpinner onDark />}
                             {action.busy === "off:" + promo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
                             {action.busy === "off:" + promo.id && <SavingDots />}
                           </button>
                         )}
                         {linked.some((row) => row.enabled !== false) && (
-                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={() => { void cancelSchedule(promo.id); }}>
+                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); void cancelSchedule(promo.id); }}>
                             {action.busy === "cancel:" + promo.id && <BusySpinner onDark />}
                             {action.busy === "cancel:" + promo.id ? t.actionWorking : (t.promoScheduleCancel || "Cancel")}
                             {action.busy === "cancel:" + promo.id && <SavingDots />}
