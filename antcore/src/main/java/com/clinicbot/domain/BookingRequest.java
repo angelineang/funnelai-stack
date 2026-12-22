@@ -27,6 +27,7 @@ public class BookingRequest {
     public static final String CONFIRMED = "CONFIRMED";
     /** Team declined a waiting request. A later booking can open a new row. */
     public static final String REJECTED = "REJECTED";
+    public static final String CANCELLED = "CANCELLED";
     /** Duplicate pending row merged into the kept request. Never shown as waiting. */
     public static final String SUPERSEDED = "SUPERSEDED";
     public static final String CUSTOMER_EXISTING = "existing";
@@ -90,6 +91,21 @@ public class BookingRequest {
     /** existing or new, as the system found it from stored records. Not what the customer said. */
     @Column(name = "customer_type", length = 16)
     private String customerType;
+
+
+    @Column(name = "slot_end")
+    private Instant slotEnd;
+    @Column(name = "service_id")
+    private Long serviceId;
+    @Column(name = "resource_id")
+    private Long resourceId;
+    /** Pending request holds its slot until this time; team confirm makes it permanent. */
+    @Column(name = "hold_expires_at")
+    private Instant holdExpiresAt;
+    @Column(name = "google_event_id", length = 255)
+    private String googleEventId;
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

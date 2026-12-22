@@ -21,6 +21,11 @@ public final class BookingReminderPlanner {
         return !slotStart.isAfter(now.plus(LEAD));
     }
 
+    public static boolean due(Instant now, Instant slotStart, Instant remindedAt, int leadHours) {
+        if (now == null || slotStart == null || remindedAt != null || !slotStart.isAfter(now)) return false;
+        return !slotStart.isAfter(now.plus(Duration.ofHours(Math.max(1, leadHours))));
+    }
+
     public static String message(String template, String slotLabel) {
         String when = slotLabel == null ? "" : slotLabel;
         String line = template;

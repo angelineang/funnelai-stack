@@ -51,6 +51,7 @@ public class PortalAccessService {
             "intake",
             "knowledge",
             "promoSchedule",
+            "calendar",
             "market",
             "analytics",
             "billing"

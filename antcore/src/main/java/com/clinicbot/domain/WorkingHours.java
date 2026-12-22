@@ -1,0 +1,15 @@
+package com.clinicbot.domain;
+import lombok.Getter; import lombok.Setter;
+import javax.persistence.*;
+/** Weekly working hours. resourceId null = whole business. Times "HH:mm" Asia/Kuala_Lumpur. */
+@Entity @Table(name="working_hours", indexes=@Index(name="idx_wh_tenant", columnList="tenant_id"))
+@Getter @Setter
+public class WorkingHours {
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Column(name="tenant_id", nullable=false) private Long tenantId;
+ @Column(name="resource_id") private Long resourceId;
+ @Column(name="day_of_week", nullable=false) private int dayOfWeek; // 1 Mon .. 7 Sun
+ @Column(name="open_time", length=5) private String openTime="10:00";
+ @Column(name="close_time", length=5) private String closeTime="18:00";
+ @Column(nullable=false) private boolean closed=false;
+}

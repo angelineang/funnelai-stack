@@ -17,6 +17,7 @@ import { Knowledge } from "./pages/KnowledgePage";
 import { Login } from "./pages/LoginPage";
 import { Marketplace } from "./pages/MarketplacePage";
 import { PromoSchedulePage } from "./pages/PromoPage";
+import { CalendarPage } from "./pages/CalendarPage";
 import { Social } from "./pages/SocialPage";
 import { LlmModels } from "./pages/LlmModelsPage";
 import { ModelRoute } from "./pages/ModelRoutePage";
@@ -492,6 +493,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsEmpty: "No tags. New messages are not auto-tagged.",
     crmTagsDragHint: "Drag the handle to change tag order.",
     promoSchedule: "Promo event",
+    calendar: "Booking calendar",
     promoScheduleIntro: "Send a verified promotion on the clinic WhatsApp number. Choose a monthly day, a custom period, one date, or an interest match.",
     promoSchedulePick: "Promo event",
     promoScheduleMode: "When to send",
@@ -1338,6 +1340,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsEmpty: "Tiada tag. Mesej baharu tidak ditag secara automatik.",
     crmTagsDragHint: "Seret pemegang untuk tukar susunan tag.",
     promoSchedule: "Acara promosi",
+    calendar: "Kalendar tempahan",
     promoScheduleIntro: "Hantar promosi yang disahkan pada nombor WhatsApp klinik. Pilih hari setiap bulan, tempoh tersuai, satu tarikh, atau padanan minat.",
     promoSchedulePick: "Acara promosi",
     promoScheduleMode: "Bila hendak hantar",
@@ -2197,6 +2200,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsEmpty: "没有标签。新消息不会自动打标签。",
     crmTagsDragHint: "拖动手柄可调整标签顺序。",
     promoSchedule: "促销活动",
+    calendar: "预约日历",
     promoScheduleIntro: "通过诊所 WhatsApp 号码发送已核实的促销。可选每月某一天、自定义间隔、指定日期，或按兴趣匹配。",
     promoSchedulePick: "促销活动",
     promoScheduleMode: "发送时间",
@@ -2649,6 +2653,13 @@ function NavGlyph({ id }: { id: Page }) {
       return (
         <svg {...common}>
           <path d="M5 6h14v9H8l-3 3V6z" />
+        </svg>
+      );
+    case "calendar":
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="18" height="16" rx="2" />
+          <path d="M3 10h18M8 3v4M16 3v4" />
         </svg>
       );
     case "crm":
@@ -3448,6 +3459,7 @@ export default function App() {
         {screen === "intake" && <Intake company={company} t={t} />}
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} />}
+        {screen === "calendar" && <CalendarPage company={company} t={t} />}
         {screen === "market" && <Marketplace company={company} t={t} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "billing" && (

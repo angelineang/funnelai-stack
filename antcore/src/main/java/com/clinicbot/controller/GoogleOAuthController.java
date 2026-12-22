@@ -3,6 +3,7 @@ package com.clinicbot.controller;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.ChannelConnectService;
+import com.clinicbot.service.GoogleCalendarService;
 import com.clinicbot.service.GoogleOAuthService;
 import com.clinicbot.service.GoogleSignInService;
 import org.springframework.http.HttpStatus;
@@ -25,15 +26,18 @@ public class GoogleOAuthController {
     private final TenantRepository tenantRepository;
     private final ChannelConnectService channelConnectService;
     private final GoogleSignInService googleSignInService;
+    private final GoogleCalendarService googleCalendarService;
 
     public GoogleOAuthController(GoogleOAuthService googleOAuthService,
                                  TenantRepository tenantRepository,
                                  ChannelConnectService channelConnectService,
-                                 GoogleSignInService googleSignInService) {
+                                 GoogleSignInService googleSignInService,
+                                 GoogleCalendarService googleCalendarService) {
         this.googleOAuthService = googleOAuthService;
         this.tenantRepository = tenantRepository;
         this.channelConnectService = channelConnectService;
         this.googleSignInService = googleSignInService;
+        this.googleCalendarService = googleCalendarService;
     }
 
     /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
@@ -71,6 +75,22 @@ public class GoogleOAuthController {
             return;
         }
 
+        if (state != null && state.startsWith(GoogleCalendarService.STATE_PREFIX)) {
+            if (error != null || code == null) {
+                response.sendRedirect("/login?google_calendar=denied");
+                return;
+            }
+            try {
+                Long tenantId = Long.valueOf(state.substring(GoogleCalendarService.STATE_PREFIX.length()));
+                googleCalendarService.handleCallback(code, tenantId);
+                response.setContentType("text/html");
+                response.getWriter().write(successPage("Google Calendar"));
+            } catch (Exception e) {
+                response.setContentType("text/html");
+                response.getWriter().write(errorPage("Google Calendar connect failed: " + e.getMessage()));
+            }
+            return;
+        }
         if (state != null && !state.matches("\\d+")) {
             response.sendRedirect(channelConnectService.finishFromState(code, state));
             return;

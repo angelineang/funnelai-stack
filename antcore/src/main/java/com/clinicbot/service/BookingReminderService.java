@@ -68,14 +68,18 @@ public class BookingReminderService {
     }
 
     public int sendDue(Instant now) {
-        Instant until = now.plus(BookingReminderPlanner.LEAD);
+        Instant until = now.plus(java.time.Duration.ofDays(7));
         List<BookingRequest> due = bookingRequestRepository
                 .findByStatusAndRemindedAtIsNullAndSlotStartAfterAndSlotStartLessThanEqual(
                         BookingRequest.CONFIRMED, now, until);
         int sent = 0;
         for (int i = 0; i < due.size(); i++) {
             BookingRequest booking = due.get(i);
-            if (!BookingReminderPlanner.due(now, booking.getSlotStart(), booking.getRemindedAt())) {
+            Tenant tenant = booking.getTenantId() == null ? null
+                    : tenantRepository.findById(booking.getTenantId()).orElse(null);
+            int leadHours = tenant != null && tenant.getCalendarReminderHours() != null
+                    && tenant.getCalendarReminderHours() > 0 ? tenant.getCalendarReminderHours() : 24;
+            if (!BookingReminderPlanner.due(now, booking.getSlotStart(), booking.getRemindedAt(), leadHours)) {
                 continue;
             }
             try {

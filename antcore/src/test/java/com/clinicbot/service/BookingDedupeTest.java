@@ -61,7 +61,7 @@ public class BookingDedupeTest {
                     throw new UnsupportedOperationException(method.getName());
                 });
         return new ConversationService(null, repo, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private Tenant tenant() {

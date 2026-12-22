@@ -1,0 +1,14 @@
+package com.clinicbot.domain;
+import lombok.Getter; import lombok.Setter;
+import javax.persistence.*;
+/** Bookable service with duration/buffer for the internal calendar. */
+@Entity @Table(name="booking_service", indexes=@Index(name="idx_bsvc_tenant", columnList="tenant_id"))
+@Getter @Setter
+public class BookingServiceItem {
+ @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
+ @Column(name="tenant_id", nullable=false) private Long tenantId;
+ @Column(nullable=false, length=160) private String name;
+ @Column(name="duration_minutes", nullable=false) private int durationMinutes=60;
+ @Column(name="buffer_minutes", nullable=false) private int bufferMinutes=0;
+ @Column(nullable=false) private boolean active=true;
+}

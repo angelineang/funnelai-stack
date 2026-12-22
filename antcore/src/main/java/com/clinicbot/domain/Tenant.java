@@ -314,6 +314,34 @@ public class Tenant {
     @Column(name = "google_token_expiry")
     private Instant googleTokenExpiry;
 
+
+    /** Internal booking calendar on/off. Bot offers real slots only when true. */
+    @Column(name = "calendar_enabled")
+    private Boolean calendarEnabled;
+    @Column(name = "calendar_slot_minutes")
+    private Integer calendarSlotMinutes;
+    @Column(name = "calendar_buffer_minutes")
+    private Integer calendarBufferMinutes;
+    @Column(name = "calendar_reminder_hours")
+    private Integer calendarReminderHours;
+    @Column(name = "calendar_hold_hours")
+    private Integer calendarHoldHours;
+    /** Google Calendar OAuth tokens, AES-256-GCM encrypted (ModelKeyCrypto). */
+    @Type(type = "text") @Column(name = "gcal_access_token")
+    private String gcalAccessToken;
+    @Type(type = "text") @Column(name = "gcal_refresh_token")
+    private String gcalRefreshToken;
+    @Column(name = "gcal_token_expiry")
+    private Instant gcalTokenExpiry;
+    @Column(name = "gcal_calendar_id", length = 255)
+    private String gcalCalendarId;
+    @Column(name = "gcal_email", length = 255)
+    private String gcalEmail;
+    @Column(name = "gcal_last_sync_at")
+    private Instant gcalLastSyncAt;
+    @Column(name = "gcal_sync_error", length = 500)
+    private String gcalSyncError;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
