@@ -56,6 +56,8 @@ function conversationSessions(rows: any[]) {
   rows.forEach((row) => {
     const key = String(row.waUser || row.contact || row.name || "");
     if (!key) return;
+    // Comment-only leads (fb-comment:/ig-comment:) belong in Social Publisher, not the Chatbot inbox.
+    if (key.startsWith("fb-comment:") || key.startsWith("ig-comment:")) return;
     if (!grouped.has(key)) {
       order.push(key);
       grouped.set(key, {
@@ -872,9 +874,8 @@ export function Child({
   }, [activity, sessionKey, company, floorId]);
 
   const sessions = conversationSessions((activity && activity.activity) || []);
-  const commentTab = channelFilter === "FacebookComments" || channelFilter === "InstagramComments";
   const visibleSessions = sessions
-    .filter((row) => sessionMatches(row, commentTab ? "All" : channelFilter, sessionSearch))
+    .filter((row) => sessionMatches(row, channelFilter, sessionSearch))
     .sort((a, b) => {
       const pa = sessionPending(a) ? 0 : 1;
       const pb = sessionPending(b) ? 0 : 1;
@@ -891,19 +892,12 @@ export function Child({
       pendingCounts.All += 1;
     }
   });
-  const pendingFbComments = typeof socialCounts?.pendingFacebookComments === "number" ? socialCounts.pendingFacebookComments : 0;
-  const pendingIgComments = typeof socialCounts?.pendingInstagramComments === "number" ? socialCounts.pendingInstagramComments : 0;
   const instagramConnected = socialCounts?.instagramConnected === true;
-  const socialComments: any[] = Array.isArray(socialCounts?.comments) ? socialCounts.comments : [];
-  const tabComments = socialComments.filter((row) =>
-    String(row.platform || "FACEBOOK").toUpperCase() === (channelFilter === "InstagramComments" ? "INSTAGRAM" : "FACEBOOK"));
   const channelChips = [
     { id: "All", label: t.allMessages || "All messages", count: channelCounts.All, pending: pendingCounts.All },
     { id: "Facebook", label: "Messenger", count: channelCounts.Facebook, pending: pendingCounts.Facebook },
     { id: "Instagram", label: "Instagram", count: channelCounts.Instagram, pending: pendingCounts.Instagram },
-    { id: "WhatsApp", label: "WhatsApp", count: channelCounts.WhatsApp, pending: pendingCounts.WhatsApp },
-    { id: "FacebookComments", label: t.facebookComments || "Facebook comments", count: pendingFbComments, pending: pendingFbComments },
-    { id: "InstagramComments", label: t.instagramComments || "Instagram comments", count: pendingIgComments, pending: pendingIgComments }
+    { id: "WhatsApp", label: "WhatsApp", count: channelCounts.WhatsApp, pending: pendingCounts.WhatsApp }
   ];
 
   useEffect(() => {
@@ -1313,37 +1307,17 @@ export function Child({
                 </button>
               )}
             </div>
-            {(channelFilter === "Instagram" || channelFilter === "InstagramComments") && !instagramConnected && (
+            {channelFilter === "Instagram" && !instagramConnected && (
               <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
                 {t.connectInstagramPrompt || "Instagram is not connected. Connect Instagram as the Page admin (Darryl for Nuvo Clinic) from Dashboard / Funnel Builder — DMs and comments auto-sync on connect."}
               </div>
             )}
-            {commentTab && (
-              <div className="mt-2 space-y-2">
-                {tabComments.map((row: any) => (
-                  <div key={row.id} className={"rounded-2xl border bg-[rgba(6,11,22,.35)] px-3 py-2.5 " + (!row.fromPage && String(row.replyStatus || "PENDING") === "PENDING" ? "border-amber-400/50" : "border-transparent")}>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold text-slate-100">{row.authorName || row.authorId || "—"}</span>
-                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">{String(row.replyStatus || "PENDING").toLowerCase()}</span>
-                      <span className="text-[11px] text-slate-500">{listTime(row.commentedAt)}</span>
-                    </div>
-                    <p className="mt-1 text-xs leading-5 text-slate-300">{row.message || "—"}</p>
-                    <p className="mt-1 text-[11px] text-slate-500">{t.replyInSocial || "Reply in Social Publisher → Page comments."}</p>
-                  </div>
-                ))}
-                {tabComments.length === 0 && (
-                  <div className="rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
-                    {t.noSessionsMatch || "No sessions match this filter."}
-                  </div>
-                )}
-              </div>
-            )}
-            {!commentTab && visibleSessions.length === 0 && (
+            {visibleSessions.length === 0 && (
               <div className="mt-3 rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
                 {t.noSessionsMatch || "No sessions match this filter."}
               </div>
             )}
-            {!commentTab && (<div className="mt-2 space-y-2">
+            {<div className="mt-2 space-y-2">
               {visibleSessions.map((row) => {
                 const awaitingStaff = sessionAwaitingStaff(row);
                 return (
@@ -1389,7 +1363,7 @@ export function Child({
                 </button>
                 );
               })}
-            </div>)}
+            </div>}
           </div>
           {!selected && (
             <div className="flex min-h-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center">
