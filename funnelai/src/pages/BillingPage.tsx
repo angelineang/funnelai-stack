@@ -372,11 +372,11 @@ export function Billing({
       )}
       <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
         <h2 className="text-lg font-medium text-white">{t.billingHistory}</h2>
-        {history.length === 0 ? (
+        {history.filter((row) => String(row.status || "").toUpperCase() === "PAID").length === 0 ? (
           <p className="mt-2 text-sm text-slate-400">{t.billingHistoryEmpty}</p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-800">
-            {history.map((row, i) => (
+            {history.filter((row) => String(row.status || "").toUpperCase() === "PAID").slice(0, 10).map((row, i) => (
               <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 text-sm">
                 <span className="w-28 shrink-0 text-slate-400">{fmtDate(row.date)}</span>
                 <span className="font-medium text-slate-100">{planName(String(row.colony || current))}</span>

@@ -115,19 +115,57 @@ class BillingSwitchTest {
         assertFalse(tenant.hasActiveSubscription());
     }
 
-    @Test
-    void historyBackfillsAndListsEventsWithPending() {
-        service("canopy", Instant.now().plus(20, ChronoUnit.DAYS));
-        Map<String, Object> empty = billing.history(tenant);
-        List<?> rows = (List<?>) empty.get("history");
-        assertEquals(1, rows.size());
-        assertEquals("plan.started", ((Map<?, ?>) rows.get(0)).get("type"));
+    private void addEvent(String type, Instant at, String payload) {
+        PaymentEvent e = new PaymentEvent();
+        e.setTenantId(7L);
+        e.setEventType(type);
+        e.setExternalEventId("sprout");
+        e.setPayloadJson(payload);
+        e.setCreatedAt(at);
+        events.add(e);
+    }
 
+    @Test
+    void historyShowsOnlySuccessfulPaymentsTop10Descending() {
+        service("canopy", Instant.now().plus(20, ChronoUnit.DAYS));
+        Instant now = Instant.now();
+        // Noise Angeline saw: checkout/portal/expired/pending must not show.
+        addEvent("checkout.session.created", now, "cs_test");
+        addEvent("billing.portal", now, "bps_test");
+        addEvent("subscription.expired", now, "demo");
+        addEvent("plan.downgrade_scheduled", now,
+                "{\"colony\":\"grove\",\"amountUsd\":199,\"status\":\"PENDING\",\"message\":\"pending\"}");
+        addEvent("plan.started", now,
+                "{\"colony\":\"canopy\",\"amountUsd\":999,\"status\":\"ACTIVE\",\"message\":\"no card charged\"}");
+        // 12 successful payments, oldest first in the store; duplicate same day/amount dedupes.
+        for (int i = 12; i >= 1; i--) {
+            addEvent("payment.renewed", now.minus(i, ChronoUnit.DAYS),
+                    "{\"colony\":\"grove\",\"amountUsd\":199,\"status\":\"ACTIVE\",\"message\":\"paid\"}");
+        }
+        addEvent("payment.renewed", now.minus(1, ChronoUnit.DAYS),
+                "{\"colony\":\"grove\",\"amountUsd\":199,\"status\":\"ACTIVE\",\"message\":\"paid duplicate\"}");
+
+        List<?> rows = (List<?>) billing.history(tenant).get("history");
+        assertEquals(10, rows.size());
+        Map<?, ?> first = (Map<?, ?>) rows.get(0);
+        assertEquals("payment.renewed", first.get("type"));
+        assertEquals("PAID", first.get("status"));
+        assertEquals(199L, first.get("amountUsd"));
+        Instant prev = Instant.parse(String.valueOf(first.get("date")));
+        for (Object r : rows) {
+            Map<?, ?> row = (Map<?, ?>) r;
+            assertEquals("PAID", row.get("status"));
+            Instant at = Instant.parse(String.valueOf(row.get("date")));
+            assertFalse(at.isAfter(prev));
+            prev = at;
+        }
+    }
+
+    @Test
+    void historyEmptyWhenNoSuccessfulPayment() {
+        service("canopy", Instant.now().plus(20, ChronoUnit.DAYS));
         billing.switchPlan(tenant, "grove");
-        Map<String, Object> out = billing.history(tenant);
-        List<?> after = (List<?>) out.get("history");
-        assertEquals("plan.downgrade_scheduled", ((Map<?, ?>) after.get(0)).get("type"));
-        assertEquals("PENDING", ((Map<?, ?>) after.get(0)).get("status"));
-        assertTrue(after.size() >= 2);
+        List<?> rows = (List<?>) billing.history(tenant).get("history");
+        assertEquals(0, rows.size());
     }
 }

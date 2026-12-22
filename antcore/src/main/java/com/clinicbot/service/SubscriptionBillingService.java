@@ -17,7 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -550,61 +554,103 @@ public class SubscriptionBillingService {
     }
 
     /**
-     * Billing history list: recorded plan/payment events (newest first), a backfilled
-     * current-subscription row when nothing is recorded yet, the pending downgrade, and
-     * Stripe invoices merged in when a Stripe customer exists.
+     * Subscription history: successful payments only, newest first, top 10.
+     * Checkout/portal/expired/pending/cancel noise is hidden (pending changes have
+     * their own banners); a Stripe paid invoice and the recorded renewal for the
+     * same charge are deduped to one row, preferring the invoice.
      */
     @Transactional
     public Map<String, Object> history(Tenant tenant) {
         applyPendingIfDue(tenant);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        Set<String> seen = new HashSet<String>();
+        for (Map<String, Object> invoice : stripeInvoiceRows(tenant)) {
+            if (seen.add("invoice:" + invoice.get("id"))) {
+                seen.add(paymentKey(invoice));
+                rows.add(invoice);
+            }
+        }
         List<PaymentEvent> events = tenant.getId() == null
                 ? new ArrayList<PaymentEvent>()
                 : paymentEventRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
         for (PaymentEvent e : events) {
-            if (rows.size() >= 100) break;
-            rows.add(historyRow(e));
+            Map<String, Object> row = successfulPaymentRow(tenant, e);
+            if (row == null) {
+                continue;
+            }
+            if (seen.add(paymentKey(row))) {
+                rows.add(row);
+            }
         }
-        if (rows.isEmpty()) {
-            Map<String, Object> backfill = new HashMap<String, Object>();
-            backfill.put("type", "plan.started");
-            backfill.put("date", tenant.getSubscriptionEndsAt() == null ? null
-                    : tenant.getSubscriptionEndsAt().minus(30, ChronoUnit.DAYS).toString());
-            backfill.put("colony", tenant.getColony());
-            backfill.put("amountUsd", priceUsdForColony(tenant.getColony()));
-            backfill.put("status", tenant.getSubscriptionStatus().name());
-            backfill.put("message", "Current " + tenant.getColony() + " subscription"
-                    + (tenant.getSubscriptionEndsAt() == null ? "" : ", current cycle ends " + tenant.getSubscriptionEndsAt()));
-            rows.add(backfill);
+        Collections.sort(rows, new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                Instant da = parseInstant(a.get("date"));
+                Instant db = parseInstant(b.get("date"));
+                if (da == null && db == null) return 0;
+                if (da == null) return 1;
+                if (db == null) return -1;
+                return db.compareTo(da);
+            }
+        });
+        if (rows.size() > 10) {
+            rows = new ArrayList<Map<String, Object>>(rows.subList(0, 10));
         }
-        if (tenant.getPendingColony() != null) {
-            Map<String, Object> pending = new HashMap<String, Object>();
-            pending.put("type", "plan.downgrade_scheduled");
-            pending.put("date", tenant.getPendingPlanEffectiveAt() == null ? null
-                    : tenant.getPendingPlanEffectiveAt().toString());
-            pending.put("colony", tenant.getPendingColony());
-            pending.put("amountUsd", priceUsdForColony(tenant.getPendingColony()));
-            pending.put("status", "PENDING");
-            pending.put("message", "Downgrade to " + tenant.getPendingColony() + " from next cycle; "
-                    + tenant.getColony() + " stays active until then");
-            rows.add(0, pending);
-        }
-        if (tenant.isSubscriptionCancelAtPeriodEnd()) {
-            Map<String, Object> cancelling = new HashMap<String, Object>();
-            cancelling.put("type", "subscription.cancel_scheduled");
-            cancelling.put("date", tenant.getSubscriptionEndsAt() == null ? null
-                    : tenant.getSubscriptionEndsAt().toString());
-            cancelling.put("colony", tenant.getColony());
-            cancelling.put("amountUsd", Long.valueOf(0L));
-            cancelling.put("status", "PENDING");
-            cancelling.put("message", "Subscription stops at period end; access until then");
-            rows.add(0, cancelling);
-        }
-        rows.addAll(stripeInvoiceRows(tenant));
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("tenant", tenant.getCode());
         out.put("history", rows);
         return out;
+    }
+
+    /** Row only when the event proves money was successfully paid; otherwise null. */
+    private Map<String, Object> successfulPaymentRow(Tenant tenant, PaymentEvent e) {
+        String type = e.getEventType() == null ? "" : e.getEventType();
+        boolean recordedRenewal = "payment.renewed".equals(type);
+        boolean legacySuccess = "invoice.paid".equals(type)
+                || "payment_intent.succeeded".equals(type)
+                || "charge.succeeded".equals(type)
+                || "checkout.session.completed".equals(type);
+        if (!recordedRenewal && !legacySuccess) {
+            return null;
+        }
+        Map<String, Object> row = historyRow(e);
+        Object amount = row.get("amountUsd");
+        if (recordedRenewal) {
+            String status = String.valueOf(row.get("status"));
+            if (!"ACTIVE".equalsIgnoreCase(status) && !"PAID".equalsIgnoreCase(status)) {
+                return null;
+            }
+            if (!(amount instanceof Number) || ((Number) amount).longValue() <= 0L) {
+                return null;
+            }
+        } else if (amount instanceof Number && ((Number) amount).longValue() <= 0L) {
+            return null;
+        }
+        String colony = String.valueOf(row.get("colony"));
+        if (!"sprout".equals(colony) && !"grove".equals(colony) && !"canopy".equals(colony)) {
+            row.put("colony", tenant.getColony());
+        }
+        row.put("status", "PAID");
+        if (legacySuccess) {
+            row.put("message", "Subscription payment successful");
+        }
+        return row;
+    }
+
+    /** Same charge seen as invoice + recorded renewal collapses to one row. */
+    private static String paymentKey(Map<String, Object> row) {
+        Instant date = parseInstant(row.get("date"));
+        String day = date == null ? "" : date.toString().substring(0, 10);
+        return "payment:" + day + ":" + row.get("amountUsd") + ":" + row.get("colony");
+    }
+
+    private static Instant parseInstant(Object value) {
+        if (value == null) return null;
+        try {
+            return Instant.parse(String.valueOf(value));
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private Map<String, Object> historyRow(PaymentEvent e) {
@@ -634,6 +680,13 @@ public class SubscriptionBillingService {
         return end == start ? fallback : json.substring(start, end);
     }
 
+    private static String colonyForAmount(long amountUsd, String fallback) {
+        if (amountUsd == 999L) return "canopy";
+        if (amountUsd == 199L) return "grove";
+        if (amountUsd == 49L) return "sprout";
+        return fallback;
+    }
+
     private List<Map<String, Object>> stripeInvoiceRows(Tenant tenant) {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         if (!hasStripeSecret() || tenant.getStripeCustomerId() == null
@@ -645,17 +698,21 @@ public class SubscriptionBillingService {
             com.stripe.model.InvoiceCollection invoices = com.stripe.model.Invoice.list(
                     com.stripe.param.InvoiceListParams.builder()
                             .setCustomer(tenant.getStripeCustomerId().trim())
-                            .setLimit(24L).build());
+                            .setLimit(100L).build());
             for (com.stripe.model.Invoice inv : invoices.getData()) {
+                long paidUsd = inv.getAmountPaid() == null ? 0L : inv.getAmountPaid().longValue() / 100L;
+                if (!"paid".equalsIgnoreCase(String.valueOf(inv.getStatus())) || paidUsd <= 0L) {
+                    continue;
+                }
                 Map<String, Object> row = new HashMap<String, Object>();
+                row.put("id", inv.getId());
                 row.put("type", "payment.invoice");
                 row.put("date", inv.getCreated() == null ? null
                         : Instant.ofEpochSecond(inv.getCreated().longValue()).toString());
-                row.put("colony", tenant.getColony());
-                row.put("amountUsd", inv.getAmountPaid() == null ? null
-                        : Long.valueOf(inv.getAmountPaid().longValue() / 100L));
-                row.put("status", inv.getStatus() == null ? null : inv.getStatus().toUpperCase());
-                row.put("message", "Stripe invoice " + inv.getId());
+                row.put("colony", colonyForAmount(paidUsd, tenant.getColony()));
+                row.put("amountUsd", Long.valueOf(paidUsd));
+                row.put("status", "PAID");
+                row.put("message", "Subscription payment successful");
                 rows.add(row);
             }
         } catch (Exception e) {
