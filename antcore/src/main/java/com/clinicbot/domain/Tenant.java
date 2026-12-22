@@ -346,6 +346,32 @@ public class Tenant {
     @Column(name = "gcal_sync_error", length = 500)
     private String gcalSyncError;
 
+    /** Business profile captured in the onboarding wizard (step 1). */
+    @Type(type = "text")
+    @Column(name = "business_description")
+    private String businessDescription;
+    @Column(name = "business_address", length = 255)
+    private String businessAddress;
+    @Column(name = "business_phone", length = 32)
+    private String businessPhone;
+    @Column(name = "business_website", length = 255)
+    private String businessWebsite;
+
+    /** Onboarding wizard progress: current step 1-6, comma-separated done/skipped steps. */
+    @Column(name = "onboarding_step")
+    private Integer onboardingStep;
+    @Column(name = "onboarding_done_steps", length = 64)
+    private String onboardingDoneSteps;
+    @Column(name = "onboarding_skipped_steps", length = 64)
+    private String onboardingSkippedSteps;
+    @Column(name = "onboarding_completed_at")
+    private Instant onboardingCompletedAt;
+    /** Industry whose template suggestions were last seeded; guards re-seeding. */
+    @Column(name = "onboarding_seeded_industry", length = 32)
+    private String onboardingSeededIndustry;
+    @Column(name = "onboarding_tested_at")
+    private Instant onboardingTestedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

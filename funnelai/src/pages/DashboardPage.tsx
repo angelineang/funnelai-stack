@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
+import { showSetupBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
 function shown(value: unknown) {
@@ -41,6 +42,7 @@ function canConnectAccounts() {
 
 export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLeads, onNavigate }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void; onOpenFacebookLeads?: () => void; onNavigate?: (target: string, waUser?: string) => void }) {
   const [data, setData] = useState<any>(null);
+  const [setup, setSetup] = useState<any>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
   const [detail, setDetail] = useState<{ kind: string; title: string } | null>(null);
@@ -70,6 +72,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     setChannelError("");
     setOpenMenu("");
     api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+    api("/api/onboarding/" + company).then(setSetup).catch(() => setSetup(null));
   }, [company]);
 
   useEffect(() => {
@@ -309,6 +312,25 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   return (
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
+      {showSetupBanner(setup) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
+          <div className="min-w-56 flex-1">
+            <p className="font-semibold text-[#f1dba4]">{t.setupBannerTitle || "Finish setting up your business"}</p>
+            <p className="mt-0.5 text-sm text-slate-300">{t.setupBannerBody || "Complete the 6-step setup so your bot can go live."}</p>
+            <div className="mt-2 h-2 max-w-sm overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full bg-gold-grad" style={{ width: (setup.progressPercent || 0) + "%" }} />
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              {(setup.progressPercent || 0)}% · {t.setupScore || "Setup score"} {(setup.health && setup.health.score) || 0}/100
+            </p>
+          </div>
+          <button type="button"
+            className="rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105"
+            onClick={() => onNavigate && onNavigate("onboarding")}>
+            {t.setupResume || "Resume setup"} →
+          </button>
+        </div>
+      )}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label={t.totalLeads} value={data.leadCount} viewLabel={t.dashView || "View"} onClick={() => openDetail("leads", t.totalLeads)} />
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} viewLabel={t.dashView || "View"} onClick={() => openDetail("conversion", t.conversion)} />

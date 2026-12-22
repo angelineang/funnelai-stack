@@ -4,6 +4,7 @@ export type NavItem = { id: Page; key: string; r1: boolean; soon?: boolean; grou
 
 export const nav: NavItem[] = [
   { id: "dashboard", key: "dashboard", r1: true },
+  { id: "onboarding", key: "onboarding", r1: true },
   { id: "engine", key: "engine", r1: true },
   { id: "funnel", key: "funnel", r1: true },
   { id: "child", key: "child", r1: true },

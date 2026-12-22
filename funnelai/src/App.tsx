@@ -23,6 +23,7 @@ import { Intake } from "./pages/IntakePage";
 import { Knowledge } from "./pages/KnowledgePage";
 import { Login } from "./pages/LoginPage";
 import { Marketplace } from "./pages/MarketplacePage";
+import { OnboardingPage } from "./pages/OnboardingPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
@@ -43,6 +44,11 @@ const copy: Record<Lang, Record<string, string>> = {
     idleSignedOut: "You were signed out after a period of no use.",
     sample: "Sample: billing@demo-clinic.local / demo-clinic",
     dashboard: "Dashboard",
+    onboarding: "Setup wizard",
+    setupBannerTitle: "Finish setting up your business",
+    setupBannerBody: "Complete the 6-step setup so your bot can go live.",
+    setupResume: "Resume setup",
+    setupScore: "Setup score",
     engine: "AI Engine Hub",
     funnel: "Funnel Builder",
     social: "Social Publisher",
@@ -920,6 +926,11 @@ const copy: Record<Lang, Record<string, string>> = {
     idleSignedOut: "Anda telah log keluar kerana tiada aktiviti.",
     sample: "Contoh: billing@demo-clinic.local / demo-clinic",
     dashboard: "Papan pemuka",
+    onboarding: "Wizard persediaan",
+    setupBannerTitle: "Selesaikan persediaan perniagaan anda",
+    setupBannerBody: "Lengkapkan persediaan 6 langkah supaya bot anda boleh beroperasi.",
+    setupResume: "Sambung persediaan",
+    setupScore: "Skor persediaan",
     engine: "Enjin AI",
     funnel: "Pembina corong",
     social: "Penerbit sosial",
@@ -1773,6 +1784,11 @@ const copy: Record<Lang, Record<string, string>> = {
     idleSignedOut: "由于一段时间未使用，您已退出登录。",
     sample: "示例：billing@demo-clinic.local / demo-clinic",
     dashboard: "仪表板",
+    onboarding: "设置向导",
+    setupBannerTitle: "完成您的业务设置",
+    setupBannerBody: "完成 6 步设置，让您的机器人上线。",
+    setupResume: "继续设置",
+    setupScore: "设置分数",
     engine: "AI 引擎中心",
     funnel: "漏斗搭建",
     social: "社交发布",
@@ -2653,6 +2669,13 @@ function NavGlyph({ id }: { id: Page }) {
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
       );
+    case "onboarding":
+      return (
+        <svg {...common}>
+          <path d="M5 12l4 4L19 6" />
+          <path d="M3 20h18" />
+        </svg>
+      );
     case "engine":
       return (
         <svg {...common}>
@@ -3101,7 +3124,7 @@ export default function App() {
       setPage(pages.length > 0 ? pages[0] : "dashboard");
       return;
     }
-    if (pages.length > 0 && pages.indexOf(page) < 0) {
+    if (page !== "onboarding" && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
   }, [pages, page, siteSuperuser]);
@@ -3589,7 +3612,8 @@ export default function App() {
             : "overflow-y-auto")
         }
       >
-        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("prospects"); setCrmInitialSource(""); setPage("crm"); } else setPage(target); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
+        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("prospects"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
+        {screen === "onboarding" && <OnboardingPage company={company} lang={lang} t={t} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
