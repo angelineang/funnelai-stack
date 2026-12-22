@@ -18,6 +18,36 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     api("/api/engines/" + company).then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
 
+  // Errors/notes float at the top of the screen (toast) instead of
+  // sitting at the page bottom where they are easy to miss.
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 10000);
+    return () => clearTimeout(timer);
+  }, [error]);
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(""), 8000);
+    return () => clearTimeout(timer);
+  }, [note]);
+
+  const toast = (error || note) && (
+    <div className="pointer-events-none fixed inset-x-0 top-4 z-[80] flex flex-col items-center gap-2 px-4" role="status" aria-live="polite">
+      {error && (
+        <div className="pointer-events-auto flex w-full max-w-2xl items-start gap-3 rounded-xl border border-red-400/50 bg-[#2a0f14]/95 px-4 py-3 text-sm text-red-200 shadow-2xl backdrop-blur">
+          <span className="flex-1">{error}</span>
+          <button type="button" aria-label="Close" onClick={() => setError("")} className="shrink-0 rounded-full px-1 text-red-200/80 hover:text-white">×</button>
+        </div>
+      )}
+      {note && (
+        <div className="pointer-events-auto flex w-full max-w-2xl items-start gap-3 rounded-xl border border-[rgba(216,180,106,.45)] bg-[#101a2e]/95 px-4 py-3 text-sm text-slate-100 shadow-2xl backdrop-blur">
+          <span className="flex-1">{note}</span>
+          <button type="button" aria-label="Close" onClick={() => setNote("")} className="shrink-0 rounded-full px-1 text-slate-300/80 hover:text-white">×</button>
+        </div>
+      )}
+    </div>
+  );
+
   async function assign(role: string, engineId: string) {
     if (!action.start("assign:" + role + ":" + engineId)) return;
     setError("");
@@ -191,7 +221,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     });
   }
 
-  if (error && !data) return <p className="text-red-300">{error}</p>;
+  if (error && !data) return <section>{toast}<p className="text-slate-400">AI Engine Hub could not load.</p></section>;
   if (!data) return <p>Loading…</p>;
 
   const engines = data.engines || [];
@@ -210,6 +240,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
 
   return (
     <section>
+      {toast}
       <h1 className="text-4xl leading-none text-[#f4eee2]">AI Engine Hub</h1>
       <p className="mt-1 text-sm text-slate-400">
         Choose one AI Engine mode. Smart Routing uses plan AI credits with no keys needed. BYOK uses only your own keys — you pay providers, no credits.
@@ -435,8 +466,6 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
       </div>
       <p className="mt-3 text-sm text-slate-400">{t.engineJobsMoved || "Video jobs and voice jobs are the tabs in Social Publisher."}</p>
 
-      {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
 
       {/* ── Floating engine picker modal ── */}
       {pickingRole && (
