@@ -3414,14 +3414,16 @@ export default function App() {
     if (siteSuperuser) setPage("dashboard");
   }
 
+  const companyAdmin = canChangePhoto(roles);
   const visibleNav = siteSuperuser
-    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry" || item.id === "support")
+    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry" || item.id === "support" || item.id === "market")
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models"
         && (item.id === "mobile" || item.id === "support" || pages.indexOf(item.id) >= 0)
+        && !(item.id === "market" && !companyAdmin)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
-    ? (page === "routing" || page === "models" || page === "telemetry" || page === "support" ? page : "users")
-    : page;
+    ? (page === "routing" || page === "models" || page === "telemetry" || page === "support" || page === "market" ? page : "users")
+    : (page === "market" && !companyAdmin ? "dashboard" : page);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.
@@ -3887,7 +3889,7 @@ export default function App() {
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
-        {screen === "market" && <Marketplace company={company} lang={lang} siteSuperuser={siteSuperuser} />}
+        {(screen === "market" && (companyAdmin || siteSuperuser)) && <Marketplace company={company} lang={lang} siteSuperuser={siteSuperuser} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}

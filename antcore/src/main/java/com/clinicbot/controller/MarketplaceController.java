@@ -47,20 +47,6 @@ public class MarketplaceController {
         return marketplaceService.config();
     }
 
-    @GetMapping("/public/experts")
-    public Map<String, Object> publicExperts(
-            @RequestParam(required = false) String q,
-            @RequestParam(required = false) String category,
-            @RequestParam(required = false) String language,
-            @RequestParam(required = false) String sort) {
-        return marketplaceService.browse(q, category, language, null, false, sort);
-    }
-
-    @GetMapping("/public/experts/{id}")
-    public ResponseEntity<?> publicExpert(@PathVariable Long id) {
-        return wrap(() -> marketplaceService.expertDetail(id));
-    }
-
     @PostMapping("/expert/signup")
     public ResponseEntity<?> signup(@RequestBody Map<String, Object> body) {
         return wrap(() -> marketplaceService.signup(body == null ? new HashMap<String, Object>() : body));
@@ -176,7 +162,7 @@ public class MarketplaceController {
                                       @RequestParam(required = false) Long maxHourlySen,
                                       @RequestParam(required = false) Boolean availableOnly,
                                       @RequestParam(required = false) String sort) {
-        portalAuthService.requireTenant(authorization, tenantCode);
+        portalAuthService.requireMarketplaceAdmin(authorization, tenantCode);
         return marketplaceService.browse(q, category, language, maxHourlySen,
                 Boolean.TRUE.equals(availableOnly), sort);
     }
@@ -185,14 +171,14 @@ public class MarketplaceController {
     public ResponseEntity<?> tenantExpertDetail(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable String tenantCode, @PathVariable Long id) {
-        portalAuthService.requireTenant(authorization, tenantCode);
+        portalAuthService.requireMarketplaceAdmin(authorization, tenantCode);
         return wrap(() -> marketplaceService.expertDetail(id));
     }
 
     @PostMapping("/hire")
     public ResponseEntity<?> hire(@RequestHeader(value = "Authorization", required = false) String authorization,
                                   @RequestBody Map<String, Object> body) {
-        Tenant tenant = portalAuthService.requireTenant(authorization,
+        Tenant tenant = portalAuthService.requireMarketplaceAdmin(authorization,
                 body == null ? null : str(body.get("tenantCode")));
         return wrap(() -> marketplaceService.hire(tenant, portalAuthService.actorLabel(authorization),
                 body == null ? new HashMap<String, Object>() : body));
@@ -201,14 +187,14 @@ public class MarketplaceController {
     @GetMapping("/{tenantCode}/jobs")
     public Map<String, Object> tenantJobs(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @PathVariable String tenantCode) {
-        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Tenant tenant = portalAuthService.requireMarketplaceAdmin(authorization, tenantCode);
         return marketplaceService.tenantJobs(tenant);
     }
 
     @GetMapping("/{tenantCode}/jobs/{id}")
     public ResponseEntity<?> tenantJob(@RequestHeader(value = "Authorization", required = false) String authorization,
                                        @PathVariable String tenantCode, @PathVariable Long id) {
-        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Tenant tenant = portalAuthService.requireMarketplaceAdmin(authorization, tenantCode);
         return wrap(() -> marketplaceService.tenantJobDetail(tenant,
                 portalAuthService.actorLabel(authorization), id));
     }
@@ -356,7 +342,7 @@ public class MarketplaceController {
     // ---------- helpers ----------
 
     private Tenant tenantOf(String authorization, Map<String, Object> body) {
-        return portalAuthService.requireTenant(authorization,
+        return portalAuthService.requireMarketplaceAdmin(authorization,
                 body == null ? null : str(body.get("tenantCode")));
     }
 

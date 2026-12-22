@@ -591,6 +591,17 @@ public class PortalAuthService {
 
     /** Clears the sign-in. A missing token is already signed out. */
     @Transactional
+    /** Human Marketplace is company-admin only: owner/admin of this company (or platform superuser). Staff may not see it. */
+    @Transactional
+    public Tenant requireMarketplaceAdmin(String authorization, String tenantCode) {
+        Tenant tenant = requireTenant(authorization, tenantCode);
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user != null && portalAccessService.canManageUsers(user)) {
+            return tenant;
+        }
+        throw new PortalForbiddenException("Only a company admin or owner can access the Human Marketplace.");
+    }
+
     public void logout(String authorization) {
         String token = bearerToken(authorization);
         if (token.isEmpty()) {
