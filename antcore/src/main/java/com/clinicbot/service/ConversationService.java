@@ -706,14 +706,7 @@ public class ConversationService {
             throw new IllegalStateException(
                     "This Instagram lead came from a post comment and cannot receive a DM reply here. Reply on the Instagram comment in Social Publisher.");
         }
-        String sentId = null;
-        if (lead.getChannel() != null && "instagram".equalsIgnoreCase(lead.getChannel().trim())) {
-            sentId = facebookMessengerService.sendToInstagram(tenant, waUser, text.trim());
-        } else if (lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim())) {
-            sentId = facebookMessengerService.sendToCompany(tenant, waUser, text.trim());
-        } else {
-            metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text.trim());
-        }
+        String sentId = sendOnChannel(tenant, lead, waUser, text.trim());
         ChatLog log = new ChatLog();
         log.setTenantId(tenant.getId());
         log.setWaUser(waUser);
@@ -745,6 +738,27 @@ public class ConversationService {
         }
         lead.setLastMessageAt(Instant.now());
         return leadRepository.save(lead);
+    }
+
+    /**
+     * Send on the lead's own channel. A Facebook PSID / Instagram IGSID must
+     * never fall through to WhatsApp; unknown ids fail loudly instead.
+     */
+    String sendOnChannel(Tenant tenant, Lead lead, String waUser, String text) {
+        String channel = ChannelRouting.resolve(lead, waUser);
+        if (ChannelRouting.INSTAGRAM.equals(channel)) {
+            return facebookMessengerService.sendToInstagram(tenant, waUser, text);
+        }
+        if (ChannelRouting.FACEBOOK.equals(channel)) {
+            return facebookMessengerService.sendToCompany(tenant, waUser, text);
+        }
+        if (ChannelRouting.WHATSAPP.equals(channel)) {
+            metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text);
+            return null;
+        }
+        throw new IllegalStateException(
+                "Cannot tell which channel this customer is on, so the reply was not sent. "
+                        + "Reconnect the channel or reply in Meta Business Suite.");
     }
 
     /** Record outbound delivery outcome on the saved reply row (portal shows it). */
@@ -780,16 +794,8 @@ public class ConversationService {
             throw new IllegalArgumentException("Nothing to resend");
         }
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), row.getWaUser()).orElse(null);
-        String channel = lead == null || lead.getChannel() == null ? "" : lead.getChannel().trim();
         try {
-            String sentId = null;
-            if ("instagram".equalsIgnoreCase(channel)) {
-                sentId = facebookMessengerService.sendToInstagram(tenant, row.getWaUser(), answer);
-            } else if ("facebook".equalsIgnoreCase(channel)) {
-                sentId = facebookMessengerService.sendToCompany(tenant, row.getWaUser(), answer);
-            } else {
-                metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), row.getWaUser(), answer);
-            }
+            String sentId = sendOnChannel(tenant, lead, row.getWaUser(), answer);
             row.setDeliveryStatus("mock".equals(sentId) ? "mock" : "sent");
             row.setDeliveryError("mock".equals(sentId)
                     ? "Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered." : null);

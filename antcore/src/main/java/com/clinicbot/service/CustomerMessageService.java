@@ -517,15 +517,19 @@ public class CustomerMessageService {
         if (lead == null) {
             return;
         }
-        if ("facebook".equals(channel) || "telegram".equals(channel)) {
-            lead.setChannel(channel);
-            if (userId != null && userId.equals(lead.getPhone())) {
+        String normalized = ChannelRouting.normalize(channel);
+        if (normalized != null) {
+            // Latest inbound channel wins, so replies go back where the
+            // customer just wrote from (a PSID is never a WhatsApp number).
+            lead.setChannel(normalized);
+            if (!ChannelRouting.WHATSAPP.equals(normalized)
+                    && userId != null && userId.equals(lead.getPhone())) {
                 lead.setPhone(null);
             }
             return;
         }
         if (lead.getChannel() == null || lead.getChannel().trim().isEmpty()) {
-            lead.setChannel("whatsapp");
+            lead.setChannel(ChannelRouting.isPhoneLike(userId) ? "whatsapp" : null);
         }
     }
 

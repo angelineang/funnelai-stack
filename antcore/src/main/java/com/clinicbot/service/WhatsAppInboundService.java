@@ -1,6 +1,8 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.service.CustomerMessageService.ReplySender;
 import com.clinicbot.service.RagService.AskResult;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -20,6 +22,18 @@ public class WhatsAppInboundService {
     private final CustomerMessageService customerMessageService;
     private final TelemetryService telemetryService;
     private final WhatsAppVoiceService whatsAppVoiceService;
+    private LeadRepository leadRepository;
+    private FacebookMessengerService facebookMessengerService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLeadRepository(LeadRepository leadRepository) {
+        this.leadRepository = leadRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFacebookMessengerService(FacebookMessengerService facebookMessengerService) {
+        this.facebookMessengerService = facebookMessengerService;
+    }
 
     public WhatsAppInboundService(TenantService tenantService,
                                   MetaWhatsAppService metaWhatsAppService,
@@ -197,20 +211,41 @@ public class WhatsAppInboundService {
         return value.replace("\\", "\\\\").replace("\"", "'");
     }
 
-    /** After staff hands back to the bot, answer the customer line that was held during handover. */
+    /**
+     * After staff hands back to the bot, answer the customer line that was held
+     * during handover — on the customer's own channel. This used to always
+     * send via WhatsApp, so a Messenger customer's PSID was sent to WhatsApp
+     * and rejected (#131030). A PSID/IGSID never goes to WhatsApp now.
+     */
     public AskResult answerHeldAfterHandback(Tenant tenant, String waUser) {
         if (tenant == null || waUser == null || waUser.trim().isEmpty()) {
             return null;
         }
-        final String phoneNumberId = resolvePhoneNumberId(tenant, null);
         final String to = waUser.trim();
+        Lead lead = leadRepository == null || tenant.getId() == null ? null
+                : leadRepository.findByTenantIdAndWaUser(tenant.getId(), to).orElse(null);
+        final String channel = ChannelRouting.resolve(lead, to);
+        if (channel == null) {
+            throw new IllegalStateException(
+                    "Cannot tell which channel this customer is on, so the held reply was not sent.");
+        }
+        final Tenant owner = tenant;
         return customerMessageService.answerHeldAfterHandback(tenant, to, new ReplySender() {
             @Override
             public String send(String message) {
-                metaWhatsAppService.sendText(phoneNumberId, to, message);
-                return null;
+                if (ChannelRouting.FACEBOOK.equals(channel)) {
+                    return facebookMessengerService.sendToCompany(owner, to, message);
+                }
+                if (ChannelRouting.INSTAGRAM.equals(channel)) {
+                    return facebookMessengerService.sendToInstagram(owner, to, message);
+                }
+                if (ChannelRouting.WHATSAPP.equals(channel)) {
+                    metaWhatsAppService.sendText(resolvePhoneNumberId(owner, null), to, message);
+                    return null;
+                }
+                throw new IllegalStateException("Held reply not sent on channel " + channel);
             }
-        }, "whatsapp");
+        }, channel);
     }
 
     /** Meta {@code value.contacts[].profile.name} for this sender, when present. */

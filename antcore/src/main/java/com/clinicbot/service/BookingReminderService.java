@@ -112,16 +112,24 @@ public class BookingReminderService {
     }
 
     private void deliver(Tenant tenant, Lead lead, String waUser, String text) {
-        String channel = lead == null || lead.getChannel() == null ? "" : lead.getChannel().trim().toLowerCase();
-        if ("facebook".equals(channel)) {
+        String channel = ChannelRouting.resolve(lead, waUser);
+        if (ChannelRouting.FACEBOOK.equals(channel)) {
             facebookMessengerService.sendEventUpdate(tenant, waUser, text);
             return;
         }
-        if ("telegram".equals(channel) || waUser.startsWith("tg:")) {
+        if (ChannelRouting.INSTAGRAM.equals(channel)) {
+            facebookMessengerService.sendToInstagram(tenant, waUser, text);
+            return;
+        }
+        if (ChannelRouting.TELEGRAM.equals(channel)) {
             telegramInboundService.deliver(tenant, waUser, text);
             return;
         }
-        metaWhatsAppService.sendText(conversationService.clinicPhoneNumberId(tenant), waUser, text);
+        if (ChannelRouting.WHATSAPP.equals(channel)) {
+            metaWhatsAppService.sendText(conversationService.clinicPhoneNumberId(tenant), waUser, text);
+            return;
+        }
+        throw new IllegalStateException("Reminder not sent: unknown channel for this customer.");
     }
 
     private void rememberChat(Tenant tenant, String waUser, String text) {
