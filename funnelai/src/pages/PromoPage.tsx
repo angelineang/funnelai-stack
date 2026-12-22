@@ -292,7 +292,7 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
       <div className="mt-8 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" role="dialog" aria-label={editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}>
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-sm font-medium text-white">{editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}</h2>
-          <button type="button" className="text-xs text-slate-400" onClick={closeAdd}>{t.promoScheduleCancel || "Cancel"}</button>
+          <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate} aria-label={t.close || "Close"} onClick={closeAdd}>×</button>
         </div>
         {formError && <p className="mt-2 text-sm text-red-300">{formError}</p>}
         <div className="mt-3 grid gap-3 md:grid-cols-2">

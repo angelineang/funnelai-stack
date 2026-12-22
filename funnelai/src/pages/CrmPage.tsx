@@ -780,13 +780,14 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
             <h2 id="crm-stamp-add-title" className="text-sm font-medium text-white">{t.stampAddCard || "Add stamp card"}</h2>
             <button
               type="button"
-              className="text-xs text-slate-400"
+              className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate}
+              aria-label={t.close || "Close"}
               onClick={() => {
                 setStampAdding(false);
                 setStampForm({ event: "", goal: "10", reward: "", month: "", promotionId: "" });
               }}
             >
-              {t.usersCancel || "Cancel"}
+              ×
             </button>
           </div>
           <p className="mt-1 text-xs text-slate-400">{selected.name || selected.waUser}</p>
