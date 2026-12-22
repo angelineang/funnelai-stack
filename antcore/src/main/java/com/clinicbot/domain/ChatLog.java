@@ -86,6 +86,10 @@ public class ChatLog {
     @Column(name = "external_id", length = 128)
     private String externalId;
 
+    /** PLATFORM (Smart Routing credits) or BYOK (tenant's own key). Null on old rows. */
+    @Column(name = "key_source", length = 16)
+    private String keySource;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

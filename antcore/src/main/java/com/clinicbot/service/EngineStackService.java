@@ -9,6 +9,7 @@ import com.clinicbot.config.LlamaProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.QwenProperties;
 import com.clinicbot.config.RunwayProperties;
+import com.clinicbot.domain.LlmMode;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -207,6 +208,15 @@ public class EngineStackService {
         out.put("chatModel", openAiProperties.getChatModel());
         out.put("roles", roles);
         out.put("engines", engines);
+        boolean byok = LlmChatService.isByok(tenant);
+        out.put("llmMode", byok ? "BYOK" : "PLATFORM");
+        List<String> savedKeys = companyModelKeyService == null || tenant.getId() == null
+                ? new ArrayList<String>() : companyModelKeyService.savedProviders(tenant.getId());
+        List<String> usable = companyModelKeyService == null || tenant.getId() == null
+                ? new ArrayList<String>() : companyModelKeyService.enabled(tenant.getId());
+        out.put("savedKeyCount", savedKeys.size());
+        out.put("usableKeyCount", usable.size());
+        out.put("routingTable", routingTable(tenant, byok, usable));
         return out;
     }
 
@@ -246,23 +256,151 @@ public class EngineStackService {
     /** Saves one company key and returns the stack with a mask. The full key is not in the map. */
     @Transactional
     public Map<String, Object> saveCompanyKey(String tenantCode, String provider, String apiKey) {
+        return saveCompanyKey(tenantCode, provider, apiKey, null);
+    }
+
+    /** Saving a key never flips the mode; the UI prompts to switch to BYOK. */
+    @Transactional
+    public Map<String, Object> saveCompanyKey(String tenantCode, String provider, String apiKey, String actor) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         if (companyModelKeyService == null || tenant.getId() == null) {
             throw new IllegalArgumentException("Choose a company.");
         }
         companyModelKeyService.save(tenant.getId(), provider, apiKey);
+        companyModelKeyService.audit(tenant.getId(), actor, "KEY_SAVE", provider,
+                LlmChatService.keySourceOf(tenant), null);
         return stack(tenantCode, true);
     }
 
-    /** Removes one company key so chat for that provider uses the platform key again. */
+    /** Removes one company key. Mode is unchanged; removing the last BYOK key leaves BYOK with no pool. */
     @Transactional
     public Map<String, Object> clearCompanyKey(String tenantCode, String provider) {
+        return clearCompanyKey(tenantCode, provider, null);
+    }
+
+    @Transactional
+    public Map<String, Object> clearCompanyKey(String tenantCode, String provider, String actor) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         if (companyModelKeyService == null || tenant.getId() == null) {
             throw new IllegalArgumentException("Choose a company.");
         }
         companyModelKeyService.clear(tenant.getId(), provider);
+        companyModelKeyService.audit(tenant.getId(), actor, "KEY_REMOVE", provider,
+                LlmChatService.keySourceOf(tenant), null);
         return stack(tenantCode, true);
+    }
+
+    /**
+     * Explicit AI Engine mode switch (owner/admin enforced by the controller).
+     * BYOK is blocked until at least one usable (saved, non-invalid) key exists,
+     * so the bot never lands in BYOK with an empty pool. Switching to Smart
+     * Routing keeps saved keys encrypted but inactive.
+     */
+    @Transactional
+    public Map<String, Object> switchMode(String tenantCode, String mode, String actor) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        String wanted = mode == null ? "" : mode.trim().toUpperCase();
+        LlmMode next;
+        if ("BYOK".equals(wanted)) {
+            next = LlmMode.BYOK;
+        } else if ("PLATFORM".equals(wanted) || "SMART".equals(wanted)) {
+            next = LlmMode.PLATFORM;
+        } else {
+            throw new IllegalArgumentException("Choose Smart Routing or BYOK.");
+        }
+        if (next == LlmMode.BYOK) {
+            List<String> usable = companyModelKeyService == null || tenant.getId() == null
+                    ? new ArrayList<String>() : companyModelKeyService.enabled(tenant.getId());
+            if (usable.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Add and test at least one valid API key before switching to BYOK. "
+                                + "BYOK has no platform fallback, so the bot would have no model to answer with.");
+            }
+        }
+        LlmMode before = tenant.getLlmMode();
+        tenant.setLlmMode(next);
+        tenant.setLlmModeExplicit(true);
+        tenantRepository.save(tenant);
+        if (companyModelKeyService != null) {
+            companyModelKeyService.audit(tenant.getId(), actor, "MODE_SWITCH", null, next.name(),
+                    (before == null ? "PLATFORM" : before.name()) + " -> " + next.name());
+        }
+        return stack(tenantCode, true);
+    }
+
+    /** BYOK per-task primary provider preference. Provider must have a usable saved key. */
+    @Transactional
+    public Map<String, Object> saveRoutingPreference(String tenantCode, String stage, String provider, String actor) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        String cleanStage = stage == null ? "" : stage.trim().toUpperCase();
+        if (!"PHOTO".equals(cleanStage) && !"CHINESE".equals(cleanStage)
+                && !"TECHNICAL".equals(cleanStage) && !"GENERAL".equals(cleanStage)) {
+            throw new IllegalArgumentException("Unknown routing task.");
+        }
+        if (!LlmChatService.isByok(tenant)) {
+            throw new IllegalArgumentException("Smart Routing is Antcore-managed. Switch to BYOK to choose providers per task.");
+        }
+        String cleanProvider = provider == null ? "" : provider.trim().toLowerCase();
+        ObjectNode prefs;
+        try {
+            prefs = tenant.getRoutingPrefs() == null || tenant.getRoutingPrefs().trim().isEmpty()
+                    ? objectMapper.createObjectNode()
+                    : (ObjectNode) objectMapper.readTree(tenant.getRoutingPrefs());
+        } catch (Exception ex) {
+            prefs = objectMapper.createObjectNode();
+        }
+        if (cleanProvider.isEmpty()) {
+            prefs.remove(cleanStage);
+        } else {
+            List<String> usable = companyModelKeyService == null || tenant.getId() == null
+                    ? new ArrayList<String>() : companyModelKeyService.enabled(tenant.getId());
+            if (!usable.contains(cleanProvider)) {
+                throw new IllegalArgumentException("Save a valid " + cleanProvider + " key first, then choose it here.");
+            }
+            prefs.put(cleanStage, cleanProvider);
+        }
+        tenant.setRoutingPrefs(prefs.toString());
+        tenantRepository.save(tenant);
+        if (companyModelKeyService != null) {
+            companyModelKeyService.audit(tenant.getId(), actor, "ROUTING_PREF", cleanProvider,
+                    "BYOK", cleanStage + " -> " + (cleanProvider.isEmpty() ? "auto" : cleanProvider));
+        }
+        return stack(tenantCode, true);
+    }
+
+    /** Per-task routing table for the mode pool. Smart is locked; BYOK options are usable keys. */
+    private List<Map<String, Object>> routingTable(Tenant tenant, boolean byok, List<String> usable) {
+        String[][] tasks = {
+                {"PHOTO", "Photo message"},
+                {"CHINESE", "Chinese message"},
+                {"TECHNICAL", "Technical / long"},
+                {"GENERAL", "General / short"}
+        };
+        List<String> pool = byok ? usable : ModelRuleEngine.PLATFORM_MODELS;
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (String[] task : tasks) {
+            String primary = "";
+            for (RoutingRule rule : ModelRuleEngine.DEFAULT_RULES) {
+                if (task[0].equals(rule.getName())) {
+                    for (String candidate : rule.getPreference()) {
+                        if (pool.contains(candidate)) {
+                            primary = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            String pref = byok ? LlmChatService.routingPreference(tenant, task[0]) : "";
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("stage", task[0]);
+            row.put("label", task[1]);
+            row.put("primary", !pref.isEmpty() && pool.contains(pref) ? pref : primary);
+            row.put("preference", pref);
+            row.put("locked", !byok);
+            row.put("options", new ArrayList<String>(pool));
+            out.add(row);
+        }
+        return out;
     }
 
     private List<Map<String, Object>> catalog(Tenant tenant, boolean platformOn) {
@@ -289,7 +427,7 @@ public class EngineStackService {
         boolean grokPlatform = grokProperties != null && !mockOn && hasText(grokProperties.getApiKey());
         boolean grokCompany = companyHas(tenant, "grok");
         boolean grokOn = grokPlatform || grokCompany;
-        boolean byok = openAiCompany || claudeCompany || geminiCompany || deepseekCompany || llamaCompany || qwenCompany || grokCompany;
+        boolean byok = LlmChatService.isByok(tenant);
         if (byok) {
             openAiOn = openAiCompany;
             claudeOn = claudeCompany;
@@ -299,7 +437,12 @@ public class EngineStackService {
             qwenOn = qwenCompany;
             grokOn = grokCompany;
         }
-        String off = byok ? "Not enabled. Save a company key to use this model." : null;
+        if (!byok) {
+            // Smart Routing: saved keys are encrypted but inactive.
+            openAiCompany = claudeCompany = geminiCompany = deepseekCompany
+                    = llamaCompany = qwenCompany = grokCompany = false;
+        }
+        String off = byok ? "Not enabled. Save a valid company key to use this model in BYOK mode." : null;
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
         engines.add(engine("openai", "ChatGPT / GPT-4o", "", "llm", openAiOn,
                 openAiOn ? liveNote(openAiPlatform, openAiCompany, model) : (off != null ? off : "Key is not stored yet.")));
@@ -346,11 +489,12 @@ public class EngineStackService {
         return hasText(openAiProperties.getApiKey());
     }
 
+    /** Usable company key: saved and not marked INVALID. */
     private boolean companyHas(Tenant tenant, String provider) {
         if (companyModelKeyService == null || tenant == null || tenant.getId() == null) {
             return false;
         }
-        return companyModelKeyService.has(tenant.getId(), provider);
+        return companyModelKeyService.enabled(tenant.getId()).contains(provider);
     }
 
     private void attachMasks(Tenant tenant, List<Map<String, Object>> engines) {
@@ -362,6 +506,12 @@ public class EngineStackService {
             String mask = "";
             if (tenant != null && tenant.getId() != null && companyModelKeyService != null) {
                 mask = companyModelKeyService.masked(tenant.getId(), id);
+                Map<String, Object> info = companyModelKeyService.keyInfo(tenant.getId()).get(id);
+                if (info != null) {
+                    engine.put("keyStatus", info.get("status"));
+                    engine.put("keyLastTestedAt", info.get("lastTestedAt"));
+                    engine.put("keyLastError", info.get("lastError"));
+                }
             }
             engine.put("companyKey", mask == null ? "" : mask);
         }

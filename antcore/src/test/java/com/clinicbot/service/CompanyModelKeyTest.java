@@ -91,7 +91,9 @@ class CompanyModelKeyTest {
         qwen.setModel("qwen-plus");
         EngineStackService stack = stack(keys, false, qwen);
 
-        Map<String, Object> saved = stack.saveCompanyKey("acme", "claude", SECRET);
+        stack.saveCompanyKey("acme", "claude", SECRET);
+        // Saving a key does not flip the mode; explicit switch to BYOK activates it.
+        Map<String, Object> saved = stack.switchMode("acme", "BYOK", "owner@test");
         String json = new ObjectMapper().writeValueAsString(saved);
         assertFalse(json.contains(SECRET));
         assertFalse(json.contains("platform-qwen-key"));
@@ -136,6 +138,7 @@ class CompanyModelKeyTest {
         assertEquals(Boolean.FALSE, engine(stack.stack("other"), "qwen").get("connected"));
 
         stack.saveCompanyKey("acme", "qwen", "company-qwen-secret");
+        stack.switchMode("acme", "BYOK", "owner@test");
         Map<String, Object> mine = engine(stack.stack("acme", true), "qwen");
         assertEquals(Boolean.TRUE, mine.get("connected"));
         assertEquals("••••cret", mine.get("companyKey"));
@@ -175,6 +178,7 @@ class CompanyModelKeyTest {
             LlmChatService chat = new LlmChatService(stack, openai, anthropic, gemini, deepseek, llama, qwen, keys);
             Tenant mine = new Tenant();
             mine.setId(5L);
+            mine.setLlmMode(com.clinicbot.domain.LlmMode.BYOK);
             Tenant other = new Tenant();
             other.setId(8L);
             assertEquals("ok", chat.chat(mine, "system", "user").getContent());
@@ -255,6 +259,7 @@ class CompanyModelKeyTest {
         CustomerProfileExtractor extractor = new CustomerProfileExtractor(openai, keys);
         Tenant mine = new Tenant();
         mine.setId(3L);
+        mine.setLlmMode(com.clinicbot.domain.LlmMode.BYOK);
         assertEquals("Aina", extractor.extract(mine, "my name is Aina and I need help").get("name"));
         verify(openai).chat(anyString(), eq("my name is Aina and I need help"), eq("sk-company-openai"));
         verify(openai, never()).chat(anyString(), anyString());
@@ -292,7 +297,7 @@ class CompanyModelKeyTest {
             rows.remove(row.getTenantId() + ":" + row.getProvider());
             return null;
         }).when(repo).delete(any(CompanyModelKey.class));
-        return new CompanyModelKeyService(repo);
+        return new CompanyModelKeyService(repo, new ModelKeyCrypto("test-encryption-secret-123", ""));
     }
 
     private static EngineStackService stack(CompanyModelKeyService keys, boolean mockOn, QwenProperties qwen) {

@@ -52,6 +52,7 @@ public class TokenUsageService {
         LocalDate windowStart = today.minusDays(window - 1L);
         Map<String, Agg> byIntent = new LinkedHashMap<String, Agg>();
         Map<String, Agg> byModel = new LinkedHashMap<String, Agg>();
+        Map<String, Agg> byKeySource = new LinkedHashMap<String, Agg>();
         Agg total = new Agg();
         Agg todayAgg = new Agg();
         double priorTokensPerReplySum = 0;
@@ -78,6 +79,7 @@ public class TokenUsageService {
                     add(total, row, prices);
                     add(bucket(byIntent, intentOf(row)), row, prices);
                     add(bucket(byModel, modelOf(row)), row, prices);
+                    add(bucket(byKeySource, keySourceOf(row)), row, prices);
                 }
                 if (day.equals(today)) {
                     add(todayAgg, row, prices);
@@ -121,6 +123,7 @@ public class TokenUsageService {
         out.put("daily", daily);
         out.put("byIntent", views(byIntent));
         out.put("byModel", views(byModel));
+        out.put("byKeySource", views(byKeySource));
         out.put("baselineTokensPerReply", round1(baselineTpr));
         out.put("baselineDailyCostRm", round4(baselineCost));
         out.put("alert", alert);
@@ -139,6 +142,15 @@ public class TokenUsageService {
             return row.getIntent().trim();
         }
         return ReplyIntent.classify(row.getQuestion());
+    }
+
+    /** PLATFORM = Smart Routing credits, BYOK = tenant's own keys, unknown = pre-split rows. */
+    static String keySourceOf(ChatLog row) {
+        String source = row.getKeySource();
+        if (source != null && !source.trim().isEmpty()) {
+            return source.trim().toUpperCase();
+        }
+        return row.getTokensUsed() > 0 ? "unknown" : "none";
     }
 
     static String modelOf(ChatLog row) {

@@ -15,7 +15,8 @@ import javax.persistence.UniqueConstraint;
 
 /**
  * One model account key for one company.
- * The value stays on this row and is never written to logs or API responses.
+ * apiKey is AES-256-GCM ciphertext (see ModelKeyCrypto); legacy plaintext rows are
+ * encrypted in place on startup. Never written to logs or API responses.
  */
 @Entity
 @Table(name = "company_model_key", uniqueConstraints = {
@@ -48,4 +49,19 @@ public class CompanyModelKey {
      */
     @Column(name = "model", length = 128)
     private String model;
+
+    /** Last 4 chars of the key, for masked display without decrypting. */
+    @Column(name = "key_last4", length = 8)
+    private String keyLast4;
+
+    /** VALID, INVALID, QUOTA, or UNTESTED. Null on legacy rows means UNTESTED. */
+    @Column(name = "key_status", length = 16)
+    private String keyStatus;
+
+    @Column(name = "key_last_tested_at")
+    private java.time.Instant keyLastTestedAt;
+
+    /** Sanitised last test/runtime error. Never contains key material. */
+    @Column(name = "key_last_error", length = 255)
+    private String keyLastError;
 }

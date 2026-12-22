@@ -69,13 +69,21 @@ public class CustomerProfileExtractor {
         return extract(null, text);
     }
 
-    /** A saved company OpenAI key is used for this chat. Embeddings are not called here. */
+    /**
+     * BYOK tenants use their saved OpenAI key (no platform fallback when missing);
+     * Smart Routing tenants use the platform key and saved keys stay inactive.
+     * Embeddings are not called here.
+     */
     public Map<String, String> extract(Tenant tenant, String text) {
         Map<String, String> out = new LinkedHashMap<String, String>();
         if (text == null || text.trim().length() < 3) {
             return out;
         }
-        String companyKey = companyOpenAiKey(tenant);
+        boolean byok = LlmChatService.isByok(tenant);
+        String companyKey = byok ? companyOpenAiKey(tenant) : "";
+        if (byok && companyKey.isEmpty()) {
+            return fallback(text);
+        }
         if (openAiClientService != null && (companyKey.length() > 0 || !"MOCK".equals(openAiClientService.provider()))) {
             String prompt = SYSTEM + " Today is " + LocalDate.now() + ".";
             OpenAiClientService.LlmResult llm = companyKey.isEmpty()

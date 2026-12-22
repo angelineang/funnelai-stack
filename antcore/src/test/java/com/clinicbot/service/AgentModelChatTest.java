@@ -45,6 +45,7 @@ class AgentModelChatTest {
                 mock(LlamaClientService.class), mock(QwenClientService.class), keys);
         Tenant tenant = new Tenant();
         tenant.setId(7L);
+        tenant.setLlmMode(com.clinicbot.domain.LlmMode.BYOK);
         OpenAiClientService.LlmResult result = chat.chat(tenant, "system", "user", "AZURE_OPENAI");
 
         assertEquals("from chatgpt", result.getContent());

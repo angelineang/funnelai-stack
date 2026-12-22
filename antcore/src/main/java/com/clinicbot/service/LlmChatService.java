@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.LlmMode;
 import com.clinicbot.domain.Tenant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,8 +13,10 @@ import java.util.List;
 
 /**
  * Customer-answer chat. Embeddings stay on the platform OpenAI key.
- * Claude, Gemini, DeepSeek, Qwen, or Llama on the chat role wins, then the brain role.
- * openai or empty uses OpenAI. A company key for that provider is used when one is saved.
+ *
+ * AI Engine mode is explicit (Tenant.llmMode), never inferred from key presence:
+ * PLATFORM = Smart Routing on Antcore keys/credits (saved company keys inactive);
+ * BYOK = only the tenant's saved, non-invalid keys, with NO platform fallback.
  * If the first model does not answer, the next model on that same route is tried.
  */
 @Service
@@ -41,6 +44,16 @@ public class LlmChatService {
     @Autowired(required = false)
     public void setAppProperties(AppProperties appProperties) {
         this.appProperties = appProperties;
+    }
+
+    /** True when the tenant explicitly chose BYOK. Null/PLATFORM = Smart Routing. */
+    public static boolean isByok(Tenant tenant) {
+        return tenant != null && tenant.getLlmMode() == LlmMode.BYOK;
+    }
+
+    /** chat_log key_source for this tenant's mode. */
+    public static String keySourceOf(Tenant tenant) {
+        return isByok(tenant) ? "BYOK" : "PLATFORM";
     }
 
     public boolean isCheapProvider(String provider) {
@@ -175,12 +188,13 @@ public class LlmChatService {
     /**
      * Routes one message through the model rule engine.
      *
-     * No company keys → the company uses the platform models; the pinned agent
-     * provider is ignored and the rule engine chooses from gemini/openai/claude.
+     * Smart Routing (PLATFORM) → platform models gemini/openai/claude on plan
+     * credits; saved company keys are inactive and the pinned agent provider
+     * is ignored.
      *
-     * Company has own keys → only those models are in the pool; the pinned agent
-     * provider is used if it is in the pool, otherwise the rule engine picks
-     * the best available model from the pool for this message type.
+     * BYOK → only saved non-invalid company keys are in the pool; the pinned
+     * agent provider (else the per-task preference) is used if in the pool.
+     * No platform fallback when every BYOK provider fails.
      *
      * @param question The customer's own message. The rules read this and not userPrompt,
      *                 because userPrompt also carries the retrieved knowledge text, which
@@ -196,23 +210,39 @@ public class LlmChatService {
     private OpenAiClientService.LlmResult chatRoutedInternal(Tenant tenant, String systemPrompt, String userPrompt,
                                                     String pinned, String question, float[] questionVector,
                                                     String difficulty) {
-        List<String> enabled = companyModelKeyService == null || tenant == null
+        boolean byok = isByok(tenant);
+        List<String> enabled = !byok || companyModelKeyService == null || tenant == null
                 ? java.util.Collections.<String>emptyList()
                 : companyModelKeyService.enabled(tenant.getId());
+        if (byok && enabled.isEmpty()) {
+            // No silent platform spend in BYOK: clear error, owner fixes key/mode.
+            return new OpenAiClientService.LlmResult(
+                    "BYOK mode: no valid company API key is available. Add or test a key in AI Engine Hub, "
+                            + "or switch to Smart Routing. (No platform fallback in BYOK mode.)",
+                    0, true).withKeySource("BYOK");
+        }
         String industry = tenant != null ? tenant.getIndustryTemplate() : null;
         ModelRuleEngine ruleEngine = routingRuleService != null ? routingRuleService.engine() : ModelRuleEngine.DEFAULT;
         RouteScoreBook scores = routeScoreService != null
                 ? routeScoreService.bookFor(industry, questionVector)
                 : RouteScoreBook.EMPTY;
+        // Smart Routing: empty pool makes the rule engine use the platform pool.
         ModelRuleEngine.Choice choice = ruleEngine.choose(question, enabled, industry, scores);
         List<String> engines = new ArrayList<String>(choice.getModels());
         String pinnedFirst = null;
-        if (!enabled.isEmpty()) {
+        if (byok) {
             String named = providerEngine(pinned);
             if (enabled.contains(named)) {
                 pinnedFirst = named;
                 engines.remove(named);
                 engines.add(0, named);
+            } else {
+                // Tenant's per-task routing preference, when that key is in the pool.
+                String pref = routingPreference(tenant, choice.getStage());
+                if (enabled.contains(pref) && engines.contains(pref)) {
+                    engines.remove(pref);
+                    engines.add(0, pref);
+                }
             }
         }
         if (difficulty != null) {
@@ -221,15 +251,77 @@ public class LlmChatService {
         OpenAiClientService.LlmResult last = null;
         for (int i = 0; i < engines.size(); i++) {
             String engine = engines.get(i);
-            last = chat(tenant, systemPrompt, userPrompt, engine).withRoute(engine, choice.getStage());
+            last = chat(tenant, systemPrompt, userPrompt, engine)
+                    .withRoute(engine, choice.getStage())
+                    .withKeySource(keySourceOf(tenant));
             if (last == null || !last.isError()) {
                 return last;
+            }
+            if (byok && companyModelKeyService != null && tenant != null) {
+                companyModelKeyService.recordRuntimeFailure(tenant.getId(), engine,
+                        CompanyModelKeyService.sanitiseError(last.getContent(), engine));
             }
             if (i + 1 < engines.size()) {
                 log.warn("Route {} did not answer ({}); trying {}", engine, last.getContent(), engines.get(i + 1));
             }
         }
+        if (byok && last != null && last.isError()) {
+            log.warn("BYOK routing failed for tenant {} stage {}: no platform fallback by design. "
+                    + "Owner alert is the key status chip in AI Engine Hub.",
+                    tenant == null ? null : tenant.getId(), choice.getStage());
+        }
         return last;
+    }
+
+    /** BYOK per-task primary-provider preference from Tenant.routingPrefs JSON. */
+    static String routingPreference(Tenant tenant, String stage) {
+        if (tenant == null || tenant.getRoutingPrefs() == null || stage == null) {
+            return "";
+        }
+        String json = tenant.getRoutingPrefs();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"" + stage + "\"\\s*:\\s*\"([a-z]+)\"").matcher(json);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /**
+     * Tests the tenant's saved key for one provider with a tiny ping, whatever
+     * the current mode (so a key can be verified before switching to BYOK).
+     * Records VALID/INVALID/QUOTA status; returns a sanitised summary map.
+     */
+    public java.util.Map<String, Object> testCompanyKey(Tenant tenant, String provider) {
+        String engine = providerEngine(provider);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
+        out.put("provider", engine);
+        String key = companyKey(tenant, engine);
+        if (key.isEmpty()) {
+            out.put("status", CompanyModelKeyService.STATUS_UNTESTED);
+            out.put("message", "No saved key for this provider yet.");
+            return out;
+        }
+        OpenAiClientService.LlmResult result = dispatchWithKey(tenant,
+                "Reply with exactly: OK", "ping", engine, key);
+        String status;
+        String message;
+        if (result != null && !result.isError()) {
+            status = CompanyModelKeyService.STATUS_VALID;
+            message = "Key works.";
+        } else {
+            String raw = result == null ? "" : result.getContent();
+            String classified = CompanyModelKeyService.classifyError(raw);
+            status = classified == null ? CompanyModelKeyService.STATUS_INVALID : classified;
+            message = CompanyModelKeyService.sanitiseError(raw, engine);
+            if (classified == null) {
+                message = "Key test failed: " + message;
+            }
+        }
+        if (companyModelKeyService != null && tenant != null) {
+            companyModelKeyService.recordTest(tenant.getId(), engine, status,
+                    CompanyModelKeyService.STATUS_VALID.equals(status) ? null : message);
+        }
+        out.put("status", status);
+        out.put("message", message);
+        return out;
     }
 
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt) {
@@ -244,7 +336,7 @@ public class LlmChatService {
         String engine = providerEngine(provider);
         if ("claude".equals(engine) || "gemini".equals(engine) || "deepseek".equals(engine)
                 || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine) || "grok".equals(engine)) {
-            return dispatch(tenant, systemPrompt, userPrompt, engine);
+            return dispatch(tenant, systemPrompt, userPrompt, engine).withKeySource(keySourceOf(tenant));
         }
         String name = engine.isEmpty() ? "that model" : engine;
         return new OpenAiClientService.LlmResult(
@@ -253,7 +345,21 @@ public class LlmChatService {
 
     private OpenAiClientService.LlmResult dispatch(Tenant tenant, String systemPrompt, String userPrompt,
                                                    String engine) {
-        String companyKey = companyKey(tenant, engine);
+        if (isByok(tenant)) {
+            String key = companyKey(tenant, engine);
+            if (key.isEmpty()) {
+                return new OpenAiClientService.LlmResult(
+                        "BYOK mode: no saved " + engine + " key. Add one in AI Engine Hub or switch to Smart Routing. "
+                                + "(No platform fallback in BYOK mode.)", 0, true);
+            }
+            return dispatchWithKey(tenant, systemPrompt, userPrompt, engine, key);
+        }
+        // Smart Routing: saved company keys are inactive; platform key only.
+        return dispatchWithKey(tenant, systemPrompt, userPrompt, engine, "");
+    }
+
+    private OpenAiClientService.LlmResult dispatchWithKey(Tenant tenant, String systemPrompt, String userPrompt,
+                                                   String engine, String companyKey) {
         String model = modelFor(tenant, engine);
         boolean hasKey = !companyKey.isEmpty();
         boolean hasModel = !model.isEmpty();

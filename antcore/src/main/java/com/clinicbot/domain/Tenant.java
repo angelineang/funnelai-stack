@@ -72,6 +72,19 @@ public class Tenant {
     @Column(name = "llm_mode", nullable = false, length = 16)
     private LlmMode llmMode = LlmMode.PLATFORM;
 
+    /**
+     * True once llmMode was set explicitly (mode switch, new tenant, or the one-time
+     * startup migration). Guards the migration so switching back to Smart Routing
+     * with keys kept is never flipped to BYOK on restart.
+     */
+    @Column(name = "llm_mode_explicit", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean llmModeExplicit;
+
+    /** BYOK per-task routing preference JSON: {"PHOTO":"gemini","CHINESE":"qwen",...}. */
+    @Type(type = "text")
+    @Column(name = "routing_prefs")
+    private String routingPrefs;
+
     @Column(name = "llm_model", length = 64)
     private String llmModel;
 

@@ -214,7 +214,7 @@ public class OpenAiClientService {
             throw new IllegalArgumentException("A photo needs the OpenAI key before its text can be stored.");
         }
         try {
-            ObjectNode body = imageBody(bytes, mime, null, null);
+            ObjectNode body = imageBody(bytes, mime);
             body.put("model", openAiProperties.getChatModel());
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
             return readImageResponse(url, body, openAiHeaders());
@@ -228,7 +228,7 @@ public class OpenAiClientService {
 
     private String readImageWithKey(byte[] bytes, String mime, String apiKey) {
         try {
-            ObjectNode body = imageBody(bytes, mime, null, null);
+            ObjectNode body = imageBody(bytes, mime);
             body.put("model", openAiProperties.getChatModel());
             String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
             return readImageResponse(url, body, bearerHeaders(apiKey));
@@ -240,42 +240,19 @@ public class OpenAiClientService {
         }
     }
 
-    /** Describes a sticker/photo (subject, emotion, any text) for a social reply. */
-    public String describeImage(byte[] bytes, String mime) {
-        if ("MOCK".equals(provider())) {
-            throw new IllegalArgumentException("Vision needs the OpenAI key.");
-        }
-        try {
-            ObjectNode body = imageBody(bytes, mime,
-                    "Describe this sticker or photo in 1-2 short sentences: subject, emotion or gesture, "
-                            + "and any visible text exactly. Do not invent anything not visible. Plain text only.",
-                    "What does this image show?");
-            body.put("model", openAiProperties.getChatModel());
-            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
-            return readImageResponse(url, body, openAiHeaders());
-        } catch (IllegalArgumentException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            log.warn("image describe failed via {}: {}", provider(), ex.getClass().getSimpleName());
-            throw new IllegalArgumentException("That image could not be described.");
-        }
-    }
-
-    private ObjectNode imageBody(byte[] bytes, String mime, String systemPrompt, String userPrompt) {
+    private ObjectNode imageBody(byte[] bytes, String mime) {
         ObjectNode body = objectMapper.createObjectNode();
         ArrayNode messages = body.putArray("messages");
         ObjectNode sys = messages.addObject();
         sys.put("role", "system");
-        sys.put("content", systemPrompt == null
-                ? "Copy every readable fact and line of text from the image. "
-                        + "Do not add anything that is not visible. Plain text only."
-                : systemPrompt);
+        sys.put("content", "Copy every readable fact and line of text from the image. "
+                + "Do not add anything that is not visible. Plain text only.");
         ObjectNode user = messages.addObject();
         user.put("role", "user");
         ArrayNode content = user.putArray("content");
         ObjectNode text = content.addObject();
         text.put("type", "text");
-        text.put("text", userPrompt == null ? "Read this image for the company knowledge base." : userPrompt);
+        text.put("text", "Read this image for the company knowledge base.");
         ObjectNode image = content.addObject();
         image.put("type", "image_url");
         image.putObject("image_url").put("url", "data:" + mime + ";base64,"
@@ -391,6 +368,8 @@ public class OpenAiClientService {
         private final String provider;
         /** PHOTO, CHINESE, TECHNICAL, or GENERAL. Empty when the call was not routed. */
         private final String routeStage;
+        /** PLATFORM (Smart Routing) or BYOK (tenant's own key). Empty when untagged. */
+        private final String keySource;
 
         public LlmResult(String content, int tokens) {
             this(content, tokens, false);
@@ -401,16 +380,27 @@ public class OpenAiClientService {
         }
 
         private LlmResult(String content, int tokens, boolean error, String provider, String routeStage) {
+            this(content, tokens, error, provider, routeStage, "");
+        }
+
+        private LlmResult(String content, int tokens, boolean error, String provider, String routeStage,
+                          String keySource) {
             this.content = content;
             this.tokens = tokens;
             this.error = error;
             this.provider = provider == null ? "" : provider;
             this.routeStage = routeStage == null ? "" : routeStage;
+            this.keySource = keySource == null ? "" : keySource;
         }
 
         /** Same reply, tagged with the model that wrote it and the routing rule the message fell under. */
         public LlmResult withRoute(String provider, String routeStage) {
-            return new LlmResult(content, tokens, error, provider, routeStage);
+            return new LlmResult(content, tokens, error, provider, routeStage, keySource);
+        }
+
+        /** Same reply, tagged PLATFORM (Smart Routing credits) or BYOK (tenant's own key). */
+        public LlmResult withKeySource(String keySource) {
+            return new LlmResult(content, tokens, error, provider, routeStage, keySource);
         }
     }
 }

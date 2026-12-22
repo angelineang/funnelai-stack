@@ -103,10 +103,11 @@ public class ChatbotAgentService {
         if (!CompanyModelKeyService.isProvider(provider)) {
             throw new IllegalArgumentException("Choose a language model.");
         }
-        if (companyModelKeyService != null) {
+        if (companyModelKeyService != null && LlmChatService.isByok(tenant)) {
+            // BYOK pool only; in Smart Routing any platform-pool provider may be pinned.
             java.util.List<String> enabled = companyModelKeyService.enabled(tenant.getId());
             if (!enabled.isEmpty() && !enabled.contains(provider)) {
-                throw new IllegalArgumentException("That model is not enabled for this company.");
+                throw new IllegalArgumentException("That model is not enabled for this company. Save a valid key for it in AI Engine Hub.");
             }
         }
         String greeting = clip(text(body, "greeting"), 1000);

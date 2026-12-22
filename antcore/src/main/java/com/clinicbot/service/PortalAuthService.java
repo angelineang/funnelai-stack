@@ -541,6 +541,21 @@ public class PortalAuthService {
      * Staff may use the engine list, but not the key.
      */
     @Transactional(readOnly = true)
+    /** Signed-in user's email/username for audit logs. Empty when unknown. */
+    public String actorLabel(String authorization) {
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null) {
+            return "";
+        }
+        if (user.getEmail() != null && !user.getEmail().trim().isEmpty()) {
+            return user.getEmail().trim();
+        }
+        if (user.getUsername() != null && !user.getUsername().trim().isEmpty()) {
+            return user.getUsername().trim();
+        }
+        return user.getId() == null ? "" : "user:" + user.getId();
+    }
+
     public boolean canEditModelKeys(String authorization) {
         PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
         return user != null && portalAccessService.canManageUsers(user);

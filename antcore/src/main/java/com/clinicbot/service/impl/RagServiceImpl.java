@@ -220,11 +220,18 @@ public class RagServiceImpl implements RagService {
     private void closeTurnInternal(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
                           ChatbotAgent agent, String model, String routeStage, boolean lowConfidence,
                           String intent, boolean deterministic, String outcome) {
+        closeTurnInternal(openTurn, answer, emotion, cacheHit, tokens, agent, model, routeStage,
+                lowConfidence, intent, deterministic, outcome, null);
+    }
+
+    private void closeTurnInternal(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens,
+                          ChatbotAgent agent, String model, String routeStage, boolean lowConfidence,
+                          String intent, boolean deterministic, String outcome, String keySource) {
         if (openTurn == null || openTurn.getId() == null) {
             if (openTurn != null) {
                 saveLog(openTurn.getTenantId(), openTurn.getWaUser(), openTurn.getQuestion(),
                         answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
-                        intent, deterministic, outcome);
+                        intent, deterministic, outcome, keySource);
             }
             return;
         }
@@ -232,7 +239,7 @@ public class RagServiceImpl implements RagService {
         if (row == null) {
             saveLog(openTurn.getTenantId(), openTurn.getWaUser(), openTurn.getQuestion(),
                     answer == null ? "" : answer, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
-                    intent, deterministic, outcome);
+                    intent, deterministic, outcome, keySource);
             return;
         }
         row.setAnswer(answer == null ? "" : answer);
@@ -249,6 +256,9 @@ public class RagServiceImpl implements RagService {
         }
         if (routeStage != null && !routeStage.trim().isEmpty()) {
             row.setRouteStage(routeStage.trim());
+        }
+        if (keySource != null && !keySource.trim().isEmpty()) {
+            row.setKeySource(keySource.trim());
         }
         if (agent != null && agent.getId() != null) {
             row.setChatbotAgentId(agent.getId());
@@ -392,7 +402,7 @@ public class RagServiceImpl implements RagService {
             persistAnswer(openTurn, tenant.getId(), waUser, question, spoken, emotion, false,
                     llm.getTokens() + plannedTokens + escalatedTokens, agent,
                     llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence,
-                    intent, false, "answered");
+                    intent, false, "answered", llm.getKeySource());
         }
         return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens + escalatedTokens, lowConfidence,
                 confidence.score, confidence.band).withMeta(intent, false, "answered");
@@ -409,13 +419,21 @@ public class RagServiceImpl implements RagService {
                                String emotion, boolean cacheHit, int tokens, ChatbotAgent agent,
                                String model, String routeStage, boolean lowConfidence,
                                String intent, boolean deterministic, String outcome) {
+        persistAnswer(openTurn, tenantId, waUser, question, answer, emotion, cacheHit, tokens, agent,
+                model, routeStage, lowConfidence, intent, deterministic, outcome, null);
+    }
+
+    private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,
+                               String emotion, boolean cacheHit, int tokens, ChatbotAgent agent,
+                               String model, String routeStage, boolean lowConfidence,
+                               String intent, boolean deterministic, String outcome, String keySource) {
         if (openTurn != null && openTurn.getId() != null) {
             closeTurnInternal(openTurn, answer, emotion, cacheHit, tokens, agent, model, routeStage,
-                    lowConfidence, intent, deterministic, outcome);
+                    lowConfidence, intent, deterministic, outcome, keySource);
             return;
         }
         saveLog(tenantId, waUser, question, answer, emotion, cacheHit, tokens, agent, model, routeStage,
-                lowConfidence, intent, deterministic, outcome);
+                lowConfidence, intent, deterministic, outcome, keySource);
     }
 
     static void applyMeta(ChatLog row, String intent, boolean deterministic, String outcome,
@@ -1390,6 +1408,13 @@ public class RagServiceImpl implements RagService {
     private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
                          ChatbotAgent agent, String model, String routeStage, boolean lowConfidence,
                          String intent, boolean deterministic, String outcome) {
+        saveLog(tenantId, waUser, q, a, emotion, cacheHit, tokens, agent, model, routeStage, lowConfidence,
+                intent, deterministic, outcome, null);
+    }
+
+    private void saveLog(Long tenantId, String waUser, String q, String a, String emotion, boolean cacheHit, int tokens,
+                         ChatbotAgent agent, String model, String routeStage, boolean lowConfidence,
+                         String intent, boolean deterministic, String outcome, String keySource) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenantId);
         log.setWaUser(waUser);
@@ -1406,6 +1431,9 @@ public class RagServiceImpl implements RagService {
         }
         if (routeStage != null && !routeStage.trim().isEmpty()) {
             log.setRouteStage(routeStage.trim());
+        }
+        if (keySource != null && !keySource.trim().isEmpty()) {
+            log.setKeySource(keySource.trim());
         }
         if (agent != null && agent.getId() != null) {
             log.setChatbotAgentId(agent.getId());

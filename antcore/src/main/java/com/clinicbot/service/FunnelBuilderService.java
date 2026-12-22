@@ -514,6 +514,7 @@ public class FunnelBuilderService {
         log.setIntent("funnel_strategy");
         log.setOutcome("answered");
         log.setReplyModel(result.getProvider());
+        log.setKeySource(result.getKeySource());
         chatLogRepository.save(log);
         return result.getContent().trim();
     }

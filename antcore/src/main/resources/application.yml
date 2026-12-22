@@ -154,6 +154,10 @@ payment:
     collection-id: ${BILLPLZ_COLLECTION_ID:}
 
 app:
+  # AES-256-GCM key for BYOK company model keys at rest. Set a long random value in
+  # the ECS .env and never change/remove it afterwards. When unset, encryption
+  # derives from META_APP_SECRET until this is added (rows re-encrypt on startup).
+  model-key-encryption-key: ${MODEL_KEY_ENCRYPTION_KEY:}
   intelligence:
     # Confidence gating: clarify below 0.35, hand over to staff below 0.18.
     confidence-gating-enabled: ${APP_INTELLIGENCE_CONFIDENCE_GATING_ENABLED:true}
