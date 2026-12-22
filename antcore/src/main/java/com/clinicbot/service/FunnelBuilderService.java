@@ -183,6 +183,13 @@ public class FunnelBuilderService {
         return out;
     }
 
+    /** Refresh button: force insights pull now, then return the updated view. */
+    public Map<String, Object> refreshInsights(String tenantCode) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        channelConnectService.refreshInsights(tenant.getId());
+        return view(tenantCode);
+    }
+
     @Transactional
     public Map<String, Object> selectTemplate(String tenantCode, String templateId) {
         if (templateName(templateId) == null) {
@@ -409,6 +416,7 @@ public class FunnelBuilderService {
             row.put("clicks", Long.valueOf(channel.getClickCount() == null ? 0L : channel.getClickCount().longValue()));
             row.put("spend", Double.valueOf(channel.getSpendAmount() == null ? 0D : channel.getSpendAmount().doubleValue()));
             row.put("syncedAt", channel.getSyncedAt() == null ? "" : channel.getSyncedAt().toString());
+            row.put("grantedScopes", channel.getGrantedScopes() == null ? "" : channel.getGrantedScopes());
             rows.add(row);
         }
         return rows;

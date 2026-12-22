@@ -68,6 +68,11 @@ public class CompanyChannel {
     @Column(name = "insights_error")
     private String insightsError;
 
+    /** Comma-separated Meta permissions actually granted at connect (/me/permissions). Null = never checked. */
+    @Type(type = "text")
+    @Column(name = "granted_scopes")
+    private String grantedScopes;
+
     /** Period the stored counters cover, e.g. days_28 or last_30d. */
     @Column(name = "insights_period", length = 32)
     private String insightsPeriod;

@@ -197,6 +197,11 @@ public class ChannelConnectService {
                 log.warn("Channel connect incomplete platform={} tenant={}", kind, tenant.getCode());
                 return portalRedirect(kind, "failed", "no Page or ad account returned");
             }
+            saved.setInsightsStatus(null);
+            saved.setInsightsError(null);
+            if ("facebook".equals(kind) || "instagram".equals(kind)) {
+                saved.setGrantedScopes(grantedScopes(saved.getAccessToken()));
+            }
             pull(saved);
             channels.save(saved);
             return portalRedirect(kind, "connected");
@@ -292,7 +297,10 @@ public class ChannelConnectService {
     public List<CompanyChannel> fresh(Long tenantId) {
         List<CompanyChannel> rows = channels.findByTenantId(tenantId);
         for (CompanyChannel row : rows) {
-            if (row.getInsightsStatus() == null || row.getSyncedAt() == null || row.getSyncedAt().isBefore(Instant.now().minusSeconds(3600))) {
+            // Error rows retry after 5 minutes (a reconnect or a Meta-console
+            // permission fix must show up without waiting an hour); ok rows hourly.
+            long retryAfter = "error".equals(row.getInsightsStatus()) ? 300L : 3600L;
+            if (row.getInsightsStatus() == null || row.getSyncedAt() == null || row.getSyncedAt().isBefore(Instant.now().minusSeconds(retryAfter))) {
                 try {
                     pull(row);
                     channels.save(row);
@@ -304,6 +312,24 @@ public class ChannelConnectService {
         return rows;
     }
 
+
+    /** Force an insights pull for every connected channel now (Funnel Builder Refresh button). */
+    @Transactional
+    public List<CompanyChannel> refreshInsights(Long tenantId) {
+        List<CompanyChannel> rows = channels.findByTenantId(tenantId);
+        for (CompanyChannel row : rows) {
+            if (!row.hasLogin()) {
+                continue;
+            }
+            try {
+                pull(row);
+                channels.save(row);
+            } catch (RuntimeException ignored) {
+                // pull() already records the error on the row.
+            }
+        }
+        return rows;
+    }
 
     /**
      * Facebook/Instagram callback. Returns a portal redirect when handled here
@@ -437,6 +463,11 @@ public class ChannelConnectService {
                 subscribeMessenger(page.id, page.pageToken);
             }
         }
+        // Reconnect clears the previous insights error and re-checks what Meta
+        // actually granted, then pulls immediately — never show a stale error.
+        saved.setInsightsStatus(null);
+        saved.setInsightsError(null);
+        saved.setGrantedScopes(grantedScopes(userToken));
         pull(saved);
         channels.save(saved);
         if ("facebook".equals(platform) && facebookLeadSyncService != null) {
@@ -852,29 +883,79 @@ public class ChannelConnectService {
             // silent: Funnel Builder shows this status instead of fake zeros.
             log.warn("Channel insights pull failed platform={}: {}", row.getPlatform(), sanitize(ex.getMessage()));
             row.setInsightsStatus("error");
-            row.setInsightsError(insightsErrorMessage(row.getPlatform(), ex.getMessage()));
+            if (("facebook".equals(row.getPlatform()) || "instagram".equals(row.getPlatform()))
+                    && blank(row.getGrantedScopes()) && !blank(row.getAccessToken())) {
+                row.setGrantedScopes(grantedScopes(row.getAccessToken()));
+            }
+            row.setInsightsError(insightsErrorMessage(row.getPlatform(), ex.getMessage(), row.getGrantedScopes()));
         }
         row.setSyncedAt(Instant.now());
     }
 
     static String insightsErrorMessage(String platform, String raw) {
+        return insightsErrorMessage(platform, raw, null);
+    }
+
+    /**
+     * Only call it "permission missing" when the granted-scope list proves the
+     * permission was not granted (or Meta names it). A generic Graph error
+     * ((#10), (#100), OAuth) with the permission granted is reported as-is —
+     * telling the owner to reconnect again would loop forever.
+     */
+    static String insightsErrorMessage(String platform, String raw, String grantedScopes) {
         String msg = raw == null ? "" : raw;
         String lower = msg.toLowerCase();
-        if (lower.contains("read_insights") || lower.contains("instagram_manage_insights")
-                || lower.contains("permission") || lower.contains("(#10)") || lower.contains("(#100)")
-                || lower.contains("oauth") || lower.contains("access token")) {
+        String needed = "instagram".equals(platform) ? "instagram_manage_insights"
+                : "facebook".equals(platform) ? "read_insights" : "";
+        boolean granted = !needed.isEmpty() && grantedScopes != null
+                && ("," + grantedScopes + ",").contains("," + needed + ",");
+        boolean knownMissing = !needed.isEmpty() && grantedScopes != null && !grantedScopes.trim().isEmpty() && !granted;
+        if (!needed.isEmpty() && (knownMissing || lower.contains(needed))) {
             if ("instagram".equals(platform)) {
-                return "Instagram insights permission missing. Reconnect Instagram and grant instagram_manage_insights.";
+                return "instagram_manage_insights was not granted. In developers.facebook.com open the antcoreAI app > "
+                        + "Use cases > Manage Instagram messaging and content > Customize > Add permission "
+                        + "instagram_manage_insights (if a Facebook Login for Business configuration is used, add it to "
+                        + "that configuration instead). Then Disconnect and reconnect Instagram, granting the permission.";
             }
-            if ("facebook".equals(platform)) {
-                return "Facebook Page insights permission missing. Reconnect Facebook and grant read_insights.";
-            }
+            return "read_insights was not granted. In developers.facebook.com open the antcoreAI app > Use cases > "
+                    + "Manage everything on your Page > Customize > Add permission read_insights (if a Facebook Login "
+                    + "for Business configuration is used, add read_insights to that configuration's permissions "
+                    + "instead — reconnecting alone never asks for it). Then Disconnect and reconnect Facebook, "
+                    + "granting the permission.";
         }
-        String clean = msg.replaceAll("(?i)access_token=[^&\\s]+", "access_token=***").trim();
+        String clean = msg.replaceAll("(?i)access_token=[^&\\s\"]+", "access_token=<redacted>").trim();
         if (clean.length() > 240) {
             clean = clean.substring(0, 237) + "...";
         }
-        return clean.isEmpty() ? "Insights pull failed. Try reconnecting this channel." : clean;
+        if (granted && !clean.isEmpty()) {
+            return needed + " is granted, but Meta returned: " + clean;
+        }
+        return clean.isEmpty() ? "Insights pull failed. Use Refresh insights to retry." : clean;
+    }
+
+    /** Permissions Meta actually granted this user token, comma-separated; empty string when unknown. */
+    private String grantedScopes(String userToken) {
+        if (blank(userToken)) {
+            return "";
+        }
+        try {
+            JsonNode data = get("https://graph.facebook.com/v21.0/me/permissions?access_token=" + enc(userToken)).path("data");
+            StringBuilder out = new StringBuilder();
+            if (data.isArray()) {
+                for (JsonNode perm : data) {
+                    if ("granted".equals(text(perm, "status"))) {
+                        if (out.length() > 0) {
+                            out.append(",");
+                        }
+                        out.append(text(perm, "permission"));
+                    }
+                }
+            }
+            return out.toString();
+        } catch (RuntimeException ex) {
+            log.warn("Meta me/permissions failed: {}", sanitize(ex.getMessage()));
+            return "";
+        }
     }
 
     private void pullInstagram(CompanyChannel row) {
@@ -938,10 +1019,23 @@ public class ChannelConnectService {
             row.setInsightsPeriod("last_30d");
             return;
         }
-        // page_impressions deprecated (Meta, 15 Nov 2025) → page_media_view.
-        JsonNode data = get("https://graph.facebook.com/v21.0/" + enc(id)
-                + "/insights?metric=page_media_view,page_post_engagements&period=days_28&access_token="
-                + enc(row.getAccessToken())).path("data");
+        // Page insights need the Page access token; the user token stored in
+        // accessToken is rejected by Meta for this edge. Try Page token first,
+        // fall back to the user token (legacy rows without a Page token).
+        // page_impressions deprecated (Meta, 15 Nov 2025) -> page_media_view.
+        JsonNode data;
+        String pageToken = blank(row.getPageAccessToken()) ? "" : row.getPageAccessToken();
+        String userToken = blank(row.getAccessToken()) ? "" : row.getAccessToken();
+        String primary = pageToken.isEmpty() ? userToken : pageToken;
+        try {
+            data = pageInsights(id, primary);
+        } catch (RuntimeException ex) {
+            String other = primary.equals(pageToken) ? userToken : pageToken;
+            if (other.isEmpty() || other.equals(primary)) {
+                throw ex;
+            }
+            data = pageInsights(id, other);
+        }
         long views = 0;
         long engagements = 0;
         if (data.isArray()) {
@@ -966,6 +1060,12 @@ public class ChannelConnectService {
         row.setReachCount(Long.valueOf(views));
         row.setClickCount(Long.valueOf(engagements));
         row.setInsightsPeriod("days_28");
+    }
+
+    private JsonNode pageInsights(String pageId, String token) {
+        return get("https://graph.facebook.com/v21.0/" + enc(pageId)
+                + "/insights?metric=page_media_view,page_post_engagements&period=days_28&access_token="
+                + enc(token)).path("data");
     }
 
     private void pullTikTok(CompanyChannel row) {

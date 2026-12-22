@@ -67,6 +67,13 @@ public class FunnelController {
         return funnelBuilderService.view(tenantCode);
     }
 
+    @PostMapping("/{tenantCode}/builder/refresh-insights")
+    public Map<String, Object> refreshInsights(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode) {
+        portalAuthService.requireTenant(authorization, tenantCode);
+        return funnelBuilderService.refreshInsights(tenantCode);
+    }
+
     @PostMapping("/{tenantCode}/template")
     public ResponseEntity<Map<String, Object>> template(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                         @PathVariable String tenantCode,

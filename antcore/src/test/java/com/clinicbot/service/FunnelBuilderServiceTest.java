@@ -164,9 +164,32 @@ class FunnelBuilderServiceTest {
 
     @Test
     void insightsErrorMessageMapsPermission() {
-        assertTrue(ChannelConnectService.insightsErrorMessage("facebook",
-                "(#10) Application does not have permission for this action").contains("read_insights"));
+        // Granted scopes prove read_insights missing -> exact Meta console steps.
+        String missing = ChannelConnectService.insightsErrorMessage("facebook",
+                "(#10) Application does not have permission for this action",
+                "public_profile,pages_show_list");
+        assertTrue(missing.contains("read_insights was not granted"));
+        assertTrue(missing.contains("Manage everything on your Page"));
+        assertTrue(missing.contains("Login for Business"));
+        // Permission granted but Meta still errors -> report Meta error, never
+        // loop the owner through reconnecting for a permission they granted.
+        String granted = ChannelConnectService.insightsErrorMessage("facebook",
+                "(#100) Invalid parameter metric", "public_profile,read_insights,pages_show_list");
+        assertTrue(granted.contains("read_insights is granted"));
+        assertTrue(granted.contains("(#100)"));
+        // Unknown scopes + generic error -> raw error, not a guessed cause.
+        String unknown = ChannelConnectService.insightsErrorMessage("facebook",
+                "(#10) Application does not have permission for this action");
+        assertTrue(unknown.contains("(#10)"));
         assertTrue(ChannelConnectService.insightsErrorMessage("instagram",
                 "instagram_manage_insights required").contains("instagram_manage_insights"));
+    }
+
+    @Test
+    void refreshInsightsForcesPullThenReturnsView() {
+        when(channels.refreshInsights(7L)).thenReturn(Collections.<CompanyChannel>emptyList());
+        Map<String, Object> view = service.refreshInsights("nuvo");
+        verify(channels).refreshInsights(7L);
+        assertTrue(view.containsKey("channelInsights"));
     }
 }

@@ -105,6 +105,18 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
     }
   }
 
+  async function refreshInsights() {
+    if (!action.start("refresh-insights")) return;
+    setError("");
+    try {
+      setData(await api("/api/funnel/" + company + "/builder/refresh-insights", { method: "POST" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot refresh insights");
+    } finally {
+      action.finish();
+    }
+  }
+
   async function generate(event: FormEvent, mode: string) {
     event.preventDefault();
     if (mode === "staff" && prompt.trim() === "") return;
@@ -241,7 +253,17 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
         </div>
         <div className="space-y-4">
           <div className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
-            <h2 className="text-sm font-medium text-slate-100">{t.stageMetrics}</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-slate-100">{t.stageMetrics}</h2>
+              <button
+                type="button"
+                className={"rounded-lg border border-slate-700 bg-[#101828] px-3 py-1.5 text-xs text-sky-300 disabled:opacity-70 " + hoverSlate}
+                disabled={action.busy !== ""}
+                onClick={refreshInsights}
+              >
+                {action.busy === "refresh-insights" ? t.actionWorking : (t.refreshInsights || "Refresh insights")}
+              </button>
+            </div>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {metrics.map((metric) => (
                 <div key={metric.id} className="rounded-lg border border-slate-800 bg-[#101828] px-2 py-3 text-center">
@@ -273,6 +295,16 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                     </span>
                   </div>
                   {row.status !== "ok" && row.error && <p className="mt-1 text-amber-200/90">{row.error}</p>}
+                  {(row.platform === "facebook" || row.platform === "instagram") && (
+                    <p className="mt-1 text-slate-500">
+                      {(row.platform === "facebook" ? "read_insights" : "instagram_manage_insights") + ": "}
+                      {row.grantedScopes
+                        ? (("," + row.grantedScopes + ",").indexOf("," + (row.platform === "facebook" ? "read_insights" : "instagram_manage_insights") + ",") >= 0
+                            ? (t.scopeGranted || "granted")
+                            : (t.scopeNotGranted || "not granted"))
+                        : (t.scopeUnknown || "not checked yet — Refresh insights")}
+                    </p>
+                  )}
                 </div>
               ))}
               {(data.channelInsights || []).length === 0 && (
