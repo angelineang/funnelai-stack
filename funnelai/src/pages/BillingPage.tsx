@@ -46,7 +46,7 @@ function GoogleIntegration({ company }: { company: string }) {
         <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
           <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
         </svg>
-        <h2 className="text-lg font-medium text-white">Google Integration</h2>
+        <h2 className="font-display text-2xl text-[#f4eee2]">Google Integration</h2>
         {connected === true && (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />Connected</span>
         )}
@@ -74,7 +74,7 @@ function GoogleIntegration({ company }: { company: string }) {
           <button
             type="button"
             onClick={handleConnect}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-300 hover:border-slate-400"
+            className="inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]"
           >
             Reconnect
           </button>
@@ -84,7 +84,7 @@ function GoogleIntegration({ company }: { company: string }) {
             type="button"
             onClick={handleDisconnect}
             disabled={disconnecting}
-            className="inline-flex items-center gap-2 rounded-lg border border-rose-800 px-4 py-2 text-sm text-rose-400 hover:border-rose-600 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-full border border-rose-400/50 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/10 disabled:opacity-50"
           >
             {disconnecting ? "Disconnecting…" : "Disconnect"}
           </button>
@@ -256,22 +256,23 @@ export function Billing({
 
   return (
     <section>
-      <h1 className="text-4xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
+      <h1 className="font-display text-5xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
+      <div className="mt-3 h-px w-24 bg-gold-grad" aria-hidden="true" />
       {subtitle && <p className="mt-2 max-w-3xl text-sm text-slate-400">{subtitle}</p>}
       {status && status.pendingColony && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[rgba(216,180,106,.08)] px-4 py-3 text-sm text-[#f6e2ad] shadow-card">
           <span>{fill(t.billingPendingDowngrade, { target: planName(String(status.pendingColony)), date: fmtDate(status.pendingEffectiveAt), current: planName(current) })}</span>
           <button type="button" disabled={action.busy !== ""} onClick={() => void billingAction("/api/billing/switch/cancel", "cancelPending")}
-            className="ml-auto rounded-lg border border-amber-400/60 px-3 py-1.5 text-sm text-amber-100 disabled:opacity-50">
+            className="ml-auto rounded-full border border-[rgba(216,180,106,.55)] px-4 py-1.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)] disabled:opacity-50">
             {t.billingCancelPending}
           </button>
         </div>
       )}
       {status && status.cancelAtPeriodEnd && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-rose-400/40 bg-[rgba(244,63,94,.07)] px-4 py-3 text-sm text-rose-100 shadow-card">
           <span>{fill(t.billingCancellingBanner, { date: fmtDate(status.endsAt) })}</span>
           <button type="button" disabled={action.busy !== ""} onClick={() => void billingAction("/api/billing/resume-subscription", "resume")}
-            className="ml-auto rounded-lg border border-rose-400/60 px-3 py-1.5 text-sm text-rose-100 disabled:opacity-50">
+            className="ml-auto rounded-full border border-rose-400/60 px-4 py-1.5 text-sm font-semibold text-rose-100 transition hover:bg-rose-500/10 disabled:opacity-50">
             {t.billingResume}
           </button>
         </div>
@@ -285,15 +286,15 @@ export function Billing({
           return (
             <article
               key={id}
-              className={`flex flex-col rounded-xl bg-[#0f1a31] p-4 ${isCurrent ? "border-2 border-orange-500" : "border-2 border-slate-800"}`}
+              className={`flex flex-col rounded-[20px] bg-card-grad p-5 shadow-card ${isCurrent ? "border border-[#d8b46a] shadow-gold" : "border border-[rgba(216,180,106,.18)]"}`}
             >
-              <h2 className="text-lg font-medium text-white">{t[key]}</h2>
-              <div className="mt-2 text-2xl font-semibold text-white">
+              <div className="flex items-center gap-2"><h2 className="font-display text-2xl text-[#f4eee2]">{t[key]}</h2>{isCurrent && <span className="ml-auto rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-gold-200">{t.planCurrent}</span>}</div>
+              <div className="mt-2 text-3xl font-semibold text-[#f6e2ad]">
                 ${PRICE[id].toLocaleString("en-US")}
-                <span className="text-base font-normal text-slate-400">/mo</span>
+                <span className="text-base font-normal text-slate-400"> /mo</span>
               </div>
-              <p className="mt-2 text-sm text-slate-300">{t[key + "For"]}</p>
-              <ul className="mt-3 flex-1 space-y-1 text-sm text-slate-400">
+              <p className="mt-2 text-sm font-medium text-slate-200">{t[key + "For"]}</p>
+              <ul className="mt-4 flex-1 space-y-1.5 border-t border-[rgba(216,180,106,.14)] pt-4 text-sm text-slate-400">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <li key={n}>{t[key + n]}</li>
                 ))}
@@ -302,8 +303,8 @@ export function Billing({
                 type="button"
                 className={
                   outline
-                    ? "mt-4 rounded-lg border border-slate-500 bg-transparent px-3 py-2 text-sm text-slate-100"
-                    : "mt-4 rounded-lg bg-orange-500 px-3 py-2 text-sm font-medium text-white transition-colors enabled:hover:bg-orange-400 disabled:opacity-70"
+                    ? "mt-5 rounded-full border border-[rgba(216,180,106,.55)] bg-[rgba(216,180,106,.08)] px-4 py-2.5 text-sm font-bold text-[#f1dba4] disabled:opacity-80"
+                    : "mt-5 rounded-full bg-gold-grad px-4 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold transition enabled:hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
                 }
                 disabled={action.busy !== "" || isCurrent}
                 onClick={() => {
@@ -327,11 +328,11 @@ export function Billing({
       </div>
       {action.busy !== "" && <BusyLine label={t.actionWorking} />}
       <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
-        <h2 className="text-lg font-medium text-white">{t.billingManage}</h2>
+        <h2 className="font-display text-2xl text-[#f4eee2]">{t.billingManage}</h2>
         <p className="mt-1 text-sm text-slate-400">{t.billingManageLine}</p>
         <button
           type="button"
-          className="mt-4 inline-flex items-center gap-2 rounded-lg border border-slate-500 px-4 py-2 text-sm text-slate-100 disabled:opacity-50"
+          className="mt-4 inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)] disabled:opacity-50"
           disabled={!stripeOn || action.busy !== ""}
           onClick={async () => {
             if (!stripeOn || !action.start("portal")) return;
@@ -365,23 +366,23 @@ export function Billing({
           type="button"
           disabled={action.busy !== ""}
           onClick={() => { setStopImmediate(false); setStopOpen(true); }}
-          className="mt-4 rounded-lg border border-rose-800 px-4 py-2 text-sm text-rose-300 hover:border-rose-600 disabled:opacity-50"
+          className="mt-4 rounded-full border border-rose-400/50 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/10 disabled:opacity-50"
         >
           {t.billingStop}
         </button>
       )}
       <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
-        <h2 className="text-lg font-medium text-white">{t.billingHistory}</h2>
+        <h2 className="font-display text-2xl text-[#f4eee2]">{t.billingHistory}</h2>
         {history.filter((row) => String(row.status || "").toUpperCase() === "PAID").length === 0 ? (
           <p className="mt-2 text-sm text-slate-400">{t.billingHistoryEmpty}</p>
         ) : (
-          <ul className="mt-3 divide-y divide-slate-800">
+          <ul className="mt-3 divide-y divide-[rgba(216,180,106,.12)]">
             {history.filter((row) => String(row.status || "").toUpperCase() === "PAID").slice(0, 10).map((row, i) => (
               <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 text-sm">
                 <span className="w-28 shrink-0 text-slate-400">{fmtDate(row.date)}</span>
-                <span className="font-medium text-slate-100">{planName(String(row.colony || current))}</span>
+                <span className="font-semibold text-[#f4eee2]">{planName(String(row.colony || current))}</span>
                 <span className="flex-1 text-slate-300">{row.message || row.type}</span>
-                {row.amountUsd != null && <span className="text-slate-300">${Number(row.amountUsd).toLocaleString("en-US")}</span>}
+                {row.amountUsd != null && <span className="font-semibold text-[#f6e2ad]">${Number(row.amountUsd).toLocaleString("en-US")}</span>}
                 {row.status && (
                   <span className={`rounded-full px-2 py-0.5 text-xs ${String(row.status).toUpperCase() === "PENDING" ? "bg-amber-500/15 text-amber-200" : String(row.status).toUpperCase() === "CANCELED" ? "bg-rose-500/15 text-rose-200" : "bg-emerald-500/15 text-emerald-200"}`}>
                     {row.status}
@@ -394,10 +395,10 @@ export function Billing({
       </div>
       {confirmTarget && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" onClick={() => setConfirmTarget(null)}>
-          <div className="relative w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-6 shadow-card" onClick={(e) => e.stopPropagation()}>
+          <div className="relative w-full max-w-md rounded-[20px] border border-[rgba(216,180,106,.3)] bg-card-grad p-6 shadow-lift" onClick={(e) => e.stopPropagation()}>
             <button type="button" aria-label="Close" onClick={() => setConfirmTarget(null)}
-              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-200 hover:border-slate-400">×</button>
-            <h2 className="text-xl font-medium text-white">{t.billingSwitchTitle}</h2>
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-[rgba(216,180,106,.4)] text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]">×</button>
+            <h2 className="font-display text-3xl text-[#f4eee2]">{t.billingSwitchTitle}</h2>
             <div className="mt-4 space-y-2 text-sm text-slate-300">
               <p>{t.billingCurrentPlan}: <span className="font-medium text-white">{planName(current)}</span> (${PRICE[current]}/mo)</p>
               <p>{t.billingNewPlan}: <span className="font-medium text-white">{planName(confirmTarget)}</span> (${PRICE[confirmTarget]}/mo)</p>
@@ -409,9 +410,9 @@ export function Billing({
             </div>
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setConfirmTarget(null)}
-                className="rounded-lg border border-slate-500 px-4 py-2 text-sm text-slate-100">{t.billingCancel}</button>
+                className="rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]">{t.billingCancel}</button>
               <button type="button" disabled={action.busy !== ""} onClick={() => void confirmSwitch()}
-                className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white enabled:hover:bg-orange-400 disabled:opacity-70">
+                className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold transition enabled:hover:brightness-105 disabled:opacity-60 disabled:shadow-none">
                 {action.busy === confirmTarget && <BusySpinner onDark />}
                 {rank(confirmTarget) < rank(current) ? t.billingConfirmDowngrade : t.billingConfirmUpgrade}
               </button>
@@ -421,10 +422,10 @@ export function Billing({
       )}
       {stopOpen && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" onClick={() => setStopOpen(false)}>
-          <div className="relative w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-6 shadow-card" onClick={(e) => e.stopPropagation()}>
+          <div className="relative w-full max-w-md rounded-[20px] border border-[rgba(216,180,106,.3)] bg-card-grad p-6 shadow-lift" onClick={(e) => e.stopPropagation()}>
             <button type="button" aria-label="Close" onClick={() => setStopOpen(false)}
-              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-200 hover:border-slate-400">×</button>
-            <h2 className="text-xl font-medium text-white">{t.billingStopTitle}</h2>
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-[rgba(216,180,106,.4)] text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]">×</button>
+            <h2 className="font-display text-3xl text-[#f4eee2]">{t.billingStopTitle}</h2>
             <p className="mt-4 text-sm text-slate-300">
               {fill(t.billingStopNote, { date: fmtDate(status && status.endsAt) })}
             </p>
@@ -434,10 +435,10 @@ export function Billing({
             </label>
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setStopOpen(false)}
-                className="rounded-lg border border-slate-500 px-4 py-2 text-sm text-slate-100">{t.billingCancel}</button>
+                className="rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]">{t.billingCancel}</button>
               <button type="button" disabled={action.busy !== ""}
                 onClick={() => void billingAction("/api/billing/cancel-subscription", "stop", { immediate: stopImmediate })}
-                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white enabled:hover:bg-rose-500 disabled:opacity-70">
+                className="inline-flex items-center gap-2 rounded-full border border-rose-400/60 bg-rose-500/15 px-5 py-2.5 text-sm font-bold text-rose-100 transition enabled:hover:bg-rose-500/25 disabled:opacity-60">
                 {action.busy === "stop" && <BusySpinner onDark />}
                 {stopImmediate ? t.billingStopConfirmNow : t.billingStopConfirm}
               </button>
@@ -445,8 +446,8 @@ export function Billing({
           </div>
         </div>
       )}
-      {message && <p className="mt-4 text-sm text-emerald-300">{message}</p>}
-      {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
+      {message && <p className="mt-4 rounded-[16px] border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{message}</p>}
+      {error && <p className="mt-4 rounded-[16px] border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}
       <GoogleIntegration company={company} />
     </section>
   );
