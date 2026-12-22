@@ -128,13 +128,15 @@ export function Billing({
   colony,
   tokenLabel,
   t,
-  onColony
+  onColony,
+  onReopenSetup
 }: {
   company: string;
   colony: string;
   tokenLabel: string;
   t: Record<string, string>;
   onColony: (code: string) => void;
+  onReopenSetup?: () => void;
 }) {
   const [status, setStatus] = useState<any>(null);
   const [message, setMessage] = useState("");
@@ -275,6 +277,18 @@ export function Billing({
       <h1 className="font-display text-5xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
       <div className="mt-3 h-px w-24 bg-gold-grad" aria-hidden="true" />
       {subtitle && <p className="mt-2 max-w-3xl text-sm text-slate-400">{subtitle}</p>}
+      {onReopenSetup && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.3)] bg-card-grad px-4 py-3 shadow-card">
+          <div className="min-w-56 flex-1">
+            <p className="font-semibold text-[#f1dba4]">{t.onboarding || "Setup wizard"}</p>
+            <p className="mt-0.5 text-sm text-slate-400">{t.setupReopenHint || "Run the 6-step setup wizard again anytime."}</p>
+          </div>
+          <button type="button" onClick={onReopenSetup}
+            className="rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]">
+            {t.setupReopen || "Reopen setup wizard"} →
+          </button>
+        </div>
+      )}
       {grandfathered && (
         <div className="mt-4 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[rgba(216,180,106,.08)] px-4 py-3 text-sm text-[#f6e2ad] shadow-card">
           {fill(t.billingGrandfathered, { price: "US$" + LEGACY_USD_MONTHLY[current] + " (USD)", date: fmtDate(status && status.endsAt) })}

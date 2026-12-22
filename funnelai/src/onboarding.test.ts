@@ -5,7 +5,11 @@ import {
   fixPageForHealthCode,
   pickNextAction,
   resumeStep,
+  isSetupComplete,
+  setupBannerDismissKey,
   showSetupBanner,
+  showSetupCompleteBanner,
+  showSetupInSidebar,
   stepForHealthCode,
   stepStatus
 } from "./lib/onboarding";
@@ -52,5 +56,20 @@ assert(completionPercent(null) === 0, "no state no %");
 assert(resumeStep({ doneSteps: [1], skippedSteps: [2] }) === 3, "resume first unfinished");
 assert(resumeStep({ resumeStep: 5, doneSteps: [1] }) === 5, "backend resume wins");
 assert(resumeStep({ completed: true }) === 6, "completed resumes at go-live");
+
+assert(isSetupComplete({ completed: true, completionPercent: 40 }) === true, "go-live done is complete");
+assert(isSetupComplete({ completed: false, completionPercent: 100 }) === true, "100% is complete");
+assert(isSetupComplete({ completed: false, completionPercent: 99 }) === false, "99% not complete");
+assert(isSetupComplete(null) === false, "unknown state not complete");
+assert(showSetupInSidebar({ completed: true }) === false, "sidebar hidden after go-live");
+assert(showSetupInSidebar({ completionPercent: 100 }) === false, "sidebar hidden at 100%");
+assert(showSetupInSidebar({ completionPercent: 65 }) === true, "sidebar shown while setting up");
+assert(showSetupInSidebar(null) === true, "sidebar shown when state unknown");
+assert(showSetupBanner({ completed: false }, true) === false, "progress banner dismissed");
+assert(showSetupCompleteBanner({ completed: true }, false) === true, "complete banner shows");
+assert(showSetupCompleteBanner({ completed: true }, true) === false, "complete banner dismissed");
+assert(showSetupCompleteBanner({ completionPercent: 50 }, false) === false, "no complete banner mid-setup");
+assert(setupBannerDismissKey("kopi", true) !== setupBannerDismissKey("kopi", false), "separate dismiss keys");
+assert(setupBannerDismissKey("kopi", true) !== setupBannerDismissKey("tea", true), "per-company dismiss key");
 
 console.log("onboarding tests passed");

@@ -34,6 +34,7 @@ public class WalletTokenService {
     private final String secret;
     private final SecureRandom random = new SecureRandom();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public WalletTokenService(WalletProperties properties,
                               @Value("${app.model-key-encryption-key:}") String modelKey,
                               @Value("${meta.whatsapp.app-secret:}") String metaSecret) {

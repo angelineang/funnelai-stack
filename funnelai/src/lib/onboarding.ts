@@ -45,9 +45,37 @@ export function stepForHealthCode(code: string): number {
   }
 }
 
-/** Dashboard setup banner shows until go-live completes. */
-export function showSetupBanner(state: { completed?: boolean } | null | undefined): boolean {
-  return !!state && state.completed !== true;
+/** Go-live done, or health/completion at 100%: setup is finished. */
+export function isSetupComplete(state: any): boolean {
+  if (!state) return false;
+  return state.completed === true || completionPercent(state) >= 100;
+}
+
+/**
+ * Sidebar Setup wizard entry: hidden once setup is complete (route stays
+ * accessible and Settings & Billing can reopen it). Unknown state keeps it
+ * visible so a failed fetch never strands a new business.
+ */
+export function showSetupInSidebar(state: any): boolean {
+  return !isSetupComplete(state);
+}
+
+/** Dashboard setup banner shows until go-live completes, unless dismissed. */
+export function showSetupBanner(
+  state: { completed?: boolean } | null | undefined,
+  dismissed?: boolean
+): boolean {
+  return !!state && state.completed !== true && !dismissed;
+}
+
+/** One-time "setup complete" dashboard banner, until dismissed. */
+export function showSetupCompleteBanner(state: any, dismissed?: boolean): boolean {
+  return isSetupComplete(state) && !dismissed;
+}
+
+/** Per-company dismissal keys (localStorage), separate for each banner. */
+export function setupBannerDismissKey(company: string, complete: boolean): string {
+  return "antcore:setup-banner-dismissed:" + (complete ? "complete" : "progress") + ":" + company;
 }
 
 export function clampStep(step: number): number {

@@ -12,6 +12,7 @@ import {
   type NavItem
 } from "./lib/nav";
 import type { Lang, Page } from "./lib/types";
+import { isSetupComplete } from "./lib/onboarding";
 import { Analytics } from "./pages/AnalyticsPage";
 import { Billing } from "./pages/BillingPage";
 import { Child } from "./pages/ChatbotPage";
@@ -49,6 +50,11 @@ const copy: Record<Lang, Record<string, string>> = {
     onboarding: "Setup wizard",
     setupBannerTitle: "Finish setting up your business",
     setupBannerBody: "Complete the 6-step setup so your bot can go live.",
+    setupCompleteTitle: "Setup complete — you are live 🎉",
+    setupCompleteBody: "Your setup is 100% complete, so the Setup wizard is hidden from the sidebar. Reopen it anytime from Settings & Billing.",
+    setupReopen: "Reopen setup wizard",
+    setupReopenHint: "Run the 6-step setup wizard again anytime — check channels, knowledge, calendar and go-live health.",
+    setupDismiss: "Dismiss",
     setupNextStep: "Next: step",
     setupResume: "Resume setup",
     setupScore: "Setup score",
@@ -969,6 +975,11 @@ const copy: Record<Lang, Record<string, string>> = {
     onboarding: "Wizard persediaan",
     setupBannerTitle: "Selesaikan persediaan perniagaan anda",
     setupBannerBody: "Lengkapkan persediaan 6 langkah supaya bot anda boleh beroperasi.",
+    setupCompleteTitle: "Persediaan siap — anda sudah beroperasi 🎉",
+    setupCompleteBody: "Persediaan anda 100% siap, jadi Wizard persediaan disembunyikan dari bar sisi. Buka semula bila-bila masa dari Tetapan & bil.",
+    setupReopen: "Buka semula wizard persediaan",
+    setupReopenHint: "Jalankan wizard persediaan 6 langkah semula bila-bila masa — semak saluran, pengetahuan, kalendar dan kesihatan go-live.",
+    setupDismiss: "Tutup",
     setupNextStep: "Seterusnya: langkah",
     setupResume: "Sambung persediaan",
     setupScore: "Skor persediaan",
@@ -1865,6 +1876,11 @@ const copy: Record<Lang, Record<string, string>> = {
     onboarding: "设置向导",
     setupBannerTitle: "完成您的业务设置",
     setupBannerBody: "完成 6 步设置，让您的机器人上线。",
+    setupCompleteTitle: "设置完成——您已上线 🎉",
+    setupCompleteBody: "您的设置已 100% 完成，设置向导已从侧边栏隐藏。随时可在设置与账单重新打开。",
+    setupReopen: "重新打开设置向导",
+    setupReopenHint: "随时重新运行 6 步设置向导——检查渠道、知识库、日历和上线健康状态。",
+    setupDismiss: "关闭",
     setupNextStep: "下一步：第",
     setupResume: "继续设置",
     setupScore: "设置分数",
@@ -3171,6 +3187,7 @@ export default function App() {
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
   const [learningPending, setLearningPending] = useState(0);
+  const [setupState, setSetupState] = useState<any>(null);
   useEffect(() => {
     if (!company) { setLearningPending(0); return; }
     let live = true;
@@ -3240,6 +3257,19 @@ export default function App() {
 
   const siteSuperuser = isSiteSuperuser(roles, email, username);
 
+  // Setup wizard leaves the sidebar at 100% / go-live done. Refetch when the
+  // company changes and whenever the user navigates (e.g. finishing go-live),
+  // so completion hides it without a reload. Route itself stays accessible.
+  useEffect(() => {
+    if (!company || siteSuperuser) { setSetupState(null); return; }
+    let live = true;
+    api("/api/onboarding/" + company)
+      .then((body: any) => { if (live) setSetupState(body); })
+      .catch(() => { if (live) setSetupState(null); });
+    return () => { live = false; };
+  }, [company, page, siteSuperuser]);
+  const setupComplete = isSetupComplete(setupState);
+
   useEffect(() => {
     function syncSubscription() {
       setSubscriptionExpired(sessionStorage.getItem("subscriptionExpired") === "1");
@@ -3303,7 +3333,8 @@ export default function App() {
 
   const visibleNav = siteSuperuser
     ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry")
-    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && pages.indexOf(item.id) >= 0);
+    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && pages.indexOf(item.id) >= 0
+        && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (page === "routing" || page === "models" || page === "telemetry" ? page : "users")
     : page;
@@ -3771,6 +3802,7 @@ export default function App() {
             colony={colony}
             tokenLabel={tokenLabel}
             t={t}
+            onReopenSetup={() => choosePage("onboarding")}
             onColony={(code) => {
               const next = colonyCode(code, company);
               sessionStorage.setItem("colony", next);

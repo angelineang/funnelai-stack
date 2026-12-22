@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
-import { completionPercent, resumeStep, showSetupBanner } from "../lib/onboarding";
+import { completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
 function shown(value: unknown) {
@@ -43,6 +43,28 @@ function canConnectAccounts() {
 export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLeads, onNavigate }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void; onOpenFacebookLeads?: () => void; onNavigate?: (target: string, waUser?: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [setup, setSetup] = useState<any>(null);
+  const [setupDismissed, setSetupDismissed] = useState(false);
+  const [setupCompleteDismissed, setSetupCompleteDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      setSetupDismissed(localStorage.getItem(setupBannerDismissKey(company, false)) === "1");
+      setSetupCompleteDismissed(localStorage.getItem(setupBannerDismissKey(company, true)) === "1");
+    } catch {
+      setSetupDismissed(false);
+      setSetupCompleteDismissed(false);
+    }
+  }, [company]);
+
+  function dismissSetupBanner(complete: boolean) {
+    try {
+      localStorage.setItem(setupBannerDismissKey(company, complete), "1");
+    } catch {
+      /* private mode: dismiss for this view only */
+    }
+    if (complete) setSetupCompleteDismissed(true);
+    else setSetupDismissed(true);
+  }
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
   const [detail, setDetail] = useState<{ kind: string; title: string } | null>(null);
@@ -312,7 +334,25 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   return (
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
-      {showSetupBanner(setup) && (
+      {showSetupCompleteBanner(setup, setupCompleteDismissed) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
+          <div className="min-w-56 flex-1">
+            <p className="font-semibold text-[#f1dba4]">{t.setupCompleteTitle || "Setup complete — you are live"}</p>
+            <p className="mt-0.5 text-sm text-slate-300">{t.setupCompleteBody || "Your setup is 100% complete. Reopen the wizard anytime from Settings & Billing."}</p>
+          </div>
+          <button type="button"
+            className="rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2.5 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]"
+            onClick={() => onNavigate && onNavigate("onboarding")}>
+            {t.setupReopen || "Reopen setup wizard"}
+          </button>
+          <button type="button" aria-label={t.setupDismiss || "Dismiss"} title={t.setupDismiss || "Dismiss"}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-[rgba(216,180,106,.14)] hover:text-[#f1dba4]"
+            onClick={() => dismissSetupBanner(true)}>
+            ✕
+          </button>
+        </div>
+      )}
+      {showSetupBanner(setup, setupDismissed) && !isSetupComplete(setup) && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
           <div className="min-w-56 flex-1">
             <p className="font-semibold text-[#f1dba4]">{t.setupBannerTitle || "Finish setting up your business"}</p>
@@ -329,6 +369,11 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             className="rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105"
             onClick={() => onNavigate && onNavigate("onboarding")}>
             {t.setupResume || "Resume setup"} →
+          </button>
+          <button type="button" aria-label={t.setupDismiss || "Dismiss"} title={t.setupDismiss || "Dismiss"}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-[rgba(216,180,106,.14)] hover:text-[#f1dba4]"
+            onClick={() => dismissSetupBanner(false)}>
+            ✕
           </button>
         </div>
       )}
