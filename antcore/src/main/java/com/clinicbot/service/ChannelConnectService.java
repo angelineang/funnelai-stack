@@ -441,6 +441,67 @@ public class ChannelConnectService {
         return selection;
     }
 
+
+    /**
+     * Try to enable Instagram from the already-connected Facebook Page:
+     * Page token -> linked IG professional account. Works only if Meta
+     * returns the IG account for this token; otherwise the owner uses
+     * Connect Instagram (now without the optional insights scope).
+     */
+    @Transactional
+    public Map<String, Object> enableInstagramFromFacebook(Tenant tenant) {
+        CompanyChannel fb = channels.findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
+        if (fb == null || !fb.hasLogin()) {
+            throw new IllegalStateException("Connect Facebook Page first, then enable Instagram.");
+        }
+        String pageId = fb.getPageId() == null || fb.getPageId().trim().isEmpty()
+                ? fb.getAccountId() : fb.getPageId().trim();
+        String pageToken = fb.getPageAccessToken() == null || fb.getPageAccessToken().trim().isEmpty()
+                ? fb.getAccessToken() : fb.getPageAccessToken().trim();
+        if (pageId == null || pageId.trim().isEmpty() || pageToken == null || pageToken.trim().isEmpty()) {
+            throw new IllegalStateException("Facebook Page token missing. Reconnect Facebook, then try again.");
+        }
+        JsonNode ig = null;
+        try {
+            JsonNode page = get("https://graph.facebook.com/v21.0/" + pageId.trim()
+                    + "?fields=instagram_business_account{id,username,name}&access_token="
+                    + enc(pageToken.trim()));
+            ig = page.path("instagram_business_account");
+        } catch (RuntimeException ex) {
+            log.warn("IG-from-FB lookup failed tenant={}: {}", tenant.getCode(), sanitize(ex.getMessage()));
+        }
+        String igId = ig == null ? "" : text(ig, "id");
+        if (igId.isEmpty() && fb.getAccessToken() != null && !fb.getAccessToken().trim().isEmpty()) {
+            // User token may see linked IG where the Page token cannot.
+            List<PageChoice> pages = metaPages("instagram", fb.getAccessToken().trim());
+            for (int i = 0; i < pages.size(); i++) {
+                if (pageId.trim().equals(pages.get(i).id) && !pages.get(i).igId.isEmpty()) {
+                    PageChoice chosen = pages.get(i);
+                    CompanyChannel saved = saveMetaPage(tenant, "instagram", fb.getAccessToken().trim(), chosen);
+                    Map<String, Object> out = savedView(saved);
+                    out.put("instagramEnabledFromFacebook", Boolean.TRUE);
+                    return out;
+                }
+            }
+        }
+        if (igId.isEmpty()) {
+            throw new IllegalStateException("Meta did not return a linked Instagram account for this Facebook "
+                    + "token. Click Connect Instagram and sign in as the Page admin (Darryl for Nuvo Clinic) — "
+                    + "connect no longer asks for the optional insights permission.");
+        }
+        String igName = text(ig, "username");
+        if (igName.isEmpty()) {
+            igName = text(ig, "name");
+        }
+        PageChoice chosen = new PageChoice(pageId.trim(),
+                fb.getAccountName() == null ? "" : fb.getAccountName(), pageToken.trim(), igId, igName);
+        CompanyChannel saved = saveMetaPage(tenant, "instagram",
+                fb.getAccessToken() == null ? pageToken.trim() : fb.getAccessToken().trim(), chosen);
+        Map<String, Object> out = savedView(saved);
+        out.put("instagramEnabledFromFacebook", Boolean.TRUE);
+        return out;
+    }
+
     private CompanyChannel saveMetaPage(Tenant tenant, String platform, String userToken, PageChoice page) {
         CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), platform).orElse(new CompanyChannel());
         saved.setTenantId(tenant.getId());
@@ -912,10 +973,10 @@ public class ChannelConnectService {
         boolean knownMissing = !needed.isEmpty() && grantedScopes != null && !grantedScopes.trim().isEmpty() && !granted;
         if (!needed.isEmpty() && (knownMissing || lower.contains(needed))) {
             if ("instagram".equals(platform)) {
-                return "instagram_manage_insights was not granted. In developers.facebook.com open the antcoreAI app > "
-                        + "Use cases > Manage Instagram messaging and content > Customize > Add permission "
-                        + "instagram_manage_insights (if a Facebook Login for Business configuration is used, add it to "
-                        + "that configuration instead). Then Disconnect and reconnect Instagram, granting the permission.";
+                return "Instagram insights unavailable (optional): instagram_manage_insights is not added/granted. "
+                        + "IG connect, comments and DMs work without it. To enable reach: developers.facebook.com > "
+                        + "antcoreAI app > Use cases > Manage Instagram messaging and content > Customize > "
+                        + "Add permission instagram_manage_insights, then reconnect Instagram.";
             }
             return "read_insights was not granted. In developers.facebook.com open the antcoreAI app > Use cases > "
                     + "Manage everything on your Page > Customize > Add permission read_insights (if a Facebook Login "
@@ -1121,10 +1182,15 @@ public class ChannelConnectService {
         }
         if ("instagram".equals(platform)) {
             // Facebook account login → Page → linked Instagram professional account.
-            // instagram_manage_insights: IG reach/views for Funnel Builder;
-            // Advanced Access for customer accounts is the ads submission.
+            // instagram_manage_insights is OPTIONAL (Funnel Builder reach only)
+            // and deliberately NOT requested here: if the permission is not
+            // added to the app's Instagram use case, Meta rejects the whole
+            // login with Invalid Scopes and IG connect is blocked. Add it in
+            // developers.facebook.com > antcoreAI > Use cases > Manage
+            // Instagram messaging and content > Customize > Add permission,
+            // then reconnect to grant insights separately.
             return facebookDialog(platform, state,
-                    "public_profile,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,instagram_manage_insights,pages_show_list,pages_read_engagement,business_management",
+                    "public_profile,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management",
                     "{\"setup\":{\"channel\":\"IG_API_ONBOARDING\"}}");
         }
         if ("tiktok".equals(platform)) {

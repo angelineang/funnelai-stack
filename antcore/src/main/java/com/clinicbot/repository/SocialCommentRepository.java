@@ -2,6 +2,7 @@ package com.clinicbot.repository;
 
 import com.clinicbot.domain.SocialComment;
 import com.clinicbot.domain.SocialCommentStatus;
+import com.clinicbot.domain.SocialPlatform;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -20,4 +21,7 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
     Optional<SocialComment> findByIdAndTenantId(Long id, Long tenantId);
 
     long countByTenantIdAndReplyStatusAndFromPageFalse(Long tenantId, SocialCommentStatus replyStatus);
+
+    long countByTenantIdAndPlatformAndReplyStatusAndFromPageFalse(
+            Long tenantId, SocialPlatform platform, SocialCommentStatus replyStatus);
 }

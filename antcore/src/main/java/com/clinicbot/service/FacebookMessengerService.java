@@ -114,6 +114,28 @@ public class FacebookMessengerService {
         return null;
     }
 
+    /** Instagram DM reply via the linked Page messages endpoint (IGSID recipient). */
+    public void sendToInstagram(Tenant tenant, String igsid, String text) {
+        CompanyChannel row = tenant == null || tenant.getId() == null ? null
+                : channels.findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
+        String page = row == null ? null : usable(row.getPageId());
+        String token = row == null ? null : usable(row.getPageAccessToken());
+        if (token == null && row != null) {
+            token = usable(row.getAccessToken());
+        }
+        if (page == null || token == null) {
+            // Fall back to the Facebook Page row: same Page, same Send API.
+            CompanyChannel fb = channelFor(tenant);
+            page = pageId(fb);
+            token = sendToken(fb);
+        }
+        if (token == null || page == null) {
+            throw new IllegalStateException(
+                    "Instagram is not connected. Connect Instagram as the Page admin (Darryl for Nuvo) first.");
+        }
+        sendText(page, token, igsid, text, "RESPONSE", null);
+    }
+
     public void sendToCompany(Tenant tenant, String psid, String text) {
         CompanyChannel row = channelFor(tenant);
         String token = sendToken(row);

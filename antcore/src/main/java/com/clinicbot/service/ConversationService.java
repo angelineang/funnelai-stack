@@ -702,7 +702,13 @@ public class ConversationService {
             throw new IllegalStateException(
                     "This Facebook lead came from a Page comment or Lead Ads form and cannot receive a Messenger reply here. Reply on the Page comment, or contact them by phone/WhatsApp.");
         }
-        if (lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim())) {
+        if (waUser != null && waUser.startsWith("ig-comment:")) {
+            throw new IllegalStateException(
+                    "This Instagram lead came from a post comment and cannot receive a DM reply here. Reply on the Instagram comment in Social Publisher.");
+        }
+        if (lead.getChannel() != null && "instagram".equalsIgnoreCase(lead.getChannel().trim())) {
+            facebookMessengerService.sendToInstagram(tenant, waUser, text.trim());
+        } else if (lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim())) {
             facebookMessengerService.sendToCompany(tenant, waUser, text.trim());
         } else {
             metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text.trim());

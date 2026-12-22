@@ -67,6 +67,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [facebookConnected, setFacebookConnected] = useState(false);
   const [instagramConnected, setInstagramConnected] = useState(false);
   const [pendingComments, setPendingComments] = useState(0);
+  const [pendingFbComments, setPendingFbComments] = useState(0);
+  const [pendingIgComments, setPendingIgComments] = useState(0);
+  const [commentTab, setCommentTab] = useState("All");
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
   const [tab, setTab] = useState<"posts" | "video" | "voice">("posts");
   const [commandText, setCommandText] = useState("");
@@ -145,6 +148,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setFacebookConnected(social.facebookConnected === true);
       setInstagramConnected(social.instagramConnected === true);
       setPendingComments(typeof social.pendingComments === "number" ? social.pendingComments : 0);
+      setPendingFbComments(typeof social.pendingFacebookComments === "number" ? social.pendingFacebookComments : 0);
+      setPendingIgComments(typeof social.pendingInstagramComments === "number" ? social.pendingInstagramComments : 0);
     }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
       ? social.platforms
@@ -177,6 +182,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         setComments(Array.isArray(body?.comments) ? body.comments : []);
         if (Array.isArray(body?.posts)) setPosts(body.posts);
         if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
+        if (typeof body?.pendingFacebookComments === "number") setPendingFbComments(body.pendingFacebookComments);
+        if (typeof body?.pendingInstagramComments === "number") setPendingIgComments(body.pendingInstagramComments);
         setAutoReply(String(body?.autoReply || "not-connected"));
         setAutoReplyEnabled(body?.autoReplyEnabled === true);
       } catch {
@@ -361,6 +368,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setComments(Array.isArray(body?.comments) ? body.comments : []);
       if (Array.isArray(body?.posts)) setPosts(body.posts);
       if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
+        if (typeof body?.pendingFacebookComments === "number") setPendingFbComments(body.pendingFacebookComments);
+        if (typeof body?.pendingInstagramComments === "number") setPendingIgComments(body.pendingInstagramComments);
       setInstagramConnected(body?.instagramConnected === true);
       setAutoReply(String(body?.autoReply || autoReply));
       setAutoReplyEnabled(body?.autoReplyEnabled === true);
@@ -753,12 +762,50 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </div>
         <p className="mt-1 text-xs text-slate-500">{t.realFeedNote || "Real Facebook Page posts + Instagram media (when connected). Pending comments first, like Business Suite."}</p>
         {!instagramConnected && (
-          <p className="mt-1 text-xs text-amber-200/90">{t.igConnectForComments || "Connect Instagram to fetch its posts and comments here."}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <p className="text-xs text-amber-200/90">{t.igConnectForComments || "Connect Instagram to fetch its posts and comments here."}</p>
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 rounded-full bg-pink-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+              disabled={action.busy !== ""}
+              onClick={async () => {
+                if (!action.start("igFromFb")) return;
+                setError("");
+                try {
+                  await api("/api/social/" + company + "/instagram/from-facebook", { method: "POST" });
+                  await load();
+                  await syncComments();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Instagram enable failed");
+                } finally {
+                  action.finish();
+                }
+              }}
+            >
+              {action.busy === "igFromFb" && <BusySpinner onDark />}
+              {t.enableInstagramFromFacebook || "Enable Instagram from Facebook Page"}
+            </button>
+          </div>
         )}
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {[
+            { id: "All", label: t.allMessages || "All", pending: pendingComments },
+            { id: "FACEBOOK", label: t.facebookComments || "Facebook comments", pending: pendingFbComments },
+            { id: "INSTAGRAM", label: t.instagramComments || "Instagram comments", pending: pendingIgComments }
+          ].map((chip) => (
+            <button key={chip.id} type="button" onClick={() => setCommentTab(chip.id)}
+              className={"inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold " + (commentTab === chip.id ? "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold" : "border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]")}>
+              {chip.label}
+              {chip.pending > 0 && <span className="rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">{chip.pending > 9 ? "9+" : chip.pending}</span>}
+            </button>
+          ))}
+        </div>
         {(() => {
           const isPending = (row: any) => !row.fromPage && (String(row.replyStatus || "PENDING") === "PENDING" || String(row.replyStatus || "") === "FAILED");
-          const pending = comments.filter(isPending);
-          const done = comments.filter((row) => !isPending(row));
+          const inTab = (row: any) => commentTab === "All"
+            || String(row.platform || "FACEBOOK").toUpperCase() === commentTab;
+          const pending = comments.filter((row) => inTab(row) && isPending(row));
+          const done = comments.filter((row) => inTab(row) && !isPending(row));
           const renderRow = (row: any) => {
             const status = String(row.replyStatus || "PENDING");
             const tone = status === "REPLIED"
@@ -788,7 +835,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <input
                       className="min-w-[220px] flex-1 rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-700"
-                      placeholder={t.replyPlaceholder || "Write a reply…"}
+                      placeholder={t.commentReplyPlaceholder || "Write a reply…"}
                       value={draft}
                       onChange={(e) => setCommentDrafts((d) => ({ ...d, [Number(row.id)]: e.target.value }))}
                       onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) replyToComment(Number(row.id), draft.trim()); }}

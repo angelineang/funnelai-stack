@@ -7,6 +7,7 @@ import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.SocialAutoPostService;
 import com.clinicbot.service.SocialAutoPosterService;
+import com.clinicbot.service.ChannelConnectService;
 import com.clinicbot.service.FacebookLeadSyncService;
 import com.clinicbot.service.InstagramSyncService;
 import com.clinicbot.service.SocialCommentService;
@@ -32,6 +33,7 @@ public class SocialController {
     private final SocialCommentService socialCommentService;
     private final FacebookLeadSyncService facebookLeadSyncService;
     private final InstagramSyncService instagramSyncService;
+    private final ChannelConnectService channelConnectService;
     private final SocialAutoPostService socialAutoPostService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
@@ -42,6 +44,7 @@ public class SocialController {
                             SocialCommentService socialCommentService,
                             FacebookLeadSyncService facebookLeadSyncService,
                             InstagramSyncService instagramSyncService,
+                            ChannelConnectService channelConnectService,
                             SocialAutoPostService socialAutoPostService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService,
@@ -51,6 +54,7 @@ public class SocialController {
         this.socialCommentService = socialCommentService;
         this.facebookLeadSyncService = facebookLeadSyncService;
         this.instagramSyncService = instagramSyncService;
+        this.channelConnectService = channelConnectService;
         this.socialAutoPostService = socialAutoPostService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
@@ -280,6 +284,23 @@ public class SocialController {
         try {
             Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
             return ResponseEntity.accepted().body(instagramSyncService.startSync(tenant));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    /** Enable Instagram from the connected Facebook Page token when Meta allows it. */
+    @PostMapping("/{tenantCode}/instagram/from-facebook")
+    public ResponseEntity<?> instagramFromFacebook(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                   @PathVariable String tenantCode) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            Map<String, Object> out = new LinkedHashMap<String, Object>(
+                    channelConnectService.enableInstagramFromFacebook(tenant));
+            out.putAll(instagramSyncService.statusFor(tenant));
+            return ResponseEntity.ok(out);
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(error(ex.getMessage()));
         } catch (IllegalArgumentException ex) {

@@ -91,6 +91,12 @@ public class SocialCommentService {
         out.put("pendingComments", Long.valueOf(tenant == null || tenant.getId() == null ? 0L
                 : socialCommentRepository.countByTenantIdAndReplyStatusAndFromPageFalse(
                         tenant.getId(), SocialCommentStatus.PENDING)));
+        out.put("pendingFacebookComments", Long.valueOf(tenant == null || tenant.getId() == null ? 0L
+                : socialCommentRepository.countByTenantIdAndPlatformAndReplyStatusAndFromPageFalse(
+                        tenant.getId(), SocialPlatform.FACEBOOK, SocialCommentStatus.PENDING)));
+        out.put("pendingInstagramComments", Long.valueOf(tenant == null || tenant.getId() == null ? 0L
+                : socialCommentRepository.countByTenantIdAndPlatformAndReplyStatusAndFromPageFalse(
+                        tenant.getId(), SocialPlatform.INSTAGRAM, SocialCommentStatus.PENDING)));
         out.put("autoReplyEnabled", Boolean.valueOf(enabled));
         if (!connected) {
             out.put("autoReply", "not-connected");
