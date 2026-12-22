@@ -1095,6 +1095,34 @@ public class ConversationService {
         if (BookingRequest.SUPERSEDED.equals(booking.getStatus())) {
             throw new IllegalArgumentException("This duplicate request was merged into the kept request.");
         }
+        // Repair a slot that contradicts the customer's explicit requested
+        // date/time (2026-12-23 bug: "Wed 2026-12-27 2pm" was held/confirmed
+        // as today Wed 12pm). Explicit reschedule updates the preferred
+        // fields too, so it is never undone by this.
+        BookingAvailabilityService.ParsedHint requested = bookingAvailabilityService.parseDetail(
+                booking.getPreferredDate(), booking.getPreferredTime(),
+                java.time.LocalDate.now(BookingAvailabilityService.ZONE));
+        if (requested != null && requested.explicitDate && requested.explicitTime) {
+            Instant exact = requested.dateTime.atZone(BookingAvailabilityService.ZONE).toInstant();
+            if (!exact.equals(booking.getSlotStart())) {
+                if (bookingAvailabilityService.slotTaken(tenant.getId(), exact, booking.getId())) {
+                    throw new IllegalArgumentException(
+                            "The requested slot " + bookingAvailabilityService.formatSlot(exact)
+                                    + " is already taken. Reschedule explicitly to another time.");
+                }
+                booking.setSlotStart(exact);
+                booking.setSlotEnd(exact.plusSeconds(30L * 60L));
+                booking.setRemindedAt(null);
+                if (BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+                    booking = bookingRequestRepository.save(booking);
+                    if (googleCalendarService != null) {
+                        googleCalendarService.pushEvent(tenant, booking);
+                        booking = bookingRequestRepository.save(booking);
+                    }
+                    return booking;
+                }
+            }
+        }
         if (!BookingRequest.CONFIRMED.equals(booking.getStatus())) {
             if (booking.getSlotStart() == null) {
                 if (bookingCalendarService != null && bookingCalendarService.enabled(tenant)) {

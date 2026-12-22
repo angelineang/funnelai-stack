@@ -34,7 +34,7 @@ public class BookingAvailabilityService {
     private static final Pattern TIME_PATTERN = Pattern.compile(
             "(?i)\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b");
     private static final DateTimeFormatter DISPLAY =
-            DateTimeFormatter.ofPattern("EEE, h:mm a", Locale.ENGLISH);
+            DateTimeFormatter.ofPattern("EEE, d MMM yyyy, h:mm a", Locale.ENGLISH);
 
     private final BookingRequestRepository bookingRequestRepository;
 
@@ -52,7 +52,26 @@ public class BookingAvailabilityService {
      * Returns null when nothing free is found in the next 14 days.
      */
     public Instant resolveSlot(Tenant tenant, String preferredDate, String preferredTime) {
-        LocalDateTime hint = parseHint(preferredDate, preferredTime, LocalDate.now(ZONE));
+        ParsedHint parsed = parseDetail(preferredDate, preferredTime, LocalDate.now(ZONE));
+        LocalDateTime hint = parsed == null ? null : parsed.dateTime;
+        // Customer named an exact date (and time): preserve it. Never slide
+        // to today / another day / another hour — return null when that exact
+        // slot is closed, taken or past so the team reschedules explicitly.
+        if (parsed != null && parsed.explicitDate) {
+            if (parsed.explicitTime) {
+                Instant exact = hint.atZone(ZONE).toInstant();
+                if (hint.isBefore(LocalDateTime.now(ZONE)) || !isOpenDay(hint.toLocalDate())
+                        || hint.toLocalTime().isBefore(OPEN)
+                        || hint.toLocalTime().plusMinutes(SLOT_MINUTES).isAfter(CLOSE)
+                        || slotTaken(tenant.getId(), exact, null)) {
+                    return null;
+                }
+                return exact;
+            }
+            if (hint.toLocalDate().isBefore(LocalDate.now(ZONE))) {
+                return null;
+            }
+        }
         LocalDate startDay = hint != null ? hint.toLocalDate() : LocalDate.now(ZONE);
         LocalTime preferTime = hint != null ? hint.toLocalTime() : null;
         if (preferTime != null && preferTime.equals(LocalTime.MIDNIGHT) && hint != null
@@ -63,7 +82,8 @@ public class BookingAvailabilityService {
 
         Long tenantId = tenant.getId();
         Long excludeId = null;
-        for (int day = 0; day < 14; day++) {
+        int maxDays = parsed != null && parsed.explicitDate ? 1 : 14;
+        for (int day = 0; day < maxDays; day++) {
             LocalDate date = startDay.plusDays(day);
             if (!isOpenDay(date)) {
                 continue;
@@ -147,33 +167,64 @@ public class BookingAvailabilityService {
     }
 
     LocalDateTime parseHint(String preferredDate, String preferredTime, LocalDate today) {
+        ParsedHint parsed = parseDetail(preferredDate, preferredTime, today);
+        return parsed == null ? null : parsed.dateTime;
+    }
+
+    /** Parsed preference plus whether the customer named an exact date/time. */
+    static class ParsedHint {
+        final LocalDateTime dateTime;
+        final boolean explicitDate;
+        final boolean explicitTime;
+
+        ParsedHint(LocalDateTime dateTime, boolean explicitDate, boolean explicitTime) {
+            this.dateTime = dateTime;
+            this.explicitDate = explicitDate;
+            this.explicitTime = explicitTime;
+        }
+    }
+
+    /**
+     * Explicit calendar dates win over weekday words and today/tomorrow:
+     * "Wed 2026-12-27 2pm" is 27 Dec 2026 14:00, not today (Wed) at noon —
+     * the old parser read the "12" in 2026-12-27 as 12pm and the weekday as
+     * today. Date fragments are stripped before time matching for the same
+     * reason. Supports ISO, d/m/Y, d-m-Y, "27 Dec 2026", "Dec 27", BM month
+     * names and Chinese 12月27日.
+     */
+    ParsedHint parseDetail(String preferredDate, String preferredTime, LocalDate today) {
         String blob = join(preferredDate, preferredTime).trim().toLowerCase(Locale.ROOT);
         if (blob.isEmpty()) {
             return null;
         }
 
-        LocalDate day = today;
-        if (blob.contains("tomorrow") || blob.contains("esok")) {
+        ExplicitDate explicit = explicitDate(blob, today);
+        LocalDate day;
+        if (explicit != null) {
+            day = explicit.date;
+        } else if (blob.contains("tomorrow") || blob.contains("esok") || blob.contains("明天")) {
             day = today.plusDays(1);
-        } else if (blob.contains("today") || blob.contains("hari ini")) {
+        } else if (blob.contains("today") || blob.contains("hari ini") || blob.contains("今天")) {
             day = today;
         } else {
             LocalDate named = namedWeekday(blob, today);
-            if (named != null) {
-                day = named;
-            }
+            day = named != null ? named : today;
         }
 
+        String timeBlob = explicit == null ? blob
+                : (blob.substring(0, explicit.start) + " " + blob.substring(explicit.end)).trim();
         LocalTime time = null;
-        if (blob.contains("morning") || blob.contains("pagi")) {
+        boolean explicitTime = false;
+        if (timeBlob.contains("morning") || timeBlob.contains("pagi") || timeBlob.contains("早上")) {
             time = LocalTime.of(10, 0);
-        } else if (blob.contains("afternoon") || blob.contains("petang")) {
+        } else if (timeBlob.contains("afternoon") || timeBlob.contains("petang") || timeBlob.contains("下午")) {
             time = LocalTime.of(14, 0);
-        } else if (blob.contains("evening") || blob.contains("malam") || blob.contains("night")) {
+        } else if (timeBlob.contains("evening") || timeBlob.contains("malam")
+                || timeBlob.contains("night") || timeBlob.contains("晚上")) {
             time = LocalTime.of(17, 0);
         }
 
-        Matcher m = TIME_PATTERN.matcher(blob);
+        Matcher m = TIME_PATTERN.matcher(timeBlob);
         if (m.find()) {
             int hour = Integer.parseInt(m.group(1));
             int minute = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
@@ -191,13 +242,118 @@ public class BookingAvailabilityService {
             }
             if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
                 time = LocalTime.of(hour, minute);
+                explicitTime = true;
             }
         }
 
         if (time == null) {
             time = LocalTime.MIDNIGHT;
         }
-        return LocalDateTime.of(day, time);
+        return new ParsedHint(LocalDateTime.of(day, time), explicit != null, explicitTime);
+    }
+
+    private static class ExplicitDate {
+        final LocalDate date;
+        final int start;
+        final int end;
+
+        ExplicitDate(LocalDate date, int start, int end) {
+            this.date = date;
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    private static final String[] MONTH_NAMES = {
+            "january|januari|jan", "february|februari|feb", "march|mac|mar",
+            "april|apr", "may|mei", "june|jun", "july|julai|jul",
+            "august|ogos|aug", "september|sep", "october|oktober|oct",
+            "november|nov", "december|disember|dec"
+    };
+
+    private ExplicitDate explicitDate(String blob, LocalDate today) {
+        // ISO: 2026-12-27
+        Matcher iso = Pattern.compile("\\b(20\\d{2})-(\\d{1,2})-(\\d{1,2})\\b").matcher(blob);
+        if (iso.find()) {
+            LocalDate date = safeDate(num(iso, 1), num(iso, 2), num(iso, 3));
+            if (date != null) return new ExplicitDate(date, iso.start(), iso.end());
+        }
+        // Chinese: 2026年12月27日 / 12月27日
+        Matcher zh = Pattern.compile("(?:(20\\d{2})\\s*年\\s*)?(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日号]?")
+                .matcher(blob);
+        if (zh.find()) {
+            int year = zh.group(1) == null ? today.getYear() : num(zh, 1);
+            LocalDate date = safeDate(year, num(zh, 2), num(zh, 3));
+            if (date != null) {
+                return new ExplicitDate(rollForward(date, zh.group(1) != null, today),
+                        zh.start(), zh.end());
+            }
+        }
+        // Numeric d/m/Y, d-m-Y, d.m.Y (Malaysian order), year optional.
+        Matcher numeric = Pattern.compile(
+                "\\b(\\d{1,2})[/\\-.](\\d{1,2})(?:[/\\-.](20\\d{2}|\\d{2}))?\\b").matcher(blob);
+        if (numeric.find()) {
+            int year = numeric.group(3) == null ? today.getYear() : num(numeric, 3);
+            if (year < 100) year += 2000;
+            LocalDate date = safeDate(year, num(numeric, 2), num(numeric, 1));
+            if (date != null) {
+                return new ExplicitDate(rollForward(date, numeric.group(3) != null, today),
+                        numeric.start(), numeric.end());
+            }
+        }
+        // Month names: "27 dec 2026", "dec 27, 2026", "27 december", "disember 27"
+        for (int month = 1; month <= 12; month++) {
+            String names = MONTH_NAMES[month - 1];
+            Matcher dayFirst = Pattern.compile(
+                    "\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:" + names + ")\\b\\s*,?\\s*(20\\d{2})?")
+                    .matcher(blob);
+            if (dayFirst.find()) {
+                int year = dayFirst.group(2) == null ? today.getYear() : num(dayFirst, 2);
+                LocalDate date = safeDate(year, month, num(dayFirst, 1));
+                if (date != null) {
+                    return new ExplicitDate(rollForward(date, dayFirst.group(2) != null, today),
+                            dayFirst.start(), dayFirst.end());
+                }
+            }
+            Matcher monthFirst = Pattern.compile(
+                    "\\b(?:" + names + ")\\b\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b\\s*,?\\s*(20\\d{2})?")
+                    .matcher(blob);
+            if (monthFirst.find()) {
+                int year = monthFirst.group(2) == null ? today.getYear() : num(monthFirst, 2);
+                LocalDate date = safeDate(year, month, num(monthFirst, 1));
+                if (date != null) {
+                    return new ExplicitDate(rollForward(date, monthFirst.group(2) != null, today),
+                            monthFirst.start(), monthFirst.end());
+                }
+            }
+        }
+        // Ordinal day only: "on the 27th" → that day this month, else next.
+        Matcher ordinal = Pattern.compile("\\b(\\d{1,2})(?:st|nd|rd|th)\\b").matcher(blob);
+        if (ordinal.find()) {
+            LocalDate date = safeDate(today.getYear(), today.getMonthValue(), num(ordinal, 1));
+            if (date != null) {
+                if (date.isBefore(today)) date = date.plusMonths(1);
+                return new ExplicitDate(date, ordinal.start(), ordinal.end());
+            }
+        }
+        return null;
+    }
+
+    /** No-year dates already past mean next year (booking in Dec for Jan). */
+    private static LocalDate rollForward(LocalDate date, boolean yearGiven, LocalDate today) {
+        return !yearGiven && date.isBefore(today.minusDays(1)) ? date.plusYears(1) : date;
+    }
+
+    private static int num(Matcher matcher, int group) {
+        return Integer.parseInt(matcher.group(group));
+    }
+
+    private static LocalDate safeDate(int year, int month, int day) {
+        try {
+            return LocalDate.of(year, month, day);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     private LocalDate namedWeekday(String blob, LocalDate today) {

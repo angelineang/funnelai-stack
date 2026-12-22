@@ -307,9 +307,14 @@ public class CalendarController {
             b.setSlotStart(oldStart); b.setSlotEnd(oldEnd);
             throw new IllegalArgumentException("That slot is no longer available.");
         }
+        // Explicit reschedule: preferred date/time follow the new slot so a
+        // later confirm never "repairs" it back to the customer's first ask.
+        java.time.ZonedDateTime zoned = start.atZone(java.time.ZoneId.of("Asia/Kuala_Lumpur"));
+        b.setPreferredDate(zoned.toLocalDate().toString());
+        b.setPreferredTime(zoned.toLocalTime().toString());
+        b.setRemindedAt(null);
         if (BookingRequest.CONFIRMED.equals(b.getStatus())) {
             b.setHoldExpiresAt(null);
-            b.setRemindedAt(null);
             b = bookingRepo.save(b);
             google.pushEvent(tenant, b);
             bookingRepo.save(b);

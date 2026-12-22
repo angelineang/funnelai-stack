@@ -169,11 +169,27 @@ public class BookingCalendarService {
         return out;
     }
 
-    /** Next free slot at/after the customer's preferred day/time text, within 14 days. */
+    /**
+     * Slot for the customer's preferred day/time text. An explicit calendar
+     * date (+time) is preserved exactly — never slid to today or another
+     * hour; null when that exact slot is unavailable so the team reschedules
+     * explicitly. Vague preferences keep next-free-slot behaviour.
+     */
     public Instant resolveRealSlot(Tenant tenant, String preferredDate, String preferredTime,
                                    Long serviceId, Long resourceId) {
         if (!enabled(tenant)) return null;
-        LocalDateTime hint = availability.parseHint(preferredDate, preferredTime, LocalDate.now(ZONE));
+        BookingAvailabilityService.ParsedHint parsed =
+                availability.parseDetail(preferredDate, preferredTime, LocalDate.now(ZONE));
+        LocalDateTime hint = parsed == null ? null : parsed.dateTime;
+        if (parsed != null && parsed.explicitDate) {
+            if (hint.toLocalDate().isBefore(LocalDate.now(ZONE))) return null;
+            List<Instant> daySlots = availableSlots(tenant, hint.toLocalDate(), serviceId, resourceId);
+            if (parsed.explicitTime) {
+                Instant exact = hint.atZone(ZONE).toInstant();
+                return daySlots.contains(exact) ? exact : null;
+            }
+            return daySlots.isEmpty() ? null : daySlots.get(0);
+        }
         LocalDate startDay = hint != null ? hint.toLocalDate() : LocalDate.now(ZONE);
         if (startDay.isBefore(LocalDate.now(ZONE))) startDay = LocalDate.now(ZONE);
         LocalTime prefer = hint != null && !(hint.getHour() == 0 && hint.getMinute() == 0)
