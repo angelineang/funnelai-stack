@@ -29,7 +29,7 @@ public class WalletApnsClient {
 
     private final WalletProperties properties;
     private final OkHttpClient http = new OkHttpClient.Builder()
-            .protocols(Collections.singletonList(Protocol.HTTP_2))
+            .protocols(java.util.Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build();

@@ -259,6 +259,13 @@ class WalletPassTest {
     }
 
     @Test
+    void apnsClientConstructs() {
+        // Regression: OkHttp requires HTTP/1.1 alongside HTTP/2 or the whole
+        // app fails to boot (prod 502 on first wallet deploy).
+        assertNotNull(new WalletApnsClient(properties));
+    }
+
+    @Test
     void apnsDerSignatureConvertsToJose() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
