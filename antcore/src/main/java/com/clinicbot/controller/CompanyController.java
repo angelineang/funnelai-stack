@@ -439,6 +439,7 @@ public class CompanyController {
             }
         }
         Map<String, Integer> seen = new HashMap<String, Integer>();
+        java.util.Set<String> seenPeople = new java.util.HashSet<String>();
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>(bookingRequests);
         for (FunnelEvent event : funnelEventRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
             if (event.getStep() == null || "BOOKING".equals(event.getStep().name())) {
@@ -447,6 +448,17 @@ public class CompanyController {
                 continue;
             }
             String step = event.getStep().name();
+            // Latest row per person + step + note only. Repeat events for the
+            // same customer (every synced message tracked INTEREST) collapse
+            // into one pop-out row; a different treatment stays separate.
+            if (event.getWaUser() != null && !event.getWaUser().trim().isEmpty()) {
+                String noteKey = event.getTreatment() != null && !event.getTreatment().trim().isEmpty()
+                        ? event.getTreatment().trim().toLowerCase(java.util.Locale.ROOT)
+                        : event.getUtmCampaign() != null ? event.getUtmCampaign().trim().toLowerCase(java.util.Locale.ROOT) : "";
+                if (!seenPeople.add(step + "|" + event.getWaUser() + "|" + noteKey)) {
+                    continue;
+                }
+            }
             int count = seen.containsKey(step) ? seen.get(step).intValue() : 0;
             if (count >= 40) {
                 continue;
@@ -471,15 +483,18 @@ public class CompanyController {
         if (booking == null) {
             String name = lead != null && lead.getName() != null && !lead.getName().trim().isEmpty()
                     ? lead.getName().trim()
-                    : event.getWaUser();
+                    : LeadViews.channelIdMasked(lead, event.getWaUser());
             if (name == null || name.trim().isEmpty()) {
                 name = event.getUtmSource();
             }
-            String contact = lead != null && lead.getPhone() != null && !lead.getPhone().trim().isEmpty()
-                    ? lead.getPhone().trim()
-                    : event.getWaUser();
+            // Real phone/email only; a Messenger PSID is a masked channel ID,
+            // never shown raw as CONTACT.
             row.put("name", name);
-            row.put("contact", contact);
+            row.put("waUser", event.getWaUser());
+            row.put("channel", LeadViews.channelOf(lead));
+            row.put("contact", LeadViews.displayContact(lead, event.getWaUser()));
+            row.put("channelIdMasked", LeadViews.channelIdMasked(lead, event.getWaUser()));
+            row.put("channelIdLabel", LeadViews.channelIdLabel(lead));
             row.put("ic", lead == null ? null : SensitiveIds.maskIc(lead.getIc()));
             row.put("mainConcern", lead == null ? null : lead.getMainConcern());
             row.put("occupation", lead == null ? null : lead.getOccupation());

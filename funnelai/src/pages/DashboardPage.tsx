@@ -9,6 +9,15 @@ function shown(value: unknown) {
   if (value == null) return "";
   return String(value);
 }
+// Real contact when captured; otherwise the masked channel ID with its
+// label (e.g. "Messenger ID ••••1234") — never a raw PSID.
+function contactShown(row: any) {
+  if (row && shown(row.contact)) return shown(row.contact);
+  if (row && shown(row.channelIdMasked)) {
+    return `${shown(row.channelIdLabel) || "ID"} ${shown(row.channelIdMasked)}`;
+  }
+  return "";
+}
 
 function activityTime(value: unknown) {
   if (value == null || String(value).trim() === "") return "";
@@ -385,7 +394,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                         }}
                       >
                         <td className="px-3 py-2">{shown(row.name)}</td>
-                        <td className="px-3 py-2">{shown(row.contact)}</td>
+                        <td className="px-3 py-2">{contactShown(row)}</td>
                         {step === "BOOKING" ? (
                           <>
                             <td className="px-3 py-2">{shown(row.treatment || row.note)}</td>
@@ -423,7 +432,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg text-slate-100">{shown(person.name)}</h3>
-                <p className="text-sm text-slate-400">{shown(person.contact)}</p>
+                <p className="text-sm text-slate-400">{contactShown(person)}</p>
                 <p className="text-xs text-slate-500">{activityTime(person.time)}</p>
               </div>
               <button

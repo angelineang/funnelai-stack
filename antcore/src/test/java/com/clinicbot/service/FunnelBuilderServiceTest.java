@@ -252,4 +252,36 @@ class FunnelBuilderServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.events("nuvo", "NOPE", "", 0, 20));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventsPopOutCollapsesRepeatPersonTopic() {
+        java.util.List<FunnelEvent> events = new ArrayList<FunnelEvent>();
+        for (int i = 0; i < 5; i++) {
+            FunnelEvent e = new FunnelEvent();
+            e.setId((long) (10 - i));
+            e.setTenantId(7L);
+            e.setWaUser("60123456789");
+            e.setStep(FunnelStep.INTEREST);
+            e.setTreatment("General");
+            e.setCreatedAt(java.time.Instant.parse("2026-12-22T0" + i + ":00:00Z"));
+            events.add(e);
+        }
+        FunnelEvent other = new FunnelEvent();
+        other.setId(20L);
+        other.setTenantId(7L);
+        other.setWaUser("60123456789");
+        other.setStep(FunnelStep.INTEREST);
+        other.setTreatment("Rejuran");
+        other.setCreatedAt(java.time.Instant.parse("2026-12-22T06:00:00Z"));
+        events.add(0, other);
+        when(funnelEvents.findByTenantIdAndStepOrderByCreatedAtDesc(7L, FunnelStep.INTEREST))
+                .thenReturn(events);
+        Map<String, Object> out = service.events("nuvo", "INTEREST", "", 0, 20);
+        // 5x General + 1x Rejuran from one person = 2 rows, latest kept first.
+        assertEquals(2, out.get("total"));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("rows");
+        assertEquals("Rejuran", rows.get(0).get("topic"));
+        assertEquals("General", rows.get(1).get("topic"));
+    }
 }

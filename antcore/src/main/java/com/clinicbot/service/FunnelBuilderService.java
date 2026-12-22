@@ -217,8 +217,18 @@ public class FunnelBuilderService {
             funnelStep = null;
         }
         if (funnelStep != null) {
+            java.util.Set<String> seenPeople = new java.util.HashSet<String>();
             for (FunnelEvent e : funnelEventRepository
                     .findByTenantIdAndStepOrderByCreatedAtDesc(tenant.getId(), funnelStep)) {
+                // Latest row per person + topic only: repeat events from the
+                // same customer (sync imports, repeat questions) collapse.
+                if (e.getWaUser() != null && !e.getWaUser().trim().isEmpty()) {
+                    String topicKey = notBlank(e.getTreatment()) ? e.getTreatment().trim().toLowerCase(java.util.Locale.ROOT)
+                            : notBlank(e.getUtmCampaign()) ? e.getUtmCampaign().trim().toLowerCase(java.util.Locale.ROOT) : "";
+                    if (!seenPeople.add(e.getWaUser() + "|" + topicKey)) {
+                        continue;
+                    }
+                }
                 Lead lead = e.getWaUser() == null ? null : byWaUser.get(e.getWaUser());
                 String channel = lead != null && notBlank(lead.getChannel()) ? lead.getChannel()
                         : notBlank(e.getUtmSource()) ? e.getUtmSource()
@@ -278,6 +288,8 @@ public class FunnelBuilderService {
         row.put("name", scrub(name));
         row.put("anonymous", Boolean.valueOf(name.length() == 0));
         row.put("contactMasked", maskContact(lead != null && notBlank(lead.getPhone()) ? lead.getPhone() : waUser));
+        row.put("channelIdLabel", "facebook".equals(channel) || "messenger".equals(channel) ? "Messenger ID"
+                : "instagram".equals(channel) ? "Instagram ID" : "Contact");
         row.put("channel", channel == null ? "" : channel);
         row.put("topic", scrub(topic == null ? "" : topic));
         row.put("at", at == null ? "" : at.toString());

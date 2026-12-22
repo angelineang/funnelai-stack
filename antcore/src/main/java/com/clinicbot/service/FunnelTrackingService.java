@@ -51,8 +51,21 @@ public class FunnelTrackingService {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         Map<String, Long> counts = new LinkedHashMap<String, Long>();
         for (FunnelStep step : FunnelStep.values()) {
-            long c = funnelEventRepository.countByTenantIdAndStep(tenantId, step);
-            counts.put(step.name(), c);
+            counts.put(step.name(), 0L);
+        }
+        // Counts are unique people, not raw events: one customer asking about
+        // a treatment ten times is one person in the funnel. Anonymous
+        // (no waUser) events each count once.
+        List<Object[]> unique = funnelEventRepository.countUniquePeopleByStep(tenantId);
+        if (unique != null) {
+            for (Object[] row : unique) {
+                if (row == null || row.length < 3 || row[0] == null) {
+                    continue;
+                }
+                long people = row[1] instanceof Number ? ((Number) row[1]).longValue() : 0L;
+                long anonymous = row[2] instanceof Number ? ((Number) row[2]).longValue() : 0L;
+                counts.put(String.valueOf(row[0]), Long.valueOf(people + anonymous));
+            }
         }
         out.put("counts", counts);
         Map<String, String> labels = new LinkedHashMap<String, String>();

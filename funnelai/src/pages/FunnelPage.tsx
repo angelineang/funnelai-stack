@@ -445,7 +445,7 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-medium text-slate-100">
                           {row.name || (t.funnelAnonymous || "Anonymous visitor")}
-                          {row.contactMasked ? <span className="ml-2 text-xs font-normal text-slate-500">{row.contactMasked}</span> : null}
+                          {row.contactMasked ? <span className="ml-2 text-xs font-normal text-slate-500">{row.channelIdLabel ? `${row.channelIdLabel} ` : ""}{row.contactMasked}</span> : null}
                         </span>
                         <span className="text-xs text-slate-500">{klTime(row.at)}</span>
                       </div>
