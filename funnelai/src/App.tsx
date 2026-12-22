@@ -3,7 +3,14 @@ import { isSiteSuperuser } from "./lib/access";
 import { api } from "./lib/api";
 import { colonyCode, colonyFromCheckout, colonyPlan } from "./lib/colony";
 import { hoverActive, hoverSlate, hoverTealChip } from "./lib/hover";
-import { nav } from "./lib/nav";
+import {
+  MARKETING_OPEN_STORAGE_KEY,
+  groupNavItems,
+  initialMarketingOpen,
+  isMarketingPage,
+  nav,
+  type NavItem
+} from "./lib/nav";
 import type { Lang, Page } from "./lib/types";
 import { Analytics } from "./pages/AnalyticsPage";
 import { Billing } from "./pages/BillingPage";
@@ -265,6 +272,7 @@ const copy: Record<Lang, Record<string, string>> = {
     groupChat: "Chat",
     groupAds: "Advertising",
     groupCommerce: "Commerce",
+    groupMarketing: "Marketing",
     connect: "Connect",
     connected: "Connected",
     disconnect: "Disconnect",
@@ -1124,6 +1132,7 @@ const copy: Record<Lang, Record<string, string>> = {
     groupChat: "Sembang",
     groupAds: "Iklan",
     groupCommerce: "Dagangan",
+    groupMarketing: "Pemasaran",
     connect: "Sambung",
     connected: "Disambung",
     disconnect: "Putuskan",
@@ -1975,6 +1984,7 @@ const copy: Record<Lang, Record<string, string>> = {
     groupChat: "聊天",
     groupAds: "广告",
     groupCommerce: "电商",
+    groupMarketing: "营销",
     connect: "连接",
     connected: "已连接",
     disconnect: "断开",
@@ -2763,6 +2773,18 @@ function NavGlyph({ id }: { id: Page }) {
   }
 }
 
+function MarketingGlyph() {
+  return (
+    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 11v3l4 .5V10.5L3 11z" />
+      <path d="M7 10.5 18 5v13l-11-3.5" />
+      <path d="M9 15v3.5a1.5 1.5 0 0 0 3 0V16" />
+      <path d="M20.5 9a4 4 0 0 1 0 5" />
+    </svg>
+  );
+}
+
 function SidebarToggleIcon({ direction }: { direction: "expand" | "collapse" }) {
   return (
     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -3008,6 +3030,28 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
+  const [marketingOpen, setMarketingOpen] = useState<boolean>(() => {
+    try {
+      return initialMarketingOpen(localStorage.getItem(MARKETING_OPEN_STORAGE_KEY), storedPage());
+    } catch {
+      return initialMarketingOpen(null, storedPage());
+    }
+  });
+
+  function setMarketingOpenRemembered(open: boolean) {
+    setMarketingOpen(open);
+    try {
+      localStorage.setItem(MARKETING_OPEN_STORAGE_KEY, open ? "1" : "0");
+    } catch {
+      /* private mode: state still works for this session */
+    }
+  }
+
+  // Active item inside Marketing auto-expands the group (manual collapse
+  // afterwards still works until the next navigation into the group).
+  useEffect(() => {
+    if (isMarketingPage(page)) setMarketingOpenRemembered(true);
+  }, [page]);
   const t = copy[lang];
 
   function choosePage(id: Page) {
@@ -3321,12 +3365,106 @@ export default function App() {
     );
   }
 
-  const itemClass = (id: Page, collapsed: boolean) =>
-    `mb-1 rounded-xl text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : "flex w-full items-center gap-2.5 px-3 py-2.5 text-left"} ${
+  const itemClass = (id: Page, collapsed: boolean, indent?: boolean) =>
+    `mb-1 rounded-xl text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : indent ? "ml-4 flex w-[calc(100%-1rem)] items-center gap-2.5 px-3 py-2.5 text-left" : "flex w-full items-center gap-2.5 px-3 py-2.5 text-left"} ${
       screen === id
         ? `bg-[linear-gradient(90deg,rgba(216,180,106,.22),rgba(216,180,106,.06))] font-semibold text-[#f1dba4] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}`
         : `text-slate-300 ${hoverSlate}`
     }`;
+
+  const marketingActive = isMarketingPage(screen);
+  const navEntries = groupNavItems(visibleNav);
+
+  function renderNavItem(item: NavItem, collapsed: boolean, indent?: boolean) {
+    if (collapsed) {
+      return (
+        <button
+          key={item.id}
+          type="button"
+          className={itemClass(item.id, true)}
+          aria-label={item.soon ? t[item.key] + " " + t.soon : t[item.key]}
+          title={item.soon ? t[item.key] + " · " + t.soon : t[item.key]}
+          onClick={() => choosePage(item.id)}
+        >
+          <NavGlyph id={item.id} />
+          {item.id === "child" && learningPending > 0 && (
+            <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]">{learningPending}</span>
+          )}
+          {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
+        </button>
+      );
+    }
+    return (
+      <button key={item.id} type="button" className={itemClass(item.id, false, indent)} onClick={() => choosePage(item.id)}>
+        <span className="inline-flex shrink-0">
+          <NavGlyph id={item.id} />
+        </span>
+        <span className="min-w-0 break-words">{t[item.key]}</span>
+        {item.id === "child" && learningPending > 0 && (
+          <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(learningPending)}>
+            {learningPending}
+          </span>
+        )}
+        {item.soon && <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>}
+        {!item.soon && !item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
+      </button>
+    );
+  }
+
+  function renderMarketingGroup(items: NavItem[], collapsed: boolean) {
+    const anySoon = items.some((item) => item.soon);
+    if (collapsed) {
+      // Icon rail: one Marketing button instead of three; opens the sidebar
+      // with the group expanded.
+      return (
+        <button
+          key="marketing"
+          type="button"
+          className={`mb-1 flex w-10 flex-col items-center justify-center rounded-xl py-2 text-sm ${
+            marketingActive
+              ? `bg-[linear-gradient(90deg,rgba(216,180,106,.22),rgba(216,180,106,.06))] font-semibold text-[#f1dba4] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}`
+              : `text-slate-300 ${hoverSlate}`
+          }`}
+          aria-label={t.groupMarketing || "Marketing"}
+          title={t.groupMarketing || "Marketing"}
+          aria-expanded={marketingOpen}
+          onClick={() => { setMarketingOpenRemembered(true); setNavOpen(true); }}
+        >
+          <MarketingGlyph />
+          {anySoon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
+        </button>
+      );
+    }
+    return (
+      <div key="marketing">
+        <button
+          type="button"
+          className={`mb-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm ${
+            marketingActive && !marketingOpen
+              ? `bg-[linear-gradient(90deg,rgba(216,180,106,.22),rgba(216,180,106,.06))] font-semibold text-[#f1dba4] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}`
+              : `text-slate-300 ${hoverSlate}`
+          }`}
+          aria-expanded={marketingOpen}
+          onClick={() => setMarketingOpenRemembered(!marketingOpen)}
+        >
+          <span className="inline-flex shrink-0">
+            <MarketingGlyph />
+          </span>
+          <span className="min-w-0 break-words">{t.groupMarketing || "Marketing"}</span>
+          {!marketingOpen && anySoon && (
+            <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>
+          )}
+          <span
+            aria-hidden="true"
+            className={`${!marketingOpen && anySoon ? "" : "ml-auto "}shrink-0 text-slate-400 transition-transform duration-200 ${marketingOpen ? "rotate-90" : ""}`}
+          >
+            <AccountChevron />
+          </span>
+        </button>
+        {marketingOpen && items.map((item) => renderNavItem(item, false, true))}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -3363,21 +3501,9 @@ export default function App() {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {visibleNav.map((item) => (
-                <button key={item.id} type="button" className={itemClass(item.id, false)} onClick={() => choosePage(item.id)}>
-                  <span className="inline-flex shrink-0">
-                    <NavGlyph id={item.id} />
-                  </span>
-                  <span className="min-w-0 break-words">{t[item.key]}</span>
-                  {item.id === "child" && learningPending > 0 && (
-                    <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(learningPending)}>
-                      {learningPending}
-                    </span>
-                  )}
-                  {item.soon && <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>}
-                  {!item.soon && !item.r1 && <span className="ml-auto shrink-0 text-xs text-amber-300">{t.later}</span>}
-                </button>
-              ))}
+              {navEntries.map((entry) => entry.type === "group"
+                ? renderMarketingGroup(entry.items, false)
+                : renderNavItem(entry.item, false))}
             </div>
             <div className="mt-3 shrink-0">
               <AccountButton
@@ -3414,22 +3540,9 @@ export default function App() {
               <SidebarToggleIcon direction="expand" />
             </button>
             <div className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto">
-              {visibleNav.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={itemClass(item.id, true)}
-                  aria-label={item.soon ? t[item.key] + " " + t.soon : t[item.key]}
-                  title={item.soon ? t[item.key] + " · " + t.soon : t[item.key]}
-                  onClick={() => choosePage(item.id)}
-                >
-                  <NavGlyph id={item.id} />
-                  {item.id === "child" && learningPending > 0 && (
-                    <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]">{learningPending}</span>
-                  )}
-                  {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
-                </button>
-              ))}
+              {navEntries.map((entry) => entry.type === "group"
+                ? renderMarketingGroup(entry.items, true)
+                : renderNavItem(entry.item, true))}
             </div>
             <div className="mt-3 flex w-full shrink-0 flex-col items-center border-t border-slate-800 pt-2">
               <AccountButton
