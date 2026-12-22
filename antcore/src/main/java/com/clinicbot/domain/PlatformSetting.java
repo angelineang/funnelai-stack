@@ -94,6 +94,21 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "vapid_created_at")
     private java.time.Instant vapidCreatedAt;
 
+    /**
+     * Human Marketplace config JSON: {"commissionPercent":15,"depositPercent":50}.
+     * Null means code defaults (15% commission, 50% deposit).
+     */
+    @Column(name = "marketplace_config", columnDefinition = "TEXT")
+    private String marketplaceConfig;
+
+    /**
+     * Apple/Google Wallet setup saved from the admin page: one JSON object of
+     * field -> value, AES-256-GCM encrypted via ModelKeyCrypto as a whole.
+     * Env values always win over these and are never copied here.
+     */
+    @Column(name = "wallet_config_enc", columnDefinition = "TEXT")
+    private String walletConfigEnc;
+
     @Override
     public boolean isNew() {
         return isNew;

@@ -75,6 +75,16 @@ public class WalletPassService {
     private final LeadRepository leadRepository;
     private final WalletPassRegistrationRepository registrations;
     private final WalletRedeemCodeRepository redeemCodes;
+    private WalletConfigService configService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConfigService(WalletConfigService configService) {
+        this.configService = configService;
+    }
+
+    private void ensureConfig() {
+        if (configService != null) configService.ensureResolved();
+    }
 
     public WalletPassService(WalletProperties properties,
                              AppProperties appProperties,
@@ -116,6 +126,7 @@ public class WalletPassService {
     // ---------- status / setup ----------
 
     public Map<String, Object> status() {
+        ensureConfig();
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("tokenConfigured", Boolean.valueOf(tokens.configured()));
         out.put("anyConfigured", Boolean.valueOf(properties.anyConfigured() && tokens.configured()));
@@ -175,6 +186,7 @@ public class WalletPassService {
 
     /** Staff generates the customer links for one card (enrolling first if needed). */
     public Map<String, Object> links(Tenant tenant, String waUser, String programId) {
+        ensureConfig();
         Lead lead = requireLead(tenant, waUser);
         String program = resolveProgram(tenant, lead, programId);
         Map<String, Object> card = ensureEnrolled(tenant, lead, program);
@@ -217,6 +229,7 @@ public class WalletPassService {
     // ---------- Apple pass ----------
 
     public ApplePass applePass(String token) {
+        ensureConfig();
         if (!properties.appleConfigured()) {
             throw new NotConfigured("Apple", properties.appleMissing());
         }
@@ -375,6 +388,7 @@ public class WalletPassService {
     // ---------- Google pass ----------
 
     public String googleSaveUrl(String token) {
+        ensureConfig();
         if (!properties.googleConfigured()) {
             throw new NotConfigured("Google", properties.googleMissing());
         }
@@ -600,8 +614,11 @@ public class WalletPassService {
         if (normalized.length() != 8) {
             throw new IllegalArgumentException("Manual code must be 8 characters, like ABCD-2345.");
         }
-        WalletRedeemCode row = redeemCodes.findByCodeHash(tokens.manualCodeHash(normalized))
-                .orElse(null);
+        WalletRedeemCode row = null;
+        for (String hash : tokens.manualCodeHashes(normalized)) {
+            row = redeemCodes.findByCodeHash(hash).orElse(null);
+            if (row != null) break;
+        }
         if (row == null || !tenant.getId().equals(row.getTenantId())) {
             throw new IllegalArgumentException("Manual code not found for this business.");
         }

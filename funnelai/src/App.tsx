@@ -26,6 +26,7 @@ import { Login } from "./pages/LoginPage";
 import { MobilePage } from "./pages/MobilePage";
 import { badgeLabel, setAppBadge } from "./lib/pwa";
 import { Marketplace } from "./pages/MarketplacePage";
+import { ExpertPortal } from "./pages/ExpertPortalPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
 import { WidgetPage } from "./pages/WidgetPage";
@@ -342,7 +343,7 @@ const copy: Record<Lang, Record<string, string>> = {
     socialIntro: "Facebook and Instagram are scheduled. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, and Telegram are saved and not sent.",
     notSent: "Not sent",
     notSentDetail: "Not sent. No provider key is stored, so this network was not called.",
-    marketIntro: "Sample people from the client mock. Source: sample. Hire Now saves a request for this company.",
+    marketIntro: "Real, admin-approved experts only. Experts sign up at /expert and are listed after approval.",
     noPayment: "No payment was taken.",
     hireNow: "Hire Now",
     unavailable: "Currently unavailable",
@@ -1246,7 +1247,7 @@ const copy: Record<Lang, Record<string, string>> = {
     socialIntro: "Facebook dan Instagram dijadualkan. TikTok, XHS, LinkedIn, YouTube Shorts, Google Business, dan Telegram disimpan dan tidak dihantar.",
     notSent: "Tidak dihantar",
     notSentDetail: "Tidak dihantar. Tiada kunci pembekal disimpan, jadi rangkaian ini tidak dipanggil.",
-    marketIntro: "Orang contoh dari mock klien. Sumber: sample. Hire Now menyimpan permintaan untuk syarikat ini.",
+    marketIntro: "Pakar sebenar yang diluluskan admin sahaja. Pakar mendaftar di /expert dan disenaraikan selepas kelulusan.",
     noPayment: "Tiada bayaran diambil.",
     hireNow: "Upah sekarang",
     unavailable: "Tidak tersedia",
@@ -2168,7 +2169,7 @@ const copy: Record<Lang, Record<string, string>> = {
     socialIntro: "Facebook 和 Instagram 可以排期。TikTok、XHS、LinkedIn、YouTube Shorts、Google Business 和 Telegram 仅保存，不会发送。",
     notSent: "未发送",
     notSentDetail: "未发送。未保存服务商密钥，因此未调用该网络。",
-    marketIntro: "来自客户样稿的示例人员。来源：sample。立即聘用会为本公司保存一条请求。",
+    marketIntro: "仅列出经管理员批准的真实专家。专家在 /expert 注册，批准后才会列出。",
     noPayment: "未收取任何费用。",
     hireNow: "立即聘用",
     unavailable: "目前不可用",
@@ -3225,6 +3226,9 @@ function storedPage(): Page {
   // Stripe Checkout return (/payments?paid=… or ?cancelled=…) opens Payments.
   try {
     const params = new URLSearchParams(window.location.search);
+    if (params.get("marketPaid") || params.get("marketCancelled")) {
+      return "market";
+    }
     if (window.location.pathname.indexOf("payments") >= 0 && (params.get("paid") || params.get("cancelled") || params.get("mockPayment"))) {
       return "payments";
     }
@@ -3620,6 +3624,9 @@ export default function App() {
     };
   }, [company, siteSuperuser]);
 
+  if (typeof window !== "undefined" && window.location.pathname.indexOf("/expert") === 0) {
+    return <ExpertPortal lang={lang} setLang={setLang} />;
+  }
   const resetOpen = typeof window !== "undefined" && !!new URLSearchParams(window.location.search).get("reset");
   if (!company || resetOpen) {
     return (
@@ -3880,7 +3887,7 @@ export default function App() {
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
-        {screen === "market" && <Marketplace company={company} t={t} />}
+        {screen === "market" && <Marketplace company={company} lang={lang} siteSuperuser={siteSuperuser} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}

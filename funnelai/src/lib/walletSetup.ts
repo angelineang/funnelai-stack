@@ -1,0 +1,139 @@
+import type { Lang } from "./types";
+
+const en = {
+  title: "Wallet setup (admin)",
+  sub: "Apple / Google Wallet credentials for stamp cards. Saved values are encrypted in the database; server env values always win. Secrets are never shown back. Apple/Google accounts cannot be created here — follow the steps and links.",
+  token: "Wallet token secret",
+  tokenAuto: "Auto-generated and stored encrypted. Nothing to paste.",
+  set: "Set",
+  notSet: "Not set",
+  sourceEnv: "from env",
+  sourceDb: "saved here (encrypted)",
+  sourceNone: "missing",
+  apple: "Apple Wallet",
+  google: "Google Wallet",
+  passTypeId: "Pass Type ID (pass.…)",
+  teamId: "Team ID (10 chars)",
+  orgName: "Organization name on pass",
+  certP12: "Pass Type ID certificate (.p12 file)",
+  certPassword: ".p12 password",
+  wwdr: "WWDR intermediate certificate (.cer / .pem file)",
+  apnsKeyId: "APNs Key ID",
+  apnsP8: "APNs auth key (.p8 file)",
+  issuerId: "Google Issuer ID (numeric)",
+  googleJson: "Google service account JSON file",
+  upload: "Choose file",
+  pasteOrUpload: "Upload the file, or paste its contents",
+  keepExisting: "Leave blank to keep the saved value",
+  save: "Save wallet setup",
+  saved: "Wallet setup saved (encrypted).",
+  test: "Test config",
+  testing: "Testing…",
+  clear: "Clear saved",
+  steps: "Setup steps",
+  openLink: "Open",
+  encryptionMissing: "Server encryption key is not configured (MODEL_KEY_ENCRYPTION_KEY). Secrets cannot be saved until it is set in the server .env.",
+  fileChosen: "File ready to save",
+  ready: "Configured",
+  notReady: "Not configured"
+};
+
+export type WalletSetupCopy = typeof en;
+
+const ms: WalletSetupCopy = {
+  ...en,
+  title: "Tetapan Wallet (admin)",
+  sub: "Kredensial Apple / Google Wallet untuk kad setem. Nilai disimpan disulitkan dalam pangkalan data; nilai env pelayan sentiasa menang. Rahsia tidak pernah ditunjuk semula. Akaun Apple/Google tidak boleh dibuat di sini — ikut langkah dan pautan.",
+  token: "Rahsia token Wallet",
+  tokenAuto: "Dijana automatik dan disimpan disulitkan. Tiada apa perlu ditampal.",
+  set: "Diset",
+  notSet: "Belum diset",
+  sourceEnv: "dari env",
+  sourceDb: "disimpan di sini (disulitkan)",
+  sourceNone: "tiada",
+  passTypeId: "Pass Type ID (pass.…)",
+  teamId: "Team ID (10 aksara)",
+  orgName: "Nama organisasi pada pas",
+  certP12: "Sijil Pass Type ID (fail .p12)",
+  certPassword: "Kata laluan .p12",
+  wwdr: "Sijil perantaraan WWDR (fail .cer / .pem)",
+  apnsKeyId: "APNs Key ID",
+  apnsP8: "Kunci auth APNs (fail .p8)",
+  issuerId: "Google Issuer ID (nombor)",
+  googleJson: "Fail JSON akaun perkhidmatan Google",
+  upload: "Pilih fail",
+  pasteOrUpload: "Muat naik fail, atau tampal kandungannya",
+  keepExisting: "Biarkan kosong untuk kekalkan nilai disimpan",
+  save: "Simpan tetapan Wallet",
+  saved: "Tetapan Wallet disimpan (disulitkan).",
+  test: "Uji konfigurasi",
+  testing: "Menguji…",
+  clear: "Padam disimpan",
+  steps: "Langkah tetapan",
+  openLink: "Buka",
+  encryptionMissing: "Kunci penyulitan pelayan belum diset (MODEL_KEY_ENCRYPTION_KEY). Rahsia tidak boleh disimpan sehingga diset dalam .env pelayan.",
+  fileChosen: "Fail sedia disimpan",
+  ready: "Dikonfigurasi",
+  notReady: "Belum dikonfigurasi"
+};
+
+const zh: WalletSetupCopy = {
+  ...en,
+  title: "Wallet 设置（管理员）",
+  sub: "集点卡的 Apple / Google Wallet 凭据。保存的值加密存入数据库；服务器 env 值始终优先。密钥绝不回显。Apple/Google 账户无法在此创建——请按步骤和链接操作。",
+  token: "Wallet 令牌密钥",
+  tokenAuto: "自动生成并加密存储，无需粘贴。",
+  set: "已设置",
+  notSet: "未设置",
+  sourceEnv: "来自 env",
+  sourceDb: "在此保存（加密）",
+  sourceNone: "缺失",
+  passTypeId: "Pass Type ID（pass.…）",
+  teamId: "Team ID（10 位）",
+  orgName: "卡上组织名称",
+  certP12: "Pass Type ID 证书（.p12 文件）",
+  certPassword: ".p12 密码",
+  wwdr: "WWDR 中间证书（.cer / .pem 文件）",
+  apnsKeyId: "APNs Key ID",
+  apnsP8: "APNs 授权密钥（.p8 文件）",
+  issuerId: "Google Issuer ID（数字）",
+  googleJson: "Google 服务账户 JSON 文件",
+  upload: "选择文件",
+  pasteOrUpload: "上传文件，或粘贴其内容",
+  keepExisting: "留空保留已保存的值",
+  save: "保存 Wallet 设置",
+  saved: "Wallet 设置已保存（加密）。",
+  test: "测试配置",
+  testing: "测试中…",
+  clear: "清除已保存",
+  steps: "设置步骤",
+  openLink: "打开",
+  encryptionMissing: "服务器加密密钥未配置（MODEL_KEY_ENCRYPTION_KEY）。在服务器 .env 设置前无法保存密钥。",
+  fileChosen: "文件已准备保存",
+  ready: "已配置",
+  notReady: "未配置"
+};
+
+export function walletSetupCopy(lang: Lang): WalletSetupCopy {
+  return lang === "ms" ? ms : lang === "zh" ? zh : en;
+}
+
+export function sourceLabel(copy: WalletSetupCopy, source: string): string {
+  if (source === "env") return copy.sourceEnv;
+  if (source === "db") return copy.sourceDb;
+  return copy.sourceNone;
+}
+
+/** Read a chosen file as base64 (no data: prefix) for the admin API. */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read that file."));
+    reader.readAsDataURL(file);
+  });
+}

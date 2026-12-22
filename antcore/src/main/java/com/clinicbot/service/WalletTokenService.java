@@ -31,8 +31,33 @@ public class WalletTokenService {
     private static final char[] CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789".toCharArray();
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Env WALLET_TOKEN_SECRET, else legacy fallback (model/meta secret). */
     private final String secret;
     private final SecureRandom random = new SecureRandom();
+    private WalletConfigService configService;
+
+    /**
+     * DB/auto-generated token secret from the admin Wallet setup page.
+     * Setter injection avoids a constructor cycle; when present it wins for
+     * signing, and the legacy secret still verifies already-issued links.
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConfigService(WalletConfigService configService) {
+        this.configService = configService;
+    }
+
+    String activeSecret() {
+        if (configService != null) {
+            String fromConfig = configService.tokenSecret();
+            if (usable(fromConfig)) return fromConfig.trim();
+        }
+        return secret;
+    }
+
+    private String legacySecret() {
+        String active = activeSecret();
+        return usable(secret) && !secret.equals(active) ? secret : "";
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public WalletTokenService(WalletProperties properties,
@@ -55,7 +80,7 @@ public class WalletTokenService {
     }
 
     public boolean configured() {
-        return !secret.isEmpty();
+        return !activeSecret().isEmpty();
     }
 
     public static class Claims {
@@ -93,13 +118,15 @@ public class WalletTokenService {
             throw new IllegalArgumentException("This wallet code is not valid.");
         }
         byte[] expected = hmac(parts[0]);
+        String legacy = legacySecret();
         byte[] given;
         try {
             given = Base64.getUrlDecoder().decode(parts[1]);
         } catch (RuntimeException ex) {
             throw new IllegalArgumentException("This wallet code is not valid.");
         }
-        if (!MessageDigest.isEqual(expected, given)) {
+        if (!MessageDigest.isEqual(expected, given)
+                && (legacy.isEmpty() || !MessageDigest.isEqual(hmac(legacy, parts[0]), given))) {
             throw new IllegalArgumentException("This wallet code is not valid.");
         }
         try {
@@ -162,7 +189,18 @@ public class WalletTokenService {
 
     public String manualCodeHash(String code) {
         requireSecret();
-        return sha256Hex(secret + ":manual:" + normalizeManualCode(code));
+        return sha256Hex(activeSecret() + ":manual:" + normalizeManualCode(code));
+    }
+
+    /** Current + legacy manual-code hashes, for scan lookup of older codes. */
+    public java.util.List<String> manualCodeHashes(String code) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(manualCodeHash(code));
+        String legacy = legacySecret();
+        if (!legacy.isEmpty()) {
+            out.add(sha256Hex(legacy + ":manual:" + normalizeManualCode(code)));
+        }
+        return out;
     }
 
     /** Stable per card cycle; the pass serial number. */
@@ -185,8 +223,14 @@ public class WalletTokenService {
         if (presented == null || presented.trim().isEmpty() || !configured()) {
             return false;
         }
-        return MessageDigest.isEqual(
+        if (MessageDigest.isEqual(
                 appleAuthToken(serialNumber).getBytes(StandardCharsets.UTF_8),
+                presented.trim().getBytes(StandardCharsets.UTF_8))) {
+            return true;
+        }
+        String legacy = legacySecret();
+        return !legacy.isEmpty() && MessageDigest.isEqual(
+                hex(hmac(legacy, "apple-auth:" + serialNumber)).getBytes(StandardCharsets.UTF_8),
                 presented.trim().getBytes(StandardCharsets.UTF_8));
     }
 
@@ -198,9 +242,13 @@ public class WalletTokenService {
     }
 
     private byte[] hmac(String value) {
+        return hmac(activeSecret(), value);
+    }
+
+    private byte[] hmac(String key, String value) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             return mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ex) {
             throw new IllegalStateException("Could not sign wallet token.", ex);

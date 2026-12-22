@@ -16,7 +16,6 @@ import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PortalUserRepository;
 import com.clinicbot.repository.TenantRepository;
-import com.clinicbot.service.MarketplaceService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.TenantService;
@@ -73,7 +72,6 @@ public class DemoDataLoader implements CommandLineRunner {
     private final TenantService tenantService;
     private final RagService ragService;
     private final PortalAuthService portalAuthService;
-    private final MarketplaceService marketplaceService;
     private final LeadRepository leadRepository;
     private final FunnelEventRepository funnelEventRepository;
     private final ChatbotAgentRepository chatbotAgentRepository;
@@ -86,7 +84,6 @@ public class DemoDataLoader implements CommandLineRunner {
                           TenantService tenantService,
                           RagService ragService,
                           PortalAuthService portalAuthService,
-                          MarketplaceService marketplaceService,
                           LeadRepository leadRepository,
                           FunnelEventRepository funnelEventRepository,
                           ChatbotAgentRepository chatbotAgentRepository,
@@ -98,7 +95,6 @@ public class DemoDataLoader implements CommandLineRunner {
         this.tenantService = tenantService;
         this.ragService = ragService;
         this.portalAuthService = portalAuthService;
-        this.marketplaceService = marketplaceService;
         this.leadRepository = leadRepository;
         this.funnelEventRepository = funnelEventRepository;
         this.chatbotAgentRepository = chatbotAgentRepository;
@@ -116,7 +112,6 @@ public class DemoDataLoader implements CommandLineRunner {
             applyDemoClinicPersona(existing);
             portalAuthService.ensureSampleOwner(existing);
             portalAuthService.ensureNuvoLogo(existing);
-            marketplaceService.ensureSample(existing);
             fillSampleLead();
             ensurePeople();
             return;
@@ -142,7 +137,6 @@ public class DemoDataLoader implements CommandLineRunner {
                 "seed");
         portalAuthService.ensureSampleOwner(t);
         portalAuthService.ensureNuvoLogo(t);
-        marketplaceService.ensureSample(t);
         log.info("Seeded demo-clinic tenant id={}", t.getId());
         fillSampleLead();
         ensurePeople();

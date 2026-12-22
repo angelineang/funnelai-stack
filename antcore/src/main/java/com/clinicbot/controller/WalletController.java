@@ -1,7 +1,11 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.domain.PortalUser;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PortalForbiddenException;
+import com.clinicbot.service.WalletConfigService;
 import com.clinicbot.service.WalletPassService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,11 +44,63 @@ public class WalletController {
     private static final Logger log = LoggerFactory.getLogger(WalletController.class);
 
     private final PortalAuthService portalAuthService;
+    private final PortalAccessService portalAccessService;
     private final WalletPassService wallet;
+    private final WalletConfigService walletConfig;
 
-    public WalletController(PortalAuthService portalAuthService, WalletPassService wallet) {
+    public WalletController(PortalAuthService portalAuthService,
+                            PortalAccessService portalAccessService,
+                            WalletPassService wallet,
+                            WalletConfigService walletConfig) {
         this.portalAuthService = portalAuthService;
+        this.portalAccessService = portalAccessService;
         this.wallet = wallet;
+        this.walletConfig = walletConfig;
+    }
+
+    // ---------- admin setup (platform superuser only) ----------
+
+    private String requireSuperuser(String authorization) {
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        if (!portalAccessService.isSuperuser(actor)) {
+            throw new PortalForbiddenException("Only the platform superuser can set up Wallet.");
+        }
+        return portalAuthService.actorLabel(authorization);
+    }
+
+    /** Field set/source status + steps. Secret values are never returned. */
+    @GetMapping("/admin/config")
+    public Map<String, Object> adminConfig(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireSuperuser(authorization);
+        return walletConfig.status();
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/admin/config")
+    public ResponseEntity<?> saveAdminConfig(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody Map<String, Object> body) {
+        String actor = requireSuperuser(authorization);
+        try {
+            return ResponseEntity.ok(walletConfig.save(actor, body));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (IllegalStateException ex) {
+            return error(HttpStatus.CONFLICT, ex.getMessage());
+        }
+    }
+
+    @PostMapping("/admin/test")
+    public Map<String, Object> adminTest(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        String actor = requireSuperuser(authorization);
+        return walletConfig.test(actor);
+    }
+
+    private ResponseEntity<?> error(HttpStatus status, String message) {
+        Map<String, Object> err = new LinkedHashMap<String, Object>();
+        err.put("message", message == null ? status.getReasonPhrase() : message);
+        return ResponseEntity.status(status).body(err);
     }
 
     // ---------- portal ----------

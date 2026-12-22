@@ -226,8 +226,9 @@ app:
   mock-social:
     enabled: ${APP_MOCK_SOCIAL:true}
   public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
-  # Apple / Google Wallet stamp cards. All credentials from env only; when a
-  # platform is blank its endpoints answer 503 with the missing names (no fake pass).
+  # Apple / Google Wallet stamp cards. Env wins; otherwise values saved on the
+  # superuser Wallet setup panel (encrypted in DB) apply, and the token secret
+  # auto-generates once. Unconfigured platforms answer 503 (no fake pass).
   wallet:
     token-secret: ${WALLET_TOKEN_SECRET:}
     apple:

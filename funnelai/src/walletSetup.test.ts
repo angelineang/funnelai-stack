@@ -1,0 +1,15 @@
+import { sourceLabel, walletSetupCopy } from "./lib/walletSetup";
+
+function assert(cond: boolean, message: string) {
+  if (!cond) throw new Error(message);
+}
+
+for (const lang of ["en", "ms", "zh"] as const) {
+  const copy = walletSetupCopy(lang);
+  assert(copy.title.length > 0 && copy.save.length > 0 && copy.test.length > 0, lang + " copy");
+  assert(copy.certP12.length > 0 && copy.googleJson.length > 0, lang + " upload labels");
+  assert(copy.sub.length > 40, lang + " explains encryption/env/no-echo");
+  assert(sourceLabel(copy, "env") !== sourceLabel(copy, "db"), lang + " source labels");
+  assert(sourceLabel(copy, "none").length > 0, lang + " missing label");
+}
+console.log("walletSetup.test.ts OK");

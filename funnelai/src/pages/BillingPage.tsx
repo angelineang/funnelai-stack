@@ -17,6 +17,7 @@ import {
 } from "../lib/pricing";
 import type { Colony, Lang } from "../lib/types";
 import { PwaPanel } from "../components/PwaPanel";
+import { WalletSetupPanel } from "../components/WalletSetupPanel";
 
 function GoogleIntegration({ company }: { company: string }) {
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -587,6 +588,11 @@ export function Billing({
       <div className="mt-6">
         <PwaPanel company={company} lang={lang || "en"} />
       </div>
+      {canSyncStripe && (
+        <div className="mt-6">
+          <WalletSetupPanel lang={lang || "en"} />
+        </div>
+      )}
       <GoogleIntegration company={company} />
     </section>
   );
