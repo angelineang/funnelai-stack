@@ -73,6 +73,63 @@ public class BillingController {
         return ResponseEntity.status(status).body(out);
     }
 
+    @PostMapping("/switch")
+    public ResponseEntity<Map<String, Object>> switchPlan(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                          @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
+        try {
+            return ResponseEntity.ok(subscriptionBillingService.switchPlan(tenant, body.get("colony")));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Invalid plan switch" : ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.error("Plan switch failed ({})", ex.getClass().getSimpleName());
+            return error(HttpStatus.INTERNAL_SERVER_ERROR,
+                    ex.getMessage() == null ? "Unable to switch plan" : ex.getMessage());
+        }
+    }
+
+    @PostMapping("/switch/cancel")
+    public ResponseEntity<Map<String, Object>> cancelSwitch(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                            @RequestBody(required = false) Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
+        try {
+            return ResponseEntity.ok(subscriptionBillingService.cancelPendingDowngrade(tenant));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "No pending downgrade" : ex.getMessage());
+        }
+    }
+
+    @GetMapping("/{tenantCode}/history")
+    public Map<String, Object> history(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return subscriptionBillingService.history(tenant);
+    }
+
+    @PostMapping("/cancel-subscription")
+    public ResponseEntity<Map<String, Object>> cancelSubscription(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                                  @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization,
+                body == null ? null : String.valueOf(body.get("tenantCode")));
+        try {
+            boolean immediate = body != null && Boolean.TRUE.equals(body.get("immediate"));
+            return ResponseEntity.ok(subscriptionBillingService.cancelSubscription(tenant, immediate));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Unable to cancel" : ex.getMessage());
+        }
+    }
+
+    @PostMapping("/resume-subscription")
+    public ResponseEntity<Map<String, Object>> resumeSubscription(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                                  @RequestBody(required = false) Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
+        try {
+            return ResponseEntity.ok(subscriptionBillingService.resumeSubscription(tenant));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Unable to resume" : ex.getMessage());
+        }
+    }
+
     @PostMapping("/portal")
     public ResponseEntity<Map<String, Object>> portal(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                       @RequestBody(required = false) Map<String, String> body) {

@@ -114,6 +114,25 @@ public class Tenant {
     @Column(name = "subscription_ends_at")
     private Instant subscriptionEndsAt;
 
+    /** Scheduled downgrade target colony (free/sprout/grove/canopy); null when none pending. */
+    @Column(name = "pending_colony", length = 16)
+    private String pendingColony;
+
+    /** When the pending downgrade takes effect (end of the current paid cycle). */
+    @Column(name = "pending_plan_effective_at")
+    private Instant pendingPlanEffectiveAt;
+
+    /** Stripe subscription schedule id for the pending downgrade, when Stripe accepted one. */
+    @Column(name = "stripe_schedule_id", length = 128)
+    private String stripeScheduleId;
+
+    /** Cancel scheduled: access continues until subscriptionEndsAt, then CANCELED. */
+    @Column(name = "subscription_cancel_at_period_end", columnDefinition = "boolean not null default false")
+    private boolean subscriptionCancelAtPeriodEnd;
+
+    @Column(name = "subscription_cancelled_at")
+    private Instant subscriptionCancelledAt;
+
     /** REGULAR is 10 stored items, PREMIUM is 20, VIP is unlimited. */
     @Column(name = "knowledge_plan", length = 16)
     @Getter(AccessLevel.NONE)
@@ -313,13 +332,13 @@ public class Tenant {
         return knowledgePlan.trim().toUpperCase();
     }
 
-    /** sprout, grove, or canopy. A blank or unknown value is sprout. */
+    /** free, sprout, grove, or canopy. A blank or unknown value is sprout. */
     public static String colonyOrDefault(String value) {
         if (value == null) {
             return "sprout";
         }
         String code = value.trim().toLowerCase();
-        if ("sprout".equals(code) || "grove".equals(code) || "canopy".equals(code)) {
+        if ("free".equals(code) || "sprout".equals(code) || "grove".equals(code) || "canopy".equals(code)) {
             return code;
         }
         return "sprout";

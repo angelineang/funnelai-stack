@@ -144,6 +144,10 @@ export function Billing({
   const [status, setStatus] = useState<any>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [confirmTarget, setConfirmTarget] = useState<(typeof PLAN_IDS)[number] | null>(null);
+  const [stopOpen, setStopOpen] = useState(false);
+  const [stopImmediate, setStopImmediate] = useState(false);
+  const [history, setHistory] = useState<any[]>([]);
   const action = useActionLock();
   const current = billingColony(status && status.colony ? status.colony : colony, company);
   const stripeOn = !!(status && status.stripeConfigured === true);
@@ -155,6 +159,9 @@ export function Billing({
     const sessionId = new URLSearchParams(window.location.search).get("session_id");
     if (!sessionId) {
       api("/api/billing/" + company).then(setStatus).catch((err) => setError(String(err.message || err)));
+      api("/api/billing/" + company + "/history")
+        .then((body) => setHistory(Array.isArray(body.history) ? body.history : []))
+        .catch(() => setHistory([]));
       return;
     }
     api("/api/billing/confirm?session_id=" + encodeURIComponent(sessionId))
@@ -172,32 +179,68 @@ export function Billing({
       .catch((err) => setError(err instanceof Error ? err.message : "Checkout confirm failed"));
   }, [company]);
 
-  async function switchPlan(id: (typeof PLAN_IDS)[number]) {
-    const plan = CHECKOUT_PLAN[id];
-    if (!plan || !action.start(id)) return;
+  const rank = (id: string) => PLAN_IDS.indexOf(id as (typeof PLAN_IDS)[number]);
+  const fmtDate = (value: unknown) => {
+    if (!value) return "";
+    const d = new Date(String(value));
+    return isNaN(d.getTime()) ? String(value) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  };
+  const planName = (id: string) => t[planCopyKey(id as (typeof PLAN_IDS)[number])] || id;
+
+  async function refreshBilling() {
+    const nextStatus = await api("/api/billing/" + company);
+    setStatus(nextStatus);
+    const body = await api("/api/billing/" + company + "/history").catch(() => null);
+    if (body) setHistory(Array.isArray(body.history) ? body.history : []);
+    if (String(nextStatus.status || "").toUpperCase() === "ACTIVE" || String(nextStatus.status || "").toUpperCase() === "TRIALING") {
+      sessionStorage.setItem("subscriptionExpired", "0");
+      window.dispatchEvent(new Event("funnelai-subscription"));
+    }
+    return nextStatus;
+  }
+
+  async function confirmSwitch() {
+    const id = confirmTarget;
+    if (!id || !action.start(id)) return;
     setMessage("");
     setError("");
     try {
-      const body = await api("/api/billing/checkout", {
+      const body = await api("/api/billing/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantCode: company, plan })
+        body: JSON.stringify({ tenantCode: company, colony: id })
       });
       if (body.checkoutUrl) {
         window.location.href = body.checkoutUrl;
         return;
       }
+      setConfirmTarget(null);
       const next = colonyFromCheckout(body);
       if (next) onColony(next);
       setMessage(body.message || "");
-      const nextStatus = await api("/api/billing/" + company);
-      setStatus(nextStatus);
-      if (String(nextStatus.status || "").toUpperCase() === "ACTIVE" || String(nextStatus.status || "").toUpperCase() === "TRIALING") {
-        sessionStorage.setItem("subscriptionExpired", "0");
-        window.dispatchEvent(new Event("funnelai-subscription"));
-      }
+      await refreshBilling();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Checkout failed");
+      setError(err instanceof Error ? err.message : "Plan switch failed");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function billingAction(path: string, key: string, extra?: Record<string, unknown>) {
+    if (!action.start(key)) return;
+    setMessage("");
+    setError("");
+    try {
+      const body = await api(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantCode: company, ...(extra || {}) })
+      });
+      setStopOpen(false);
+      setMessage(body.message || "");
+      await refreshBilling();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Billing action failed");
     } finally {
       action.finish();
     }
@@ -215,12 +258,30 @@ export function Billing({
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
       {subtitle && <p className="mt-2 max-w-3xl text-sm text-slate-400">{subtitle}</p>}
+      {status && status.pendingColony && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          <span>{fill(t.billingPendingDowngrade, { target: planName(String(status.pendingColony)), date: fmtDate(status.pendingEffectiveAt), current: planName(current) })}</span>
+          <button type="button" disabled={action.busy !== ""} onClick={() => void billingAction("/api/billing/switch/cancel", "cancelPending")}
+            className="ml-auto rounded-lg border border-amber-400/60 px-3 py-1.5 text-sm text-amber-100 disabled:opacity-50">
+            {t.billingCancelPending}
+          </button>
+        </div>
+      )}
+      {status && status.cancelAtPeriodEnd && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
+          <span>{fill(t.billingCancellingBanner, { date: fmtDate(status.endsAt) })}</span>
+          <button type="button" disabled={action.busy !== ""} onClick={() => void billingAction("/api/billing/resume-subscription", "resume")}
+            className="ml-auto rounded-lg border border-rose-400/60 px-3 py-1.5 text-sm text-rose-100 disabled:opacity-50">
+            {t.billingResume}
+          </button>
+        </div>
+      )}
       <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {PLAN_IDS.map((id) => {
           const key = planCopyKey(id);
           const isCurrent = id === current;
-          const outline = id === "free" || isCurrent;
-          const label = isCurrent ? t.planCurrent : id === "free" ? t.planDefault : t.planSwitch;
+          const outline = isCurrent;
+          const label = isCurrent ? t.planCurrent : t.planSwitch;
           return (
             <article
               key={id}
@@ -244,10 +305,10 @@ export function Billing({
                     ? "mt-4 rounded-lg border border-slate-500 bg-transparent px-3 py-2 text-sm text-slate-100"
                     : "mt-4 rounded-lg bg-orange-500 px-3 py-2 text-sm font-medium text-white transition-colors enabled:hover:bg-orange-400 disabled:opacity-70"
                 }
-                disabled={action.busy !== ""}
+                disabled={action.busy !== "" || isCurrent}
                 onClick={() => {
-                  if (outline) return;
-                  void switchPlan(id);
+                  if (isCurrent) return;
+                  setConfirmTarget(id);
                 }}
               >
                 {action.busy === id ? (
@@ -299,6 +360,91 @@ export function Billing({
           {action.busy === "portal" && <SavingDots />}
         </button>
       </div>
+      {status && String(status.status || "").toUpperCase() !== "CANCELED" && !status.cancelAtPeriodEnd && (
+        <button
+          type="button"
+          disabled={action.busy !== ""}
+          onClick={() => { setStopImmediate(false); setStopOpen(true); }}
+          className="mt-4 rounded-lg border border-rose-800 px-4 py-2 text-sm text-rose-300 hover:border-rose-600 disabled:opacity-50"
+        >
+          {t.billingStop}
+        </button>
+      )}
+      <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
+        <h2 className="text-lg font-medium text-white">{t.billingHistory}</h2>
+        {history.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-400">{t.billingHistoryEmpty}</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-800">
+            {history.map((row, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 text-sm">
+                <span className="w-28 shrink-0 text-slate-400">{fmtDate(row.date)}</span>
+                <span className="font-medium text-slate-100">{planName(String(row.colony || current))}</span>
+                <span className="flex-1 text-slate-300">{row.message || row.type}</span>
+                {row.amountUsd != null && <span className="text-slate-300">${Number(row.amountUsd).toLocaleString("en-US")}</span>}
+                {row.status && (
+                  <span className={`rounded-full px-2 py-0.5 text-xs ${String(row.status).toUpperCase() === "PENDING" ? "bg-amber-500/15 text-amber-200" : String(row.status).toUpperCase() === "CANCELED" ? "bg-rose-500/15 text-rose-200" : "bg-emerald-500/15 text-emerald-200"}`}>
+                    {row.status}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {confirmTarget && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" onClick={() => setConfirmTarget(null)}>
+          <div className="relative w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-6 shadow-card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" aria-label="Close" onClick={() => setConfirmTarget(null)}
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-200 hover:border-slate-400">×</button>
+            <h2 className="text-xl font-medium text-white">{t.billingSwitchTitle}</h2>
+            <div className="mt-4 space-y-2 text-sm text-slate-300">
+              <p>{t.billingCurrentPlan}: <span className="font-medium text-white">{planName(current)}</span> (${PRICE[current]}/mo)</p>
+              <p>{t.billingNewPlan}: <span className="font-medium text-white">{planName(confirmTarget)}</span> (${PRICE[confirmTarget]}/mo)</p>
+              <p className="pt-1 text-slate-400">
+                {rank(confirmTarget) < rank(current)
+                  ? fill(t.billingDowngradeNote, { current: planName(current), target: planName(confirmTarget), date: fmtDate(status && status.endsAt) })
+                  : fill(t.billingUpgradeNote, { target: planName(confirmTarget) })}
+              </p>
+            </div>
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setConfirmTarget(null)}
+                className="rounded-lg border border-slate-500 px-4 py-2 text-sm text-slate-100">{t.billingCancel}</button>
+              <button type="button" disabled={action.busy !== ""} onClick={() => void confirmSwitch()}
+                className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-medium text-white enabled:hover:bg-orange-400 disabled:opacity-70">
+                {action.busy === confirmTarget && <BusySpinner onDark />}
+                {rank(confirmTarget) < rank(current) ? t.billingConfirmDowngrade : t.billingConfirmUpgrade}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {stopOpen && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" onClick={() => setStopOpen(false)}>
+          <div className="relative w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-6 shadow-card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" aria-label="Close" onClick={() => setStopOpen(false)}
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-200 hover:border-slate-400">×</button>
+            <h2 className="text-xl font-medium text-white">{t.billingStopTitle}</h2>
+            <p className="mt-4 text-sm text-slate-300">
+              {fill(t.billingStopNote, { date: fmtDate(status && status.endsAt) })}
+            </p>
+            <label className="mt-4 flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={stopImmediate} onChange={(e) => setStopImmediate(e.target.checked)} />
+              {t.billingStopImmediate}
+            </label>
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setStopOpen(false)}
+                className="rounded-lg border border-slate-500 px-4 py-2 text-sm text-slate-100">{t.billingCancel}</button>
+              <button type="button" disabled={action.busy !== ""}
+                onClick={() => void billingAction("/api/billing/cancel-subscription", "stop", { immediate: stopImmediate })}
+                className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white enabled:hover:bg-rose-500 disabled:opacity-70">
+                {action.busy === "stop" && <BusySpinner onDark />}
+                {stopImmediate ? t.billingStopConfirmNow : t.billingStopConfirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {message && <p className="mt-4 text-sm text-emerald-300">{message}</p>}
       {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
       <GoogleIntegration company={company} />
