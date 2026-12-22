@@ -69,6 +69,10 @@ public class SocialCommentService {
     /** One comment pull per tenant at a time (scheduler + manual + lead sync overlap). */
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean> syncing =
             new java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean>();
+    /** Last author-backfill diagnostic per tenant, surfaced in sync/status so
+     *  "Facebook user" rows always carry the exact reason, never a silent blank. */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Map<String, Object>> authorDiagnostics =
+            new java.util.concurrent.ConcurrentHashMap<Long, Map<String, Object>>();
 
     public SocialCommentService(SocialCommentRepository socialCommentRepository,
                                 SocialPostRepository socialPostRepository,
@@ -105,6 +109,9 @@ public class SocialCommentService {
                 : socialCommentRepository.countByTenantIdAndPlatformAndReplyStatusAndFromPageFalse(
                         tenant.getId(), SocialPlatform.INSTAGRAM, SocialCommentStatus.PENDING)));
         out.put("autoReplyEnabled", Boolean.valueOf(enabled));
+        if (tenant != null && tenant.getId() != null && authorDiagnostics.containsKey(tenant.getId())) {
+            out.put("authorDiagnostic", authorDiagnostics.get(tenant.getId()));
+        }
         if (!connected) {
             out.put("autoReply", "not-connected");
         } else if (enabled) {
@@ -510,6 +517,10 @@ public class SocialCommentService {
         List<SocialComment> rows = socialCommentRepository
                 .findByTenantIdOrderByCommentedAtDesc(tenant.getId(), PageRequest.of(0, 200));
         int fetched = 0;
+        int attempted = 0;
+        int resolved = 0;
+        int stillAnonymous = 0;
+        String lastError = null;
         for (int i = 0; i < rows.size() && fetched < 20; i++) {
             SocialComment row = rows.get(i);
             if (row.getPlatform() != SocialPlatform.FACEBOOK || row.isFromPage()
@@ -518,36 +529,54 @@ public class SocialCommentService {
                 continue;
             }
             fetched++;
-            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalCommentId())
-                    .queryParam("fields", "id,from{id,name,picture{url}},message,created_time,attachment{type,title,url,media{image{src}}}")
-                    .queryParam("access_token", creds.token)
-                    .build().encode().toUri();
+            boolean wasAnonymous = blank(row.getAuthorName());
+            if (wasAnonymous) {
+                attempted++;
+            }
             try {
-                ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
-                JsonNode node = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
-                upsertComment(tenant, creds.pageId, row.getExternalPostId(), node);
-                // Nested feed expansion / single-comment fetch can omit `from`
-                // even with pages_read_user_content. The documented route is
-                // the post's /comments edge with a Page token; then a direct
-                // author lookup by Page-scoped id as last resort.
-                SocialComment refreshed = socialCommentRepository
-                        .findByExternalCommentId(row.getExternalCommentId()).orElse(row);
+                // Route 1: single comment, Page token.
+                lastError = fetchCommentNode(tenant, creds, row, creds.token, lastError);
+                SocialComment refreshed = reload(row);
+                // Route 2: post /comments edge (paged, stream), Page token.
                 if (blank(refreshed.getAuthorName())) {
-                    fetchAuthorFromPostComments(tenant, creds, refreshed);
-                    refreshed = socialCommentRepository
-                            .findByExternalCommentId(row.getExternalCommentId()).orElse(refreshed);
+                    lastError = fetchAuthorFromPostComments(tenant, creds, refreshed, creds.token, lastError);
+                    refreshed = reload(row);
                 }
+                // Route 3: same two routes with the Page-admin user token.
+                // Graph sometimes returns `from` to the admin who granted
+                // pages_read_user_content when the Page token gets it omitted.
+                if (blank(refreshed.getAuthorName()) && !blank(creds.userToken)
+                        && !creds.userToken.equals(creds.token)) {
+                    lastError = fetchCommentNode(tenant, creds, refreshed, creds.userToken, lastError);
+                    refreshed = reload(row);
+                    if (blank(refreshed.getAuthorName())) {
+                        lastError = fetchAuthorFromPostComments(tenant, creds, refreshed,
+                                creds.userToken, lastError);
+                        refreshed = reload(row);
+                    }
+                }
+                // Route 4: author profile lookup, both tokens.
                 if (blank(refreshed.getAuthorName()) && !blank(refreshed.getAuthorId())) {
-                    fetchAuthorProfile(creds, refreshed);
+                    lastError = fetchAuthorProfile(creds, refreshed, creds.token, lastError);
+                    if (blank(refreshed.getAuthorName()) && !blank(creds.userToken)
+                            && !creds.userToken.equals(creds.token)) {
+                        lastError = fetchAuthorProfile(creds, refreshed, creds.userToken, lastError);
+                    }
                 }
-                if (blank(refreshed.getAuthorName())) {
-                    log.warn("fb-comment-author tenant={} comment={} author omitted by Graph "
-                                    + "(check pages_read_user_content granted on reconnect as Page admin)",
+                if (wasAnonymous && !blank(refreshed.getAuthorName())) {
+                    resolved++;
+                } else if (blank(refreshed.getAuthorName())) {
+                    stillAnonymous++;
+                    log.warn("fb-comment-author tenant={} comment={} author omitted by Graph on all routes",
                             tenant.getCode(), row.getExternalCommentId());
                 }
             } catch (Exception ex) {
+                lastError = sanitizeMetaError(ex.getMessage());
+                if (wasAnonymous) {
+                    stillAnonymous++;
+                }
                 log.warn("fb-comment-backfill tenant={} comment={} failed: {}",
-                        tenant.getCode(), row.getExternalCommentId(), clip(ex.getMessage(), 200));
+                        tenant.getCode(), row.getExternalCommentId(), clip(lastError, 200));
                 if (isTrulyEmpty(row)) {
                     row.setReplyStatus(SocialCommentStatus.SKIPPED);
                     row.setSyncedAt(Instant.now());
@@ -555,51 +584,165 @@ public class SocialCommentService {
                 }
             }
         }
+        recordAuthorDiagnostic(tenant, creds, attempted, resolved, stillAnonymous, lastError);
         return fetched;
     }
 
-    /** Direct /{post-id}/comments edge (Page token) — returns from.name where feed expansion omits it. */
-    private void fetchAuthorFromPostComments(Tenant tenant, PageCreds creds, SocialComment row) {
-        if (blank(row.getExternalPostId())) {
+    private SocialComment reload(SocialComment row) {
+        return socialCommentRepository.findByExternalCommentId(row.getExternalCommentId()).orElse(row);
+    }
+
+    /**
+     * Store the diagnostic the portal shows next to "Facebook user" rows.
+     * When names are still missing and granted scopes were never recorded,
+     * ask Meta live (/me/permissions with the admin token) so the reason
+     * names the real blocker instead of guessing.
+     */
+    private void recordAuthorDiagnostic(Tenant tenant, PageCreds creds, int attempted, int resolved,
+                                        int stillAnonymous, String lastError) {
+        if (tenant == null || tenant.getId() == null) {
             return;
         }
+        String permissionState = authorPermissionState(creds.grantedScopes);
+        if (stillAnonymous > 0 && "not-checked".equals(permissionState) && !blank(creds.userToken)) {
+            String live = liveGrantedScopes(creds.userToken);
+            if (live != null) {
+                permissionState = authorPermissionState(live);
+                CompanyChannel channel = companyChannelRepository
+                        .findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
+                if (channel != null) {
+                    channel.setGrantedScopes(live);
+                    companyChannelRepository.save(channel);
+                }
+            }
+        }
+        Map<String, Object> diag = new LinkedHashMap<String, Object>();
+        diag.put("attempted", Integer.valueOf(attempted));
+        diag.put("resolved", Integer.valueOf(resolved));
+        diag.put("stillAnonymous", Integer.valueOf(stillAnonymous));
+        diag.put("pagesReadUserContent", permissionState);
+        diag.put("lastError", lastError);
+        diag.put("reason", authorDiagnosticReason(permissionState, stillAnonymous, lastError));
+        diag.put("checkedAt", Instant.now().toString());
+        authorDiagnostics.put(tenant.getId(), diag);
+        if (stillAnonymous > 0) {
+            log.warn("fb-comment-author-diagnostic tenant={} attempted={} resolved={} stillAnonymous={} "
+                            + "pages_read_user_content={} lastError={}",
+                    tenant.getCode(), attempted, resolved, stillAnonymous, permissionState, lastError);
+        }
+    }
+
+    /** Permissions Meta actually granted this admin token; null when the check itself fails. */
+    private String liveGrantedScopes(String userToken) {
         try {
-            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalPostId() + "/comments")
-                    .queryParam("fields", "id,from{id,name,picture{url}},message,created_time,attachment{type,title,url,media{image{src}}}")
-                    .queryParam("limit", "100")
-                    .queryParam("access_token", creds.token)
+            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/me/permissions")
+                    .queryParam("access_token", userToken)
                     .build().encode().toUri();
             ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
             JsonNode data = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
             if (!data.isArray()) {
-                return;
+                return null;
             }
+            StringBuilder sb = new StringBuilder();
             for (int i = 0; i < data.size(); i++) {
-                if (row.getExternalCommentId().equals(text(data.get(i), "id"))) {
-                    upsertComment(tenant, creds.pageId, row.getExternalPostId(), data.get(i));
-                    return;
+                if ("granted".equals(text(data.get(i), "status"))) {
+                    if (sb.length() > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(text(data.get(i), "permission"));
                 }
             }
+            return sb.toString();
         } catch (Exception ex) {
-            log.warn("fb-comment-author-edge tenant={} comment={} failed: {}",
-                    tenant.getCode(), row.getExternalCommentId(), clip(ex.getMessage(), 200));
+            log.warn("fb-comment-author me/permissions check failed: {}",
+                    clip(sanitizeMetaError(ex.getMessage()), 200));
+            return null;
         }
     }
 
-    /** Last resort: /{author-id}?fields=name,picture{url} with the Page token. */
-    private void fetchAuthorProfile(PageCreds creds, SocialComment row) {
+    /** Single-comment fetch with one token; returns updated lastError. */
+    private String fetchCommentNode(Tenant tenant, PageCreds creds, SocialComment row, String token,
+                                    String lastError) {
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalCommentId())
+                    .queryParam("fields", "id,from{id,name,picture{url}},message,created_time,attachment{type,title,url,media{image{src}}}")
+                    .queryParam("access_token", token)
+                    .build().encode().toUri();
+            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+            JsonNode node = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+            upsertComment(tenant, creds.pageId, row.getExternalPostId(), node);
+            return lastError;
+        } catch (Exception ex) {
+            return sanitizeMetaError(ex.getMessage());
+        }
+    }
+
+    /**
+     * Direct /{post-id}/comments edge, filter=stream, following paging cursors
+     * (a sticker comment deep in a busy post is not on page one).
+     */
+    private String fetchAuthorFromPostComments(Tenant tenant, PageCreds creds, SocialComment row,
+                                               String token, String lastError) {
+        if (blank(row.getExternalPostId())) {
+            return lastError;
+        }
+        try {
+            String next = null;
+            for (int page = 0; page < 5; page++) {
+                URI uri;
+                if (next == null) {
+                    uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalPostId() + "/comments")
+                            .queryParam("fields", "id,from{id,name,picture{url}},message,created_time,attachment{type,title,url,media{image{src}}}")
+                            .queryParam("filter", "stream")
+                            .queryParam("limit", "100")
+                            .queryParam("access_token", token)
+                            .build().encode().toUri();
+                } else {
+                    uri = URI.create(next);
+                }
+                ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+                JsonNode root = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+                JsonNode data = root.path("data");
+                if (!data.isArray()) {
+                    return lastError;
+                }
+                for (int i = 0; i < data.size(); i++) {
+                    if (row.getExternalCommentId().equals(text(data.get(i), "id"))) {
+                        upsertComment(tenant, creds.pageId, row.getExternalPostId(), data.get(i));
+                        return lastError;
+                    }
+                }
+                next = text(root.path("paging"), "next");
+                if (blank(next)) {
+                    return lastError;
+                }
+            }
+            return lastError;
+        } catch (Exception ex) {
+            String err = sanitizeMetaError(ex.getMessage());
+            log.warn("fb-comment-author-edge tenant={} comment={} failed: {}",
+                    tenant.getCode(), row.getExternalCommentId(), clip(err, 200));
+            return err;
+        }
+    }
+
+    /** Last resort: /{author-id}?fields=name,picture{url}. */
+    private String fetchAuthorProfile(PageCreds creds, SocialComment row, String token, String lastError) {
         try {
             URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getAuthorId())
                     .queryParam("fields", "name,picture{url}")
-                    .queryParam("access_token", creds.token)
+                    .queryParam("access_token", token)
                     .build().encode().toUri();
             ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
             JsonNode node = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
             applyAuthorProfile(row, node);
             socialCommentRepository.save(row);
+            return lastError;
         } catch (Exception ex) {
+            String err = sanitizeMetaError(ex.getMessage());
             log.warn("fb-comment-author-profile comment={} failed: {}",
-                    row.getExternalCommentId(), clip(ex.getMessage(), 200));
+                    row.getExternalCommentId(), clip(err, 200));
+            return err;
         }
     }
 
@@ -833,7 +976,9 @@ public class SocialCommentService {
         if (!blank(pageId) && pageId.startsWith("act_")) {
             throw new IllegalStateException("Facebook Page id is missing (ad account id is not a Page).");
         }
-        return new PageCreds(pageId.trim(), token.trim());
+        return new PageCreds(pageId.trim(), token.trim(),
+                channel == null ? null : channel.getAccessToken(),
+                channel == null ? null : channel.getGrantedScopes());
     }
 
     static Map<String, Object> toMap(SocialComment row) {
@@ -916,10 +1061,66 @@ public class SocialCommentService {
     private static final class PageCreds {
         private final String pageId;
         private final String token;
+        /** Page-admin user token (may differ from Page token); author routes try both. */
+        private final String userToken;
+        /** Granted scopes recorded at connect; null = never checked. */
+        private final String grantedScopes;
 
         private PageCreds(String pageId, String token) {
+            this(pageId, token, null, null);
+        }
+
+        private PageCreds(String pageId, String token, String userToken, String grantedScopes) {
             this.pageId = pageId;
             this.token = token;
+            this.userToken = userToken;
+            this.grantedScopes = grantedScopes;
         }
+    }
+
+    /** granted / not-granted / not-checked for pages_read_user_content. */
+    static String authorPermissionState(String grantedScopes) {
+        if (grantedScopes == null || grantedScopes.trim().isEmpty()) {
+            return "not-checked";
+        }
+        return ("," + grantedScopes.replace(" ", "") + ",").contains(",pages_read_user_content,")
+                ? "granted" : "not-granted";
+    }
+
+    /**
+     * Exact, honest reason author names are missing. Only blame the permission
+     * when the granted-scope list proves it; when granted and Graph still omits
+     * {@code from}, that is Meta's Standard Access limit for public commenters
+     * and reconnecting will not fix it — Advanced Access will.
+     */
+    static String authorDiagnosticReason(String permissionState, int stillAnonymous, String lastError) {
+        if (stillAnonymous <= 0) {
+            return null;
+        }
+        if ("not-granted".equals(permissionState)) {
+            return stillAnonymous + " comment author name(s) hidden: pages_read_user_content was not "
+                    + "granted on the Facebook connection. Reconnect Facebook as the Page admin "
+                    + "(Darryl for Nuvo Clinic) and grant pages_read_user_content, then Refresh.";
+        }
+        if ("granted".equals(permissionState)) {
+            return stillAnonymous + " comment author name(s) hidden: pages_read_user_content is granted, "
+                    + "but Meta omitted the author (from) on every route (comment, post comments edge, "
+                    + "profile lookup; Page token and Page-admin token). This is Meta Standard Access: "
+                    + "public commenters who have no role on the antcoreAI app stay anonymous until "
+                    + "pages_read_user_content gets Advanced Access in App Review. Reconnecting will not fix it.";
+        }
+        String base = stillAnonymous + " comment author name(s) hidden: Meta omitted the author (from) "
+                + "and the granted permissions were never checked. Reconnect Facebook as the Page admin "
+                + "(Darryl for Nuvo Clinic) granting pages_read_user_content, then Refresh.";
+        return blank(lastError) ? base : base + " Last Meta error: " + lastError;
+    }
+
+    /** Strip any access_token that leaked into an exception message/URL. */
+    static String sanitizeMetaError(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String clean = raw.replaceAll("access" + "_token=[^& ]+", "access" + "_token=***");
+        return clip(clean.trim(), 300);
     }
 }

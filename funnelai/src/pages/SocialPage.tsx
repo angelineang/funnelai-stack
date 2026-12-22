@@ -71,6 +71,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [replyText, setReplyText] = useState("");
   const [reply, setReply] = useState("");
   const [comments, setComments] = useState<any[]>([]);
+  const [authorDiagnostic, setAuthorDiagnostic] = useState<any>(null);
   const [autoReply, setAutoReply] = useState("not-connected");
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
   const [autoPostLive, setAutoPostLive] = useState(false);
@@ -156,6 +157,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     if (social) {
       setPosts(social.posts || []);
       setComments(Array.isArray(social.comments) ? social.comments : []);
+      setAuthorDiagnostic(social.authorDiagnostic || null);
       setAutoReply(String(social.autoReply || "not-connected"));
       setAutoReplyEnabled(social.autoReplyEnabled === true);
       setAutoPostLive(social.autoPostLive === true);
@@ -202,6 +204,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
         if (stopped) return;
         setComments(Array.isArray(body?.comments) ? body.comments : []);
+      if (body?.authorDiagnostic) setAuthorDiagnostic(body.authorDiagnostic);
+        if (body?.authorDiagnostic) setAuthorDiagnostic(body.authorDiagnostic);
         if (Array.isArray(body?.posts)) setPosts(body.posts);
         if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
         if (typeof body?.pendingFacebookComments === "number") setPendingFbComments(body.pendingFacebookComments);
@@ -388,6 +392,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     try {
       const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
       setComments(Array.isArray(body?.comments) ? body.comments : []);
+      if (body?.authorDiagnostic) setAuthorDiagnostic(body.authorDiagnostic);
       if (Array.isArray(body?.posts)) setPosts(body.posts);
       if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
         if (typeof body?.pendingFacebookComments === "number") setPendingFbComments(body.pendingFacebookComments);
@@ -783,6 +788,12 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           </div>
         </div>
         <p className="mt-1 text-xs text-slate-500">{t.realFeedNote || "Real Facebook Page posts + Instagram media (when connected). Pending comments first, like Business Suite."}</p>
+        {authorDiagnostic && Number(authorDiagnostic.stillAnonymous || 0) > 0 && authorDiagnostic.reason && (
+          <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100">
+            {String(authorDiagnostic.reason)}
+            {authorDiagnostic.lastError ? " (" + String(authorDiagnostic.lastError) + ")" : ""}
+          </p>
+        )}
         {!instagramConnected && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <p className="text-xs text-amber-200/90">{t.igConnectForComments || "Connect Instagram to fetch its posts and comments here."}</p>

@@ -261,4 +261,28 @@ class SocialCommentServiceTest {
         assertEquals("https://cdn.example/a.jpg", legacy.getAuthorAvatarUrl());
         assertFalse(SocialCommentService.needsBackfill(legacy));
     }
+
+    @Test
+    void authorDiagnosticNamesExactBlocker() {
+        assertEquals("granted", SocialCommentService.authorPermissionState(
+                "public_profile,pages_read_user_content,pages_messaging"));
+        assertEquals("not-granted", SocialCommentService.authorPermissionState(
+                "public_profile,pages_messaging"));
+        assertEquals("not-checked", SocialCommentService.authorPermissionState(null));
+        assertEquals("not-checked", SocialCommentService.authorPermissionState(""));
+
+        String missing = SocialCommentService.authorDiagnosticReason("not-granted", 4, null);
+        assertTrue(missing.contains("pages_read_user_content was not granted"));
+        assertTrue(missing.contains("Reconnect Facebook as the Page admin"));
+
+        String granted = SocialCommentService.authorDiagnosticReason("granted", 4, null);
+        assertTrue(granted.contains("pages_read_user_content is granted"));
+        assertTrue(granted.contains("Advanced Access"));
+        assertTrue(granted.contains("Reconnecting will not fix it"));
+
+        assertEquals(null, SocialCommentService.authorDiagnosticReason("granted", 0, null));
+        assertFalse(SocialCommentService.sanitizeMetaError(
+                "400 https://graph.facebook.com/x?access" + "_token=SECRET123&fields=id")
+                .contains("SECRET123"));
+    }
 }
