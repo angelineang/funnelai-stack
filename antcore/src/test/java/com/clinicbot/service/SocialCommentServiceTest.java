@@ -109,11 +109,78 @@ class SocialCommentServiceTest {
         assertEquals(Long.valueOf(3L), out.get(3).get("id"));
     }
 
+    @Test
+    void attachmentOnlyCommentGetsLabelAndAuthor() throws Exception {
+        AtomicReference<SocialComment> stored = new AtomicReference<SocialComment>();
+        when(comments.save(any(SocialComment.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String json = "{\"id\":\"c9\",\"from\":{\"id\":\"u9\",\"name\":\"Chow\"},\"message\":\"\","
+                + "\"created_time\":\"2026-12-10T02:48:00+0000\","
+                + "\"attachment\":{\"type\":\"photo\",\"url\":\"https://example/p\"}}";
+        assertTrue(service.upsertComment(tenant, "page1", "page1_post1", mapper.readTree(json)));
+        assertEquals("Chow", stored.get().getAuthorName());
+        assertEquals("[Photo attachment]", stored.get().getMessage());
+        assertEquals(SocialCommentStatus.PENDING, stored.get().getReplyStatus());
+    }
+
+    @Test
+    void trulyEmptyCommentNotCreatedAndLegacyBlankRetired() throws Exception {
+        String json = "{\"id\":\"c10\",\"created_time\":\"2026-11-19T13:08:00+0000\"}";
+        assertFalse(service.upsertComment(tenant, "page1", "p1", mapper.readTree(json)));
+
+        SocialComment legacy = row(10L, SocialCommentStatus.PENDING, false, "2026-11-19T13:08:00Z");
+        legacy.setExternalCommentId("c10");
+        legacy.setAuthorName("");
+        legacy.setMessage("");
+        when(comments.findByExternalCommentId("c10")).thenReturn(Optional.of(legacy));
+        assertFalse(service.upsertComment(tenant, "page1", "p1", mapper.readTree(json)));
+        assertEquals(SocialCommentStatus.SKIPPED, legacy.getReplyStatus());
+    }
+
+    @Test
+    void refreshBackfillsLegacyBlankAndBlankGraphDoesNotWipe() throws Exception {
+        SocialComment legacy = row(11L, SocialCommentStatus.PENDING, false, "2026-12-04T14:17:00Z");
+        legacy.setExternalCommentId("c11");
+        legacy.setAuthorName("");
+        legacy.setMessage("");
+        when(comments.findByExternalCommentId("c11")).thenReturn(Optional.of(legacy));
+        String json = "{\"id\":\"c11\",\"from\":{\"id\":\"u11\",\"name\":\"Neelima\"},"
+                + "\"message\":\"Pm price\",\"created_time\":\"2026-12-04T14:17:00+0000\"}";
+        assertFalse(service.upsertComment(tenant, "page1", "p1", mapper.readTree(json)));
+        assertEquals("Neelima", legacy.getAuthorName());
+        assertEquals("Pm price", legacy.getMessage());
+
+        String blank = "{\"id\":\"c11\",\"from\":{},\"message\":\"\"}";
+        assertFalse(service.upsertComment(tenant, "page1", "p1", mapper.readTree(blank)));
+        assertEquals("Neelima", legacy.getAuthorName());
+        assertEquals("Pm price", legacy.getMessage());
+        assertEquals(SocialCommentStatus.PENDING, legacy.getReplyStatus());
+    }
+
+    @Test
+    void listHidesTrulyEmptyAndAuthorFallback() {
+        SocialComment empty = row(12L, SocialCommentStatus.PENDING, false, "2026-12-10T02:48:00Z");
+        empty.setAuthorName("");
+        empty.setMessage("");
+        SocialComment noAuthor = row(13L, SocialCommentStatus.PENDING, false, "2026-12-11T02:48:00Z");
+        noAuthor.setAuthorName("");
+        noAuthor.setMessage("Location?");
+        when(comments.findByTenantIdOrderByCommentedAtDesc(eq(7L), any(Pageable.class)))
+                .thenReturn(new ArrayList<SocialComment>(Arrays.asList(empty, noAuthor)));
+        List<Map<String, Object>> out = service.listComments(tenant, 50);
+        assertEquals(1, out.size());
+        assertEquals("Facebook user", out.get(0).get("authorName"));
+    }
+
     private SocialComment row(Long id, SocialCommentStatus status, boolean fromPage, String at) {
         SocialComment c = new SocialComment();
         c.setId(id);
         c.setTenantId(7L);
         c.setExternalCommentId("c" + id);
+        c.setAuthorName("User " + id);
+        c.setMessage("Comment " + id);
         c.setReplyStatus(status);
         c.setFromPage(fromPage);
         c.setCommentedAt(Instant.parse(at));

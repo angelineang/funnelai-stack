@@ -113,6 +113,9 @@ public class SocialCommentService {
         int size = limit <= 0 ? 50 : Math.min(limit, 200);
         List<SocialComment> rows = new ArrayList<SocialComment>(socialCommentRepository
                 .findByTenantIdOrderByCommentedAtDesc(tenant.getId(), PageRequest.of(0, 200)));
+        // Hide truly empty legacy rows (no author, no text): nothing to reply to.
+        // Refresh backfills them from Graph by comment id, or marks them SKIPPED.
+        rows.removeIf(SocialCommentService::isTrulyEmpty);
         // Business Suite order: pending/unreplied first (newest first), then
         // replied/skipped below. Own-account comments are SKIPPED, never pending.
         rows.sort((a, b) -> {
@@ -341,6 +344,7 @@ public class SocialCommentService {
                     }
                 }
             }
+            count += backfillBlankComments(tenant, creds);
             return count;
         } catch (Exception ex) {
             throw new IllegalStateException("Facebook comment sync failed: " + ex.getMessage(), ex);
@@ -356,6 +360,7 @@ public class SocialCommentService {
                 .queryParam("fields",
                         "id,message,story,created_time,permalink_url,full_picture,"
                                 + "comments.summary(true).limit(40){id,from{id,name},message,created_time,"
+                                + "attachment{type,title,url},"
                                 + "comments.limit(5){id,from{id,name},message,created_time}}")
                 .queryParam("limit", "20")
                 .queryParam("access_token", accessToken)
@@ -374,7 +379,10 @@ public class SocialCommentService {
         String authorId = text(node.path("from"), "id");
         String authorName = text(node.path("from"), "name");
         String message = text(node, "message");
-        Instant when = parseTime(text(node, "created_time"));
+        if (blank(message)) {
+            // Attachment/sticker/photo-only comments have no text in Graph.
+            message = attachmentLabel(node.path("attachment"));
+        }
         boolean fromPage = !blank(pageId) && pageId.equals(authorId);
         // Already answered on the Page itself? Nested replies from the Page
         // mean this comment is not pending (Business Suite to-do parity).
@@ -387,18 +395,43 @@ public class SocialCommentService {
                 }
             }
         }
+        if (blank(authorId) && blank(authorName) && blank(message)) {
+            // Truly empty (Graph omitted author+text, e.g. deleted/hidden):
+            // never create a blank pending row; retire a legacy blank row.
+            if (existing != null && existing.getReplyStatus() == SocialCommentStatus.PENDING
+                    && isTrulyEmpty(existing)) {
+                existing.setReplyStatus(SocialCommentStatus.SKIPPED);
+                existing.setSyncedAt(Instant.now());
+                socialCommentRepository.save(existing);
+            }
+            return false;
+        }
         if (existing != null) {
-            existing.setMessage(message);
-            existing.setAuthorId(authorId);
-            existing.setAuthorName(authorName);
-            existing.setFromPage(fromPage);
-            existing.setExternalPostId(postId);
-            existing.setCommentedAt(when);
+            // Merge, never overwrite stored author/text with Graph blanks:
+            // refresh backfills legacy blank rows instead of wiping good data.
+            if (!blank(message)) {
+                existing.setMessage(message);
+            }
+            if (!blank(authorId)) {
+                existing.setAuthorId(authorId);
+            }
+            if (!blank(authorName)) {
+                existing.setAuthorName(authorName);
+            }
+            if (!blank(authorId)) {
+                existing.setFromPage(fromPage);
+            }
+            if (!blank(postId)) {
+                existing.setExternalPostId(postId);
+            }
+            if (!blank(text(node, "created_time"))) {
+                existing.setCommentedAt(parseTime(text(node, "created_time")));
+            }
             existing.setSyncedAt(Instant.now());
-            if (fromPage && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
+            if (existing.isFromPage() && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
                 existing.setReplyStatus(SocialCommentStatus.SKIPPED);
             }
-            if (!fromPage && pageReply != null
+            if (!existing.isFromPage() && pageReply != null
                     && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
                 existing.setReplyStatus(SocialCommentStatus.REPLIED);
                 if (blank(existing.getReplyText())) {
@@ -413,11 +446,11 @@ public class SocialCommentService {
         row.setPlatform(SocialPlatform.FACEBOOK);
         row.setExternalPostId(postId);
         row.setExternalCommentId(commentId);
-        row.setAuthorId(authorId);
-        row.setAuthorName(authorName);
-        row.setMessage(message);
+        row.setAuthorId(blank(authorId) ? null : authorId);
+        row.setAuthorName(blank(authorName) ? null : authorName);
+        row.setMessage(blank(message) ? null : message);
         row.setFromPage(fromPage);
-        row.setCommentedAt(when);
+        row.setCommentedAt(parseTime(text(node, "created_time")));
         row.setSyncedAt(Instant.now());
         row.setReplyStatus(fromPage ? SocialCommentStatus.SKIPPED
                 : pageReply != null ? SocialCommentStatus.REPLIED : SocialCommentStatus.PENDING);
@@ -426,6 +459,74 @@ public class SocialCommentService {
         }
         socialCommentRepository.save(row);
         return !fromPage && pageReply == null;
+    }
+
+    /**
+     * Legacy blank rows (author/text empty, often on posts older than the
+     * 20-post feed window) are refetched directly by comment id on refresh.
+     * Bounded; a comment Graph still returns empty/deleted becomes SKIPPED
+     * via {@link #upsertComment} instead of pending forever.
+     */
+    int backfillBlankComments(Tenant tenant, PageCreds creds) {
+        List<SocialComment> rows = socialCommentRepository
+                .findByTenantIdOrderByCommentedAtDesc(tenant.getId(), PageRequest.of(0, 200));
+        int fetched = 0;
+        for (int i = 0; i < rows.size() && fetched < 20; i++) {
+            SocialComment row = rows.get(i);
+            if (row.getPlatform() != SocialPlatform.FACEBOOK || row.isFromPage()
+                    || row.getReplyStatus() != SocialCommentStatus.PENDING
+                    || (!blank(row.getAuthorName()) && !blank(row.getMessage()))) {
+                continue;
+            }
+            fetched++;
+            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalCommentId())
+                    .queryParam("fields", "id,from{id,name},message,created_time,attachment{type,title,url}")
+                    .queryParam("access_token", creds.token)
+                    .build().encode().toUri();
+            try {
+                ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+                JsonNode node = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+                upsertComment(tenant, creds.pageId, row.getExternalPostId(), node);
+            } catch (Exception ex) {
+                log.warn("fb-comment-backfill tenant={} comment={} failed: {}",
+                        tenant.getCode(), row.getExternalCommentId(), clip(ex.getMessage(), 200));
+                if (isTrulyEmpty(row)) {
+                    row.setReplyStatus(SocialCommentStatus.SKIPPED);
+                    row.setSyncedAt(Instant.now());
+                    socialCommentRepository.save(row);
+                }
+            }
+        }
+        return fetched;
+    }
+
+    static boolean isTrulyEmpty(SocialComment row) {
+        return row != null && blank(row.getAuthorId()) && blank(row.getAuthorName())
+                && blank(row.getMessage());
+    }
+
+    /** Label for attachment-only comments so the row is never blank. */
+    static String attachmentLabel(JsonNode attachment) {
+        if (attachment == null || attachment.isMissingNode() || attachment.isNull()) {
+            return "";
+        }
+        String type = text(attachment, "type").toLowerCase(java.util.Locale.ROOT);
+        String title = text(attachment, "title");
+        String label;
+        if (type.contains("photo") || type.contains("image")) {
+            label = "[Photo attachment]";
+        } else if (type.contains("video")) {
+            label = "[Video attachment]";
+        } else if (type.contains("sticker")) {
+            label = "[Sticker]";
+        } else if (type.contains("gif") || type.contains("animated")) {
+            label = "[GIF attachment]";
+        } else if (!blank(type) || !blank(title) || !blank(text(attachment, "url"))) {
+            label = "[Attachment]";
+        } else {
+            return "";
+        }
+        return blank(title) ? label : label + " " + clip(title, 120);
     }
 
 
@@ -542,7 +643,9 @@ public class SocialCommentService {
         m.put("externalPostId", row.getExternalPostId());
         m.put("externalCommentId", row.getExternalCommentId());
         m.put("authorId", row.getAuthorId());
-        m.put("authorName", row.getAuthorName());
+        m.put("authorName", blank(row.getAuthorName())
+                ? (row.getPlatform() == SocialPlatform.INSTAGRAM ? "Instagram user" : "Facebook user")
+                : row.getAuthorName());
         m.put("message", row.getMessage());
         m.put("fromPage", Boolean.valueOf(row.isFromPage()));
         m.put("replyStatus", row.getReplyStatus() == null ? null : row.getReplyStatus().name());

@@ -5,6 +5,8 @@ import com.clinicbot.domain.SocialCommentStatus;
 import com.clinicbot.domain.SocialPlatform;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -20,8 +22,20 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
 
     Optional<SocialComment> findByIdAndTenantId(Long id, Long tenantId);
 
-    long countByTenantIdAndReplyStatusAndFromPageFalse(Long tenantId, SocialCommentStatus replyStatus);
+    @Query("select count(c) from SocialComment c where c.tenantId = :tenantId "
+            + "and c.replyStatus = :replyStatus and c.fromPage = false "
+            + "and not ((c.authorId is null or trim(c.authorId) = '') "
+            + "and (c.authorName is null or trim(c.authorName) = '') "
+            + "and (c.message is null or trim(c.message) = ''))")
+    long countByTenantIdAndReplyStatusAndFromPageFalse(@Param("tenantId") Long tenantId,
+                                                       @Param("replyStatus") SocialCommentStatus replyStatus);
 
+    @Query("select count(c) from SocialComment c where c.tenantId = :tenantId "
+            + "and c.platform = :platform and c.replyStatus = :replyStatus and c.fromPage = false "
+            + "and not ((c.authorId is null or trim(c.authorId) = '') "
+            + "and (c.authorName is null or trim(c.authorName) = '') "
+            + "and (c.message is null or trim(c.message) = ''))")
     long countByTenantIdAndPlatformAndReplyStatusAndFromPageFalse(
-            Long tenantId, SocialPlatform platform, SocialCommentStatus replyStatus);
+            @Param("tenantId") Long tenantId, @Param("platform") SocialPlatform platform,
+            @Param("replyStatus") SocialCommentStatus replyStatus);
 }

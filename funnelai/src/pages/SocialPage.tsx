@@ -607,7 +607,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         id: "reply-" + row.id,
         kind: "reply",
         at: row.repliedAt || row.commentedAt || "",
-        title: row.authorName || row.authorId || "—",
+        title: row.authorName || row.authorId || (String(row.platform || "").toUpperCase() === "INSTAGRAM" ? (t.instagramUser || "Instagram user") : (t.facebookUser || "Facebook user")),
         detail: String(row.replyText || row.message || "").trim() || "—",
         status,
         comment: row
@@ -804,8 +804,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           const isPending = (row: any) => !row.fromPage && (String(row.replyStatus || "PENDING") === "PENDING" || String(row.replyStatus || "") === "FAILED");
           const inTab = (row: any) => commentTab === "All"
             || String(row.platform || "FACEBOOK").toUpperCase() === commentTab;
-          const pending = comments.filter((row) => inTab(row) && isPending(row));
-          const done = comments.filter((row) => inTab(row) && !isPending(row));
+          const trulyEmpty = (row: any) => !String(row.authorName || "").trim() && !String(row.authorId || "").trim() && !String(row.message || "").trim();
+          const pending = comments.filter((row) => inTab(row) && isPending(row) && !trulyEmpty(row));
+          const done = comments.filter((row) => inTab(row) && !isPending(row) && !trulyEmpty(row));
           const renderRow = (row: any) => {
             const status = String(row.replyStatus || "PENDING");
             const tone = status === "REPLIED"
@@ -824,11 +825,11 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-bold " + (plat === "INSTAGRAM" ? "bg-pink-950 text-pink-200" : "bg-blue-950 text-blue-200")}>
                     {plat === "INSTAGRAM" ? "Instagram" : "Facebook"}
                   </span>
-                  <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
+                  <span className="text-sm text-slate-100">{row.authorName || row.authorId || (plat === "INSTAGRAM" ? (t.instagramUser || "Instagram user") : (t.facebookUser || "Facebook user"))}</span>
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
                   <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
                 </div>
-                <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || "—"}</p>
+                <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || t.attachmentOnlyComment || "[Attachment]"}</p>
                 {row.replyText && <p className="mt-1 text-xs leading-5 text-teal-200/90">{t.replyLabel || "Reply"}: {row.replyText}</p>}
                 {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
                 {isPending(row) && (
