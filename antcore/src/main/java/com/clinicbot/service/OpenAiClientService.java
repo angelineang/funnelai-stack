@@ -226,6 +226,27 @@ public class OpenAiClientService {
         }
     }
 
+    /** Describes a sticker/photo (subject, emotion, any text) for a social reply. */
+    public String describeImage(byte[] bytes, String mime) {
+        if ("MOCK".equals(provider())) {
+            throw new IllegalArgumentException("Vision needs the OpenAI key.");
+        }
+        try {
+            ObjectNode body = imageBody(bytes, mime,
+                    "Describe this sticker or photo in 1-2 short sentences: subject, emotion or gesture, "
+                            + "and any visible text exactly. Do not invent anything not visible. Plain text only.",
+                    "What does this image show?");
+            body.put("model", openAiProperties.getChatModel());
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+            return readImageResponse(url, body, openAiHeaders());
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("image describe failed via {}: {}", provider(), ex.getClass().getSimpleName());
+            throw new IllegalArgumentException("That image could not be described.");
+        }
+    }
+
     private String readImageWithKey(byte[] bytes, String mime, String apiKey) {
         try {
             ObjectNode body = imageBody(bytes, mime);
@@ -241,18 +262,24 @@ public class OpenAiClientService {
     }
 
     private ObjectNode imageBody(byte[] bytes, String mime) {
+        return imageBody(bytes, mime, null, null);
+    }
+
+    private ObjectNode imageBody(byte[] bytes, String mime, String systemPrompt, String userPrompt) {
         ObjectNode body = objectMapper.createObjectNode();
         ArrayNode messages = body.putArray("messages");
         ObjectNode sys = messages.addObject();
         sys.put("role", "system");
-        sys.put("content", "Copy every readable fact and line of text from the image. "
-                + "Do not add anything that is not visible. Plain text only.");
+        sys.put("content", systemPrompt == null
+                ? "Copy every readable fact and line of text from the image. "
+                        + "Do not add anything that is not visible. Plain text only."
+                : systemPrompt);
         ObjectNode user = messages.addObject();
         user.put("role", "user");
         ArrayNode content = user.putArray("content");
         ObjectNode text = content.addObject();
         text.put("type", "text");
-        text.put("text", "Read this image for the company knowledge base.");
+        text.put("text", userPrompt == null ? "Read this image for the company knowledge base." : userPrompt);
         ObjectNode image = content.addObject();
         image.put("type", "image_url");
         image.putObject("image_url").put("url", "data:" + mime + ";base64,"
