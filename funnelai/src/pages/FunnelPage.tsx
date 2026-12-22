@@ -48,6 +48,9 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   const [error, setError] = useState("");
   const [channelError, setChannelError] = useState("");
   const [metaGuide, setMetaGuide] = useState("");
+  const [editingId, setEditingId] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editBody, setEditBody] = useState("");
   const action = useActionLock();
 
   useEffect(() => {
@@ -102,21 +105,50 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
     }
   }
 
-  async function generate(event: FormEvent) {
+  async function generate(event: FormEvent, mode: string) {
     event.preventDefault();
-    const strategyDirty = prompt.trim() !== "";
-    if (!strategyDirty) return;
-    if (!action.start("generate")) return;
+    if (mode === "staff" && prompt.trim() === "") return;
+    if (!action.start("generate:" + mode)) return;
     setError("");
     try {
       setData(await api("/api/funnel/" + company + "/strategy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stage, prompt })
+        body: JSON.stringify({ stage, prompt, mode })
       }));
       setPrompt("");
     } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot generate strategy");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function saveEdit(id: string) {
+    if (!action.start("edit:" + id)) return;
+    setError("");
+    try {
+      setData(await api("/api/funnel/" + company + "/strategy/" + id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: editTitle, prompt: editBody })
+      }));
+      setEditingId("");
+    } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot save strategy");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function deleteStrategy(id: string) {
+    if (!window.confirm(t.deleteStrategyAsk || "Delete this strategy?")) return;
+    if (!action.start("delete:" + id)) return;
+    setError("");
+    try {
+      setData(await api("/api/funnel/" + company + "/strategy/" + id, { method: "DELETE" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot delete strategy");
     } finally {
       action.finish();
     }
@@ -151,13 +183,36 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
             {staff.map((row: any, index: number) => {
               const title = String(row.title || "").trim();
               const text = String(row.prompt || "").trim();
+              const id = String(row.id || "");
+              const isAi = row.source === "AI";
               return (
-                <li key={stage + "-" + index} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
-                  <span className="mt-0.5 text-sky-400" aria-hidden="true">✓</span>
-                  <div className="min-w-0">
-                    <div className="break-words">{title || text}</div>
-                    {text !== "" && text !== title && <div className="mt-1 break-words text-slate-300">{text}</div>}
-                    <div className="text-xs text-slate-500">{t.staffSaved}</div>
+                <li key={stage + "-" + (id || index)} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
+                  <span className="mt-0.5 text-sky-400" aria-hidden="true">{isAi ? "✦" : "✓"}</span>
+                  <div className="min-w-0 flex-1">
+                    {editingId === id && id !== "" ? (
+                      <div className="space-y-2">
+                        <input className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                        <textarea className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" rows={6} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                        <div className="flex gap-2">
+                          <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={action.busy !== ""} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
+                          <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setEditingId("")}>{t.cancel || "Cancel"}</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="break-words">{title || text}</div>
+                        {text !== "" && text !== title && <div className="mt-1 whitespace-pre-line break-words text-slate-300">{text}</div>}
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
+                          {id !== "" && (
+                            <>
+                              <button type="button" className="text-gold-200 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => { setEditingId(id); setEditTitle(title); setEditBody(text); }}>{t.edit || "Edit"}</button>
+                              <button type="button" className="text-red-300 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => deleteStrategy(id)}>{t.delete || "Delete"}</button>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </li>
               );
@@ -168,14 +223,19 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
               </li>
             )}
           </ul>
-          <form onSubmit={generate} className="mt-4 space-y-2">
-            <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.prompt} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-            <button className={"flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70 " + hoverSlate} type="submit" disabled={prompt.trim() === "" || action.busy !== ""}>
-              {action.busy === "generate" ? <BusySpinner onDark /> : <span aria-hidden="true">✦</span>}
-              {action.busy === "generate" ? t.actionWorking : t.generate}
-              {action.busy === "generate" && <SavingDots />}
-            </button>
-            {action.busy === "generate" && <BusyLine label={t.actionWorking} />}
+          <form onSubmit={(e) => generate(e, "ai")} className="mt-4 space-y-2">
+            <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.promptOptional || "Optional direction for AI (e.g. focus on reels for nearby customers)"} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+            <div className="flex flex-wrap gap-2">
+              <button className={"flex flex-1 items-center justify-center gap-2 rounded-lg bg-gold-grad px-4 py-2.5 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-70"} type="submit" disabled={action.busy !== ""}>
+                {action.busy === "generate:ai" ? <BusySpinner /> : <span aria-hidden="true">✦</span>}
+                {action.busy === "generate:ai" ? t.actionWorking : (t.generateAi || "Generate with AI")}
+                {action.busy === "generate:ai" && <SavingDots />}
+              </button>
+              <button className={"flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#101828] px-4 py-2.5 text-sm text-sky-300 disabled:opacity-70 " + hoverSlate} type="button" disabled={prompt.trim() === "" || action.busy !== ""} onClick={(e) => generate(e as unknown as FormEvent, "staff")}>
+                {t.saveStaffNote || "Save staff note"}
+              </button>
+            </div>
+            {action.busy.startsWith("generate:") && <BusyLine label={t.actionWorking} />}
           </form>
           {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
         </div>
@@ -190,9 +250,35 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-xs text-slate-500">
-              {data.channelSource ? "Last 30 days from " + data.channelSource : t.noAd}
-            </p>
+            <div className="mt-3 space-y-1.5">
+              {(selected?.events || []).map((event: any) => (
+                <div key={event.step} className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-sm">
+                  <span className="text-slate-400">{t["funnelEvent_" + event.step] || event.step}</span>
+                  <span className="font-semibold text-slate-100">{event.count}</span>
+                </div>
+              ))}
+              {(selected?.events || []).length > 0 && Number(selected?.total || 0) === 0 && (
+                <p className="text-xs text-slate-500">{t.noStageDataYet || "No data recorded for this stage yet."}</p>
+              )}
+            </div>
+            <div className="mt-3 space-y-1.5">
+              {(data.channelInsights || []).map((row: any) => (
+                <div key={row.platform} className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-300">{row.platform} · {row.accountName}</span>
+                    <span className={row.status === "ok" ? "text-emerald-300" : "text-amber-300"}>
+                      {row.status === "ok"
+                        ? (t.insightsOk || "Insights") + " · " + (row.period === "days_28" ? (t.last28Days || "last 28 days") : (t.last30Days || "last 30 days")) + " · " + (t.reach || "Reach") + " " + row.reach
+                        : (t.insightsUnavailable || "Insights unavailable")}
+                    </span>
+                  </div>
+                  {row.status !== "ok" && row.error && <p className="mt-1 text-amber-200/90">{row.error}</p>}
+                </div>
+              ))}
+              {(data.channelInsights || []).length === 0 && (
+                <p className="text-xs text-slate-500">{t.noAd}</p>
+              )}
+            </div>
           </div>
           <div className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
             <h2 className="text-sm font-medium text-slate-100">{t.channels}</h2>

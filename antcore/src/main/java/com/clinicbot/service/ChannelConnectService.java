@@ -292,7 +292,7 @@ public class ChannelConnectService {
     public List<CompanyChannel> fresh(Long tenantId) {
         List<CompanyChannel> rows = channels.findByTenantId(tenantId);
         for (CompanyChannel row : rows) {
-            if (row.getSyncedAt() == null || row.getSyncedAt().isBefore(Instant.now().minusSeconds(3600))) {
+            if (row.getInsightsStatus() == null || row.getSyncedAt() == null || row.getSyncedAt().isBefore(Instant.now().minusSeconds(3600))) {
                 try {
                     pull(row);
                     channels.save(row);
@@ -827,20 +827,99 @@ public class ChannelConnectService {
 
     private void pull(CompanyChannel row) {
         if (row.getAccessToken() == null || row.getAccessToken().isEmpty() || row.getAccountId() == null || row.getAccountId().isEmpty()) {
+            row.setInsightsStatus("error");
+            row.setInsightsError("No login token stored. Reconnect this channel.");
             row.setSyncedAt(Instant.now());
             return;
         }
         try {
             if ("facebook".equals(row.getPlatform())) {
                 pullFacebook(row);
+            } else if ("instagram".equals(row.getPlatform())) {
+                pullInstagram(row);
             } else if ("tiktok".equals(row.getPlatform())) {
                 pullTikTok(row);
+            } else {
+                row.setInsightsStatus("unsupported");
+                row.setInsightsError(null);
+                row.setSyncedAt(Instant.now());
+                return;
             }
+            row.setInsightsStatus("ok");
+            row.setInsightsError(null);
         } catch (RuntimeException ex) {
-            // Connect must still save the channel; insights are best-effort.
-            log.warn("Channel insights pull skipped platform={}: {}", row.getPlatform(), sanitize(ex.getMessage()));
+            // Connect must still save the channel, but the failure is no longer
+            // silent: Funnel Builder shows this status instead of fake zeros.
+            log.warn("Channel insights pull failed platform={}: {}", row.getPlatform(), sanitize(ex.getMessage()));
+            row.setInsightsStatus("error");
+            row.setInsightsError(insightsErrorMessage(row.getPlatform(), ex.getMessage()));
         }
         row.setSyncedAt(Instant.now());
+    }
+
+    static String insightsErrorMessage(String platform, String raw) {
+        String msg = raw == null ? "" : raw;
+        String lower = msg.toLowerCase();
+        if (lower.contains("read_insights") || lower.contains("instagram_manage_insights")
+                || lower.contains("permission") || lower.contains("(#10)") || lower.contains("(#100)")
+                || lower.contains("oauth") || lower.contains("access token")) {
+            if ("instagram".equals(platform)) {
+                return "Instagram insights permission missing. Reconnect Instagram and grant instagram_manage_insights.";
+            }
+            if ("facebook".equals(platform)) {
+                return "Facebook Page insights permission missing. Reconnect Facebook and grant read_insights.";
+            }
+        }
+        String clean = msg.replaceAll("(?i)access_token=[^&\\s]+", "access_token=***").trim();
+        if (clean.length() > 240) {
+            clean = clean.substring(0, 237) + "...";
+        }
+        return clean.isEmpty() ? "Insights pull failed. Try reconnecting this channel." : clean;
+    }
+
+    private void pullInstagram(CompanyChannel row) {
+        long until = Instant.now().getEpochSecond();
+        long since = until - 28L * 24L * 3600L;
+        JsonNode data = get("https://graph.facebook.com/v21.0/" + enc(row.getAccountId())
+                + "/insights?metric=reach,views&period=day&since=" + since + "&until=" + until
+                + "&access_token=" + enc(row.getAccessToken())).path("data");
+        long reach = 0;
+        long views = 0;
+        if (data.isArray()) {
+            for (JsonNode metric : data) {
+                long total = 0;
+                JsonNode values = metric.path("values");
+                if (values.isArray()) {
+                    for (JsonNode value : values) {
+                        total += value.path("value").asLong(0);
+                    }
+                }
+                String name = metric.path("name").asText("");
+                if ("reach".equals(name)) {
+                    reach = total;
+                }
+                if ("views".equals(name)) {
+                    views = total;
+                }
+            }
+        }
+        long interactions = 0;
+        try {
+            JsonNode extra = get("https://graph.facebook.com/v21.0/" + enc(row.getAccountId())
+                    + "/insights?metric=total_interactions&period=day&metric_type=total_value&since=" + since
+                    + "&until=" + until + "&access_token=" + enc(row.getAccessToken())).path("data");
+            if (extra.isArray()) {
+                for (JsonNode metric : extra) {
+                    interactions += metric.path("total_value").path("value").asLong(0);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Reach/views already pulled; interactions are a bonus metric.
+        }
+        row.setReachCount(Long.valueOf(reach));
+        row.setImpressionCount(Long.valueOf(views > 0 ? views : reach));
+        row.setClickCount(Long.valueOf(interactions));
+        row.setInsightsPeriod("days_28");
     }
 
     private void pullFacebook(CompanyChannel row) {
@@ -856,6 +935,7 @@ public class ChannelConnectService {
             row.setImpressionCount(Long.valueOf(data.path("impressions").asLong(0)));
             row.setClickCount(Long.valueOf(data.path("clicks").asLong(0)));
             row.setSpendAmount(Double.valueOf(data.path("spend").asDouble(0)));
+            row.setInsightsPeriod("last_30d");
             return;
         }
         // page_impressions deprecated (Meta, 15 Nov 2025) → page_media_view.
@@ -885,6 +965,7 @@ public class ChannelConnectService {
         row.setImpressionCount(Long.valueOf(views));
         row.setReachCount(Long.valueOf(views));
         row.setClickCount(Long.valueOf(engagements));
+        row.setInsightsPeriod("days_28");
     }
 
     private void pullTikTok(CompanyChannel row) {
@@ -904,6 +985,7 @@ public class ChannelConnectService {
         row.setClickCount(Long.valueOf(metrics.path("clicks").asLong(0)));
         row.setReachCount(Long.valueOf(metrics.path("reach").asLong(metrics.path("impressions").asLong(0))));
         row.setSpendAmount(Double.valueOf(metrics.path("spend").asDouble(0)));
+        row.setInsightsPeriod("last_30d");
     }
 
     private String authorizeUrl(String platform, String state, String verifier) {
@@ -927,16 +1009,22 @@ public class ChannelConnectService {
             // case must be on the app or login returns Invalid Scopes. If a
             // Login for Business config_id is set, add these two permissions
             // to that configuration instead (scope is not sent then).
+            // read_insights: Facebook Page insights (views/engagements) for
+            // Funnel Builder stage metrics. Standard Access testing works for
+            // app-role users / Page admins on reconnect; Advanced Access for
+            // customer Pages belongs to the ads submission, not core review.
             return facebookDialog(platform, state,
-                    "public_profile,ads_read,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
+                    "public_profile,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "public_profile,groups_access_member_info");
         }
         if ("instagram".equals(platform)) {
             // Facebook account login → Page → linked Instagram professional account.
+            // instagram_manage_insights: IG reach/views for Funnel Builder;
+            // Advanced Access for customer accounts is the ads submission.
             return facebookDialog(platform, state,
-                    "public_profile,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management",
+                    "public_profile,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,instagram_manage_insights,pages_show_list,pages_read_engagement,business_management",
                     "{\"setup\":{\"channel\":\"IG_API_ONBOARDING\"}}");
         }
         if ("tiktok".equals(platform)) {

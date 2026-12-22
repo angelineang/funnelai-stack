@@ -59,6 +59,19 @@ public class CompanyChannel {
     @Column(name = "synced_at")
     private Instant syncedAt;
 
+    /** Insights pull outcome: ok, error, or null when never pulled. Shown in Funnel Builder. */
+    @Column(name = "insights_status", length = 16)
+    private String insightsStatus;
+
+    /** Sanitised insights error (never a token). Null when the last pull worked. */
+    @Type(type = "text")
+    @Column(name = "insights_error")
+    private String insightsError;
+
+    /** Period the stored counters cover, e.g. days_28 or last_30d. */
+    @Column(name = "insights_period", length = 32)
+    private String insightsPeriod;
+
     /** A saved display name is not a login. Connect stores a token. */
     public boolean hasLogin() {
         return present(accessToken) || present(pageAccessToken);

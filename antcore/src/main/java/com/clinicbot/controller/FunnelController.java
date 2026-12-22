@@ -85,7 +85,32 @@ public class FunnelController {
                                                         @RequestBody Map<String, String> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         try {
-            return ResponseEntity.ok(funnelBuilderService.addStrategy(tenant.getCode(), body.get("stage"), body.get("prompt")));
+            return ResponseEntity.ok(funnelBuilderService.addStrategy(tenant.getCode(), body.get("stage"), body.get("prompt"), body.get("mode")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{tenantCode}/strategy/{id}")
+    public ResponseEntity<Map<String, Object>> updateStrategy(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                              @PathVariable String tenantCode,
+                                                              @PathVariable String id,
+                                                              @RequestBody Map<String, String> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        try {
+            return ResponseEntity.ok(funnelBuilderService.updateStrategy(tenant.getCode(), id, body.get("title"), body.get("prompt")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/{tenantCode}/strategy/{id}")
+    public ResponseEntity<Map<String, Object>> deleteStrategy(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                              @PathVariable String tenantCode,
+                                                              @PathVariable String id) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        try {
+            return ResponseEntity.ok(funnelBuilderService.deleteStrategy(tenant.getCode(), id));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }

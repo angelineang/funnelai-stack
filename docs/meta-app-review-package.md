@@ -54,6 +54,7 @@ App description (if asked):
 Audit note (22 Dec 2026): every permission below is requested in `ChannelConnectService` and used by a live feature; none trimmed. `groups_access_member_info` is only requested in the separate Facebook Groups connect flow — **recommendation: submit it in a later, separate review** if Groups posting is not a launch feature, so it cannot delay the core Page/Instagram approval.
 
 > Lead Ads note (22 Dec 2026): `leads_retrieval` + `pages_manage_ads` are requested in the Facebook connect scope so Lead Ads testing works under Standard Access for app-role users / Page admins. They are **not** part of this core submission — do not add them to it. Advanced Access for customer Pages goes in the separate ads submission (with Lead Access assignment per Page). If a Login for Business configuration is used, add both permissions to that configuration for testing.
+> Insights note (22 Dec 2026): `read_insights` (Facebook Page insights) + `instagram_manage_insights` (IG insights) are requested on connect for Funnel Builder stage metrics, testing under Standard Access for app-role users / Page admins. They are **not** part of this core submission — Advanced Access for customer Pages/accounts goes in the separate ads submission. If a Login for Business configuration is used, add both permissions to that configuration for testing.
 
 ### public_profile
 - **Why:** Identify the person connecting so we can show who authorized the connection and bind it to the correct AntcoreAI business account.
