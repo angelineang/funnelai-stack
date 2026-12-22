@@ -2,6 +2,7 @@ package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
@@ -29,6 +30,7 @@ class FacebookLeadSyncServiceTest {
     private LeadRepository leads;
     private ChatLogRepository chatLogs;
     private FacebookLeadSyncService service;
+    private FacebookMessengerService messenger;
     private Tenant tenant;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -39,7 +41,7 @@ class FacebookLeadSyncServiceTest {
         service = new FacebookLeadSyncService(
                 mock(CompanyChannelRepository.class), leads, chatLogs,
                 mock(SocialCommentRepository.class), mock(TenantRepository.class),
-                mock(SocialCommentService.class), mock(FacebookMessengerService.class),
+                mock(SocialCommentService.class), messenger = mock(FacebookMessengerService.class),
                 new AppProperties(), new RestTemplate());
         tenant = new Tenant();
         tenant.setId(7L);
@@ -111,5 +113,18 @@ class FacebookLeadSyncServiceTest {
     void leadgenDetection() {
         assertTrue(FacebookLeadSyncService.isLeadgen(
                 "{\"object\":\"page\",\"entry\":[{\"changes\":[{\"field\":\"leadgen\"}]}]}"));
+    }
+
+    @Test
+    void statusIsGrantedOnceLeadAdsLeadsStored() {
+        CompanyChannel row = new CompanyChannel();
+        row.setPlatform("facebook");
+        row.setPageId("page-9");
+        row.setPageAccessToken("token");
+        when(messenger.channelFor(tenant)).thenReturn(row);
+        when(leads.countByTenantIdAndWaUserStartingWith(7L, "fb-lead:")).thenReturn(1L);
+        java.util.Map<String, Object> status = service.statusFor(tenant);
+        assertEquals("granted", status.get("leadAdsAccess"));
+        assertEquals(1L, ((Number) status.get("leadAdsLeadCount")).longValue());
     }
 }

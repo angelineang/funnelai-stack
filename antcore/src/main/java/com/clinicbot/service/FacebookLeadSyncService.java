@@ -135,6 +135,9 @@ public class FacebookLeadSyncService {
         out.put("facebookConnected", Boolean.valueOf(connected));
         out.put("facebookLeadCount", Long.valueOf(tenant == null || tenant.getId() == null
                 ? 0L : leads.countByTenantIdAndChannel(tenant.getId(), "facebook")));
+        long leadAdsLeadCount = tenant == null || tenant.getId() == null
+                ? 0L : leads.countByTenantIdAndWaUserStartingWith(tenant.getId(), "fb-lead:");
+        out.put("leadAdsLeadCount", Long.valueOf(leadAdsLeadCount));
         String access = connected ? "gated" : "not_connected";
         if (tenant != null && tenant.getId() != null) {
             Map<String, Object> job = jobs.get(tenant.getId());
@@ -145,6 +148,12 @@ public class FacebookLeadSyncService {
                     access = String.valueOf(last);
                 }
             }
+        }
+        // Durable proof Lead Ads works: form leads already stored. The
+        // in-memory job state is lost on restart, so never fall back to
+        // "gated" (and its test instructions) once leads exist.
+        if (connected && leadAdsLeadCount > 0) {
+            access = "granted";
         }
         out.put("leadAdsAccess", access);
         out.put("leadAdsMessage", "granted".equals(access)

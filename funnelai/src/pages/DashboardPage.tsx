@@ -47,6 +47,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   const [igSyncNote, setIgSyncNote] = useState("");
   const [leadSyncNote, setLeadSyncNote] = useState("");
   const [leadSyncElapsed, setLeadSyncElapsed] = useState(0);
+  const [leadAdsAccess, setLeadAdsAccess] = useState("");
   const leadSyncStopRef = useRef(false);
   const [pagePick, setPagePick] = useState<{ platform: string; selection: string } | null>(null);
   const companyRef = useRef(company);
@@ -200,6 +201,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       }
       const next = await api("/api/dashboard/" + company);
       setData(next);
+      if (result.leadAdsAccess) setLeadAdsAccess(String(result.leadAdsAccess));
       // Count only: the gated Lead Ads note is shown once above; appending
       // the backend message here duplicated it on the card.
       setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0)
@@ -521,7 +523,9 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                         {t.facebookLeadsSyncStopWaiting || "Stop waiting"}
                       </button>
                     )}
-                    <p className="text-[11px] text-amber-200/80">{t.facebookLeadAdsGated || ""}</p>
+                    {(leadAdsAccess === "granted" || data.leadAdsAccess === "granted" || Number(data.leadAdsLeadCount ?? 0) > 0)
+                      ? <p className="text-[11px] text-emerald-300/90">{t.facebookLeadAdsConnected || "Lead Ads connected · auto-sync on"}</p>
+                      : <p className="text-[11px] text-amber-200/80">{t.facebookLeadAdsGated || ""}</p>}
                     {leadSyncNote && <p className="text-[11px] text-slate-300">{leadSyncNote}</p>}
                   </div>
                 )}

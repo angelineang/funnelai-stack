@@ -168,6 +168,9 @@ public class CompanyController {
         out.put("bookingWaitingCount", Long.valueOf(bookingRequests.size()));
         long facebookLeadCount = leadRepository.countByTenantIdAndChannel(tenant.getId(), "facebook");
         out.put("facebookLeadCount", Long.valueOf(facebookLeadCount));
+        long leadAdsLeadCount = leadRepository.countByTenantIdAndWaUserStartingWith(tenant.getId(), "fb-lead:");
+        out.put("leadAdsLeadCount", Long.valueOf(leadAdsLeadCount));
+        out.put("leadAdsAccess", leadAdsLeadCount > 0 ? "granted" : "gated");
         out.put("instagramLeadCount", Long.valueOf(
                 leadRepository.countByTenantIdAndChannel(tenant.getId(), "instagram")));
         out.put("funnelPeople", funnelPeople(tenant, leads, bookingRequests));
