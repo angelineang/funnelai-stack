@@ -124,4 +124,11 @@ public class BookingRequest {
     @Column(name = "reminded_at")
     private Instant remindedAt;
 
+    // Explicit accessors (deploy compile failed to resolve the Lombok-generated
+    // getPreferredTime in IntegrationService; do not rely on Lombok for these).
+    public String getPreferredDate() { return preferredDate; }
+    public void setPreferredDate(String preferredDate) { this.preferredDate = preferredDate; }
+    public String getPreferredTime() { return preferredTime; }
+    public void setPreferredTime(String preferredTime) { this.preferredTime = preferredTime; }
+
 }
