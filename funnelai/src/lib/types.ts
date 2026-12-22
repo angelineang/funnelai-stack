@@ -14,6 +14,7 @@ export type Page =
   | "market"
   | "analytics"
   | "payments"
+  | "widget"
   | "billing"
   | "users"
   | "routing"

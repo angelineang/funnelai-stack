@@ -271,6 +271,9 @@ public class WhatsAppInboundService {
                     metaWhatsAppService.sendText(resolvePhoneNumberId(owner, null), to, message);
                     return null;
                 }
+                if (ChannelRouting.WEBSITE.equals(channel)) {
+                    return "web";
+                }
                 throw new IllegalStateException("Held reply not sent on channel " + channel);
             }
         }, channel);

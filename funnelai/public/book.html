@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book appointment</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#070d1a;color:#f5eedd}
+  .wrap{max-width:680px;margin:0 auto;padding:28px 18px 90px}
+  .card{background:linear-gradient(180deg,#0f1a31,#0b1426);border:1px solid rgba(216,180,106,.3);border-radius:20px;padding:22px;margin:16px 0;box-shadow:0 18px 44px rgba(0,0,0,.45)}
+  h1{font-size:28px;margin:8px 0 4px} h2{font-size:17px;margin:0 0 12px;color:#f1dba4}
+  .muted{opacity:.75;font-size:14px;line-height:1.5}
+  label{display:block;font-size:13px;margin:14px 0 6px;color:#f1dba4}
+  input,select,textarea{width:100%;border-radius:12px;border:1px solid rgba(216,180,106,.35);background:#101c33;color:#f5eedd;padding:12px;font-size:15px}
+  .slots{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .slot{border:1px solid rgba(216,180,106,.45);background:transparent;color:#f1dba4;border-radius:999px;padding:8px 16px;cursor:pointer;font-size:14px}
+  .slot.on{background:#d8b46a;color:#1a1206;font-weight:700}
+  .btn{width:100%;border:0;border-radius:999px;background:linear-gradient(135deg,#f6e2ad,#d8b46a 45%,#9c7838);color:#1a1206;font-weight:800;padding:15px;font-size:16px;cursor:pointer;margin-top:18px}
+  .btn:disabled{opacity:.55}
+  .consent{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;margin-top:16px;cursor:pointer;color:#f5eedd}
+  .consent input{width:auto;margin-top:3px}
+  .lang{display:flex;gap:6px;justify-content:flex-end}
+  .lang button{border:1px solid rgba(216,180,106,.4);background:transparent;color:#f1dba4;border-radius:999px;padding:5px 12px;cursor:pointer}
+  .lang button.on{background:#d8b46a;color:#1a1206;font-weight:700}
+  .ok{border-color:#d8b46a;background:#14213c}
+  .err{color:#fca5a5}
+  a{color:#d8b46a}
+  .logo{width:56px;height:56px;border-radius:50%;object-fit:cover;background:#fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="lang" id="lang"></div>
+  <div id="app"><p class="muted">Loading…</p></div>
+</div>
+<script>
+(function(){
+  "use strict";
+  var key = (window.location.pathname.match(/\/book\/([^/?#]+)/) || [])[1]
+    || new URLSearchParams(window.location.search).get("key") || "";
+  var lang = (new URLSearchParams(window.location.search).get("lang") || navigator.language || "en").slice(0,2).toLowerCase();
+  if (["en","ms","zh"].indexOf(lang) < 0) lang = "en";
+  var T = {
+    en:{title:"Book an appointment",sub:"Choose a service and a preferred time. Our team will confirm your appointment — submitting is a request, not a confirmed booking yet.",service:"Service",date:"Date",time:"Preferred time",noSlots:"No online slots for this date — pick a preferred time below and our team will check.",prefTime:"Preferred time (if no slot above)",name:"Your name",phone:"Phone / WhatsApp",email:"Email (optional)",note:"Note (optional)",consent:"I agree to share my details so the team can contact me about this booking.",submit:"Send booking request",sending:"Sending…",done:"Request received ✓",doneBody:"Our team will confirm your appointment shortly by phone/WhatsApp. Please wait for their confirmation — this is not confirmed yet.",promo:"Promotions",stamps:"Stamp cards",checkStamp:"Check my stamps",off:"Online booking is not available for this business right now.",need:"Please fill name, phone, date and tick consent.",privacy:"Privacy policy",powered:"Powered by AntcoreAI",minutes:"min"},
+    ms:{title:"Tempah janji temu",sub:"Pilih perkhidmatan dan masa pilihan. Pasukan kami akan mengesahkan janji temu anda — penghantaran ialah permintaan, belum disahkan.",service:"Perkhidmatan",date:"Tarikh",time:"Masa pilihan",noSlots:"Tiada slot dalam talian untuk tarikh ini — pilih masa di bawah dan pasukan kami akan menyemak.",prefTime:"Masa pilihan (jika tiada slot di atas)",name:"Nama anda",phone:"Telefon / WhatsApp",email:"E-mel (pilihan)",note:"Nota (pilihan)",consent:"Saya bersetuju berkongsi butiran saya supaya pasukan boleh menghubungi saya tentang tempahan ini.",submit:"Hantar permintaan tempahan",sending:"Menghantar…",done:"Permintaan diterima ✓",doneBody:"Pasukan kami akan mengesahkan janji temu anda tidak lama lagi melalui telefon/WhatsApp. Sila tunggu pengesahan — ini belum disahkan.",promo:"Promosi",stamps:"Kad setem",checkStamp:"Semak setem saya",off:"Tempahan dalam talian tidak tersedia untuk perniagaan ini sekarang.",need:"Sila isi nama, telefon, tarikh dan tandakan persetujuan.",privacy:"Dasar privasi",powered:"Dikuasakan oleh AntcoreAI",minutes:"min"},
+    zh:{title:"预约",sub:"选择服务和偏好时间。我们的团队会确认您的预约——提交只是请求，尚未确认。",service:"服务",date:"日期",time:"偏好时间",noSlots:"该日期没有在线时段——请在下方填写偏好时间，团队会核查。",prefTime:"偏好时间（如上方无时段）",name:"您的姓名",phone:"电话 / WhatsApp",email:"邮箱（可选）",note:"备注（可选）",consent:"我同意分享我的资料，以便团队就此预约联系我。",submit:"发送预约请求",sending:"发送中…",done:"请求已收到 ✓",doneBody:"我们的团队会尽快通过电话/WhatsApp 确认您的预约。请等待确认——目前尚未确认。",promo:"优惠",stamps:"印章卡",checkStamp:"查询我的印章",off:"该商家目前未开通在线预约。",need:"请填写姓名、电话、日期并勾选同意。",privacy:"隐私政策",powered:"由 AntcoreAI 提供",minutes:"分钟"}
+  };
+  var app = document.getElementById("app"), info = null, chosenSlot = null;
+  function sessionId(){
+    var id=null; try{id=localStorage.getItem("antcore-widget-session")}catch(e){}
+    if(!id){id="s"+Date.now().toString(36)+Math.random().toString(36).slice(2,12);try{localStorage.setItem("antcore-widget-session",id)}catch(e){}}
+    return id;
+  }
+  function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+  function api(path,options){
+    return fetch("/api/public/widget/"+encodeURIComponent(key)+path,options).then(function(r){
+      return r.json().catch(function(){return{}}).then(function(b){ if(!r.ok) throw new Error(b.message||"Request failed"); return b; });
+    });
+  }
+  function langBar(){
+    var bar=document.getElementById("lang"); bar.innerHTML="";
+    [["en","EN"],["ms","BM"],["zh","中文"]].forEach(function(pair){
+      var b=document.createElement("button"); b.textContent=pair[1];
+      if(pair[0]===lang)b.className="on";
+      b.onclick=function(){lang=pair[0];langBar();render();};
+      bar.appendChild(b);
+    });
+  }
+  function render(){
+    var t=T[lang];
+    if(!info){app.innerHTML='<p class="muted">Loading…</p>';return;}
+    document.title=(info.businessName||"")+" — "+t.title;
+    var today=new Date(); var iso=today.toISOString().slice(0,10);
+    var services=(info.services||[]).map(function(s){
+      return '<option value="'+s.id+'">'+esc(s.name)+" ("+s.durationMinutes+" "+t.minutes+")</option>";
+    }).join("");
+    var promos=(info.promotions||[]).map(function(p){
+      return '<p class="muted">🎁 <b>'+esc(p.title)+"</b>"+(p.details?"<br>"+esc(p.details):"")+(p.endsOn?"<br>→ "+esc(p.endsOn):"")+"</p>";
+    }).join("");
+    var stamps=(info.stampPrograms||[]).map(function(p){
+      return '<p class="muted">⭐ '+esc(p.name||p.event||"Stamp card")+" — "+esc(p.goal||"")+(p.reward?" · "+esc(p.reward):"")+"</p>";
+    }).join("");
+    app.innerHTML =
+      (info.logoUrl?'<img class="logo" src="'+esc(info.logoUrl)+'" alt="">':"")
+      +"<h1>"+esc(info.businessName||"")+"</h1><p class='muted'>"+esc(t.sub)+"</p>"
+      +'<div class="card"><h2>'+esc(t.title)+"</h2>"
+      +(services?'<label>'+esc(t.service)+'</label><select id="service">'+services+"</select>":"")
+      +'<label>'+esc(t.date)+'</label><input id="date" type="date" min="'+iso+'" value="'+iso+'">'
+      +'<label>'+esc(t.time)+'</label><div class="slots" id="slots"></div><p class="muted" id="slotNote"></p>'
+      +'<label>'+esc(t.prefTime)+'</label><input id="prefTime" type="time">'
+      +'<label>'+esc(t.name)+'</label><input id="name" autocomplete="name">'
+      +'<label>'+esc(t.phone)+'</label><input id="phone" type="tel" autocomplete="tel">'
+      +'<label>'+esc(t.email)+'</label><input id="email" type="email" autocomplete="email">'
+      +'<label>'+esc(t.note)+'</label><textarea id="note" rows="2"></textarea>'
+      +'<input id="hp" style="position:absolute;left:-9999px" tabindex="-1" autocomplete="off">'
+      +'<label class="consent"><input id="consent" type="checkbox"><span>'+esc(info.consentText||t.consent)+' <a href="/privacy" target="_blank" rel="noopener">'+esc(t.privacy)+"</a></span></label>"
+      +'<p class="err" id="err"></p><button class="btn" id="submit">'+esc(t.submit)+"</button></div>"
+      +(promos?'<div class="card"><h2>'+esc(t.promo)+"</h2>"+promos+"</div>":"")
+      +'<div class="card"><h2>'+esc(t.stamps)+"</h2>"+stamps
+      +'<label>'+esc(t.phone)+'</label><input id="stampPhone" type="tel">'
+      +'<button class="btn" id="stampBtn" type="button">'+esc(t.checkStamp)+'</button><div id="stampOut"></div></div>'
+      +'<p class="muted" style="text-align:center">'+esc(t.powered)+"</p>";
+    chosenSlot=null;
+    loadSlots();
+    document.getElementById("date").onchange=loadSlots;
+    var svc=document.getElementById("service"); if(svc)svc.onchange=loadSlots;
+    document.getElementById("submit").onclick=submit;
+    document.getElementById("stampBtn").onclick=checkStamp;
+  }
+  function loadSlots(){
+    var t=T[lang], date=document.getElementById("date").value;
+    var svc=document.getElementById("service");
+    var box=document.getElementById("slots"), note=document.getElementById("slotNote");
+    box.innerHTML=""; chosenSlot=null;
+    if(!date)return;
+    api("/slots?date="+encodeURIComponent(date)+(svc&&svc.value?"&serviceId="+encodeURIComponent(svc.value):""))
+      .then(function(res){
+        var slots=res.slots||[];
+        note.textContent=slots.length?"":t.noSlots;
+        slots.forEach(function(s){
+          var b=document.createElement("button"); b.type="button"; b.className="slot"; b.textContent=s.label;
+          b.onclick=function(){
+            chosenSlot=s;
+            Array.prototype.forEach.call(box.children,function(c){c.classList.remove("on")});
+            b.classList.add("on");
+            document.getElementById("prefTime").value=s.label;
+          };
+          box.appendChild(b);
+        });
+      }).catch(function(){ note.textContent=t.noSlots; });
+  }
+  function submit(){
+    var t=T[lang], err=document.getElementById("err"), btn=document.getElementById("submit");
+    var name=document.getElementById("name").value.trim(), phone=document.getElementById("phone").value.trim();
+    var date=document.getElementById("date").value, consent=document.getElementById("consent").checked;
+    if(!name||phone.length<7||!date||!consent){err.textContent=t.need;return;}
+    err.textContent=""; btn.disabled=true; btn.textContent=t.sending;
+    var svc=document.getElementById("service");
+    api("/booking",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+      sessionId:sessionId(),consent:true,name:name,phone:phone,
+      email:document.getElementById("email").value,
+      note:document.getElementById("note").value,hp:document.getElementById("hp").value,
+      serviceId:svc&&svc.value?Number(svc.value):null,
+      slotStart:chosenSlot?chosenSlot.start:null,
+      preferredDate:date,preferredTime:document.getElementById("prefTime").value||(chosenSlot?chosenSlot.label:null)
+    })}).then(function(){
+      app.innerHTML='<div class="card ok"><h1>'+esc(t.done)+'</h1><p class="muted">'+esc(t.doneBody)+"</p></div>";
+      window.scrollTo(0,0);
+    }).catch(function(e){err.textContent=e.message;btn.disabled=false;btn.textContent=t.submit;});
+  }
+  function checkStamp(){
+    var phone=document.getElementById("stampPhone").value;
+    var out=document.getElementById("stampOut");
+    api("/stamp?phone="+encodeURIComponent(phone)).then(function(res){
+      if(!res.found||!(res.cards||[]).length){out.innerHTML='<p class="muted">—</p>';return;}
+      out.innerHTML=res.cards.map(function(c){
+        return '<p class="muted">⭐ '+esc(c.name||"Stamp card")+": "+esc(c.stamps||0)+"/"+esc(c.goal||"?")+(c.reward?"<br>"+esc(c.reward):"")+"</p>";
+      }).join("");
+    }).catch(function(e){out.innerHTML='<p class="err">'+esc(e.message)+"</p>";});
+  }
+  langBar();
+  if(!key){app.innerHTML='<p class="err">'+esc(T[lang].off)+"</p>";return;}
+  api("/booking").then(function(data){
+    info=data; render();
+    var s=document.createElement("script");
+    s.src="/widget.js"; s.setAttribute("data-antcore-key",key); s.setAttribute("data-antcore-lang",lang); s.async=true;
+    document.body.appendChild(s);
+  }).catch(function(){app.innerHTML='<div class="card"><p class="muted">'+esc(T[lang].off)+"</p></div>";});
+})();
+</script>
+</body>
+</html>

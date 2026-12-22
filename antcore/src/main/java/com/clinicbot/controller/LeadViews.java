@@ -204,6 +204,8 @@ final class LeadViews {
         String ch = lead == null || lead.getChannel() == null ? "" : lead.getChannel().trim().toLowerCase();
         if ("facebook".equals(ch) || "messenger".equals(ch)) return "facebook";
         if ("instagram".equals(ch)) return "instagram";
+        if ("website".equals(ch) || "web".equals(ch) || "widget".equals(ch)) return "website";
+        if (lead != null && lead.getWaUser() != null && lead.getWaUser().startsWith("web:")) return "website";
         return "whatsapp";
     }
 
@@ -211,6 +213,7 @@ final class LeadViews {
         String ch = channelOf(lead);
         if ("facebook".equals(ch)) return "Messenger ID";
         if ("instagram".equals(ch)) return "Instagram ID";
+        if ("website".equals(ch)) return "Website session";
         return "WhatsApp";
     }
 

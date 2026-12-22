@@ -13,6 +13,7 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
 
     Optional<Tenant> findByCodeIgnoreCase(String code);
     Optional<Tenant> findByStripeCustomerId(String stripeCustomerId);
+    Optional<Tenant> findByWidgetKey(String widgetKey);
 
     List<Tenant> findBySocialCommentAutoReplyTrue();
 

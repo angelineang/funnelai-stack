@@ -817,6 +817,11 @@ public class ConversationService {
             metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text);
             return null;
         }
+        if (ChannelRouting.WEBSITE.equals(channel)) {
+            // No external provider: the staff line is stored as a ChatLog and the
+            // embeddable widget / booking page polls it back to the visitor.
+            return "web";
+        }
         throw new IllegalStateException(
                 "Cannot tell which channel this customer is on, so the reply was not sent. "
                         + "Reconnect the channel or reply in Meta Business Suite.");

@@ -19,6 +19,7 @@ public final class ChannelRouting {
     public static final String INSTAGRAM = "instagram";
     public static final String WHATSAPP = "whatsapp";
     public static final String TELEGRAM = "telegram";
+    public static final String WEBSITE = "website";
 
     private ChannelRouting() {
     }
@@ -35,6 +36,9 @@ public final class ChannelRouting {
         if (id.startsWith("tg:")) {
             return TELEGRAM;
         }
+        if (id.startsWith("web:")) {
+            return WEBSITE;
+        }
         String channel = normalize(lead == null ? null : lead.getChannel());
         if (channel != null) {
             return channel;
@@ -49,6 +53,9 @@ public final class ChannelRouting {
         }
         if (source.contains("telegram")) {
             return TELEGRAM;
+        }
+        if (source.contains("website") || source.contains("widget")) {
+            return WEBSITE;
         }
         if (source.contains("whatsapp")) {
             return WHATSAPP;
@@ -75,6 +82,9 @@ public final class ChannelRouting {
         }
         if (c.equals("telegram") || c.equals("tg")) {
             return TELEGRAM;
+        }
+        if (c.equals("website") || c.equals("web") || c.equals("widget")) {
+            return WEBSITE;
         }
         return null;
     }

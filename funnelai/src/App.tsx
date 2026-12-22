@@ -25,6 +25,7 @@ import { Login } from "./pages/LoginPage";
 import { Marketplace } from "./pages/MarketplacePage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
+import { WidgetPage } from "./pages/WidgetPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
@@ -61,6 +62,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "Human Marketplace",
     analytics: "Analytics & Reports",
     payments: "Payments",
+    widget: "Website widget",
     paymentHistory: "Payment history",
     paymentHistoryEmpty: "No payments for this customer yet.",
     paymentTotalPaid: "Total paid (net)",
@@ -980,6 +982,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "Pasaran manusia",
     analytics: "Analitik & laporan",
     payments: "Pembayaran",
+    widget: "Widget laman web",
     paymentHistory: "Sejarah pembayaran",
     paymentHistoryEmpty: "Belum ada pembayaran untuk pelanggan ini.",
     paymentTotalPaid: "Jumlah dibayar (bersih)",
@@ -1875,6 +1878,7 @@ const copy: Record<Lang, Record<string, string>> = {
     market: "人才市场",
     analytics: "分析与报表",
     payments: "付款",
+    widget: "网站 Widget",
     paymentHistory: "付款记录",
     paymentHistoryEmpty: "此客户尚无付款记录。",
     paymentTotalPaid: "已付总额（净额）",
@@ -2880,6 +2884,13 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M3 10h18M7 15h4" />
         </svg>
       );
+    case "widget":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z" />
+        </svg>
+      );
     case "billing":
       return (
         <svg {...common}>
@@ -3753,6 +3764,7 @@ export default function App() {
         {screen === "market" && <Marketplace company={company} t={t} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
+        {screen === "widget" && <WidgetPage company={company} lang={lang} />}
         {screen === "billing" && (
           <Billing
             company={company}

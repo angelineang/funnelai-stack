@@ -91,6 +91,7 @@ function sessionChannel(session: any) {
   const raw = String(session && session.facts ? session.facts.channel || "" : "").toLowerCase();
   if (raw === "facebook" || raw === "messenger") return "Facebook";
   if (raw === "instagram") return "Instagram";
+  if (raw === "website" || raw === "web" || raw === "widget") return "Website";
   return "WhatsApp";
 }
 
@@ -130,7 +131,7 @@ function ChannelBadge({ channel }: { channel: string }) {
     : channel === "Instagram"
       ? "border-pink-400/40 bg-pink-500/10 text-pink-300"
       : "border-sky-400/40 bg-sky-500/10 text-sky-300";
-  const dot = channel === "WhatsApp" ? "bg-emerald-400" : channel === "Instagram" ? "bg-pink-400" : "bg-sky-400";
+  const dot = channel === "WhatsApp" ? "bg-emerald-400" : channel === "Instagram" ? "bg-pink-400" : channel === "Website" ? "bg-[#d8b46a]" : "bg-sky-400";
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
@@ -918,8 +919,8 @@ export function Child({
       return String(b.time || "").localeCompare(String(a.time || ""));
     });
   const selected = visibleSessions.find((row) => row.key === sessionKey) || visibleSessions[0] || null;
-  const channelCounts: Record<string, number> = { All: sessions.length, WhatsApp: 0, Facebook: 0, Instagram: 0 };
-  const pendingCounts: Record<string, number> = { All: 0, WhatsApp: 0, Facebook: 0, Instagram: 0 };
+  const channelCounts: Record<string, number> = { All: sessions.length, WhatsApp: 0, Facebook: 0, Instagram: 0, Website: 0 };
+  const pendingCounts: Record<string, number> = { All: 0, WhatsApp: 0, Facebook: 0, Instagram: 0, Website: 0 };
   sessions.forEach((row) => {
     channelCounts[sessionChannel(row)] += 1;
     if (sessionPending(row)) {
@@ -932,7 +933,8 @@ export function Child({
     { id: "All", label: t.allMessages || "All messages", count: channelCounts.All, pending: pendingCounts.All },
     { id: "Facebook", label: "Messenger", count: channelCounts.Facebook, pending: pendingCounts.Facebook },
     { id: "Instagram", label: "Instagram", count: channelCounts.Instagram, pending: pendingCounts.Instagram },
-    { id: "WhatsApp", label: "WhatsApp", count: channelCounts.WhatsApp, pending: pendingCounts.WhatsApp }
+    { id: "WhatsApp", label: "WhatsApp", count: channelCounts.WhatsApp, pending: pendingCounts.WhatsApp },
+    { id: "Website", label: "Website", count: channelCounts.Website, pending: pendingCounts.Website }
   ];
 
   useEffect(() => {

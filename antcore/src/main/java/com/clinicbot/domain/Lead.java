@@ -107,7 +107,7 @@ public class Lead {
     @Column(name = "intake_pending", length = 64)
     private String intakePending;
 
-    /** whatsapp or facebook. Empty means WhatsApp. */
+    /** whatsapp, facebook, instagram or website. Empty means WhatsApp. */
     @Column(length = 16)
     private String channel;
 
@@ -149,6 +149,12 @@ public class Lead {
     /** keyword, staff, bulk-staff, import. */
     @Column(name = "wa_opt_in_source", length = 32)
     private String waOptInSource;
+
+    /** Privacy consent captured on the website widget / booking page. */
+    @Column(name = "web_consent_at")
+    private Instant webConsentAt;
+    @Column(name = "web_consent_source", length = 64)
+    private String webConsentSource;
 
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();

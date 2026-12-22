@@ -405,6 +405,30 @@ public class Tenant {
     @Column(name = "payments_deposit_percent")
     private Integer paymentsDepositPercent;
 
+    /** Embeddable website chat widget + public booking page. Null/false = off (opt-in). */
+    @Column(name = "widget_enabled")
+    private Boolean widgetEnabled;
+    @Column(name = "booking_page_enabled")
+    private Boolean bookingPageEnabled;
+    /** Public tenant key embedded in the widget snippet. Not a secret; domain allowlist + rate limits guard it. */
+    @Column(name = "widget_key", unique = true, length = 64)
+    private String widgetKey;
+    /** Comma/newline separated allowed hostnames (example.com, *.example.com). Empty = any domain. */
+    @Type(type = "text")
+    @Column(name = "widget_domains")
+    private String widgetDomains;
+    @Column(name = "widget_color", length = 16)
+    private String widgetColor;
+    @Column(name = "widget_accent", length = 16)
+    private String widgetAccent;
+    @Column(name = "widget_logo_url", length = 500)
+    private String widgetLogoUrl;
+    @Column(name = "widget_greeting", length = 500)
+    private String widgetGreeting;
+    @Type(type = "text")
+    @Column(name = "widget_consent_text")
+    private String widgetConsentText;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
