@@ -1,0 +1,219 @@
+package com.clinicbot.controller;
+
+import com.clinicbot.domain.PortalUser;
+import com.clinicbot.domain.PushPreference;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PushNotificationService;
+import com.clinicbot.service.WebPushService;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import javax.imageio.ImageIO;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * PWA / mobile endpoints: push subscription + per-user switches, badge
+ * counts, mobile quick-reply inbox and bookings-today, plus generated
+ * install icons. Push degrades gracefully when VAPID env vars are blank:
+ * status says configured=false with the missing names, nothing is faked.
+ */
+@RestController
+@RequestMapping("/api/pwa")
+public class PwaController {
+
+    private final PortalAuthService portalAuthService;
+    private final PushNotificationService push;
+    private final WebPushService webPush;
+
+    public PwaController(PortalAuthService portalAuthService,
+                         PushNotificationService push,
+                         WebPushService webPush) {
+        this.portalAuthService = portalAuthService;
+        this.push = push;
+        this.webPush = webPush;
+    }
+
+    @GetMapping("/{tenantCode}")
+    public Map<String, Object> home(@RequestHeader(value = "Authorization", required = false) String auth,
+                                    @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = portalAuthService.findSessionUser(auth);
+        Map<String, Object> out = status(tenant, user);
+        out.put("badges", push.badges(tenant.getId()));
+        out.put("inbox", push.inbox(tenant, 30));
+        out.put("bookings", push.bookingsToday(tenant));
+        return out;
+    }
+
+    @GetMapping("/{tenantCode}/badges")
+    public Map<String, Object> badges(@RequestHeader(value = "Authorization", required = false) String auth,
+                                      @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        return push.badges(tenant.getId());
+    }
+
+    @PutMapping("/{tenantCode}/preferences")
+    public Map<String, Object> savePreferences(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = requireUser(auth);
+        if (body == null) body = new LinkedHashMap<String, Object>();
+        push.savePreference(tenant.getId(), user.getId(),
+                boolOrNull(body.get("handover")), boolOrNull(body.get("newLead")),
+                boolOrNull(body.get("booking")),
+                body.get("lang") == null ? null : String.valueOf(body.get("lang")));
+        return status(tenant, user);
+    }
+
+    @PostMapping("/{tenantCode}/subscribe")
+    public Map<String, Object> subscribe(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @PathVariable String tenantCode,
+            @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = requireUser(auth);
+        if (body == null) throw new IllegalArgumentException("Missing push subscription.");
+        String endpoint = str(body.get("endpoint"));
+        String p256dh = str(body.get("p256dh"));
+        String authKey = str(body.get("auth"));
+        Object keys = body.get("keys");
+        if (keys instanceof Map) {
+            Map<?, ?> keyMap = (Map<?, ?>) keys;
+            if (p256dh.isEmpty()) p256dh = str(keyMap.get("p256dh"));
+            if (authKey.isEmpty()) authKey = str(keyMap.get("auth"));
+        }
+        push.subscribe(tenant.getId(), user.getId(), endpoint, p256dh, authKey, userAgent);
+        return status(tenant, user);
+    }
+
+    @PostMapping("/{tenantCode}/unsubscribe")
+    public Map<String, Object> unsubscribe(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = requireUser(auth);
+        push.unsubscribe(user.getId(), body == null ? null : str(body.get("endpoint")));
+        return status(tenant, user);
+    }
+
+    @PostMapping("/{tenantCode}/test")
+    public ResponseEntity<Map<String, Object>> test(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = requireUser(auth);
+        Map<String, Object> out = status(tenant, user);
+        if (!webPush.configured()) {
+            out.put("message", "Push is not configured on the server yet.");
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(out);
+        }
+        int sent = push.notifyUser(tenant.getId(), user.getId());
+        out.put("sent", sent);
+        if (sent == 0) {
+            out.put("message", "No enabled device received the test. Enable push on this device first.");
+        }
+        return ResponseEntity.ok(out);
+    }
+
+    /**
+     * Install icon, generated so the repo stays text-only. Navy + gold "A"
+     * with maskable-safe padding. Public: browsers fetch it before sign-in.
+     */
+    @GetMapping(value = "/icon/{size}.png", produces = MediaType.IMAGE_PNG_VALUE)
+    public ResponseEntity<byte[]> icon(@PathVariable int size) throws Exception {
+        int px = size == 180 || size == 192 || size == 512 ? size : 192;
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePublic())
+                .contentType(MediaType.IMAGE_PNG)
+                .body(iconPng(px));
+    }
+
+    static byte[] iconPng(int px) throws Exception {
+        BufferedImage image = new BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        // Midnight navy field (full-bleed for maskable icons).
+        g.setColor(new Color(0x0b, 0x14, 0x26));
+        g.fillRect(0, 0, px, px);
+        g.setColor(new Color(0x11, 0x1f, 0x3d));
+        g.fillOval(-px / 3, -px / 3, px, px);
+        // Gold ring inside the maskable safe zone.
+        int inset = Math.round(px * 0.14f);
+        g.setColor(new Color(0xd8, 0xb4, 0x6a));
+        g.setStroke(new BasicStroke(Math.max(2f, px * 0.022f)));
+        g.drawOval(inset, inset, px - inset * 2, px - inset * 2);
+        // Gold serif A.
+        g.setColor(new Color(0xf1, 0xdb, 0xa4));
+        g.setFont(new Font(Font.SERIF, Font.BOLD, Math.round(px * 0.52f)));
+        FontMetrics metrics = g.getFontMetrics();
+        String letter = "A";
+        int x = (px - metrics.stringWidth(letter)) / 2;
+        int y = (px - metrics.getHeight()) / 2 + metrics.getAscent();
+        g.drawString(letter, x, y);
+        g.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
+    private Map<String, Object> status(Tenant tenant, PortalUser user) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("configured", webPush.configured());
+        out.put("missing", webPush.missing());
+        out.put("vapidPublicKey", webPush.publicKey());
+        if (user != null) {
+            PushPreference pref = push.preferenceFor(tenant.getId(), user.getId());
+            Map<String, Object> prefs = new LinkedHashMap<String, Object>();
+            prefs.put("handover", pref.isHandoverEnabled());
+            prefs.put("newLead", pref.isNewLeadEnabled());
+            prefs.put("booking", pref.isBookingEnabled());
+            prefs.put("lang", pref.getLang());
+            out.put("preferences", prefs);
+            out.put("deviceCount", push.deviceCount(user.getId()));
+        }
+        return out;
+    }
+
+    private PortalUser requireUser(String auth) {
+        PortalUser user = portalAuthService.findSessionUser(auth);
+        if (user == null) {
+            throw new IllegalArgumentException("Sign in again to change push settings.");
+        }
+        return user;
+    }
+
+    private static Boolean boolOrNull(Object value) {
+        return value == null ? null : Boolean.valueOf(Boolean.TRUE.equals(value)
+                || "true".equalsIgnoreCase(String.valueOf(value)));
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+}

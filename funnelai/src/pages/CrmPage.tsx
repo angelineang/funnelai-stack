@@ -8,6 +8,9 @@ import { hoverActive, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
+import { WalletCardButtons } from "../components/WalletPanel";
+import { walletCopy } from "../lib/wallet";
+import type { Lang } from "../lib/types";
 
 function LeadPayments({ company, leadId, t }: { company: string; leadId: unknown; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
@@ -83,12 +86,12 @@ function VirtualStampCard({
   const stamps = Math.min(goal, Math.max(0, Number(card.stamps) || 0));
   const cols = goal > 0 && goal < 5 ? goal : 5;
   return (
-    <div className="max-w-md">
-      <h3 className="break-words text-center text-3xl font-semibold uppercase leading-none tracking-wide text-[#f4e4b8]">{title}</h3>
-      <div className="mt-4 rounded-[1.6rem] bg-[#f6e7b8] px-5 py-5 text-[#1c1408] shadow-[0_18px_40px_-24px_rgba(246,231,184,0.85)]">
+    <div className="w-full min-w-0 max-w-md">
+      <h3 className="break-words text-center text-2xl font-semibold uppercase leading-tight tracking-wide text-[#f4e4b8] sm:text-3xl">{title}</h3>
+      <div className="mt-4 rounded-[1.6rem] bg-[#f6e7b8] px-4 py-5 text-[#1c1408] shadow-[0_18px_40px_-24px_rgba(246,231,184,0.85)] sm:px-5">
         {detail && <p className="text-center text-sm font-medium">{detail}</p>}
         <div
-          className={"grid justify-items-center gap-x-2 gap-y-3 " + (detail ? "mt-4" : "")}
+          className={"grid justify-items-center gap-x-1.5 gap-y-3 sm:gap-x-2 " + (detail ? "mt-4" : "")}
           style={{ gridTemplateColumns: "repeat(" + cols + ", minmax(0, 1fr))" }}
           aria-label={stamps + " of " + goal}
         >
@@ -97,18 +100,18 @@ function VirtualStampCard({
             const reward = goal > 0 && index === goal - 1;
             if (reward) {
               return (
-                <span key={index} className={"flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#1c1408] " + (filled ? "bg-[#1c1408]" : "bg-transparent")}>
+                <span key={index} className={"flex aspect-square h-auto w-full max-w-11 items-center justify-center rounded-full border-2 border-[#1c1408] " + (filled ? "bg-[#1c1408]" : "bg-transparent")}>
                   <RewardCup light={filled} />
                 </span>
               );
             }
-            return <span key={index} className={"h-11 w-11 rounded-full border-2 border-[#1c1408] " + (filled ? "bg-[#1c1408]" : "bg-transparent")} />;
+            return <span key={index} className={"aspect-square h-auto w-full max-w-11 rounded-full border-2 border-[#1c1408] " + (filled ? "bg-[#1c1408]" : "bg-transparent")} />;
           })}
         </div>
       </div>
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <span className="text-xs text-slate-400">{stamps} / {goal}{card.month ? " · " + card.month : ""}</span>
-        <button type="button" className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 hover:bg-slate-700 disabled:opacity-70" disabled={busy || card.full} onClick={onStamp}>{addLabel}</button>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <span className="min-w-0 text-xs text-slate-400">{stamps} / {goal}{card.month ? " · " + card.month : ""}</span>
+        <button type="button" className="shrink-0 whitespace-nowrap rounded-full bg-gold-grad px-3 py-1.5 text-xs font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50" disabled={busy || card.full} onClick={onStamp}>+ {addLabel}</button>
       </div>
     </div>
   );
@@ -129,7 +132,7 @@ function tagKey(rows: any[]) {
   return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
 }
 
-export function Crm({ company, t, initialTab, initialSource }: { company: string; t: Record<string, string>; initialTab?: "prospects" | "requests"; initialSource?: string }) {
+export function Crm({ company, t, lang, initialTab, initialSource }: { company: string; t: Record<string, string>; lang?: Lang; initialTab?: "prospects" | "requests"; initialSource?: string }) {
   const [tab, setTab] = useState<"prospects" | "requests" | "integration">(initialTab || "prospects");
   const [requests, setRequests] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
@@ -532,8 +535,8 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
       )}
 
       {/* Prospects tab — leads list + WhatsApp inbox */}
-      {tab === "prospects" && <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      {tab === "prospects" && <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-3">
+        <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-950 p-4">
           <h2 className="text-sm text-slate-300">{t.leads}</h2>
           <div className="mt-2 flex flex-wrap gap-1">
             {[["", t.leadSourceAll || "All"], ["facebook", t.leadSourceFacebook || "Facebook"], ["instagram", t.leadSourceInstagram || "Instagram"], ["whatsapp", t.leadSourceWhatsapp || "WhatsApp"]].map(([value, label]) => (
@@ -571,12 +574,12 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
           </ul>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 xl:col-span-2">
-          <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-950 p-4 xl:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <h2 className="text-sm text-slate-300">{t.crmInbox}</h2>
             <button
               type="button"
-              className="rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-60"
+              className="shrink-0 whitespace-nowrap rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-1.5 text-xs font-medium font-bold text-[#1a1206] disabled:opacity-60"
               disabled={!selected || action.busy !== ""}
               onClick={() => setStampAdding(true)}
             >
@@ -665,6 +668,18 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
                     addLabel={t.addStamp || "Add stamp"}
                     onStamp={() => { void changeStamp(); }}
                   />
+                  <div className="mt-4 w-full min-w-0 max-w-md rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-4 shadow-card">
+                    <h3 className="break-words text-sm font-bold text-[#f4eee2]">{walletCopy(lang || "en").addToWallet}</h3>
+                    <p className="mt-1 break-words text-xs leading-relaxed text-slate-400">{walletCopy(lang || "en").sub}</p>
+                    <div className="mt-3 min-w-0">
+                      <WalletCardButtons
+                        company={company}
+                        lang={lang || "en"}
+                        waUser={String(selected.waUser || "")}
+                        programId={String(card.id || "")}
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
               {!card && customerCards.some((row) => row.status === "expired") && (

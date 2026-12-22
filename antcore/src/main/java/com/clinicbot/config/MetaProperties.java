@@ -28,6 +28,13 @@ public class MetaProperties {
         private double marketingRateRm = 0.13;
         private double utilityRateRm = 0.04;
         private double authenticationRateRm = 0.04;
+        /**
+         * Approved UTILITY template used for appointment reminders outside the
+         * 24h customer-service window. Body variables: {{1}} = slot label
+         * (or {{1}} = customer name, {{2}} = slot when the template has 2+).
+         */
+        private String reminderTemplateName = "appointment_reminder";
+        private String reminderTemplateLanguage = "en";
     }
 
     @Getter

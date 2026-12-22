@@ -17,6 +17,9 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     long countByTenantId(Long tenantId);
     boolean existsByTenantIdAndExternalId(Long tenantId, String externalId);
     boolean existsByTenantIdAndOutboundExternalId(Long tenantId, String outboundExternalId);
+    java.util.Optional<ChatLog> findFirstByOutboundExternalId(String outboundExternalId);
+    java.util.Optional<ChatLog> findFirstByTenantIdAndWaUserAndQuestionAndAnswerOrderByIdDesc(
+            Long tenantId, String waUser, String question, String answer);
 
     /** Same reply text already stored for this customer in the window: the
      *  sync-imported Page-sent copy of a bot/staff reply we already recorded

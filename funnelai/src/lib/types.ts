@@ -1,5 +1,6 @@
 export type Page =
   | "dashboard"
+  | "mobile"
   | "onboarding"
   | "engine"
   | "funnel"

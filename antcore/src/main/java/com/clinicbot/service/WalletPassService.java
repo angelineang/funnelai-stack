@@ -188,6 +188,9 @@ public class WalletPassService {
         out.put("googleUrl", baseUrl() + "/api/wallet/add/" + token + "/google?redirect=1");
         out.put("appleConfigured", Boolean.valueOf(properties.appleConfigured()));
         out.put("googleConfigured", Boolean.valueOf(properties.googleConfigured()));
+        out.put("appleMissing", properties.appleMissing());
+        out.put("googleMissing", properties.googleMissing());
+        out.put("tokenConfigured", Boolean.valueOf(properties.tokenConfigured()));
         out.put("manualCode", manualCode(tenant, lead, program, cardId));
         return out;
     }

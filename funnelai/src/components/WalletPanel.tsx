@@ -228,7 +228,12 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
   );
 }
 
-/** Per-customer Add-to-Wallet links inside the stamp card pop-out. */
+/** Per-customer Add-to-Wallet buttons (CRM stamp section + Chatbot stamp
+ *  pop-out). Links load automatically so Apple/Google buttons are always
+ *  visible; when a platform is not configured on the server its button is
+ *  disabled with the exact setup note + missing .env names, and the customer
+ *  landing link can still be copied. Everything wraps — nothing is cut off
+ *  on narrow screens. */
 export function WalletCardButtons({ company, lang, waUser, programId }: {
   company: string; lang: Lang; waUser: string; programId: string;
 }) {
@@ -238,61 +243,90 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
 
-  async function load() {
-    if (busy) return;
+  useEffect(() => {
+    let live = true;
     setBusy(true);
     setError("");
-    try {
-      const body = await api("/api/wallet/" + company + "/links", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ waUser, programId })
-      });
-      setLinks(body);
-    } catch (err: any) {
-      setError(String(err.message || err));
-    } finally {
-      setBusy(false);
-    }
-  }
+    api("/api/wallet/" + company + "/links", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ waUser, programId })
+    })
+      .then((body) => { if (live) setLinks(body); })
+      .catch((err: any) => { if (live) setError(String(err.message || err)); })
+      .finally(() => { if (live) setBusy(false); });
+    return () => { live = false; };
+  }, [company, waUser, programId]);
 
-  if (!links) {
-    return (
-      <span className="inline-flex flex-col items-start gap-1">
-        <button type="button" className={ghostBtn} disabled={busy} onClick={load}>
-          {busy ? s.working : s.addToWallet}
-        </button>
-        {error && <span className="text-xs text-rose-300">{error}</span>}
-      </span>
-    );
-  }
+  const wrapBtn = "min-w-0 max-w-full whitespace-normal break-words text-center leading-snug";
+  const appleReady = Boolean(links && links.appleConfigured);
+  const googleReady = Boolean(links && links.googleConfigured);
+  const missing: string[] = links ? [
+    ...(links.tokenConfigured === false ? ["WALLET_TOKEN_SECRET"] : []),
+    ...(!appleReady ? (links.appleMissing || []) : []),
+    ...(!googleReady ? (links.googleMissing || []) : [])
+  ] : [];
 
-  const configured = Boolean(links.appleConfigured || links.googleConfigured);
   return (
-    <span className="flex w-full flex-col gap-2">
-      {!configured && <span className="text-xs text-amber-300">{s.walletOff}</span>}
-      <span className="flex flex-wrap gap-2">
-        {links.appleConfigured && (
-          <a className={goldBtn + " inline-block"} href={links.appleUrl}>{s.apple}</a>
+    <div className="w-full min-w-0">
+      <div className="flex flex-wrap gap-2">
+        {appleReady ? (
+          <a className={goldBtn + " inline-block " + wrapBtn} href={links.appleUrl}>
+            {s.addApple}
+          </a>
+        ) : (
+          <button type="button" disabled title={s.walletSetupNote}
+            className={ghostBtn + " " + wrapBtn}>
+            {busy && !links ? s.working : s.addApple}
+          </button>
         )}
-        {links.googleConfigured && (
-          <a className={goldBtn + " inline-block"} href={links.googleUrl} target="_blank" rel="noreferrer">{s.google}</a>
+        {googleReady ? (
+          <a className={goldBtn + " inline-block " + wrapBtn} href={links.googleUrl}
+            target="_blank" rel="noreferrer">
+            {s.addGoogle}
+          </a>
+        ) : (
+          <button type="button" disabled title={s.walletSetupNote}
+            className={ghostBtn + " " + wrapBtn}>
+            {busy && !links ? s.working : s.addGoogle}
+          </button>
         )}
         <button
           type="button"
-          className={ghostBtn}
+          className={ghostBtn + " " + wrapBtn}
+          disabled={!links}
           onClick={() => {
-            if (navigator.clipboard) navigator.clipboard.writeText(links.landingUrl).catch(() => undefined);
+            if (links && navigator.clipboard) {
+              navigator.clipboard.writeText(links.landingUrl).catch(() => undefined);
+            }
             setCopied(true);
           }}
         >
           {copied ? s.copied : s.copyLink}
         </button>
-        <a className={ghostBtn + " inline-block"} href={links.landingUrl} target="_blank" rel="noreferrer">{s.openLanding}</a>
-      </span>
-      {links.manualCode && (
-        <span className="text-xs text-slate-400">{s.manualCode}: <b className="tracking-widest text-[#f1dba4]">{links.manualCode}</b></span>
+        {links && (
+          <a className={ghostBtn + " inline-block " + wrapBtn} href={links.landingUrl}
+            target="_blank" rel="noreferrer">
+            {s.openLanding}
+          </a>
+        )}
+      </div>
+      {links && (!appleReady || !googleReady) && (
+        <p className="mt-2 break-words text-xs leading-relaxed text-amber-300">
+          {s.walletSetupNote}
+          {missing.length > 0 && (
+            <span className="mt-1 block break-all font-mono text-[11px] text-amber-200/80">
+              {s.missing}: {missing.join(", ")}
+            </span>
+          )}
+        </p>
       )}
-    </span>
+      {links && links.manualCode && (
+        <p className="mt-2 break-words text-xs text-slate-400">
+          {s.manualCode}: <b className="tracking-widest text-[#f1dba4]">{links.manualCode}</b>
+        </p>
+      )}
+      {error && <p className="mt-2 break-words text-xs text-rose-300">{error}</p>}
+    </div>
   );
 }

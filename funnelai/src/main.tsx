@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { captureInstallPrompt, registerServiceWorker } from "./lib/pwa";
 import "./index.css";
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
@@ -20,6 +21,9 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { fai
     );
   }
 }
+
+captureInstallPrompt();
+registerServiceWorker();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -63,6 +63,10 @@ public class WalletProperties {
         return value != null && !value.trim().isEmpty() && !"changeme".equalsIgnoreCase(value.trim());
     }
 
+    public boolean tokenConfigured() {
+        return present(tokenSecret);
+    }
+
     public boolean appleConfigured() {
         return appleMissing().isEmpty();
     }

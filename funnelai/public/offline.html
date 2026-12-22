@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1426" />
+    <title>AntcoreAI — offline</title>
+    <link rel="icon" href="/antcore-mark.png" type="image/png" />
+    <style>
+      body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        background: linear-gradient(180deg, #0b1426 0%, #060b16 100%); color: #f4eee2;
+        font-family: Manrope, system-ui, sans-serif; padding: 24px; box-sizing: border-box; }
+      .card { max-width: 380px; text-align: center; border: 1px solid rgba(216,180,106,.3);
+        border-radius: 20px; padding: 28px 24px; background: rgba(18,24,38,.7); }
+      .mark { width: 72px; height: 72px; margin: 0 auto 14px; border: 2px solid #d8b46a; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center; font-family: Georgia, serif;
+        font-size: 38px; font-weight: 700; color: #f1dba4; }
+      h1 { font-size: 22px; margin: 0 0 8px; }
+      p { color: #94a3b8; font-size: 14px; line-height: 1.55; margin: 0 0 6px; }
+      button { margin-top: 16px; border: 0; border-radius: 999px; padding: 11px 24px; font-weight: 800;
+        cursor: pointer; background: linear-gradient(90deg, #d8b46a, #f1dba4); color: #1a1206; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="mark" aria-hidden="true">A</div>
+      <h1>You are offline</h1>
+      <p>AntcoreAI needs a connection for live inbox and bookings.</p>
+      <p lang="ms">AntcoreAI memerlukan sambungan untuk inbox dan tempahan langsung.</p>
+      <p lang="zh">AntcoreAI 需要网络才能显示实时收件箱和预约。</p>
+      <button type="button" onclick="window.location.reload()">Retry · Cuba lagi · 重试</button>
+    </div>
+  </body>
+</html>

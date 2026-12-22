@@ -814,8 +814,7 @@ public class ConversationService {
             return facebookMessengerService.sendToCompany(tenant, waUser, text);
         }
         if (ChannelRouting.WHATSAPP.equals(channel)) {
-            metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text);
-            return null;
+            return metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text);
         }
         if (ChannelRouting.WEBSITE.equals(channel)) {
             // No external provider: the staff line is stored as a ChatLog and the

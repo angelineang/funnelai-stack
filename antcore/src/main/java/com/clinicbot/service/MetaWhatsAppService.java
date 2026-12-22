@@ -4,6 +4,7 @@ import com.clinicbot.config.AppProperties;
 import com.clinicbot.config.MetaProperties;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.util.PhoneNumbers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -45,7 +46,15 @@ public class MetaWhatsAppService {
         this.telemetryService = telemetryService;
     }
 
-    public void sendText(String phoneNumberId, String toWaUser, String text) {
+    /**
+     * Send a free-form text (only deliverable inside the 24h customer-service
+     * window). Returns Meta's wamid so delivery webhooks can update the
+     * portal bubble, or "mock" when APP_MOCK_META is on (nothing was sent).
+     * The recipient is canonicalised to digits-with-country-code first:
+     * Meta rejects +60… / 012… forms some bookings are stored in.
+     */
+    public String sendText(String phoneNumberId, String rawToWaUser, String text) {
+        String toWaUser = canonicalRecipient(rawToWaUser);
         Tenant tenant = resolveTenant(phoneNumberId);
         Long tenantId = tenant == null ? null : tenant.getId();
         String tenantCode = tenant == null ? null : tenant.getCode();
@@ -56,7 +65,7 @@ public class MetaWhatsAppService {
                     toWaUser, phoneNumberId);
             telemetryService.recordOutbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.sendText",
                     "mock:" + phoneNumberId, detail + ",\"mock\":true", tenantId, tenantCode, 200);
-            return;
+            return "mock";
         }
         String token = metaProperties.getWhatsapp().getAccessToken();
         if (token == null || token.trim().isEmpty() || "changeme".equalsIgnoreCase(token.trim())) {
@@ -86,10 +95,20 @@ public class MetaWhatsAppService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.setBearerAuth(token.trim());
 
-            restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
-            log.info("WhatsApp outbound ok phoneNumberId={} to={}", phoneNumberId, toWaUser);
+            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class);
+            String wamid = "";
+            try {
+                JsonNode messages = objectMapper.readTree(response.getBody()).path("messages");
+                wamid = messages.isArray() && messages.size() > 0
+                        ? messages.get(0).path("id").asText("") : "";
+            } catch (Exception ignored) {
+                // A 200 without a parseable wamid still counts as accepted by Meta.
+            }
+            log.info("WhatsApp outbound ok phoneNumberId={} to={} wamid={}", phoneNumberId, toWaUser, wamid);
             telemetryService.recordOutbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.sendText",
                     phoneNumberId.trim(), detail, tenantId, tenantCode, 200);
+            return wamid;
         } catch (RestClientResponseException e) {
             String err = graphError(e.getResponseBodyAsString());
             log.error("WhatsApp Graph send failed phoneNumberId={} to={} http={} detail={}",
@@ -105,6 +124,12 @@ public class MetaWhatsAppService {
         }
     }
 
+
+    /** Digits-with-country-code form Meta expects; unchanged when unparseable. */
+    static String canonicalRecipient(String raw) {
+        String canonical = PhoneNumbers.canonical(raw);
+        return canonical == null ? (raw == null ? "" : raw.trim()) : canonical;
+    }
 
     public boolean mockEnabled() {
         return appProperties.getMockMeta().isEnabled();
@@ -136,8 +161,9 @@ public class MetaWhatsAppService {
      * Sends one approved template message. Returns Meta's wamid so delivery/read
      * webhooks can be matched back to the campaign recipient.
      */
-    public String sendTemplate(String phoneNumberId, String toWaUser, String templateName,
+    public String sendTemplate(String phoneNumberId, String rawToWaUser, String templateName,
                                String language, java.util.List<String> variables) {
+        String toWaUser = canonicalRecipient(rawToWaUser);
         if (appProperties.getMockMeta().isEnabled()) {
             log.warn("[MOCK META] template send skipped — APP_MOCK_META=true. to={} template={}",
                     toWaUser, templateName);

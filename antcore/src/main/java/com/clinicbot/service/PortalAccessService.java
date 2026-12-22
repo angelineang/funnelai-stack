@@ -43,6 +43,7 @@ public class PortalAccessService {
 
     public static final List<String> PAGES = Arrays.asList(
             "dashboard",
+            "mobile",
             "onboarding",
             "engine",
             "funnel",

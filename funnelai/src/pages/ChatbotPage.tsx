@@ -1542,6 +1542,11 @@ export function Child({
                       {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] font-bold " + (piece.bubble.side === "bot" ? "text-[#5c4518]" : "text-slate-400")}>{piece.bubble.agentName}</div>}
                       <div className={"whitespace-pre-wrap break-words" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className={"mt-1 text-[10px] " + (piece.bubble.side === "bot" ? "text-[#7a5c2a]" : "text-slate-500")}>{piece.bubble.tokens} tok</div>}
+                      {(piece.bubble.deliveryStatus === "delivered" || piece.bubble.deliveryStatus === "read") && (
+                        <div className={"mt-1 text-right text-[10px] font-semibold " + (piece.bubble.side === "bot" ? "text-[#7a5c2a]" : "text-emerald-300/80")}>
+                          {piece.bubble.deliveryStatus === "read" ? (t.deliveryRead || "Read ✓✓") : (t.deliveryDelivered || "Delivered ✓")}
+                        </div>
+                      )}
                       {(piece.bubble.deliveryStatus === "failed" || piece.bubble.deliveryStatus === "mock") && (
                         <div className="mt-1.5 rounded-lg border border-rose-900/50 bg-rose-950/30 px-2 py-1.5 text-[11px] font-semibold text-rose-800">
                           <span>{piece.bubble.deliveryStatus === "mock" ? (t.deliveryMock || "Not delivered — mock Meta is on") : (t.deliveryFailed || "Not delivered")}</span>
@@ -1753,7 +1758,7 @@ export function Child({
         <div
           role="dialog"
           aria-modal="true"
-          className="max-h-[min(44rem,86vh)] w-full max-w-2xl overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift"
+          className="max-h-[min(44rem,86vh)] w-full min-w-0 max-w-2xl overflow-x-hidden overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-4 shadow-lift sm:p-5"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-3">
@@ -1834,13 +1839,13 @@ export function Child({
             );
             return (
               <div className="mt-4">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampActive || "Active stamp card"}</h3>
-                  <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <h3 className="min-w-0 text-xs font-semibold uppercase tracking-wide text-[#d8b46a]">{t.stampActive || "Active stamp card"}</h3>
+                  <div className="flex min-w-0 flex-wrap items-center gap-1">
                     <button
                       type="button"
                       onClick={openStampAdd}
-                      className="mr-1 rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1 text-[11px] font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.14)]"
+                      className="mr-1 shrink-0 whitespace-nowrap rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1 text-[11px] font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.14)]"
                     >
                       + {t.stampAddCard || "Add stamp card"}
                     </button>
@@ -1881,7 +1886,7 @@ export function Child({
                       const goal = Number(row.goal) || 0;
                       const full = goal > 0 && stamps >= goal;
                       return (
-                        <div key={String(row.id) + "-" + String(row.month || "")} data-stamp-key={stampCardKey(row)} className="w-[92%] shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-5 shadow-card sm:w-[78%]">
+                        <div key={String(row.id) + "-" + String(row.month || "")} data-stamp-key={stampCardKey(row)} className="w-[92%] min-w-0 shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-4 shadow-card sm:w-[78%] sm:p-5">
                           <div className="flex items-start justify-between gap-3">
                             <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t.stampCard || "Stamp card"}</div>
                             <button
@@ -1952,7 +1957,7 @@ export function Child({
                               {full ? (t.stampReadyToRedeem || "Ready to redeem") : fill(t.stampToGo || "{n} stamps to go", { n: Math.max(0, goal - stamps) })}
                             </span>
                           </div>
-                          <div className="mt-3">
+                          <div className="mt-4 min-w-0 border-t border-[rgba(216,180,106,.2)] pt-3">
                             <WalletCardButtons company={company} lang={lang} waUser={sessionWaUser(selected)} programId={String(row.id)} />
                           </div>
                         </div>

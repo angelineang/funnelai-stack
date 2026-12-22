@@ -28,6 +28,8 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
     long countByTenantIdAndStatusAndSlotStartGreaterThanEqualAndSlotStartLessThan(
             Long tenantId, String status, Instant fromInclusive, Instant toExclusive);
     long countByTenantIdAndStatusAndCreatedAtGreaterThanEqual(Long tenantId, String status, Instant from);
+    long countByTenantIdAndStatus(Long tenantId, String status);
+    List<BookingRequest> findByStatusAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(String status, Instant from);
     List<BookingRequest> findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
             Long tenantId, Collection<String> statuses, Instant from, Instant to);
 }

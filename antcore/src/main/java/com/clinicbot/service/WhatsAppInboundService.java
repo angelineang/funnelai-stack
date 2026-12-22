@@ -1,6 +1,8 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
+import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.service.CustomerMessageService.ReplySender;
@@ -39,6 +41,42 @@ public class WhatsAppInboundService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setFacebookMessengerService(FacebookMessengerService facebookMessengerService) {
         this.facebookMessengerService = facebookMessengerService;
+    }
+
+    private ChatLogRepository chatLogRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChatLogRepository(ChatLogRepository chatLogRepository) {
+        this.chatLogRepository = chatLogRepository;
+    }
+
+    /**
+     * Reflect Meta's async receipt on the portal bubble matched by wamid.
+     * Without this a reminder/reply Meta accepted then failed (locked
+     * account, outside-window, bad number) still looked delivered.
+     */
+    void noteBubbleDelivery(String wamid, String state, String error) {
+        if (chatLogRepository == null || wamid == null || wamid.isEmpty()) {
+            return;
+        }
+        try {
+            ChatLog row = chatLogRepository.findFirstByOutboundExternalId(wamid).orElse(null);
+            if (row == null) {
+                return;
+            }
+            if ("failed".equals(state)) {
+                row.setDeliveryStatus("failed");
+                row.setDeliveryError(error);
+                chatLogRepository.save(row);
+            } else if (("delivered".equals(state) || "read".equals(state))
+                    && !"failed".equals(row.getDeliveryStatus())) {
+                row.setDeliveryStatus(state);
+                row.setDeliveryError(null);
+                chatLogRepository.save(row);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Bubble delivery update failed wamid={}: {}", wamid, ex.getMessage());
+        }
     }
 
     public WhatsAppInboundService(TenantService tenantService,
@@ -136,8 +174,7 @@ public class WhatsAppInboundService {
         return customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
             @Override
             public String send(String message) {
-                metaWhatsAppService.sendText(phoneNumberId, waUser, message);
-                return null;
+                return metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
         }, "whatsapp", profileName);
     }
@@ -154,8 +191,7 @@ public class WhatsAppInboundService {
         customerMessageService.replyUnheardVoice(tenant, fromWaUser, new ReplySender() {
             @Override
             public String send(String message) {
-                metaWhatsAppService.sendText(phoneNumberId, waUser, message);
-                return null;
+                return metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
         }, "whatsapp", profileName);
     }
@@ -184,11 +220,13 @@ public class WhatsAppInboundService {
                 }
             }
             if (!"failed".equals(state)) {
+                noteBubbleDelivery(wamid, state, null);
                 log.debug("WhatsApp delivery status={} wamid={} phoneNumberId={} to={}",
                         state, wamid, phoneNumberId, recipient);
                 continue;
             }
             String error = statusError(status);
+            noteBubbleDelivery(wamid, state, error);
             log.error("WhatsApp delivery FAILED phoneNumberId={} to={} wamid={} error={}",
                     phoneNumberId, recipient, wamid, error);
             Tenant tenant = null;
@@ -268,8 +306,7 @@ public class WhatsAppInboundService {
                     return facebookMessengerService.sendToInstagram(owner, to, message);
                 }
                 if (ChannelRouting.WHATSAPP.equals(channel)) {
-                    metaWhatsAppService.sendText(resolvePhoneNumberId(owner, null), to, message);
-                    return null;
+                    return metaWhatsAppService.sendText(resolvePhoneNumberId(owner, null), to, message);
                 }
                 if (ChannelRouting.WEBSITE.equals(channel)) {
                     return "web";

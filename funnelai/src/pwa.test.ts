@@ -1,0 +1,38 @@
+import { nav } from "./lib/nav";
+import {
+  arrayBufferToBase64Url,
+  badgeLabel,
+  isAndroidDevice,
+  isIosDevice,
+  pwaCopy,
+  urlBase64ToUint8Array
+} from "./lib/pwa";
+
+function assert(cond: boolean, message: string) {
+  if (!cond) throw new Error(message);
+}
+
+assert(nav.some((item) => item.id === "mobile" && item.key === "mobile"), "mobile in nav");
+assert(badgeLabel(0) === "", "zero badge hidden");
+assert(badgeLabel(7) === "7", "badge count");
+assert(badgeLabel(150) === "99+", "badge capped");
+assert(isIosDevice("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), "ios detect");
+assert(!isIosDevice("Mozilla/5.0 (Linux; Android 14)"), "android not ios");
+assert(isAndroidDevice("Mozilla/5.0 (Linux; Android 14; Pixel 8)"), "android detect");
+
+const keyBytes = new Uint8Array(65);
+for (let i = 0; i < keyBytes.length; i++) keyBytes[i] = i;
+const encoded = arrayBufferToBase64Url(keyBytes.buffer as ArrayBuffer);
+const decoded = urlBase64ToUint8Array(encoded);
+assert(decoded.length === 65 && decoded[64] === 64, "vapid key round trip");
+
+for (const lang of ["en", "ms", "zh"] as const) {
+  const copy = pwaCopy(lang);
+  assert(copy.title.length > 0 && copy.install.length > 0, lang + " install copy");
+  assert(copy.installIos.length === 4 && copy.installAndroid.length === 4, lang + " install steps");
+  assert(copy.handover.length > 0 && copy.newLead.length > 0 && copy.booking.length > 0,
+    lang + " push types");
+  assert(copy.quickReplies.length === 4, lang + " quick replies");
+  assert(copy.sub.length > 20, lang + " no-native sub");
+}
+console.log("pwa.test ok");

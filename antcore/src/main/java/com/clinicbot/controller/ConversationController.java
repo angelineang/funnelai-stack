@@ -14,6 +14,8 @@ import com.clinicbot.repository.KnowledgeDocumentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
+import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.service.BookingReminderService;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.FacebookMessengerService;
@@ -65,6 +67,18 @@ public class ConversationController {
     private final KnowledgeFileStore knowledgeFileStore;
     private final TelemetryService telemetryService;
     private final FacebookMessengerService facebookMessengerService;
+    private BookingReminderService bookingReminderService;
+    private ChatLogRepository chatLogRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingReminderService(BookingReminderService bookingReminderService) {
+        this.bookingReminderService = bookingReminderService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChatLogRepository(ChatLogRepository chatLogRepository) {
+        this.chatLogRepository = chatLogRepository;
+    }
 
     public ConversationController(ConversationService conversationService,
                                   LeadRepository leadRepository,
@@ -283,6 +297,15 @@ public class ConversationController {
         Long chatLogId = longValue(body == null ? null : body.get("chatLogId"));
         if (chatLogId == null) {
             throw new IllegalArgumentException("chatLogId is required");
+        }
+        // Reminder bubbles retry through the reminder logic (24h window ->
+        // approved template), not a free-form resend Meta would reject again.
+        if (bookingReminderService != null && chatLogRepository != null) {
+            ChatLog existing = chatLogRepository.findById(chatLogId).orElse(null);
+            if (existing != null && tenant.getId().equals(existing.getTenantId())
+                    && "[reminder]".equals(existing.getQuestion())) {
+                return inboxRow(bookingReminderService.retryReminder(tenant, existing));
+            }
         }
         ChatLog row = conversationService.retryDelivery(tenant, chatLogId);
         return inboxRow(row);

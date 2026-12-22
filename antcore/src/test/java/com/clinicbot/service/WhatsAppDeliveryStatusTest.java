@@ -1,6 +1,10 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatLogRepository;
+
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -41,6 +45,50 @@ class WhatsAppDeliveryStatusTest {
         assertTrue(detail.getValue().contains("131031"));
         assertTrue(detail.getValue().contains("Business Account locked"));
         assertTrue(detail.getValue().contains("wamid.1"));
+    }
+
+    @Test
+    void failedStatusMarksThePortalBubbleNotDelivered() {
+        ChatLog bubble = new ChatLog();
+        bubble.setDeliveryStatus("sent");
+        bubble.setOutboundExternalId("wamid.9");
+        ChatLogRepository chatLogs = mock(ChatLogRepository.class);
+        when(chatLogs.findFirstByOutboundExternalId("wamid.9")).thenReturn(Optional.of(bubble));
+        WhatsAppInboundService inbound = new WhatsAppInboundService(
+                mock(TenantService.class), mock(MetaWhatsAppService.class),
+                mock(CustomerMessageService.class), mock(TelemetryService.class),
+                mock(WhatsAppVoiceService.class));
+        inbound.setChatLogRepository(chatLogs);
+
+        inbound.handleWebhookPayload("{\"entry\":[{\"changes\":[{\"value\":{"
+                + "\"metadata\":{\"phone_number_id\":\"pnid\"},"
+                + "\"statuses\":[{\"id\":\"wamid.9\",\"status\":\"failed\",\"recipient_id\":\"601234\","
+                + "\"errors\":[{\"code\":131047,\"title\":\"Re-engagement message\"}]}]"
+                + "}}]}]}");
+
+        org.junit.jupiter.api.Assertions.assertEquals("failed", bubble.getDeliveryStatus());
+        assertTrue(bubble.getDeliveryError().contains("131047"));
+        verify(chatLogs).save(bubble);
+    }
+
+    @Test
+    void deliveredStatusUpdatesBubble() {
+        ChatLog bubble = new ChatLog();
+        bubble.setDeliveryStatus("sent");
+        ChatLogRepository chatLogs = mock(ChatLogRepository.class);
+        when(chatLogs.findFirstByOutboundExternalId("wamid.10")).thenReturn(Optional.of(bubble));
+        WhatsAppInboundService inbound = new WhatsAppInboundService(
+                mock(TenantService.class), mock(MetaWhatsAppService.class),
+                mock(CustomerMessageService.class), mock(TelemetryService.class),
+                mock(WhatsAppVoiceService.class));
+        inbound.setChatLogRepository(chatLogs);
+
+        inbound.handleWebhookPayload("{\"entry\":[{\"changes\":[{\"value\":{"
+                + "\"metadata\":{\"phone_number_id\":\"pnid\"},"
+                + "\"statuses\":[{\"id\":\"wamid.10\",\"status\":\"delivered\",\"recipient_id\":\"601234\"}]"
+                + "}}]}]}");
+
+        org.junit.jupiter.api.Assertions.assertEquals("delivered", bubble.getDeliveryStatus());
     }
 
     @Test

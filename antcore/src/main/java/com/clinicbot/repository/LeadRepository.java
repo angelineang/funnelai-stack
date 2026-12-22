@@ -24,4 +24,7 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
     long countByTenantIdAndWaUserStartingWith(Long tenantId, String waUserPrefix);
     /** Human sessions still open — used to end idle handovers. */
     List<Lead> findByHandoverTrue();
+    long countByTenantIdAndHandoverTrue(Long tenantId);
+    List<Lead> findByCreatedAtGreaterThanEqualOrderByCreatedAtAsc(java.time.Instant from);
+    List<Lead> findByHandoverTrueAndHandoverAtGreaterThanEqualOrderByHandoverAtAsc(java.time.Instant from);
 }

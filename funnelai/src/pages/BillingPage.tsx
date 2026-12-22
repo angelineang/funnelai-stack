@@ -15,7 +15,8 @@ import {
   type BillingInterval,
   type PlanId
 } from "../lib/pricing";
-import type { Colony } from "../lib/types";
+import type { Colony, Lang } from "../lib/types";
+import { PwaPanel } from "../components/PwaPanel";
 
 function GoogleIntegration({ company }: { company: string }) {
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -128,6 +129,7 @@ export function Billing({
   colony,
   tokenLabel,
   t,
+  lang,
   onColony,
   onReopenSetup
 }: {
@@ -135,6 +137,7 @@ export function Billing({
   colony: string;
   tokenLabel: string;
   t: Record<string, string>;
+  lang?: Lang;
   onColony: (code: string) => void;
   onReopenSetup?: () => void;
 }) {
@@ -581,6 +584,9 @@ export function Billing({
       )}
       {message && <p className="mt-4 rounded-[16px] border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{message}</p>}
       {error && <p className="mt-4 rounded-[16px] border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}
+      <div className="mt-6">
+        <PwaPanel company={company} lang={lang || "en"} />
+      </div>
       <GoogleIntegration company={company} />
     </section>
   );

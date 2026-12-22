@@ -23,6 +23,8 @@ import { FunnelBuilder } from "./pages/FunnelPage";
 import { Intake } from "./pages/IntakePage";
 import { Knowledge } from "./pages/KnowledgePage";
 import { Login } from "./pages/LoginPage";
+import { MobilePage } from "./pages/MobilePage";
+import { badgeLabel, setAppBadge } from "./lib/pwa";
 import { Marketplace } from "./pages/MarketplacePage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
@@ -47,6 +49,7 @@ const copy: Record<Lang, Record<string, string>> = {
     idleSignedOut: "You were signed out after a period of no use.",
     sample: "Sample: billing@demo-clinic.local / demo-clinic",
     dashboard: "Dashboard",
+    mobile: "Mobile",
     onboarding: "Setup wizard",
     setupBannerTitle: "Finish setting up your business",
     setupBannerBody: "Complete the 6-step setup so your bot can go live.",
@@ -592,6 +595,11 @@ const copy: Record<Lang, Record<string, string>> = {
     noSessionsMatch: "No sessions match this filter.",
     capturedData: "Captured data",
     cacheHit: "Cache hit",
+    deliveryFailed: "Not delivered",
+    deliveryMock: "Not delivered — mock Meta is on",
+    deliveryRetry: "Retry send",
+    deliveryDelivered: "Delivered ✓",
+    deliveryRead: "Read ✓✓",
     rateGood: "Good reply",
     rateBad: "Bad reply",
     rateReasonModel: "Model issue",
@@ -972,6 +980,7 @@ const copy: Record<Lang, Record<string, string>> = {
     idleSignedOut: "Anda telah log keluar kerana tiada aktiviti.",
     sample: "Contoh: billing@demo-clinic.local / demo-clinic",
     dashboard: "Papan pemuka",
+    mobile: "Mudah alih",
     onboarding: "Wizard persediaan",
     setupBannerTitle: "Selesaikan persediaan perniagaan anda",
     setupBannerBody: "Lengkapkan persediaan 6 langkah supaya bot anda boleh beroperasi.",
@@ -1493,6 +1502,11 @@ const copy: Record<Lang, Record<string, string>> = {
     noSessionsMatch: "Tiada sesi sepadan dengan penapis ini.",
     capturedData: "Data ditangkap",
     cacheHit: "Padanan cache",
+    deliveryFailed: "Tidak dihantar",
+    deliveryMock: "Tidak dihantar — mock Meta hidup",
+    deliveryRetry: "Cuba hantar semula",
+    deliveryDelivered: "Dihantar ✓",
+    deliveryRead: "Dibaca ✓✓",
     rateGood: "Balasan baik",
     rateBad: "Balasan buruk",
     rateReasonModel: "Isu model",
@@ -1873,6 +1887,7 @@ const copy: Record<Lang, Record<string, string>> = {
     idleSignedOut: "由于一段时间未使用，您已退出登录。",
     sample: "示例：billing@demo-clinic.local / demo-clinic",
     dashboard: "仪表板",
+    mobile: "手机版",
     onboarding: "设置向导",
     setupBannerTitle: "完成您的业务设置",
     setupBannerBody: "完成 6 步设置，让您的机器人上线。",
@@ -2407,6 +2422,11 @@ const copy: Record<Lang, Record<string, string>> = {
     noSessionsMatch: "没有符合此筛选的会话。",
     capturedData: "已采集资料",
     cacheHit: "缓存命中",
+    deliveryFailed: "未送达",
+    deliveryMock: "未送达 — mock Meta 已开启",
+    deliveryRetry: "重试发送",
+    deliveryDelivered: "已送达 ✓",
+    deliveryRead: "已读 ✓✓",
     rateGood: "好的回复",
     rateBad: "差的回复",
     rateReasonModel: "模型问题",
@@ -2801,6 +2821,13 @@ function NavGlyph({ id }: { id: Page }) {
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
       );
+    case "mobile":
+      return (
+        <svg {...common}>
+          <rect x="7" y="2" width="10" height="20" rx="2" />
+          <path d="M11 18h2" />
+        </svg>
+      );
     case "onboarding":
       return (
         <svg {...common}>
@@ -3177,6 +3204,10 @@ function storedPage(): Page {
       return "payments";
     }
   } catch { /* fall through */ }
+  try {
+    const linked = new URLSearchParams(window.location.search).get("page");
+    if (linked && nav.some((item) => item.id === linked)) return linked as Page;
+  } catch { /* fall through */ }
   const raw = sessionStorage.getItem("page");
   if (raw && nav.some((item) => item.id === raw)) return raw as Page;
   return "dashboard";
@@ -3187,6 +3218,8 @@ export default function App() {
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
   const [learningPending, setLearningPending] = useState(0);
+  const [pwaBadges, setPwaBadges] = useState<{ handover: number; pendingBookings: number; total: number }>(
+    { handover: 0, pendingBookings: 0, total: 0 });
   const [setupState, setSetupState] = useState<any>(null);
   useEffect(() => {
     if (!company) { setLearningPending(0); return; }
@@ -3199,6 +3232,27 @@ export default function App() {
     loadPending();
     window.addEventListener("learning-digest-changed", loadPending);
     return () => { live = false; window.removeEventListener("learning-digest-changed", loadPending); };
+  }, [company]);
+  useEffect(() => {
+    if (!company) { setPwaBadges({ handover: 0, pendingBookings: 0, total: 0 }); setAppBadge(0); return; }
+    let live = true;
+    const loadBadges = () => {
+      api("/api/pwa/" + company + "/badges")
+        .then((d: any) => {
+          if (!live) return;
+          const next = {
+            handover: Number(d.handover || 0),
+            pendingBookings: Number(d.pendingBookings || 0),
+            total: Number(d.total || 0)
+          };
+          setPwaBadges(next);
+          setAppBadge(next.total);
+        })
+        .catch(() => { /* badges are decoration; keep last known counts */ });
+    };
+    loadBadges();
+    const timer = window.setInterval(loadBadges, 60000);
+    return () => { live = false; window.clearInterval(timer); };
   }, [company]);
   const [industry, setIndustry] = useState(sessionStorage.getItem("industry") || "");
   const [logo, setLogo] = useState(sessionStorage.getItem("logo") || "");
@@ -3291,7 +3345,7 @@ export default function App() {
       setPage(pages.length > 0 ? pages[0] : "dashboard");
       return;
     }
-    if (page !== "onboarding" && pages.length > 0 && pages.indexOf(page) < 0) {
+    if (page !== "onboarding" && page !== "mobile" && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
   }, [pages, page, siteSuperuser]);
@@ -3333,7 +3387,8 @@ export default function App() {
 
   const visibleNav = siteSuperuser
     ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry")
-    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && pages.indexOf(item.id) >= 0
+    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models"
+        && (item.id === "mobile" || pages.indexOf(item.id) >= 0)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (page === "routing" || page === "models" || page === "telemetry" ? page : "users")
@@ -3576,6 +3631,13 @@ export default function App() {
   const marketingActive = isMarketingPage(screen);
   const navEntries = groupNavItems(visibleNav);
 
+  function navBadge(id: Page): number {
+    if (id === "mobile") return pwaBadges.total;
+    if (id === "child") return learningPending + pwaBadges.handover;
+    if (id === "calendar") return pwaBadges.pendingBookings;
+    return 0;
+  }
+
   function renderNavItem(item: NavItem, collapsed: boolean, indent?: boolean) {
     if (collapsed) {
       return (
@@ -3588,8 +3650,8 @@ export default function App() {
           onClick={() => choosePage(item.id)}
         >
           <NavGlyph id={item.id} />
-          {item.id === "child" && learningPending > 0 && (
-            <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]">{learningPending}</span>
+          {navBadge(item.id) > 0 && (
+            <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]">{badgeLabel(navBadge(item.id))}</span>
           )}
           {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
         </button>
@@ -3604,9 +3666,9 @@ export default function App() {
           <NavGlyph id={item.id} />
         </span>
         <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>
-        {item.id === "child" && learningPending > 0 && (
-          <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(learningPending)}>
-            {learningPending}
+        {navBadge(item.id) > 0 && (
+          <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(navBadge(item.id))}>
+            {badgeLabel(navBadge(item.id))}
           </span>
         )}
         {item.soon && <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>}
@@ -3781,12 +3843,13 @@ export default function App() {
         }
       >
         {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("prospects"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
+        {screen === "mobile" && <MobilePage company={company} lang={lang} />}
         {screen === "onboarding" && <OnboardingPage company={company} lang={lang} t={t} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
         {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} lang={lang} />}
-        {screen === "crm" && <Crm key={crmInitialTab + crmInitialSource} company={company} t={t} initialTab={crmInitialTab} initialSource={crmInitialSource} />}
+        {screen === "crm" && <Crm key={crmInitialTab + crmInitialSource} company={company} t={t} lang={lang} initialTab={crmInitialTab} initialSource={crmInitialSource} />}
         {screen === "intake" && <Intake company={company} t={t} />}
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
@@ -3802,6 +3865,7 @@ export default function App() {
             colony={colony}
             tokenLabel={tokenLabel}
             t={t}
+            lang={lang}
             onReopenSetup={() => choosePage("onboarding")}
             onColony={(code) => {
               const next = colonyCode(code, company);
