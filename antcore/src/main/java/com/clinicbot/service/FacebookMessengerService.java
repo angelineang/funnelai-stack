@@ -56,17 +56,101 @@ public class FacebookMessengerService {
             return null;
         }
         List<CompanyChannel> byPage = channels.findByPlatformAndPageId("facebook", id);
-        if (byPage.size() > 1) {
-            return null;
-        }
-        if (byPage.size() == 1) {
-            return byPage.get(0);
+        if (!byPage.isEmpty()) {
+            return bestRow(byPage, id);
         }
         List<CompanyChannel> byAccount = channels.findByPlatformAndAccountId("facebook", id);
-        if (byAccount.size() != 1) {
+        if (byAccount.isEmpty()) {
             return null;
         }
-        return byAccount.get(0);
+        return bestRow(byAccount, id);
+    }
+
+    /**
+     * Same Page connected under more than one tenant (e.g. demo + live) must not
+     * silently drop Messenger inbound. Prefer a row with a usable Page token and
+     * login, then the most recently synced / newest row, and log the conflict.
+     */
+    static CompanyChannel bestRow(List<CompanyChannel> rows, String pageId) {
+        CompanyChannel best = null;
+        for (CompanyChannel row : rows) {
+            if (row == null || row.getTenantId() == null) {
+                continue;
+            }
+            if (best == null || score(row) > score(best)
+                    || (score(row) == score(best) && newer(row, best))) {
+                best = row;
+            }
+        }
+        if (rows.size() > 1 && best != null) {
+            log.warn("Facebook page {} connected under {} tenants; routing Messenger inbound to tenant {} "
+                    + "(disconnect the Page from the other tenant to silence this)", pageId, rows.size(),
+                    best.getTenantId());
+        }
+        return best;
+    }
+
+    private static int score(CompanyChannel row) {
+        int score = 0;
+        if (sendToken(row) != null) {
+            score += 4;
+        }
+        if (row.hasLogin()) {
+            score += 2;
+        }
+        if (usable(row.getPageAccessToken()) != null) {
+            score += 1;
+        }
+        return score;
+    }
+
+    private static boolean newer(CompanyChannel a, CompanyChannel b) {
+        if (a.getSyncedAt() != null && b.getSyncedAt() != null
+                && !a.getSyncedAt().equals(b.getSyncedAt())) {
+            return a.getSyncedAt().isAfter(b.getSyncedAt());
+        }
+        long ai = a.getId() == null ? 0L : a.getId().longValue();
+        long bi = b.getId() == null ? 0L : b.getId().longValue();
+        return ai > bi;
+    }
+
+    /**
+     * Re-assert the Page webhook subscription (all fields in ONE call; a second
+     * subscribed_apps POST replaces the field list). Called on every Facebook
+     * sync so a lost/overwritten subscription self-heals within 10 minutes
+     * instead of Messenger inbound silently stopping until reconnect.
+     * Returns "ok", "skipped" (mock/no token) or a sanitised error.
+     */
+    public String ensurePageSubscription(CompanyChannel row) {
+        String page = pageId(row);
+        String token = sendToken(row);
+        if (page == null || token == null || appProperties.getMockMeta().isEnabled()) {
+            return "skipped";
+        }
+        String fields = "messages,messaging_postbacks,message_deliveries,message_reads,message_echoes,leadgen";
+        try {
+            postSubscription(page, token, fields);
+            return "ok";
+        } catch (RuntimeException ex) {
+            try {
+                postSubscription(page, token,
+                        "messages,messaging_postbacks,message_deliveries,message_reads,message_echoes");
+                return "ok";
+            } catch (RuntimeException retry) {
+                String reason = retry.getMessage() == null ? "subscription failed" : retry.getMessage();
+                log.warn("Messenger page subscription failed for page {}: {}", page, reason);
+                telemetryService.recordEvent(TelemetryService.MODULE_MESSENGER, "messenger.subscribe_failed",
+                        page, "{\"error\":\"" + safe(reason) + "\"}",
+                        row.getTenantId(), null, 500);
+                return "failed: " + reason;
+            }
+        }
+    }
+
+    private void postSubscription(String page, String token, String fields) {
+        String url = "https://graph.facebook.com/v21.0/" + page
+                + "/subscribed_apps?subscribed_fields=" + fields + "&access_token=" + token;
+        restTemplate.postForObject(url, null, String.class);
     }
 
     public CompanyChannel channelFor(Tenant tenant) {

@@ -227,6 +227,12 @@ public class FacebookLeadSyncService {
         String pageId = FacebookMessengerService.pageId(row);
         String token = FacebookMessengerService.sendToken(row);
         java.util.List<String> errors = new ArrayList<String>();
+        // Self-heal webhook subscription: if subscribed_fields were overwritten
+        // or never applied, Messenger inbound stops while sync still works.
+        String subscription = messenger.ensurePageSubscription(row);
+        if (subscription != null && subscription.startsWith("failed")) {
+            errors.add("messenger subscription: " + subscription);
+        }
         int[] conv = new int[]{0, 0};
         long phase = System.currentTimeMillis();
         try {
@@ -259,6 +265,7 @@ public class FacebookLeadSyncService {
         out.put("messagesImported", Integer.valueOf(conv[1]));
         out.put("commentLeads", Integer.valueOf(commentLeads));
         out.put("durationMs", Long.valueOf(System.currentTimeMillis() - started));
+        out.put("messengerSubscription", subscription);
         if (!errors.isEmpty()) {
             out.put("partial", Boolean.TRUE);
             out.put("errors", errors);

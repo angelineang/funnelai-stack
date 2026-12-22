@@ -37,21 +37,29 @@ public class FacebookMessengerInboundService {
             for (int i = 0; i < events.size(); i++) {
                 accept(events.get(i));
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            // Propagate: InboundQueue releases the dedupe claim and retries.
+            // Swallowing here acked the record and kept the seen-key, so the
+            // customer's message was lost forever and never showed in Chatbot.
             log.error("Failed handling Facebook Messenger webhook", e);
+            throw e;
         }
     }
 
     private void accept(Event event) {
         CompanyChannel row = facebookMessengerService.findConnectedPage(event.getPageId());
         if (row == null || row.getTenantId() == null) {
-            log.warn("Facebook message ignored; no single company owns page {}", event.getPageId());
-            return;
+            log.warn("Facebook message cannot route; no company owns page {}", event.getPageId());
+            telemetryService.recordInbound(TelemetryService.MODULE_MESSENGER, "messenger.inbound_unrouted",
+                    event.getPageId(), "{\"error\":\"no company owns this page\"}", null, null, 404);
+            throw new IllegalStateException("No company owns Facebook page " + event.getPageId());
         }
         Tenant tenant = tenantRepository.findById(row.getTenantId()).orElse(null);
         if (tenant == null || tenant.getId() == null || !tenant.getId().equals(row.getTenantId())) {
-            log.warn("Facebook message ignored; page {} is not tied to a company", event.getPageId());
-            return;
+            log.warn("Facebook message cannot route; page {} tenant missing", event.getPageId());
+            telemetryService.recordInbound(TelemetryService.MODULE_MESSENGER, "messenger.inbound_unrouted",
+                    event.getPageId(), "{\"error\":\"page tenant missing\"}", row.getTenantId(), null, 404);
+            throw new IllegalStateException("Facebook page tenant missing for page " + event.getPageId());
         }
         final String token = FacebookMessengerService.sendToken(row);
         final String pageId = FacebookMessengerService.pageId(row);

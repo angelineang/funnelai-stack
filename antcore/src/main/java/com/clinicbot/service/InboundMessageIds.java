@@ -46,6 +46,9 @@ public final class InboundMessageIds {
             return;
         }
         for (JsonNode node : nodes) {
+            if ("mid".equals(field) && node.path("message").path("is_echo").asBoolean(false)) {
+                continue;
+            }
             String id = "mid".equals(field)
                     ? node.path("message").path("mid").asText("")
                     : node.path(field).asText("");
