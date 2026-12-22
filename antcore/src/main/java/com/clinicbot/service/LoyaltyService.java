@@ -1,5 +1,7 @@
 package com.clinicbot.service;
 
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.WalletProperties;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LoyaltyCard;
 import com.clinicbot.domain.LoyaltyStamp;
@@ -36,6 +38,73 @@ public class LoyaltyService {
     private final PromotionRepository promotionRepository;
     private final ConversationService conversationService;
     private final TransactionTemplate tx;
+    // Wallet stamp card (optional setters keep existing tests constructing directly).
+    private WalletSyncService walletSyncService;
+    private WalletTokenService walletTokenService;
+    private WalletProperties walletProperties;
+    private AppProperties appProperties;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletSyncService(WalletSyncService walletSyncService) {
+        this.walletSyncService = walletSyncService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletTokenService(WalletTokenService walletTokenService) {
+        this.walletTokenService = walletTokenService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletProperties(WalletProperties walletProperties) {
+        this.walletProperties = walletProperties;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAppProperties(AppProperties appProperties) {
+        this.appProperties = appProperties;
+    }
+
+    /** Push the new balance to issued Apple/Google passes; never fails the stamp. */
+    private void syncWallet(Tenant tenant, Lead lead, String programId) {
+        if (walletSyncService == null) {
+            return;
+        }
+        try {
+            walletSyncService.syncAsync(tenant, lead, card(tenant, lead, programId));
+        } catch (RuntimeException ignored) {
+            // Pass sync is best-effort; the stamp row is already saved.
+        }
+    }
+
+    /**
+     * Chat Add-to-Wallet line, only when a platform is really configured so
+     * customers are never sent to a dead pass. Signed landing link, 30 days.
+     */
+    String walletLine(Tenant tenant, Lead lead, String programId, Long cardId, String locale) {
+        if (walletTokenService == null || walletProperties == null
+                || !walletTokenService.configured() || !walletProperties.anyConfigured()
+                || tenant == null || lead == null || programId == null) {
+            return "";
+        }
+        try {
+            String token = walletTokenService.sign(WalletTokenService.PURPOSE_ADD,
+                    tenant.getId(), lead.getWaUser(), baseProgramId(programId), cardId,
+                    WalletPassService.ADD_TOKEN_TTL_SECONDS);
+            String base = appProperties == null ? "https://antcore.ai" : appProperties.getPublicBaseUrl();
+            if (base == null || base.trim().isEmpty()) base = "https://antcore.ai";
+            base = base.trim();
+            if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            String platforms = walletProperties.appleConfigured() && walletProperties.googleConfigured()
+                    ? "Apple / Google Wallet"
+                    : walletProperties.appleConfigured() ? "Apple Wallet" : "Google Wallet";
+            String label = "ms".equals(locale) ? "Tambah kad setem ke " + platforms + ": "
+                    : "zh".equals(locale) ? "把印章卡加入 " + platforms + "："
+                    : "Add your stamp card to " + platforms + ": ";
+            return "\n" + label + base + "/wallet/" + token;
+        } catch (RuntimeException ex) {
+            return "";
+        }
+    }
 
     public LoyaltyService(LeadRepository leadRepository,
                           LoyaltyStampRepository loyaltyStampRepository,
@@ -288,6 +357,7 @@ public class LoyaltyService {
                 return null;
             });
         }
+        syncWallet(tenant, lead, program.id);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("alreadyActive", Boolean.valueOf(alreadyActive));
         out.put("cards", cards(tenant, lead));
@@ -345,6 +415,17 @@ public class LoyaltyService {
                 loyaltyStampRepository.save(event);
                 return null;
             });
+        }
+        if (walletSyncService != null) {
+            Map<String, Object> removedView = new LinkedHashMap<String, Object>();
+            removedView.put("id", baseProgramId(removed.getProgramId()));
+            removedView.put("cardId", removed.getId());
+            removedView.put("stamps", Integer.valueOf(Math.max(0, removed.getStamps())));
+            removedView.put("goal", Integer.valueOf(Math.max(1, removed.getStamps())));
+            removedView.put("status", "removed");
+            removedView.put("event", DEFAULT_NAME);
+            removedView.put("reward", "");
+            walletSyncService.syncAsync(tenant, lead, removedView);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("removed", Boolean.TRUE);
@@ -432,6 +513,7 @@ public class LoyaltyService {
             loyaltyStampRepository.save(event);
             return Integer.valueOf(updated);
         }).intValue();
+        syncWallet(tenant, lead, program.id);
         String message = stampMessage(label(program), next, program.goal, program.reward);
         return finish(tenant, lead, program.id, message, notify);
     }
@@ -470,6 +552,7 @@ public class LoyaltyService {
             loyaltyStampRepository.save(event);
             return null;
         });
+        syncWallet(tenant, lead, program.id);
         String message = label(program) + (already[0] ? " is already redeemed." : " is redeemed.");
         return finish(tenant, lead, program.id, message, notify);
     }
@@ -501,7 +584,11 @@ public class LoyaltyService {
         }
         if (full != null) {
             redeem(tenant, lead.getWaUser(), String.valueOf(full.get("id")), false, "customer_message");
-            return redeemedReply(locale, String.valueOf(full.get("event")), String.valueOf(full.get("reward")));
+            return redeemedReply(locale, String.valueOf(full.get("event")), String.valueOf(full.get("reward")))
+                    + walletLine(tenant, lead, String.valueOf(full.get("id")),
+                            full.get("cardId") instanceof Number
+                                    ? Long.valueOf(((Number) full.get("cardId")).longValue()) : null,
+                            locale);
         }
         if (active != null) {
             return notFullReply(locale, active);
@@ -571,7 +658,16 @@ public class LoyaltyService {
 
     /** A hello only mentions stamp events that are still active, with the card chops. */
     public String statusForCustomer(Tenant tenant, Lead lead) {
-        return statusLines(activeCards(cards(tenant, lead)));
+        List<Map<String, Object>> active = activeCards(cards(tenant, lead));
+        String lines = statusLines(active);
+        if (!lines.isEmpty() && !active.isEmpty()) {
+            Map<String, Object> first = active.get(0);
+            lines += walletLine(tenant, lead, String.valueOf(first.get("id")),
+                    first.get("cardId") instanceof Number
+                            ? Long.valueOf(((Number) first.get("cardId")).longValue()) : null,
+                    tenant == null ? "en" : tenant.getLocale());
+        }
+        return lines;
     }
 
     public List<Map<String, Object>> history(Tenant tenant, Lead lead) {
@@ -974,8 +1070,12 @@ public class LoyaltyService {
     }
 
     private Map<String, Object> finish(Tenant tenant, Lead lead, String programId, String message, boolean notify) {
-        String notifyError = notify ? notifyCustomer(tenant, lead.getWaUser(), message) : "";
         Map<String, Object> out = card(tenant, lead, programId);
+        message = message + walletLine(tenant, lead, programId,
+                out.get("cardId") instanceof Number
+                        ? Long.valueOf(((Number) out.get("cardId")).longValue()) : null,
+                tenant == null ? "en" : tenant.getLocale());
+        String notifyError = notify ? notifyCustomer(tenant, lead.getWaUser(), message) : "";
         out.put("message", message);
         if (!notifyError.isEmpty()) {
             out.put("notifyError", notifyError);

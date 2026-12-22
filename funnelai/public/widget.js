@@ -13,9 +13,9 @@
   if (["en", "ms", "zh"].indexOf(lang) < 0) lang = "en";
 
   var T = {
-    en: { chat: "Chat with us", send: "Send", type: "Type your message…", consent: "I agree to share my details so the team can reply. See privacy policy.", needConsent: "Please tick consent first.", human: "Talk to a human", humanDone: "Our team has been notified and will reply here shortly.", book: "Book appointment", promo: "Promotions", stamps: "My stamps", phone: "Phone number", check: "Check", name: "Your name (optional)", phoneOpt: "Phone / WhatsApp (optional)", offline: "Chat is unavailable right now.", noPromo: "No promotions right now.", stampNone: "No stamp card found for that phone.", powered: "Powered by AntcoreAI" },
-    ms: { chat: "Sembang dengan kami", send: "Hantar", type: "Taip mesej anda…", consent: "Saya bersetuju berkongsi butiran saya supaya pasukan boleh membalas. Lihat dasar privasi.", needConsent: "Sila tandakan persetujuan dahulu.", human: "Cakap dengan manusia", humanDone: "Pasukan kami telah dimaklumkan dan akan membalas di sini tidak lama lagi.", book: "Tempah janji temu", promo: "Promosi", stamps: "Setem saya", phone: "Nombor telefon", check: "Semak", name: "Nama anda (pilihan)", phoneOpt: "Telefon / WhatsApp (pilihan)", offline: "Sembang tidak tersedia sekarang.", noPromo: "Tiada promosi sekarang.", stampNone: "Tiada kad setem untuk nombor itu.", powered: "Dikuasakan oleh AntcoreAI" },
-    zh: { chat: "与我们聊天", send: "发送", type: "输入您的消息…", consent: "我同意分享我的资料，以便团队回复。查看隐私政策。", needConsent: "请先勾选同意。", human: "转人工客服", humanDone: "我们的团队已收到通知，会尽快在这里回复。", book: "预约", promo: "优惠", stamps: "我的印章", phone: "电话号码", check: "查询", name: "您的姓名（可选）", phoneOpt: "电话 / WhatsApp（可选）", offline: "聊天暂时不可用。", noPromo: "目前没有优惠。", stampNone: "该电话没有印章卡。", powered: "由 AntcoreAI 提供" }
+    en: { chat: "Chat with us", send: "Send", type: "Type your message…", consent: "I agree to share my details so the team can reply. See privacy policy.", needConsent: "Please tick consent first.", human: "Talk to a human", humanDone: "Our team has been notified and will reply here shortly.", book: "Book appointment", promo: "Promotions", stamps: "My stamps", phone: "Phone number", check: "Check", name: "Your name (optional)", phoneOpt: "Phone / WhatsApp (optional)", offline: "Chat is unavailable right now.", noPromo: "No promotions right now.", stampNone: "No stamp card found for that phone.", wallet: "Add to Apple / Google Wallet", powered: "Powered by AntcoreAI" },
+    ms: { chat: "Sembang dengan kami", send: "Hantar", type: "Taip mesej anda…", consent: "Saya bersetuju berkongsi butiran saya supaya pasukan boleh membalas. Lihat dasar privasi.", needConsent: "Sila tandakan persetujuan dahulu.", human: "Cakap dengan manusia", humanDone: "Pasukan kami telah dimaklumkan dan akan membalas di sini tidak lama lagi.", book: "Tempah janji temu", promo: "Promosi", stamps: "Setem saya", phone: "Nombor telefon", check: "Semak", name: "Nama anda (pilihan)", phoneOpt: "Telefon / WhatsApp (pilihan)", offline: "Sembang tidak tersedia sekarang.", noPromo: "Tiada promosi sekarang.", stampNone: "Tiada kad setem untuk nombor itu.", wallet: "Tambah ke Apple / Google Wallet", powered: "Dikuasakan oleh AntcoreAI" },
+    zh: { chat: "与我们聊天", send: "发送", type: "输入您的消息…", consent: "我同意分享我的资料，以便团队回复。查看隐私政策。", needConsent: "请先勾选同意。", human: "转人工客服", humanDone: "我们的团队已收到通知，会尽快在这里回复。", book: "预约", promo: "优惠", stamps: "我的印章", phone: "电话号码", check: "查询", name: "您的姓名（可选）", phoneOpt: "电话 / WhatsApp（可选）", offline: "聊天暂时不可用。", noPromo: "目前没有优惠。", stampNone: "该电话没有印章卡。", wallet: "加入 Apple / Google Wallet", powered: "由 AntcoreAI 提供" }
   }[lang];
 
   function sessionId() {
@@ -198,7 +198,8 @@
             if (!res.found || !(res.cards || []).length) { bubbleMsg(T.stampNone, false); return; }
             res.cards.forEach(function (c) {
               bubbleMsg("⭐ " + (c.name || c.title || "Stamp card") + ": " + (c.stamps || 0) + "/" + (c.goal || "?") +
-                (c.reward ? "\n" + c.reward : "") + (c.status ? "\n" + c.status : ""), false);
+                (c.reward ? "\n" + c.reward : "") + (c.status ? "\n" + c.status : "") +
+                (c.walletUrl ? "\n" + T.wallet + ": " + c.walletUrl : ""), false);
             });
           }).catch(function (e) { bubbleMsg(e.message || T.offline, false); });
         };

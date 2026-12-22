@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stamp card Wallet</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#070d1a;color:#f5eedd}
+  .wrap{max-width:560px;margin:0 auto;padding:28px 18px 90px}
+  .card{background:linear-gradient(160deg,#1c2c4e,#101c35 55%,#0b1426);border:1px solid rgba(216,180,106,.35);border-radius:20px;padding:22px;margin:16px 0;box-shadow:0 18px 44px rgba(0,0,0,.45)}
+  h1{font-size:26px;margin:8px 0 4px} .muted{opacity:.75;font-size:14px;line-height:1.5}
+  .dots{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .dot{width:22px;height:22px;border-radius:50%;border:2px solid rgba(216,180,106,.5)}
+  .dot.on{background:#d8b46a;border-color:#d8b46a}
+  .btn{display:block;text-align:center;text-decoration:none;border-radius:999px;background:linear-gradient(135deg,#f6e2ad,#d8b46a 45%,#9c7838);color:#1a1206;font-weight:800;padding:15px;font-size:16px;margin-top:14px}
+  .btn.ghost{background:transparent;border:1px solid rgba(216,180,106,.5);color:#f1dba4}
+  .code{font-size:26px;letter-spacing:4px;font-weight:800;color:#f1dba4;text-align:center;margin:10px 0}
+  .lang{display:flex;gap:6px;justify-content:flex-end}
+  .lang button{border:1px solid rgba(216,180,106,.4);background:transparent;color:#f1dba4;border-radius:999px;padding:5px 12px;cursor:pointer}
+  .lang button.on{background:#d8b46a;color:#1a1206;font-weight:700}
+  .err{color:#fca5a5} .warn{color:#fcd34d;font-size:14px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="lang" id="lang"></div>
+  <div id="app"><p class="muted">Loading…</p></div>
+</div>
+<script>
+(function(){
+  "use strict";
+  var token = (window.location.pathname.match(/\/wallet\/([^/?#]+)/) || [])[1] || "";
+  var lang = (new URLSearchParams(window.location.search).get("lang") || navigator.language || "en").slice(0,2).toLowerCase();
+  if (["en","ms","zh"].indexOf(lang) < 0) lang = "en";
+  var T = {
+    en:{title:"Your stamp card",apple:"Add to Apple Wallet",google:"Add to Google Wallet",reward:"Reward",status:"Status",manual:"Show this manual code to staff if they cannot scan your pass",off:"Wallet passes are not switched on for this business yet. Your balance and manual code below still work — show the code to staff.",bad:"This wallet link is not valid or has expired. Ask the team for a new link.",powered:"Powered by AntcoreAI",stamps:"stamps"},
+    ms:{title:"Kad setem anda",apple:"Tambah ke Apple Wallet",google:"Tambah ke Google Wallet",reward:"Ganjaran",status:"Status",manual:"Tunjuk kod manual ini kepada kakitangan jika mereka tidak dapat imbas pas anda",off:"Pas Wallet belum dihidupkan untuk perniagaan ini. Baki dan kod manual di bawah masih berfungsi — tunjuk kod kepada kakitangan.",bad:"Pautan wallet ini tidak sah atau telah tamat tempoh. Minta pautan baharu daripada pasukan.",powered:"Dikuasakan oleh AntcoreAI",stamps:"setem"},
+    zh:{title:"您的印章卡",apple:"加入 Apple Wallet",google:"加入 Google Wallet",reward:"奖励",status:"状态",manual:"如果员工无法扫描您的通行证，请出示此手动代码",off:"此商家尚未开通 Wallet 通行证。下方余额和手动代码仍然有效——请把代码出示给员工。",bad:"此 Wallet 链接无效或已过期。请向团队索取新链接。",powered:"由 AntcoreAI 提供",stamps:"个印章"}
+  };
+  var app = document.getElementById("app"), data = null;
+  function esc(s){return String(s==null?"":s).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+  function langBar(){
+    var bar=document.getElementById("lang"); bar.innerHTML="";
+    ["en","ms","zh"].forEach(function(code){
+      var b=document.createElement("button"); b.textContent=code.toUpperCase();
+      if(code===lang)b.className="on";
+      b.onclick=function(){lang=code;langBar();render();};
+      bar.appendChild(b);
+    });
+  }
+  function render(){
+    var t=T[lang];
+    if(!data){app.innerHTML='<p class="err">'+esc(t.bad)+"</p>";return;}
+    var c=data.card||{}, stamps=Number(c.stamps)||0, goal=Number(c.goal)||0, dots="";
+    for(var i=0;i<goal;i++) dots+='<span class="dot'+(i<stamps?" on":"")+'"></span>';
+    var buttons="";
+    if(data.appleConfigured) buttons+='<a class="btn" href="'+esc(data.appleUrl)+'">'+esc(t.apple)+"</a>";
+    if(data.googleConfigured) buttons+='<a class="btn'+(data.appleConfigured?" ghost":"")+'" href="'+esc(data.googleUrl)+'">'+esc(t.google)+"</a>";
+    app.innerHTML='<div class="card"><p class="muted">'+esc(data.tenantName||"")+'</p>'
+      +"<h1>"+esc(c.event||c.name||t.title)+"</h1>"
+      +(data.customerName?'<p class="muted">'+esc(data.customerName)+"</p>":"")
+      +'<p style="font-size:34px;font-weight:800;margin:14px 0 0">'+stamps+' <span class="muted">/ '+goal+" "+esc(t.stamps)+"</span></p>"
+      +'<div class="dots">'+dots+"</div>"
+      +(c.reward?'<p class="muted">'+esc(t.reward)+": <b>"+esc(c.reward)+"</b></p>":"")
+      +'<p class="muted">'+esc(t.status)+": "+esc(c.status||"")+"</p>"
+      +buttons
+      +(!data.appleConfigured&&!data.googleConfigured?'<p class="warn">'+esc(t.off)+"</p>":"")
+      +'</div><div class="card"><p class="muted" style="text-align:center">'+esc(t.manual)+'</p><div class="code">'+esc(data.manualCode||"")+"</div></div>"
+      +'<p class="muted" style="text-align:center">'+esc(t.powered)+"</p>";
+  }
+  langBar();
+  if(!token){render();return;}
+  fetch("/api/wallet/add/"+encodeURIComponent(token)).then(function(r){
+    return r.json().catch(function(){return{}}).then(function(b){ if(!r.ok) throw new Error(b.message||"bad"); return b; });
+  }).then(function(b){data=b;render();}).catch(function(){data=null;render();});
+})();
+</script>
+</body>
+</html>

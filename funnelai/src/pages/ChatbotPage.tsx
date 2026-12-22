@@ -8,6 +8,8 @@ import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
+import { WalletCardButtons } from "../components/WalletPanel";
+import type { Lang } from "../lib/types";
 
 function fill(template: string, values: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -524,12 +526,14 @@ export function Child({
   company,
   colony,
   displayName,
-  t
+  t,
+  lang
 }: {
   company: string;
   colony: string;
   displayName: string;
   t: Record<string, string>;
+  lang: Lang;
 }) {
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
   const [characters, setCharacters] = useState<string[]>([]);
@@ -1947,6 +1951,9 @@ export function Child({
                             <span className={"rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wide " + (full ? "bg-gold-grad text-[#1a1206] shadow-gold" : "border border-[rgba(216,180,106,.45)] text-[#f1dba4]")}>
                               {full ? (t.stampReadyToRedeem || "Ready to redeem") : fill(t.stampToGo || "{n} stamps to go", { n: Math.max(0, goal - stamps) })}
                             </span>
+                          </div>
+                          <div className="mt-3">
+                            <WalletCardButtons company={company} lang={lang} waUser={sessionWaUser(selected)} programId={String(row.id)} />
                           </div>
                         </div>
                       );

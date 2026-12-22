@@ -21,6 +21,7 @@ import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.LoyaltyService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.RagService;
+import com.clinicbot.service.WalletPassService;
 import com.clinicbot.service.WidgetService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,6 +76,12 @@ public class WidgetController {
     private final BookingCalendarService calendar;
     private final LoyaltyService loyaltyService;
     private final AppProperties appProperties;
+    private WalletPassService walletPassService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletPassService(WalletPassService walletPassService) {
+        this.walletPassService = walletPassService;
+    }
 
     public WidgetController(PortalAuthService portalAuthService, WidgetService widget,
                             TenantRepository tenantRepository, LeadRepository leadRepository,
@@ -505,7 +512,26 @@ public class WidgetController {
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("found", match != null);
-        out.put("cards", match == null ? new ArrayList<Object>() : loyaltyService.cards(tenant, match));
+        java.util.List<Map<String, Object>> cards = match == null
+                ? new ArrayList<Map<String, Object>>() : loyaltyService.cards(tenant, match);
+        boolean walletReady = walletPassService != null
+                && Boolean.TRUE.equals(walletPassService.status().get("anyConfigured"));
+        if (walletReady && match != null) {
+            for (Map<String, Object> card : cards) {
+                if ("active".equals(String.valueOf(card.get("status")))) {
+                    try {
+                        card.put("walletUrl", walletPassService.landingUrl(tenant, match,
+                                String.valueOf(card.get("id")),
+                                card.get("cardId") instanceof Number
+                                        ? Long.valueOf(((Number) card.get("cardId")).longValue()) : null));
+                    } catch (RuntimeException ignored) {
+                        // No wallet link rather than a broken stamp lookup.
+                    }
+                }
+            }
+        }
+        out.put("cards", cards);
+        out.put("walletConfigured", Boolean.valueOf(walletReady));
         out.put("stampPrograms", stampPrograms(tenant));
         return ok(tenant, origin, request, out);
     }

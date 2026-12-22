@@ -4,6 +4,8 @@ import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
+import { WalletPanel } from "../components/WalletPanel";
+import type { Lang } from "../lib/types";
 
 function todayIso() {
   const now = new Date();
@@ -25,7 +27,7 @@ function tomorrowIso() {
   return nextDay(todayIso());
 }
 
-export function PromoSchedulePage({ company, t, onCreateCampaign }: { company: string; t: Record<string, string>; onCreateCampaign?: (promoId: number) => void }) {
+export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { company: string; t: Record<string, string>; lang: Lang; onCreateCampaign?: (promoId: number) => void }) {
   const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
@@ -304,6 +306,7 @@ export function PromoSchedulePage({ company, t, onCreateCampaign }: { company: s
       <p className="mt-2 max-w-3xl text-sm text-slate-500">{t.promoScheduleHint}</p>
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+      <WalletPanel company={company} lang={lang} />
 
       {adding && (
       <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4">

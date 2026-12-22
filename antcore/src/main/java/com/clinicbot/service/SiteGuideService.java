@@ -280,8 +280,8 @@ public class SiteGuideService {
                     "在 Chatbot 里把对话转给人工。对话会留在员工这边，直到有人点「恢复机器人」。客户不说话不会自动交回机器人。",
                     "handover", "hand over", "resume", "staff", "serahan", "转人工", "人工"),
             new Topic(
-                    "Open CRM, choose the customer, and the stamp card is under the chat. Each collection belongs to one event, such as Rejuran with 3 stamps or a restaurant visit with 10. Add stamp on the selected collection, then Redeem when that card is full. There is no Apple or Google Wallet pass.",
-                    "Buka CRM, pilih pelanggan, dan kad setem ada di bawah sembang. Setiap koleksi milik satu acara, seperti Rejuran dengan 3 setem atau lawatan restoran dengan 10. Tambah setem pada koleksi yang dipilih, kemudian Tebus apabila kad itu penuh. Tiada pas Apple atau Google Wallet.",
+                    "Open CRM, choose the customer, and the stamp card is under the chat. Each collection belongs to one event, such as Rejuran with 3 stamps or a restaurant visit with 10. Add stamp on the selected collection, then Redeem when that card is full. Customers can add the card to Apple or Google Wallet from the chat link or the stamp card pop-out once Wallet is configured in Promotions (setup steps are shown there); staff scan the pass QR or type the manual code in Promotions to stamp or redeem.",
+                    "Buka CRM, pilih pelanggan, dan kad setem ada di bawah sembang. Setiap koleksi milik satu acara, seperti Rejuran dengan 3 setem atau lawatan restoran dengan 10. Tambah setem pada koleksi yang dipilih, kemudian Tebus apabila kad itu penuh. Pelanggan boleh tambah kad ke Apple atau Google Wallet dari pautan sembang atau pop-out kad setem selepas Wallet disediakan di Promosi (langkah penyediaan ditunjuk di sana); kakitangan imbas QR pas atau taip kod manual di Promosi untuk setem atau tebus.",
                     "打开 CRM，选中客户，印章卡在对话下面。每个收集属于一个活动，例如 Rejuran 集 3 章，或餐厅到店集 10 章。在选中的收集上加章，满了再兑换。没有 Apple 或 Google 钱包通行证。",
                     "stamp", "loyalty", "reward", "setem", "印章", "忠诚", "集点"),
             new Topic(

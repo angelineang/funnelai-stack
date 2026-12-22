@@ -3754,11 +3754,11 @@ export default function App() {
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
-        {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
+        {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} lang={lang} />}
         {screen === "crm" && <Crm key={crmInitialTab + crmInitialSource} company={company} t={t} initialTab={crmInitialTab} initialSource={crmInitialSource} />}
         {screen === "intake" && <Intake company={company} t={t} />}
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
-        {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
+        {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
         {screen === "market" && <Marketplace company={company} t={t} />}

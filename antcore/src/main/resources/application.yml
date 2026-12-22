@@ -223,6 +223,23 @@ app:
   mock-social:
     enabled: ${APP_MOCK_SOCIAL:true}
   public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
+  # Apple / Google Wallet stamp cards. All credentials from env only; when a
+  # platform is blank its endpoints answer 503 with the missing names (no fake pass).
+  wallet:
+    token-secret: ${WALLET_TOKEN_SECRET:}
+    apple:
+      pass-type-id: ${APPLE_WALLET_PASS_TYPE_ID:}
+      team-id: ${APPLE_WALLET_TEAM_ID:}
+      org-name: ${APPLE_WALLET_ORG_NAME:}
+      cert-p12-base64: ${APPLE_WALLET_CERT_P12_BASE64:}
+      cert-password: ${APPLE_WALLET_CERT_PASSWORD:}
+      wwdr-pem-base64: ${APPLE_WALLET_WWDR_PEM_BASE64:}
+      apns-key-id: ${APPLE_WALLET_APNS_KEY_ID:}
+      apns-key-p8-base64: ${APPLE_WALLET_APNS_KEY_P8_BASE64:}
+      apns-sandbox: ${APPLE_WALLET_APNS_SANDBOX:false}
+    google:
+      issuer-id: ${GOOGLE_WALLET_ISSUER_ID:}
+      service-account-json-base64: ${GOOGLE_WALLET_SERVICE_ACCOUNT_JSON_BASE64:}
   default-locale: en
   supported-locales: en,ms,zh
   mail:
