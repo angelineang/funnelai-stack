@@ -778,6 +778,20 @@ public class ConversationService {
         }
     }
 
+    /** Stamp the provider message id on the turn so sync/webhook dedupe by mid. */
+    public void markExternalId(ChatLog turn, String externalId) {
+        if (turn == null || externalId == null || externalId.trim().isEmpty()) {
+            return;
+        }
+        turn.setExternalId(externalId.trim());
+        chatLogRepository.save(turn);
+    }
+
+    public boolean hasExternalMessage(Long tenantId, String externalId) {
+        return tenantId != null && externalId != null && !externalId.trim().isEmpty()
+                && chatLogRepository.existsByTenantIdAndExternalId(tenantId, externalId.trim());
+    }
+
     /** Re-send a reply Meta rejected. Returns updated row; throws with Meta reason on failure. */
     @Transactional
     public ChatLog retryDelivery(Tenant tenant, Long chatLogId) {

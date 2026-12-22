@@ -29,18 +29,25 @@ public class InboundQueue {
 
     static final String STREAM = "meta:inbound";
     private static final String GROUP = "antcore";
-    private static final String WORKER = "worker-1";
-    private static final int MAX_ATTEMPTS = 3;
+    private static final int WORKERS = 3;
+    private static final int MAX_ATTEMPTS = 5;
+    private static final String RETRY_SET = "meta:inbound:retry";
+    /** Backoff seconds before attempt 2..5; transient Meta/DB/LLM failures
+     *  used to burn all 3 attempts in milliseconds and drop the message. */
+    static long backoffSeconds(int attempt) {
+        long[] steps = {5L, 15L, 45L, 120L};
+        int i = Math.min(Math.max(attempt - 1, 0), steps.length - 1);
+        return steps[i];
+    }
 
     private final StringRedisTemplate redis;
     private final WhatsAppInboundService whatsAppInboundService;
     private final FacebookMessengerInboundService facebookMessengerInboundService;
     private final FacebookLeadSyncService facebookLeadSyncService;
     private final InstagramSyncService instagramSyncService;
-    private final Consumer consumer = Consumer.from(GROUP, WORKER);
     private volatile boolean running;
     private volatile boolean groupReady;
-    private Thread worker;
+    private final java.util.List<Thread> workers = new ArrayList<Thread>();
     private long lastOutageLog;
 
     public InboundQueue(StringRedisTemplate redis,
@@ -62,6 +69,9 @@ public class InboundQueue {
         }
         try {
             streams().add(StreamRecords.string(Collections.singletonMap("payload", payload)).withStreamKey(STREAM));
+            redis.opsForValue().set("meta:inbound:lastReceivedAt", String.valueOf(System.currentTimeMillis()));
+            // Acked records otherwise grow the stream forever.
+            try { streams().trim(STREAM, 10000L, true); } catch (RuntimeException ignored) { }
             return true;
         } catch (RuntimeException ex) {
             log.warn("Redis inbound queue is unavailable: {}", ex.getMessage());
@@ -76,30 +86,38 @@ public class InboundQueue {
     @javax.annotation.PostConstruct
     public void start() {
         running = true;
-        worker = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                loop();
-            }
-        }, "meta-inbound");
-        worker.setDaemon(true);
-        worker.start();
+        // One serial worker meant one slow LLM reply delayed every later
+        // inbound ("sometimes reaches, sometimes not"). Three consumers;
+        // dedupe claim is atomic in Redis, mid check in DB is idempotent.
+        for (int i = 1; i <= WORKERS; i++) {
+            final Consumer consumer = Consumer.from(GROUP, "worker-" + i);
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    loop(consumer);
+                }
+            }, "meta-inbound-" + i);
+            t.setDaemon(true);
+            t.start();
+            workers.add(t);
+        }
     }
 
     @PreDestroy
     public void stop() {
         running = false;
-        if (worker != null) {
-            worker.interrupt();
+        for (Thread t : workers) {
+            t.interrupt();
         }
     }
 
-    private void loop() {
+    private void loop(Consumer consumer) {
         while (running) {
             try {
                 ensureGroup();
-                if (!drain(ReadOffset.from("0"), false)) {
-                    drain(ReadOffset.lastConsumed(), true);
+                promoteDueRetries();
+                if (!drain(consumer, ReadOffset.from("0"), false)) {
+                    drain(consumer, ReadOffset.lastConsumed(), true);
                 }
             } catch (RuntimeException ex) {
                 if (!running) {
@@ -116,7 +134,7 @@ public class InboundQueue {
     }
 
     /** True when at least one record was taken, so a pending backlog is finished before waiting. */
-    private boolean drain(ReadOffset offset, boolean block) {
+    private boolean drain(Consumer consumer, ReadOffset offset, boolean block) {
         StreamReadOptions options = StreamReadOptions.empty().count(20);
         if (block) {
             options = options.block(Duration.ofSeconds(2));
@@ -135,7 +153,7 @@ public class InboundQueue {
     private void take(MapRecord<String, String, String> record) {
         String recordId = record.getId() == null ? "" : record.getId().getValue();
         String payload = record.getValue() == null ? null : record.getValue().get("payload");
-        String attemptsKey = "meta:inbound:attempts:" + recordId;
+        int attempt = parseAttempt(record.getValue() == null ? null : record.getValue().get("attempt"));
         List<String> held = Collections.emptyList();
         try {
             Claim claim = claim(payload);
@@ -143,16 +161,21 @@ public class InboundQueue {
             if (claim.process) {
                 dispatch(payload);
             }
-            redis.delete(attemptsKey);
             streams().acknowledge(STREAM, GROUP, record.getId());
+            redis.opsForValue().set("meta:inbound:lastProcessedAt", String.valueOf(System.currentTimeMillis()));
         } catch (RuntimeException ex) {
             release(held);
-            Long attempts = redis.opsForValue().increment(attemptsKey);
-            redis.expire(attemptsKey, Duration.ofDays(1));
-            log.error("Inbound message {} failed on attempt {}", recordId, attempts, ex);
-            if (attempts != null && attempts.longValue() >= MAX_ATTEMPTS) {
-                streams().acknowledge(STREAM, GROUP, record.getId());
-                log.error("Dropped inbound message {} after {} attempts", recordId, attempts);
+            log.error("Inbound message {} failed on attempt {}", recordId, attempt, ex);
+            streams().acknowledge(STREAM, GROUP, record.getId());
+            if (attempt >= MAX_ATTEMPTS) {
+                redis.opsForValue().increment("meta:inbound:dropped");
+                redis.opsForValue().set("meta:inbound:lastError",
+                        ex.getClass().getSimpleName() + ": " + String.valueOf(ex.getMessage()));
+                log.error("Dropped inbound message {} after {} attempts", recordId, attempt);
+            } else if (payload != null) {
+                // Delayed retry via sorted set; other messages keep flowing.
+                long due = System.currentTimeMillis() + backoffSeconds(attempt) * 1000L;
+                redis.opsForZSet().add(RETRY_SET, (attempt + 1) + "\n" + payload, due);
             }
         }
     }
@@ -194,6 +217,36 @@ public class InboundQueue {
 
     private static String seenKey(String id) {
         return "meta:seen:" + id;
+    }
+
+    private static int parseAttempt(String value) {
+        try {
+            return value == null ? 1 : Math.max(1, Integer.parseInt(value.trim()));
+        } catch (NumberFormatException ex) {
+            return 1;
+        }
+    }
+
+    /** Move due delayed retries back onto the stream (one worker wins each). */
+    private void promoteDueRetries() {
+        java.util.Set<String> due = redis.opsForZSet()
+                .rangeByScore(RETRY_SET, 0, System.currentTimeMillis(), 0, 20);
+        if (due == null) {
+            return;
+        }
+        for (String item : due) {
+            Long removed = redis.opsForZSet().remove(RETRY_SET, item);
+            if (removed == null || removed.longValue() == 0L) {
+                continue;
+            }
+            int nl = item.indexOf('\n');
+            String attempt = nl > 0 ? item.substring(0, nl) : "2";
+            String payload = nl > 0 ? item.substring(nl + 1) : item;
+            java.util.Map<String, String> fields = new java.util.HashMap<String, String>();
+            fields.put("payload", payload);
+            fields.put("attempt", attempt);
+            streams().add(StreamRecords.string(fields).withStreamKey(STREAM));
+        }
     }
 
     private void dispatch(String payload) {

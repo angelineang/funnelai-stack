@@ -565,6 +565,7 @@ export function Child({
   const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
   const [channelFilter, setChannelFilter] = useState("All");
   const [socialCounts, setSocialCounts] = useState<any>(null);
+  const [messengerStatus, setMessengerStatus] = useState<any>(null);
   const [sessionSearch, setSessionSearch] = useState("");
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
@@ -732,7 +733,14 @@ export function Child({
     api("/api/social/" + company)
       .then((body: any) => { if (!stopped) setSocialCounts(body); })
       .catch(() => { if (!stopped) setSocialCounts(null); });
-    return () => { stopped = true; };
+    const loadMessengerStatus = () => {
+      api("/api/social/" + company + "/facebook-leads")
+        .then((body: any) => { if (!stopped) setMessengerStatus(body); })
+        .catch(() => { if (!stopped) setMessengerStatus(null); });
+    };
+    loadMessengerStatus();
+    const timer = window.setInterval(loadMessengerStatus, 30000);
+    return () => { stopped = true; window.clearInterval(timer); };
   }, [company]);
 
   useEffect(() => {
@@ -1299,6 +1307,7 @@ export function Child({
         <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
           <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
             <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span><span className="rounded-full border border-[rgba(216,180,106,.3)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4]">{visibleSessions.length}/{sessions.length}</span></div>
+            {messengerStatus?.facebookConnected && (<div className="px-1 pb-1 text-[10px] text-slate-400">Messenger sync fallback every 1 min{messengerStatus.messengerLastSyncAt ? " · last " + new Date(messengerStatus.messengerLastSyncAt).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : ""}{messengerStatus.messengerLastSyncError ? " · error: " + messengerStatus.messengerLastSyncError : ""}</div>)}
             <div className="relative mt-2">
               <input
                 type="search"

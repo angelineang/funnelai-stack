@@ -20,15 +20,18 @@ public class FacebookMessengerInboundService {
     private final CustomerMessageService customerMessageService;
     private final TenantRepository tenantRepository;
     private final TelemetryService telemetryService;
+    private final ConversationService conversationService;
 
     public FacebookMessengerInboundService(FacebookMessengerService facebookMessengerService,
                                            CustomerMessageService customerMessageService,
                                            TenantRepository tenantRepository,
-                                           TelemetryService telemetryService) {
+                                           TelemetryService telemetryService,
+                                           ConversationService conversationService) {
         this.facebookMessengerService = facebookMessengerService;
         this.customerMessageService = customerMessageService;
         this.tenantRepository = tenantRepository;
         this.telemetryService = telemetryService;
+        this.conversationService = conversationService;
     }
 
     public void handleWebhookPayload(String rawJson) {
@@ -67,6 +70,13 @@ public class FacebookMessengerInboundService {
                 + safe(TelemetryService.preview(event.getText(), 160)) + "\"}";
         telemetryService.recordInbound(TelemetryService.MODULE_MESSENGER, "messenger.inbound",
                 pageId == null ? event.getPageId() : pageId, detail, tenant.getId(), tenant.getCode(), 200);
+        // Idempotent upsert: 1-min conversation sync may have imported this
+        // mid already (or a webhook retry). Stored once = shown once, and
+        // the bot does not answer the same message twice.
+        if (conversationService.hasExternalMessage(tenant.getId(), event.getMessageId())) {
+            log.info("Messenger mid already stored for tenant {}; skipping duplicate", tenant.getCode());
+            return;
+        }
         if (token == null || pageId == null) {
             customerMessageService.storeWithoutReply(tenant, event.getSenderId(), event.getText(), "facebook");
             return;
@@ -77,7 +87,7 @@ public class FacebookMessengerInboundService {
             public String send(String text) {
                 return facebookMessengerService.sendText(pageId, token, senderId, text);
             }
-        }, "facebook");
+        }, "facebook", null, event.getMessageId());
     }
 
     private static String safe(String value) {

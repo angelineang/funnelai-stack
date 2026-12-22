@@ -86,6 +86,9 @@ public class FacebookLeadSyncService {
             new ConcurrentHashMap<Long, Map<String, Object>>();
     private final ConcurrentHashMap<Long, AtomicBoolean> running =
             new ConcurrentHashMap<Long, AtomicBoolean>();
+    /** Last 1-min conversation fallback result per tenant, for portal status. */
+    private final ConcurrentHashMap<Long, Map<String, Object>> lastConversationSync =
+            new ConcurrentHashMap<Long, Map<String, Object>>();
 
     public FacebookLeadSyncService(CompanyChannelRepository channels,
                                    LeadRepository leads,
@@ -135,6 +138,15 @@ public class FacebookLeadSyncService {
         out.put("facebookConnected", Boolean.valueOf(connected));
         out.put("facebookLeadCount", Long.valueOf(tenant == null || tenant.getId() == null
                 ? 0L : leads.countByTenantIdAndChannel(tenant.getId(), "facebook")));
+        if (tenant != null && tenant.getId() != null) {
+            Map<String, Object> last = lastConversationSync.get(tenant.getId());
+            if (last != null) {
+                out.put("messengerLastSyncAt", last.get("at"));
+                out.put("messengerLastSyncImported", last.get("imported"));
+                out.put("messengerLastSyncError", last.get("error"));
+            }
+            out.put("messengerSyncFallbackSeconds", Integer.valueOf(60));
+        }
         long leadAdsLeadCount = tenant == null || tenant.getId() == null
                 ? 0L : leads.countByTenantIdAndWaUserStartingWith(tenant.getId(), "fb-lead:");
         out.put("leadAdsLeadCount", Long.valueOf(leadAdsLeadCount));
@@ -312,6 +324,48 @@ public class FacebookLeadSyncService {
     }
 
     /**
+     * Messenger display guarantee: every minute, pull recent conversations
+     * (bounded 20x5) and idempotently upsert by mid. If a webhook was lost,
+     * delayed in queue, or dropped after retries, the customer message still
+     * appears in Chatbot within ~1 minute. Skips tenants whose full sync is
+     * already running; never sends replies (webhook path owns replies, and
+     * its mid check prevents answering an imported message twice).
+     */
+    @Scheduled(fixedDelay = 60000L, initialDelay = 45000L)
+    public void syncConversationsDue() {
+        for (CompanyChannel channel : channels.findByPlatform("facebook")) {
+            if (channel == null || channel.getTenantId() == null || !channel.hasLogin()) {
+                continue;
+            }
+            AtomicBoolean flag = running.get(channel.getTenantId());
+            if (flag != null && flag.get()) {
+                continue;
+            }
+            Tenant tenant = tenants.findById(channel.getTenantId()).orElse(null);
+            if (tenant == null || !tenant.isActive() || tenant.isRemoved()) {
+                continue;
+            }
+            try {
+                String pageId = FacebookMessengerService.pageId(channel);
+                String token = FacebookMessengerService.sendToken(channel);
+                if (pageId == null || token == null) {
+                    continue;
+                }
+                int[] r = syncConversations(tenant, pageId, token, 20, 5);
+                if (r[1] > 0) {
+                    log.info("Messenger 1-min fallback tenant={} imported={}", tenant.getCode(), r[1]);
+                }
+            } catch (RuntimeException ex) {
+                Map<String, Object> last = new ConcurrentHashMap<String, Object>();
+                last.put("at", Instant.now().toString());
+                last.put("error", safeMsg(ex));
+                lastConversationSync.put(tenant.getId(), last);
+                log.warn("Messenger 1-min fallback failed for {}: {}", tenant.getCode(), safeMsg(ex));
+            }
+        }
+    }
+
+    /**
      * Leadgen webhook (object=page, entry.changes field=leadgen). Fetches the
      * submitted form answers when leads_retrieval is granted; until then the
      * fetch is rejected by Graph and nothing is stored — no fake leads.
@@ -356,13 +410,17 @@ public class FacebookLeadSyncService {
 
     /** Returns {conversationsSeen, messagesImported}. */
     int[] syncConversations(Tenant tenant, String pageId, String token) {
+        return syncConversations(tenant, pageId, token, MAX_CONVERSATIONS, MAX_MESSAGES_PER_CONVERSATION);
+    }
+
+    int[] syncConversations(Tenant tenant, String pageId, String token, int maxConversations, int maxMessages) {
         if (mock()) {
             return new int[]{0, 0};
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + pageId + "/conversations")
                 .queryParam("platform", "messenger")
-                .queryParam("fields", "id,updated_time,participants,messages.limit(" + MAX_MESSAGES_PER_CONVERSATION + "){id,message,from,created_time}")
-                .queryParam("limit", String.valueOf(MAX_CONVERSATIONS))
+                .queryParam("fields", "id,updated_time,participants,messages.limit(" + maxMessages + "){id,message,from,created_time}")
+                .queryParam("limit", String.valueOf(maxConversations))
                 .queryParam("access_token", token)
                 .build().encode().toUri();
         JsonNode data;
@@ -381,6 +439,10 @@ public class FacebookLeadSyncService {
                 messages += r[1];
             }
         }
+        Map<String, Object> last = new ConcurrentHashMap<String, Object>();
+        last.put("at", Instant.now().toString());
+        last.put("imported", Integer.valueOf(messages));
+        lastConversationSync.put(tenant.getId(), last);
         return new int[]{conversations, messages};
     }
 

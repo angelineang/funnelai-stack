@@ -19,11 +19,21 @@ public final class FacebookMessengerPayload {
         private final String pageId;
         private final String senderId;
         private final String text;
+        private final String messageId;
 
         Event(String pageId, String senderId, String text) {
+            this(pageId, senderId, text, null);
+        }
+
+        Event(String pageId, String senderId, String text, String messageId) {
             this.pageId = pageId;
             this.senderId = senderId;
             this.text = text;
+            this.messageId = messageId;
+        }
+
+        public String getMessageId() {
+            return messageId;
         }
 
         public String getPageId() {
@@ -84,6 +94,11 @@ public final class FacebookMessengerPayload {
                     }
                     String body = message.path("text").asText("");
                     if (body.trim().isEmpty()) {
+                        // Sticker/photo/voice-only messages used to vanish:
+                        // no text meant no event, so nothing showed in Chatbot.
+                        body = attachmentLabel(message);
+                    }
+                    if (body.trim().isEmpty()) {
                         continue;
                     }
                     String sender = text(item.path("sender"), "id");
@@ -94,13 +109,30 @@ public final class FacebookMessengerPayload {
                     if (sender.isEmpty() || pageId.isEmpty() || sender.equals(pageId)) {
                         continue;
                     }
-                    events.add(new Event(pageId, sender, body));
+                    String mid = message.path("mid").asText("").trim();
+                    events.add(new Event(pageId, sender, body, mid.isEmpty() ? null : mid));
                 }
             }
             return events;
         } catch (Exception ex) {
             return Collections.emptyList();
         }
+    }
+
+    private static String attachmentLabel(JsonNode message) {
+        JsonNode attachments = message.path("attachments");
+        if (attachments.isArray() && attachments.size() > 0) {
+            String type = attachments.get(0).path("type").asText("").trim().toLowerCase();
+            if ("image".equals(type)) return "[Photo]";
+            if ("sticker".equals(type)) return "[Sticker]";
+            if ("audio".equals(type)) return "[Voice message]";
+            if ("video".equals(type)) return "[Video]";
+            if ("file".equals(type)) return "[File]";
+            if ("location".equals(type)) return "[Location]";
+            return "[Attachment]";
+        }
+        String stickerId = message.path("sticker_id").asText("").trim();
+        return stickerId.isEmpty() ? "" : "[Sticker]";
     }
 
     private static String text(JsonNode node, String field) {

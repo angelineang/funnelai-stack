@@ -161,6 +161,11 @@ public class CustomerMessageService {
 
     public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel,
                             String whatsAppProfileName) {
+        return handle(tenant, userId, text, sender, channel, whatsAppProfileName, null);
+    }
+
+    public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel,
+                            String whatsAppProfileName, String externalMessageId) {
         String replyLocale = localeService.replyLocale(text, tenant.getLocale());
 
         if (!subscriptionBillingService.canUseBot(tenant)) {
@@ -191,6 +196,9 @@ public class CustomerMessageService {
 
         // Commit the customer question first so Conversation UI can show it while the bot thinks.
         ChatLog turn = ragService.openTurn(tenant, userId, text, emotion);
+        // Provider mid on the row: conversation sync dedupes against this,
+        // and a webhook retry can see the message is already stored.
+        conversationService.markExternalId(turn, externalMessageId);
 
         if (invalidIntakeAnswer) {
             String retry = invalidIntakeLine(tenant, pendingField, replyLocale);
@@ -404,7 +412,11 @@ public class CustomerMessageService {
                 String question = intakeLine(tenant, next, replyLocale);
                 lead = intakeSettings.remember(lead, next.field);
                 ragService.closeTurnMeta(turn, question, emotion, false, 0, ReplyIntent.classify(text), true, "clarify");
-                deliver(turn, sender, question);
+                try {
+                    deliver(turn, sender, question);
+                } catch (RuntimeException e) {
+                    log.warn("Intake question send failed for {}: {}", userId, e.getMessage());
+                }
                 return AskResult.fromLead(question, emotion, false, 0, false, lead);
             }
         }
@@ -498,7 +510,14 @@ public class CustomerMessageService {
                     result.getTokensUsed(), ReplyIntent.classify(text), result.isDeterministic(),
                     result.isCacheHit() ? "cache" : "answered");
         }
-        deliver(turn, sender, answer);
+        try {
+            deliver(turn, sender, answer);
+        } catch (RuntimeException e) {
+            // Inbound is already stored + delivery failure is on the row with
+            // Retry in portal. Rethrowing requeued the whole webhook, which
+            // duplicated the customer turn and could drop it after retries.
+            log.warn("Bot reply send failed for {}: {}", userId, e.getMessage());
+        }
         customerMemoryService.remember(tenant, lead, answerLocale, booking);
         return result.withLeadAndAnswer(lead, answer);
     }

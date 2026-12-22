@@ -34,6 +34,24 @@ class MessengerInboundRoutingTest {
     }
 
     @Test
+    void stickerOnlyMessageStillProducesEventWithMid() {
+        String payload = "{\"object\":\"page\",\"entry\":[{\"id\":\"12345\",\"messaging\":["
+                + "{\"sender\":{\"id\":\"999\"},\"recipient\":{\"id\":\"12345\"},"
+                + "\"message\":{\"mid\":\"stk1\",\"sticker_id\":\"369239263222822\","
+                + "\"attachments\":[{\"type\":\"image\"}]}}]}]}";
+        java.util.List<FacebookMessengerPayload.Event> events = FacebookMessengerPayload.parse(payload);
+        assertEquals(1, events.size());
+        assertEquals("[Photo]", events.get(0).getText());
+        assertEquals("stk1", events.get(0).getMessageId());
+    }
+
+    @Test
+    void retryBackoffGrowsInsteadOfInstantDrop() {
+        assertTrue(InboundQueue.backoffSeconds(1) >= 5L);
+        assertTrue(InboundQueue.backoffSeconds(4) > InboundQueue.backoffSeconds(1));
+    }
+
+    @Test
     void echoIdsDoNotClaimDedupe() {
         String payload = "{\"object\":\"page\",\"entry\":[{\"id\":\"12345\",\"messaging\":["
                 + "{\"sender\":{\"id\":\"12345\"},\"recipient\":{\"id\":\"999\"},"
