@@ -20,6 +20,7 @@ import com.clinicbot.repository.LoyaltyStampRepository;
 import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.repository.VideoJobRepository;
 import com.clinicbot.service.ConversationService;
+import com.clinicbot.service.CustomerPaymentService;
 import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.FunnelTrackingService;
 import com.clinicbot.service.GoogleSearchConsoleService;
@@ -68,6 +69,12 @@ public class CompanyController {
     private final BookingRequestRepository bookingRequestRepository;
     private final LoyaltyStampRepository loyaltyStampRepository;
     private final VideoJobRepository videoJobRepository;
+    private CustomerPaymentService customerPaymentService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerPaymentService(CustomerPaymentService customerPaymentService) {
+        this.customerPaymentService = customerPaymentService;
+    }
 
     public CompanyController(PortalAuthService portalAuthService,
                              TenantService tenantService,
@@ -159,8 +166,13 @@ public class CompanyController {
         out.put("leadCount", Long.valueOf(leadCount));
         out.put("aiActions", Long.valueOf(chatCount));
         out.put("aiActionsToday", Long.valueOf(aiActionsToday));
-        out.put("revenue", Integer.valueOf(0));
-        out.put("revenueStored", Boolean.FALSE);
+        // Real revenue from customer payments (paid minus refunded, mock excluded).
+        Map<String, Object> revenue = customerPaymentService == null ? null
+                : customerPaymentService.revenueSummary(tenant);
+        out.put("revenue", revenue == null ? Integer.valueOf(0) : revenue.get("monthRm"));
+        out.put("revenueStored", Boolean.valueOf(revenue != null));
+        out.put("revenueDetail", revenue);
+        out.put("revenueByMonth", revenue == null ? null : revenue.get("revenueByMonth"));
         out.put("conversionPercent", Double.valueOf(conversionPercent));
         out.put("conversionNumerator", Long.valueOf(converted));
         out.put("conversionDenominator", Long.valueOf(leadCount));
@@ -250,9 +262,34 @@ public class CompanyController {
             total = rows.size();
             note = total + " converted / " + leads.size() + " leads";
         } else if ("revenue".equals(k)) {
-            total = 0L;
-            note = "No revenue is stored yet, so there is nothing to list. "
-                    + "Subscription payments are in Settings & Billing; customer revenue will appear here once it is recorded.";
+            // Paid customer payments this month (net of refunds), newest first.
+            Map<String, Object> summary = customerPaymentService == null ? null
+                    : customerPaymentService.revenueSummary(tenant);
+            if (customerPaymentService != null) {
+                Object rowsObj = customerPaymentService.list(tenant).get("payments");
+                if (rowsObj instanceof List) {
+                    for (Object item : (List<?>) rowsObj) {
+                        if (!(item instanceof Map) || rows.size() >= 200) continue;
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> pay = (Map<String, Object>) item;
+                        String status = String.valueOf(pay.get("status"));
+                        if (!("PAID".equals(status) || "PARTIALLY_REFUNDED".equals(status)
+                                || "REFUNDED".equals(status))) continue;
+                        if (Boolean.TRUE.equals(pay.get("mock"))) continue;
+                        Map<String, Object> row = new LinkedHashMap<String, Object>();
+                        row.put("id", pay.get("id"));
+                        row.put("name", pay.get("customerName") == null ? pay.get("title") : pay.get("customerName"));
+                        row.put("time", pay.get("paidAt"));
+                        row.put("note", pay.get("title") + " · " + pay.get("kind") + " · net RM" + pay.get("netRm"));
+                        row.put("status", status);
+                        rows.add(row);
+                    }
+                }
+            }
+            total = rows.size();
+            note = summary == null ? "Revenue is unavailable."
+                    : "This month RM" + summary.get("monthRm") + " · today RM" + summary.get("todayRm")
+                    + " · pending RM" + summary.get("pendingRm") + " (paid minus refunded; mock excluded).";
         } else if ("aiActions".equals(k) || "aiReplies".equals(k)) {
             List<ChatLog> chats = chatLogRepository
                     .findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(

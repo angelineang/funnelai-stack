@@ -15,6 +15,7 @@ public final class ReplyIntent {
     public static final String HANDOVER = "handover";
     public static final String GREETING = "greeting";
     public static final String PROMO = "promo";
+    public static final String PAYMENT = "payment";
     public static final String GENERAL = "general";
 
     private ReplyIntent() {
@@ -43,6 +44,9 @@ public final class ReplyIntent {
                 "cakap dengan orang", "人工", "真人", "客服")) {
             return HANDOVER;
         }
+        if (isPaymentAsk(t)) {
+            return PAYMENT;
+        }
         if (containsAny(t, "opening hour", "open today", "what time do you open", "what time you open",
                 "business hour", "operating hour", "pukul berapa buka", "jam buka", "几点开门", "营业时间", "几点开")) {
             return HOURS;
@@ -66,6 +70,16 @@ public final class ReplyIntent {
             return GREETING;
         }
         return GENERAL;
+    }
+
+    /** Customer wants to pay / asks for deposit or payment link. Refund stays complaint. */
+    public static boolean isPaymentAsk(String lower) {
+        if (lower == null) {
+            return false;
+        }
+        return containsAny(lower, "payment link", "pay now", "how to pay", "how do i pay",
+                "make payment", "deposit", "pay deposit", "bayar", "pembayaran", "depositkan",
+                "付款", "支付", "定金", "订金", "付款链接", "怎么付");
     }
 
     public static boolean isBookingStatusAsk(String lower) {

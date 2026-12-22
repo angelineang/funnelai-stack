@@ -26,6 +26,7 @@ public class DeterministicReplyService {
                     + ".*(\\d{5}|kuala lumpur|selangor|petaling|jalan|jln)");
 
     private final LoyaltyService loyaltyService;
+    private CustomerPaymentService customerPaymentService;
     private final BookingRequestRepository bookingRequestRepository;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
 
@@ -47,12 +48,24 @@ public class DeterministicReplyService {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerPaymentService(CustomerPaymentService customerPaymentService) {
+        this.customerPaymentService = customerPaymentService;
+    }
+
     /** Null = no deterministic answer; caller falls through to RAG/LLM. */
     public Reply reply(Tenant tenant, Lead lead, String userId, String text, String locale) {
         if (tenant == null || text == null) {
             return null;
         }
         String intent = ReplyIntent.classify(text);
+        if (ReplyIntent.PAYMENT.equals(intent) && tenant.isSkillPayment()
+                && customerPaymentService != null) {
+            // Only a team-approved amount/link is ever sent; otherwise the
+            // service reply says the team confirms the amount first.
+            return new Reply(customerPaymentService.botPaymentReply(tenant, lead, userId, locale),
+                    ReplyIntent.PAYMENT);
+        }
         if (ReplyIntent.STAMP.equals(intent) && ReplyIntent.isStampBalanceAsk(text)) {
             String status = loyaltyService == null ? null : loyaltyService.statusForCustomer(tenant, lead);
             if (status != null && !status.trim().isEmpty()) {

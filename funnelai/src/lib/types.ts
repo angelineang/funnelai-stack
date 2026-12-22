@@ -13,6 +13,7 @@ export type Page =
   | "calendar"
   | "market"
   | "analytics"
+  | "payments"
   | "billing"
   | "users"
   | "routing"

@@ -384,6 +384,27 @@ public class Tenant {
     @Column(name = "onboarding_tested_at")
     private Instant onboardingTestedAt;
 
+    /**
+     * Customer payments (deposits/full): this company's OWN Stripe account, so
+     * money goes to the company, not the platform. Secret + webhook secret are
+     * AES-256-GCM encrypted (ModelKeyCrypto) and never returned to the portal.
+     */
+    @Type(type = "text")
+    @Column(name = "stripe_payments_secret_enc")
+    private String stripePaymentsSecretEnc;
+
+    @Type(type = "text")
+    @Column(name = "stripe_payments_webhook_secret_enc")
+    private String stripePaymentsWebhookSecretEnc;
+
+    /** Checkout methods to offer, comma-separated: card,fpx,grabpay. Null = card,fpx,grabpay. */
+    @Column(name = "payments_methods", length = 128)
+    private String paymentsMethods;
+
+    /** Default deposit percent staff see prefilled. Null = 30. */
+    @Column(name = "payments_deposit_percent")
+    private Integer paymentsDepositPercent;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

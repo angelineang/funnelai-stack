@@ -24,6 +24,7 @@ import { Knowledge } from "./pages/KnowledgePage";
 import { Login } from "./pages/LoginPage";
 import { Marketplace } from "./pages/MarketplacePage";
 import { OnboardingPage } from "./pages/OnboardingPage";
+import { PaymentsPage } from "./pages/PaymentsPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
@@ -59,6 +60,10 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledge: "Train the bot",
     market: "Human Marketplace",
     analytics: "Analytics & Reports",
+    payments: "Payments",
+    paymentHistory: "Payment history",
+    paymentHistoryEmpty: "No payments for this customer yet.",
+    paymentTotalPaid: "Total paid (net)",
     billing: "Settings & Billing",
     users: "User config",
     routing: "Model Route",
@@ -974,6 +979,10 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledge: "Pengetahuan",
     market: "Pasaran manusia",
     analytics: "Analitik & laporan",
+    payments: "Pembayaran",
+    paymentHistory: "Sejarah pembayaran",
+    paymentHistoryEmpty: "Belum ada pembayaran untuk pelanggan ini.",
+    paymentTotalPaid: "Jumlah dibayar (bersih)",
     billing: "Tetapan & bil",
     users: "Konfig pengguna",
     routing: "Model Route",
@@ -1865,6 +1874,10 @@ const copy: Record<Lang, Record<string, string>> = {
     knowledge: "知识库",
     market: "人才市场",
     analytics: "分析与报表",
+    payments: "付款",
+    paymentHistory: "付款记录",
+    paymentHistoryEmpty: "此客户尚无付款记录。",
+    paymentTotalPaid: "已付总额（净额）",
     billing: "设置与账单",
     users: "用户配置",
     routing: "模型路由",
@@ -2860,6 +2873,13 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M8 16v-4M12 16V8M16 16v-6" />
         </svg>
       );
+    case "payments":
+      return (
+        <svg {...common}>
+          <rect x="3" y="6" width="18" height="12" rx="2" />
+          <path d="M3 10h18M7 15h4" />
+        </svg>
+      );
     case "billing":
       return (
         <svg {...common}>
@@ -3123,6 +3143,13 @@ function storedPages(): Page[] {
 }
 
 function storedPage(): Page {
+  // Stripe Checkout return (/payments?paid=… or ?cancelled=…) opens Payments.
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (window.location.pathname.indexOf("payments") >= 0 && (params.get("paid") || params.get("cancelled") || params.get("mockPayment"))) {
+      return "payments";
+    }
+  } catch { /* fall through */ }
   const raw = sessionStorage.getItem("page");
   if (raw && nav.some((item) => item.id === raw)) return raw as Page;
   return "dashboard";
@@ -3725,6 +3752,7 @@ export default function App() {
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
         {screen === "market" && <Marketplace company={company} t={t} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
+        {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {screen === "billing" && (
           <Billing
             company={company}

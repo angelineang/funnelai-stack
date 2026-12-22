@@ -337,8 +337,8 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} viewLabel={t.dashView || "View"} onClick={() => openDetail("conversion", t.conversion)} />
         <Card
           label={t.revenue}
-          value={data.revenueStored === true ? data.revenue : 0}
-          hint={data.revenueStored === true ? undefined : t.revenueNote}
+          value={"RM" + Number(data.revenue || 0).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          hint={data.revenueDetail ? ("Today RM" + Number(data.revenueDetail.todayRm || 0).toFixed(2) + " · Pending RM" + Number(data.revenueDetail.pendingRm || 0).toFixed(2)) : t.revenueNote}
           viewLabel={t.dashView || "View"}
           onClick={() => openDetail("revenue", t.revenue)}
         />

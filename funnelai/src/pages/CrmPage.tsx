@@ -9,6 +9,44 @@ import { reorderItem } from "../lib/moveItem";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 
+function LeadPayments({ company, leadId, t }: { company: string; leadId: unknown; t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  useEffect(() => {
+    if (!leadId) { setData(null); return; }
+    let live = true;
+    api("/api/payments/" + company + "/lead/" + leadId)
+      .then((out: any) => { if (live) setData(out); })
+      .catch(() => { if (live) setData(null); });
+    return () => { live = false; };
+  }, [company, leadId]);
+  if (!leadId || !data) return null;
+  const rows: any[] = data.payments || [];
+  return (
+    <div className="mt-3 rounded bg-slate-900 p-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium text-[#f4e4b8]">{t.paymentHistory || "Payment history"}</span>
+        <span className="text-xs text-slate-400">{t.paymentTotalPaid || "Total paid (net)"}: RM{Number(data.totalPaidRm || 0).toFixed(2)}</span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="mt-1 text-xs text-slate-500">{t.paymentHistoryEmpty || "No payments for this customer yet."}</p>
+      ) : (
+        <ul className="mt-2 space-y-1 text-xs text-slate-300">
+          {rows.map((p: any) => (
+            <li key={p.id} className="flex flex-wrap gap-x-2">
+              <span>{p.title}</span>
+              <span className="text-[#f4e4b8]">RM{Number(p.amountRm || 0).toFixed(2)}</span>
+              <span>{p.kind} · {p.status}{p.mock ? " · MOCK" : ""}</span>
+              {p.paidAt && <span className="text-slate-500">{stampWhen(p.paidAt)}</span>}
+              {p.invoiceUrl && <a className="text-teal-300 underline" href={p.invoiceUrl} target="_blank" rel="noreferrer">Invoice</a>}
+              {p.receiptUrl && <a className="text-teal-300 underline" href={p.receiptUrl} target="_blank" rel="noreferrer">Receipt</a>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function stampWhen(value: unknown) {
   const date = new Date(String(value || ""));
   if (Number.isNaN(date.getTime())) return "";
@@ -564,6 +602,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
                 )}
               </div>
               <StoredAnswers lead={selected} title={t.answers} company={company} t={t} />
+              <LeadPayments company={company} leadId={selected.id} t={t} />
               {Array.isArray(selected.booking?.answers) && selected.booking.answers.length > 0 && (
                 <dl className="mt-2 grid gap-1 text-xs text-slate-400 sm:grid-cols-2">
                   {selected.booking.answers.map((row: any) => (

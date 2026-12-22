@@ -29,6 +29,7 @@ final class LeadViews {
         if (lead == null) {
             return row;
         }
+        row.put("id", lead.getId());
         row.put("waUser", lead.getWaUser());
         row.put("channel", channelOf(lead));
         row.put("contact", displayContact(lead, lead.getWaUser()));

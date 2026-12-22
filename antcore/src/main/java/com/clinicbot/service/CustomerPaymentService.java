@@ -1,0 +1,929 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.CustomerPayment;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.Promotion;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.domain.WaCampaign;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.CustomerPaymentRepository;
+import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.repository.WaCampaignRepository;
+import com.stripe.exception.SignatureVerificationException;
+import com.stripe.exception.StripeException;
+import com.stripe.model.Charge;
+import com.stripe.model.Event;
+import com.stripe.model.Invoice;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.Refund;
+import com.stripe.model.StripeObject;
+import com.stripe.model.checkout.Session;
+import com.stripe.net.RequestOptions;
+import com.stripe.net.Webhook;
+import com.stripe.param.RefundCreateParams;
+import com.stripe.param.checkout.SessionCreateParams;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Customer payments: staff-approved deposit/full Stripe Checkout links for a
+ * booking, promo or campaign, paid into the TENANT's own Stripe account.
+ *
+ * Rules that never bend:
+ * - Amount is set and approved by staff at creation; the bot only ever sends
+ *   a link whose amount still equals the approved amount (botMaySend).
+ * - No card data touches this server: Stripe hosts Checkout; we store ids,
+ *   status, method type, invoice/receipt links only.
+ * - Mock links exist only when APP_MOCK_PAYMENT is explicitly on, and are
+ *   labelled mock everywhere. Unconfigured Stripe is a clear setup error,
+ *   never a silent fake success.
+ * - FPX / GrabPay are offered when the tenant enables them; if Stripe says a
+ *   method is not enabled on that account, we retry card-only and record why.
+ */
+@Service
+public class CustomerPaymentService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerPaymentService.class);
+    private static final ZoneId KL = ZoneId.of("Asia/Kuala_Lumpur");
+    public static final List<String> KNOWN_METHODS = Arrays.asList("card", "fpx", "grabpay");
+
+    private final CustomerPaymentRepository payments;
+    private final TenantRepository tenants;
+    private final LeadRepository leads;
+    private final BookingRequestRepository bookings;
+    private final PromotionRepository promotions;
+    private final WaCampaignRepository campaigns;
+    private final ModelKeyCrypto crypto;
+    private final AppProperties appProperties;
+
+    public CustomerPaymentService(CustomerPaymentRepository payments,
+                                  TenantRepository tenants,
+                                  LeadRepository leads,
+                                  BookingRequestRepository bookings,
+                                  PromotionRepository promotions,
+                                  WaCampaignRepository campaigns,
+                                  ModelKeyCrypto crypto,
+                                  AppProperties appProperties) {
+        this.payments = payments;
+        this.tenants = tenants;
+        this.leads = leads;
+        this.bookings = bookings;
+        this.promotions = promotions;
+        this.campaigns = campaigns;
+        this.crypto = crypto;
+        this.appProperties = appProperties;
+    }
+
+    public boolean mockEnabled() {
+        return appProperties.getMockPayment().isEnabled();
+    }
+
+    // ---------- tenant Stripe config ----------
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> configStatus(Tenant tenant) {
+        boolean secretSet = notBlank(tenant.getStripePaymentsSecretEnc());
+        boolean webhookSet = notBlank(tenant.getStripePaymentsWebhookSecretEnc());
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("configured", Boolean.valueOf(secretSet && webhookSet));
+        out.put("secretKeySet", Boolean.valueOf(secretSet));
+        out.put("webhookSecretSet", Boolean.valueOf(webhookSet));
+        out.put("mockPayment", Boolean.valueOf(mockEnabled()));
+        out.put("methods", methodsOf(tenant));
+        out.put("depositPercent", Integer.valueOf(depositPercentOf(tenant)));
+        out.put("currency", "MYR");
+        out.put("webhookUrl", baseUrl() + "/api/payments/webhook/" + tenant.getCode());
+        out.put("setupSteps", setupSteps(tenant));
+        return out;
+    }
+
+    static List<String> setupSteps(Tenant tenant) {
+        return Arrays.asList(
+                "In your own Stripe Dashboard (dashboard.stripe.com), activate payments and enable FPX / GrabPay under Settings > Payments if you want them.",
+                "Developers > API keys: copy your Secret key (sk_live_... or a restricted rk_live_... with Checkout Sessions, Payment Intents, Refunds, Invoices and Charges write/read) and paste it here. It is encrypted on the server and never shown again.",
+                "Developers > Webhooks > Add endpoint: paste the webhook URL shown here, select checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then paste that endpoint's signing secret (whsec_...) here.",
+                "Create a test deposit link below and pay it; the payment turns PAID here only after Stripe's signed webhook arrives.");
+    }
+
+    @Transactional
+    public Map<String, Object> saveConfig(Tenant tenant, String secretKey, String webhookSecret,
+                                          List<String> methods, Integer depositPercent) {
+        if (notBlank(secretKey)) {
+            String key = secretKey.trim();
+            if (!key.startsWith("sk_") && !key.startsWith("rk_")) {
+                throw new IllegalArgumentException(
+                        "That does not look like a Stripe secret key (sk_... or rk_...). Nothing was saved.");
+            }
+            tenant.setStripePaymentsSecretEnc(crypto.encrypt(key));
+        }
+        if (notBlank(webhookSecret)) {
+            String secret = webhookSecret.trim();
+            if (!secret.startsWith("whsec_")) {
+                throw new IllegalArgumentException(
+                        "That does not look like a Stripe webhook signing secret (whsec_...). Nothing was saved.");
+            }
+            tenant.setStripePaymentsWebhookSecretEnc(crypto.encrypt(secret));
+        }
+        if (methods != null) {
+            tenant.setPaymentsMethods(String.join(",", normalizeMethods(methods)));
+        }
+        if (depositPercent != null) {
+            int pct = depositPercent.intValue();
+            if (pct < 1 || pct > 100) {
+                throw new IllegalArgumentException("Deposit percent must be between 1 and 100.");
+            }
+            tenant.setPaymentsDepositPercent(Integer.valueOf(pct));
+        }
+        tenants.save(tenant);
+        return configStatus(tenant);
+    }
+
+    @Transactional
+    public Map<String, Object> clearConfig(Tenant tenant) {
+        tenant.setStripePaymentsSecretEnc(null);
+        tenant.setStripePaymentsWebhookSecretEnc(null);
+        tenants.save(tenant);
+        return configStatus(tenant);
+    }
+
+    static List<String> normalizeMethods(List<String> raw) {
+        List<String> out = new ArrayList<String>();
+        if (raw != null) {
+            for (String item : raw) {
+                String method = item == null ? "" : item.trim().toLowerCase(Locale.ROOT);
+                if (KNOWN_METHODS.contains(method) && !out.contains(method)) {
+                    out.add(method);
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            out.add("card");
+        }
+        if (!out.contains("card")) {
+            out.add(0, "card");
+        }
+        return out;
+    }
+
+    List<String> methodsOf(Tenant tenant) {
+        String stored = tenant.getPaymentsMethods();
+        if (!notBlank(stored)) {
+            return new ArrayList<String>(KNOWN_METHODS);
+        }
+        return normalizeMethods(Arrays.asList(stored.split(",")));
+    }
+
+    static int depositPercentOf(Tenant tenant) {
+        Integer pct = tenant.getPaymentsDepositPercent();
+        return pct == null || pct.intValue() < 1 || pct.intValue() > 100 ? 30 : pct.intValue();
+    }
+
+    private String secretKeyOf(Tenant tenant) {
+        if (!notBlank(tenant.getStripePaymentsSecretEnc())) {
+            return null;
+        }
+        return crypto.decrypt(tenant.getStripePaymentsSecretEnc());
+    }
+
+    // ---------- create link (staff-approved amount) ----------
+
+    @Transactional
+    public Map<String, Object> create(Tenant tenant, String approvedBy, Map<String, Object> body) {
+        if (!notBlank(approvedBy)) {
+            throw new IllegalArgumentException("A staff member must approve the amount before a payment link is created.");
+        }
+        long amountSen = senFromRm(body.get("amountRm"));
+        if (amountSen < 100L) {
+            throw new IllegalArgumentException("Amount must be at least RM1.00 (Stripe MYR minimum). No link was created.");
+        }
+        String kind = CustomerPayment.DEPOSIT.equalsIgnoreCase(str(body.get("kind")))
+                ? CustomerPayment.DEPOSIT : CustomerPayment.FULL;
+        Long totalSen = null;
+        if (body.get("totalRm") != null && notBlank(String.valueOf(body.get("totalRm")))) {
+            totalSen = Long.valueOf(senFromRm(body.get("totalRm")));
+            if (totalSen.longValue() < amountSen) {
+                throw new IllegalArgumentException("Total price cannot be less than the amount to pay now.");
+            }
+        }
+        CustomerPayment payment = new CustomerPayment();
+        payment.setTenantId(tenant.getId());
+        payment.setKind(kind);
+        payment.setAmountSen(amountSen);
+        payment.setApprovedAmountSen(amountSen);
+        payment.setApprovedBy(approvedBy.trim());
+        payment.setApprovedAt(Instant.now());
+        payment.setTotalSen(totalSen);
+        payment.setCurrency("MYR");
+
+        Lead lead = resolveLead(tenant, body);
+        if (lead != null) {
+            payment.setLeadId(lead.getId());
+            payment.setWaUser(lead.getWaUser());
+            payment.setCustomerName(lead.getName());
+        } else if (notBlank(str(body.get("waUser")))) {
+            payment.setWaUser(str(body.get("waUser")).trim());
+        }
+        if (notBlank(str(body.get("customerName")))) {
+            payment.setCustomerName(str(body.get("customerName")).trim());
+        }
+
+        String purpose = CustomerPayment.PURPOSE_GENERAL;
+        Long bookingId = longOrNull(body.get("bookingId"));
+        Long promotionId = longOrNull(body.get("promotionId"));
+        Long campaignId = longOrNull(body.get("campaignId"));
+        String defaultTitle = null;
+        if (bookingId != null) {
+            BookingRequest booking = bookings.findById(bookingId).orElse(null);
+            if (booking == null || !tenant.getId().equals(booking.getTenantId())) {
+                throw new IllegalArgumentException("That booking does not belong to this company.");
+            }
+            payment.setBookingId(bookingId);
+            if (payment.getLeadId() == null) {
+                payment.setLeadId(booking.getLeadId());
+            }
+            if (!notBlank(payment.getWaUser())) {
+                payment.setWaUser(booking.getWaUser());
+            }
+            if (!notBlank(payment.getCustomerName())) {
+                payment.setCustomerName(booking.getName());
+            }
+            purpose = CustomerPayment.PURPOSE_BOOKING;
+            defaultTitle = (CustomerPayment.DEPOSIT.equals(kind) ? "Booking deposit" : "Booking payment")
+                    + (notBlank(booking.getTreatment()) ? " - " + booking.getTreatment().trim() : "");
+        } else if (promotionId != null) {
+            Promotion promo = promotions.findById(promotionId).orElse(null);
+            if (promo == null || !tenant.getId().equals(promo.getTenantId())) {
+                throw new IllegalArgumentException("That promotion does not belong to this company.");
+            }
+            payment.setPromotionId(promotionId);
+            purpose = CustomerPayment.PURPOSE_PROMO;
+            defaultTitle = promo.getTitle();
+        } else if (campaignId != null) {
+            WaCampaign campaign = campaigns.findById(campaignId).orElse(null);
+            if (campaign == null || !tenant.getId().equals(campaign.getTenantId())) {
+                throw new IllegalArgumentException("That campaign does not belong to this company.");
+            }
+            payment.setCampaignId(campaignId);
+            if (campaign.getPromotionId() != null) {
+                payment.setPromotionId(campaign.getPromotionId());
+            }
+            purpose = CustomerPayment.PURPOSE_CAMPAIGN;
+            defaultTitle = campaign.getName();
+        }
+        payment.setPurpose(purpose);
+        String title = notBlank(str(body.get("title"))) ? str(body.get("title")).trim() : defaultTitle;
+        if (!notBlank(title)) {
+            title = CustomerPayment.DEPOSIT.equals(kind) ? "Deposit" : "Payment";
+        }
+        payment.setTitle(title.length() > 255 ? title.substring(0, 255) : title);
+        // Stripe Checkout sessions expire within 24h max; 23h keeps margin.
+        payment.setExpiresAt(Instant.now().plus(23, ChronoUnit.HOURS));
+
+        String secret = secretKeyOf(tenant);
+        if (mockEnabled()) {
+            payment.setMock(true);
+            payment.setMethodsOffered(String.join(",", methodsOf(tenant)));
+            payment = payments.save(payment);
+            payment.setCheckoutUrl(baseUrl() + "/payments?mockPayment=" + payment.getId());
+            payment.setStripeSessionId("mock_cs_" + payment.getId());
+            payment.setUpdatedAt(Instant.now());
+            return view(payments.save(payment));
+        }
+        if (!notBlank(secret)) {
+            throw new IllegalStateException("Stripe is not set up for this company yet. "
+                    + "Add your Stripe secret key and webhook secret in Payments > Stripe setup, then create the link again. "
+                    + "No link was created and no charge was made.");
+        }
+        payment = payments.save(payment);
+        createCheckoutSession(tenant, secret, payment);
+        return view(payments.save(payment));
+    }
+
+    private void createCheckoutSession(Tenant tenant, String secret, CustomerPayment payment) {
+        List<String> methods = methodsOf(tenant);
+        try {
+            Session session = Session.create(sessionParams(tenant, payment, methods), options(secret));
+            applySession(payment, session, methods, null);
+        } catch (StripeException ex) {
+            // Graceful FPX/e-wallet fallback: method not enabled on this Stripe
+            // account -> retry card-only and say so on the payment record.
+            if (methods.size() > 1 && isMethodNotEnabled(ex)) {
+                List<String> cardOnly = Arrays.asList("card");
+                try {
+                    Session session = Session.create(sessionParams(tenant, payment, cardOnly), options(secret));
+                    applySession(payment, session, cardOnly,
+                            "FPX/GrabPay is not enabled on this Stripe account yet, so this link offers card only. "
+                                    + "Enable them in Stripe Dashboard > Settings > Payments, then new links will include them.");
+                    return;
+                } catch (StripeException retryEx) {
+                    throw checkoutFailed(retryEx);
+                }
+            }
+            throw checkoutFailed(ex);
+        }
+    }
+
+    private IllegalStateException checkoutFailed(StripeException ex) {
+        log.warn("customer payment checkout failed code={}", ex.getCode());
+        String detail = ex.getMessage() == null ? "" : ex.getMessage();
+        if (detail.length() > 220) {
+            detail = detail.substring(0, 220);
+        }
+        return new IllegalStateException("Stripe could not create the payment link"
+                + (detail.isEmpty() ? "." : ": " + detail) + " No charge was made.");
+    }
+
+    static boolean isMethodNotEnabled(StripeException ex) {
+        String message = (ex.getMessage() == null ? "" : ex.getMessage()).toLowerCase(Locale.ROOT);
+        String code = ex.getCode() == null ? "" : ex.getCode().toLowerCase(Locale.ROOT);
+        return message.contains("payment method") || message.contains("fpx")
+                || message.contains("grabpay") || code.contains("payment_method");
+    }
+
+    private SessionCreateParams sessionParams(Tenant tenant, CustomerPayment payment, List<String> methods) {
+        String description = payment.getTitle()
+                + (CustomerPayment.DEPOSIT.equals(payment.getKind()) && payment.getTotalSen() != null
+                ? " (deposit of " + rm(payment.getAmountSen()) + " toward " + rm(payment.getTotalSen().longValue()) + ")"
+                : "");
+        SessionCreateParams.Builder params = SessionCreateParams.builder()
+                .setMode(SessionCreateParams.Mode.PAYMENT)
+                .setSuccessUrl(baseUrl() + "/payments?paid=" + payment.getId())
+                .setCancelUrl(baseUrl() + "/payments?cancelled=" + payment.getId())
+                .setClientReferenceId(String.valueOf(payment.getId()))
+                .setExpiresAt(payment.getExpiresAt().getEpochSecond())
+                .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
+                .putMetadata("tenant_code", tenant.getCode())
+                .putMetadata("kind", payment.getKind())
+                .putMetadata("purpose", payment.getPurpose())
+                .setInvoiceCreation(SessionCreateParams.InvoiceCreation.builder()
+                        .setEnabled(true)
+                        .setInvoiceData(SessionCreateParams.InvoiceCreation.InvoiceData.builder()
+                                .setDescription(description)
+                                .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
+                                .build())
+                        .build())
+                .setPaymentIntentData(SessionCreateParams.PaymentIntentData.builder()
+                        .setDescription(description)
+                        .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
+                        .putMetadata("tenant_code", tenant.getCode())
+                        .build())
+                .addLineItem(SessionCreateParams.LineItem.builder()
+                        .setQuantity(1L)
+                        .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
+                                .setCurrency("myr")
+                                .setUnitAmount(Long.valueOf(payment.getAmountSen()))
+                                .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
+                                        .setName(payment.getTitle())
+                                        .setDescription(description)
+                                        .build())
+                                .build())
+                        .build());
+        for (String method : methods) {
+            params.addPaymentMethodType(methodType(method));
+        }
+        return params.build();
+    }
+
+    static SessionCreateParams.PaymentMethodType methodType(String method) {
+        if ("fpx".equals(method)) {
+            return SessionCreateParams.PaymentMethodType.FPX;
+        }
+        if ("grabpay".equals(method)) {
+            return SessionCreateParams.PaymentMethodType.GRABPAY;
+        }
+        return SessionCreateParams.PaymentMethodType.CARD;
+    }
+
+    private void applySession(CustomerPayment payment, Session session, List<String> methods, String fallbackNote) {
+        payment.setStripeSessionId(session.getId());
+        payment.setCheckoutUrl(session.getUrl());
+        payment.setMethodsOffered(String.join(",", methods));
+        payment.setMethodFallbackNote(fallbackNote);
+        if (session.getExpiresAt() != null) {
+            payment.setExpiresAt(Instant.ofEpochSecond(session.getExpiresAt().longValue()));
+        }
+        payment.setUpdatedAt(Instant.now());
+    }
+
+    private Lead resolveLead(Tenant tenant, Map<String, Object> body) {
+        Long leadId = longOrNull(body.get("leadId"));
+        if (leadId != null) {
+            Lead lead = leads.findById(leadId).orElse(null);
+            if (lead == null || !tenant.getId().equals(lead.getTenantId())) {
+                throw new IllegalArgumentException("That customer does not belong to this company.");
+            }
+            return lead;
+        }
+        String waUser = str(body.get("waUser"));
+        if (notBlank(waUser)) {
+            return leads.findByTenantIdAndWaUser(tenant.getId(), waUser.trim()).orElse(null);
+        }
+        return null;
+    }
+
+    // ---------- cancel / refund / mock ----------
+
+    @Transactional
+    public Map<String, Object> cancel(Tenant tenant, Long id) {
+        CustomerPayment payment = require(tenant, id);
+        if (CustomerPayment.PAID.equals(payment.getStatus())
+                || CustomerPayment.PARTIALLY_REFUNDED.equals(payment.getStatus())) {
+            throw new IllegalArgumentException("This payment is already paid. Refund it instead of cancelling.");
+        }
+        if (!CustomerPayment.PENDING.equals(payment.getStatus())) {
+            throw new IllegalArgumentException("Only a pending payment link can be cancelled.");
+        }
+        if (!payment.isMock() && notBlank(payment.getStripeSessionId())) {
+            String secret = secretKeyOf(tenant);
+            if (notBlank(secret)) {
+                try {
+                    Session session = Session.retrieve(payment.getStripeSessionId(), options(secret));
+                    if ("open".equals(session.getStatus())) {
+                        session.expire(options(secret));
+                    }
+                } catch (StripeException ex) {
+                    log.warn("expire checkout session failed code={}", ex.getCode());
+                }
+            }
+        }
+        payment.setStatus(CustomerPayment.CANCELLED);
+        payment.setUpdatedAt(Instant.now());
+        return view(payments.save(payment));
+    }
+
+    @Transactional
+    public Map<String, Object> refund(Tenant tenant, Long id, Object amountRmRaw) {
+        CustomerPayment payment = require(tenant, id);
+        if (!CustomerPayment.PAID.equals(payment.getStatus())
+                && !CustomerPayment.PARTIALLY_REFUNDED.equals(payment.getStatus())) {
+            throw new IllegalArgumentException("Only a paid payment can be refunded.");
+        }
+        long remaining = payment.getAmountSen() - payment.getRefundedSen();
+        long refundSen = amountRmRaw == null || !notBlank(String.valueOf(amountRmRaw))
+                ? remaining : senFromRm(amountRmRaw);
+        if (refundSen <= 0 || refundSen > remaining) {
+            throw new IllegalArgumentException("Refund must be between RM0.01 and " + rm(remaining) + ".");
+        }
+        if (payment.isMock()) {
+            if (!mockEnabled()) {
+                throw new IllegalStateException("This is a mock payment and mock payments are off. No refund was made.");
+            }
+            payment.setStripeRefundId("mock_re_" + payment.getId() + "_" + System.currentTimeMillis());
+        } else {
+            String secret = secretKeyOf(tenant);
+            if (!notBlank(secret) || !notBlank(payment.getStripePaymentIntentId())) {
+                throw new IllegalStateException("Stripe is not set up for this company, so the refund cannot be sent. No refund was made.");
+            }
+            try {
+                Refund refund = Refund.create(RefundCreateParams.builder()
+                        .setPaymentIntent(payment.getStripePaymentIntentId())
+                        .setAmount(Long.valueOf(refundSen))
+                        .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
+                        .build(), options(secret));
+                payment.setStripeRefundId(refund.getId());
+            } catch (StripeException ex) {
+                log.warn("refund failed code={}", ex.getCode());
+                throw new IllegalStateException("Stripe could not refund this payment"
+                        + (ex.getMessage() == null ? "." : ": " + ex.getMessage()) + " No refund was made.");
+            }
+        }
+        payment.setRefundedSen(payment.getRefundedSen() + refundSen);
+        payment.setStatus(payment.getRefundedSen() >= payment.getAmountSen()
+                ? CustomerPayment.REFUNDED : CustomerPayment.PARTIALLY_REFUNDED);
+        payment.setUpdatedAt(Instant.now());
+        return view(payments.save(payment));
+    }
+
+    /** Explicit demo only: completes a mock link. Refused unless APP_MOCK_PAYMENT is on. */
+    @Transactional
+    public Map<String, Object> mockComplete(Tenant tenant, Long id) {
+        if (!mockEnabled()) {
+            throw new IllegalStateException("Mock payments are off (APP_MOCK_PAYMENT). Real payments complete via Stripe webhook only.");
+        }
+        CustomerPayment payment = require(tenant, id);
+        if (!payment.isMock()) {
+            throw new IllegalArgumentException("That is a real Stripe payment; it completes via the Stripe webhook.");
+        }
+        if (!CustomerPayment.PENDING.equals(payment.getStatus())) {
+            throw new IllegalArgumentException("Only a pending mock payment can be completed.");
+        }
+        markPaid(payment, "mock_pi_" + payment.getId(), "card", null, null, null, null);
+        return view(payments.save(payment));
+    }
+
+    // ---------- webhook (signature-verified, per tenant) ----------
+
+    @Transactional
+    public Map<String, Object> handleWebhook(String tenantCode, String payload, String signature) {
+        Tenant tenant = tenants.findByCode(tenantCode)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown company"));
+        if (!notBlank(tenant.getStripePaymentsWebhookSecretEnc())) {
+            throw new IllegalStateException("Webhook secret is not set up for this company");
+        }
+        String webhookSecret = crypto.decrypt(tenant.getStripePaymentsWebhookSecretEnc());
+        Event event;
+        try {
+            event = Webhook.constructEvent(payload, signature, webhookSecret);
+        } catch (SignatureVerificationException ex) {
+            throw new IllegalArgumentException("Invalid Stripe webhook signature");
+        }
+        String type = event.getType() == null ? "" : event.getType();
+        StripeObject object = event.getDataObjectDeserializer().getObject().orElse(null);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("received", Boolean.TRUE);
+        out.put("type", type);
+        if (object instanceof Session) {
+            Session session = (Session) object;
+            CustomerPayment payment = findForSession(tenant, session);
+            if (payment == null) {
+                out.put("ignored", "no matching payment");
+                return out;
+            }
+            if ("checkout.session.completed".equals(type)
+                    || "checkout.session.async_payment_succeeded".equals(type)) {
+                if ("paid".equals(session.getPaymentStatus())) {
+                    enrichAndMarkPaid(tenant, payment, session);
+                } else {
+                    // FPX/e-wallet can complete before funds settle; async event follows.
+                    payment.setStripePaymentIntentId(session.getPaymentIntent());
+                    payment.setUpdatedAt(Instant.now());
+                    payments.save(payment);
+                }
+            } else if ("checkout.session.async_payment_failed".equals(type)) {
+                payment.setStatus(CustomerPayment.FAILED);
+                payment.setUpdatedAt(Instant.now());
+                payments.save(payment);
+            } else if ("checkout.session.expired".equals(type)
+                    && CustomerPayment.PENDING.equals(payment.getStatus())) {
+                payment.setStatus(CustomerPayment.EXPIRED);
+                payment.setUpdatedAt(Instant.now());
+                payments.save(payment);
+            }
+            out.put("paymentId", payment.getId());
+            out.put("status", payment.getStatus());
+        } else if (object instanceof Charge && "charge.refunded".equals(type)) {
+            Charge charge = (Charge) object;
+            CustomerPayment payment = charge.getPaymentIntent() == null ? null
+                    : payments.findFirstByStripePaymentIntentId(charge.getPaymentIntent()).orElse(null);
+            if (payment != null && tenant.getId().equals(payment.getTenantId())
+                    && charge.getAmountRefunded() != null) {
+                payment.setRefundedSen(Math.min(payment.getAmountSen(), charge.getAmountRefunded().longValue()));
+                if (payment.getRefundedSen() > 0) {
+                    payment.setStatus(payment.getRefundedSen() >= payment.getAmountSen()
+                            ? CustomerPayment.REFUNDED : CustomerPayment.PARTIALLY_REFUNDED);
+                }
+                payment.setUpdatedAt(Instant.now());
+                payments.save(payment);
+                out.put("paymentId", payment.getId());
+                out.put("status", payment.getStatus());
+            }
+        }
+        return out;
+    }
+
+    private CustomerPayment findForSession(Tenant tenant, Session session) {
+        CustomerPayment payment = null;
+        if (session.getMetadata() != null && notBlank(session.getMetadata().get("antcore_payment_id"))) {
+            try {
+                payment = payments.findById(Long.valueOf(session.getMetadata().get("antcore_payment_id"))).orElse(null);
+            } catch (NumberFormatException ignored) {
+                payment = null;
+            }
+        }
+        if (payment == null && notBlank(session.getId())) {
+            payment = payments.findFirstByStripeSessionId(session.getId()).orElse(null);
+        }
+        if (payment != null && !tenant.getId().equals(payment.getTenantId())) {
+            return null;
+        }
+        return payment;
+    }
+
+    /** Fetch invoice/receipt/method from Stripe (best effort), then mark PAID. */
+    private void enrichAndMarkPaid(Tenant tenant, CustomerPayment payment, Session session) {
+        String methodType = null;
+        String receiptUrl = null;
+        String invoiceId = session.getInvoice();
+        String invoiceUrl = null;
+        String invoicePdf = null;
+        String secret = secretKeyOf(tenant);
+        if (notBlank(secret)) {
+            try {
+                if (notBlank(session.getPaymentIntent())) {
+                    PaymentIntent intent = PaymentIntent.retrieve(session.getPaymentIntent(), options(secret));
+                    if (intent.getPaymentMethodTypes() != null && !intent.getPaymentMethodTypes().isEmpty()) {
+                        methodType = intent.getPaymentMethodTypes().get(0);
+                    }
+                    if (notBlank(intent.getLatestCharge())) {
+                        Charge charge = Charge.retrieve(intent.getLatestCharge(), options(secret));
+                        receiptUrl = charge.getReceiptUrl();
+                        if (charge.getPaymentMethodDetails() != null
+                                && notBlank(charge.getPaymentMethodDetails().getType())) {
+                            methodType = charge.getPaymentMethodDetails().getType();
+                        }
+                    }
+                }
+                if (notBlank(invoiceId)) {
+                    Invoice invoice = Invoice.retrieve(invoiceId, options(secret));
+                    invoiceUrl = invoice.getHostedInvoiceUrl();
+                    invoicePdf = invoice.getInvoicePdf();
+                }
+            } catch (StripeException ex) {
+                log.warn("payment enrich failed code={}", ex.getCode());
+            }
+        }
+        markPaid(payment, session.getPaymentIntent(), methodType, invoiceId, invoiceUrl, invoicePdf, receiptUrl);
+        payments.save(payment);
+    }
+
+    private void markPaid(CustomerPayment payment, String paymentIntentId, String methodType,
+                          String invoiceId, String invoiceUrl, String invoicePdf, String receiptUrl) {
+        payment.setStatus(CustomerPayment.PAID);
+        payment.setPaidAt(Instant.now());
+        if (notBlank(paymentIntentId)) {
+            payment.setStripePaymentIntentId(paymentIntentId);
+        }
+        if (notBlank(methodType)) {
+            payment.setPaymentMethodType(methodType);
+        }
+        if (notBlank(invoiceId)) {
+            payment.setStripeInvoiceId(invoiceId);
+        }
+        if (notBlank(invoiceUrl)) {
+            payment.setInvoiceUrl(invoiceUrl);
+        }
+        if (notBlank(invoicePdf)) {
+            payment.setInvoicePdfUrl(invoicePdf);
+        }
+        if (notBlank(receiptUrl)) {
+            payment.setReceiptUrl(receiptUrl);
+        }
+        payment.setUpdatedAt(Instant.now());
+    }
+
+    // ---------- reads: list, lead history, revenue, bot ----------
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> list(Tenant tenant) {
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (CustomerPayment payment : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            rows.add(view(payment));
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("payments", rows);
+        out.put("revenue", revenueSummary(tenant));
+        out.put("config", configStatus(tenant));
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> leadHistory(Tenant tenant, Long leadId) {
+        Lead lead = leads.findById(leadId).orElse(null);
+        if (lead == null || !tenant.getId().equals(lead.getTenantId())) {
+            throw new IllegalArgumentException("That customer does not belong to this company.");
+        }
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        long paidSen = 0L;
+        for (CustomerPayment payment : payments.findByTenantIdAndLeadIdOrderByCreatedAtDesc(tenant.getId(), leadId)) {
+            rows.add(view(payment));
+            paidSen += payment.netSen();
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("leadId", leadId);
+        out.put("payments", rows);
+        out.put("totalPaidRm", Double.valueOf(paidSen / 100.0d));
+        return out;
+    }
+
+    /** Real revenue from payments: paid minus refunded, mock excluded. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> revenueSummary(Tenant tenant) {
+        LocalDate today = LocalDate.now(KL);
+        Instant startToday = today.atStartOfDay(KL).toInstant();
+        Instant startMonth = today.withDayOfMonth(1).atStartOfDay(KL).toInstant();
+        long totalNet = 0L;
+        long todayNet = 0L;
+        long monthNet = 0L;
+        long pendingSen = 0L;
+        long paidCount = 0L;
+        Map<String, Long> byPurpose = new LinkedHashMap<String, Long>();
+        for (CustomerPayment payment : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (payment.isMock()) {
+                continue;
+            }
+            if (CustomerPayment.PENDING.equals(payment.getStatus())) {
+                pendingSen += payment.getAmountSen();
+            }
+            long net = payment.netSen();
+            if (net > 0 || CustomerPayment.REFUNDED.equals(payment.getStatus())) {
+                paidCount++;
+            }
+            totalNet += net;
+            Instant paidAt = payment.getPaidAt();
+            if (paidAt != null && !paidAt.isBefore(startMonth)) {
+                monthNet += net;
+                if (!paidAt.isBefore(startToday)) {
+                    todayNet += net;
+                }
+            }
+            Long purposeTotal = byPurpose.get(payment.getPurpose());
+            byPurpose.put(payment.getPurpose(), Long.valueOf((purposeTotal == null ? 0L : purposeTotal.longValue()) + net));
+        }
+        Map<String, Object> byPurposeRm = new LinkedHashMap<String, Object>();
+        for (Map.Entry<String, Long> entry : byPurpose.entrySet()) {
+            byPurposeRm.put(entry.getKey(), Double.valueOf(entry.getValue().longValue() / 100.0d));
+        }
+        // Last 6 months net revenue for the Analytics chart.
+        List<Map<String, Object>> byMonth = new ArrayList<Map<String, Object>>();
+        for (int i = 5; i >= 0; i--) {
+            LocalDate month = today.withDayOfMonth(1).minusMonths(i);
+            Instant from = month.atStartOfDay(KL).toInstant();
+            Instant to = month.plusMonths(1).atStartOfDay(KL).toInstant();
+            long net = 0L;
+            for (CustomerPayment payment : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+                if (payment.isMock() || payment.getPaidAt() == null) continue;
+                if (!payment.getPaidAt().isBefore(from) && payment.getPaidAt().isBefore(to)) {
+                    net += payment.netSen();
+                }
+            }
+            Map<String, Object> point = new LinkedHashMap<String, Object>();
+            point.put("label", month.toString().substring(0, 7));
+            point.put("amount", Double.valueOf(net / 100.0d));
+            byMonth.add(point);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("revenueByMonth", byMonth);
+        out.put("currency", "MYR");
+        out.put("totalRm", Double.valueOf(totalNet / 100.0d));
+        out.put("todayRm", Double.valueOf(todayNet / 100.0d));
+        out.put("monthRm", Double.valueOf(monthNet / 100.0d));
+        out.put("pendingRm", Double.valueOf(pendingSen / 100.0d));
+        out.put("paidCount", Long.valueOf(paidCount));
+        out.put("byPurposeRm", byPurposeRm);
+        return out;
+    }
+
+    /**
+     * Bot payment reply: only a team-approved, still-pending link for this
+     * customer, at the exact approved amount. No approved link -> the bot
+     * says the team will confirm the amount first. It never invents a price
+     * or a link.
+     */
+    @Transactional(readOnly = true)
+    public String botPaymentReply(Tenant tenant, Lead lead, String waUser, String locale) {
+        CustomerPayment approved = null;
+        List<CustomerPayment> rows = lead != null && lead.getId() != null
+                ? payments.findByTenantIdAndLeadIdOrderByCreatedAtDesc(tenant.getId(), lead.getId())
+                : payments.findByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), waUser == null ? "" : waUser);
+        for (CustomerPayment payment : rows) {
+            if (payment.botMaySend()) {
+                approved = payment;
+                break;
+            }
+        }
+        String code = locale == null ? "" : locale.toLowerCase(Locale.ROOT);
+        boolean ms = code.startsWith("ms") || code.startsWith("my") || code.startsWith("bm");
+        boolean zh = code.startsWith("zh") || code.startsWith("yue");
+        if (approved == null) {
+            if (ms) {
+                return "Untuk pembayaran, pasukan kami akan sahkan jumlah yang tepat dahulu, kemudian saya akan hantar pautan pembayaran yang selamat di sini. Anda tidak perlu hantar butiran kad dalam chat ini.";
+            }
+            if (zh) {
+                return "关于付款，我们的团队会先确认准确金额，然后我会在这里发送安全的付款链接。您无需在此聊天中发送银行卡信息。";
+            }
+            return "For payment, our team will confirm the exact amount first, then I will send you a secure payment link here. Please do not send card details in this chat.";
+        }
+        String amount = rm(approved.getApprovedAmountSen());
+        String mockNote = approved.isMock() ? " (demo link - no real charge)" : "";
+        if (ms) {
+            return "Berikut pautan pembayaran selamat anda untuk " + approved.getTitle() + ": " + amount
+                    + mockNote + "\n" + approved.getCheckoutUrl()
+                    + "\nAnda boleh bayar dengan kad, FPX atau e-dompet jika tersedia pada halaman pembayaran.";
+        }
+        if (zh) {
+            return "这是您 " + approved.getTitle() + " 的安全付款链接：" + amount + mockNote + "\n"
+                    + approved.getCheckoutUrl() + "\n您可以在付款页面使用银行卡、FPX 或电子钱包（如有提供）付款。";
+        }
+        return "Here is your secure payment link for " + approved.getTitle() + ": " + amount + mockNote + "\n"
+                + approved.getCheckoutUrl()
+                + "\nYou can pay by card, FPX or e-wallet where available on the payment page.";
+    }
+
+    // ---------- helpers ----------
+
+    private CustomerPayment require(Tenant tenant, Long id) {
+        CustomerPayment payment = id == null ? null
+                : payments.findByIdAndTenantId(id, tenant.getId()).orElse(null);
+        if (payment == null) {
+            throw new IllegalArgumentException("Payment not found for this company.");
+        }
+        return payment;
+    }
+
+    private RequestOptions options(String secret) {
+        return RequestOptions.builder().setApiKey(secret).build();
+    }
+
+    private String baseUrl() {
+        String base = appProperties.getPublicBaseUrl();
+        if (!notBlank(base)) {
+            base = "https://antcore.ai";
+        }
+        return base.trim().replaceAll("/+$", "");
+    }
+
+    public Map<String, Object> view(CustomerPayment payment) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("id", payment.getId());
+        out.put("leadId", payment.getLeadId());
+        out.put("waUser", payment.getWaUser());
+        out.put("customerName", payment.getCustomerName());
+        out.put("bookingId", payment.getBookingId());
+        out.put("promotionId", payment.getPromotionId());
+        out.put("campaignId", payment.getCampaignId());
+        out.put("kind", payment.getKind());
+        out.put("purpose", payment.getPurpose());
+        out.put("title", payment.getTitle());
+        out.put("amountRm", Double.valueOf(payment.getAmountSen() / 100.0d));
+        out.put("approvedAmountRm", Double.valueOf(payment.getApprovedAmountSen() / 100.0d));
+        out.put("approvedBy", payment.getApprovedBy());
+        out.put("approvedAt", text(payment.getApprovedAt()));
+        out.put("totalRm", payment.getTotalSen() == null ? null
+                : Double.valueOf(payment.getTotalSen().longValue() / 100.0d));
+        out.put("currency", payment.getCurrency());
+        out.put("status", payment.getStatus());
+        out.put("mock", Boolean.valueOf(payment.isMock()));
+        out.put("checkoutUrl", payment.getCheckoutUrl());
+        out.put("invoiceUrl", payment.getInvoiceUrl());
+        out.put("invoicePdfUrl", payment.getInvoicePdfUrl());
+        out.put("receiptUrl", payment.getReceiptUrl());
+        out.put("paymentMethodType", payment.getPaymentMethodType());
+        out.put("methodsOffered", payment.getMethodsOffered());
+        out.put("methodFallbackNote", payment.getMethodFallbackNote());
+        out.put("refundedRm", Double.valueOf(payment.getRefundedSen() / 100.0d));
+        out.put("netRm", Double.valueOf(payment.netSen() / 100.0d));
+        out.put("expiresAt", text(payment.getExpiresAt()));
+        out.put("paidAt", text(payment.getPaidAt()));
+        out.put("createdAt", text(payment.getCreatedAt()));
+        return out;
+    }
+
+    static long senFromRm(Object raw) {
+        if (raw == null || !notBlank(String.valueOf(raw))) {
+            throw new IllegalArgumentException("Enter the amount in RM that the team approved.");
+        }
+        try {
+            double rmValue = Double.parseDouble(String.valueOf(raw).trim().replace(",", ""));
+            if (Double.isNaN(rmValue) || Double.isInfinite(rmValue) || rmValue <= 0) {
+                throw new IllegalArgumentException("Amount must be more than RM0.");
+            }
+            return Math.round(rmValue * 100.0d);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Enter the amount in RM, for example 50 or 49.90.");
+        }
+    }
+
+    static String rm(long sen) {
+        return "RM" + String.format(Locale.ROOT, "%,.2f", Double.valueOf(sen / 100.0d));
+    }
+
+    private static Long longOrNull(Object raw) {
+        if (raw == null || !notBlank(String.valueOf(raw))) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(raw).trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid linked record id.");
+        }
+    }
+
+    private static String str(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static String text(Instant instant) {
+        return instant == null ? null : instant.toString();
+    }
+
+    static boolean notBlank(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+}

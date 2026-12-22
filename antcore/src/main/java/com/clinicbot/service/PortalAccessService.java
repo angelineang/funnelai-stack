@@ -56,6 +56,7 @@ public class PortalAccessService {
             "calendar",
             "market",
             "analytics",
+            "payments",
             "billing"
     );
 

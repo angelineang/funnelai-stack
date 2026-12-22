@@ -17,6 +17,7 @@ export const nav: NavItem[] = [
   { id: "calendar", key: "calendar", r1: true },
   { id: "market", key: "market", r1: true, soon: true },
   { id: "analytics", key: "analytics", r1: true },
+  { id: "payments", key: "payments", r1: true },
   { id: "billing", key: "billing", r1: true, soon: true },
   { id: "users", key: "users", r1: true },
   { id: "routing", key: "routing", r1: true },

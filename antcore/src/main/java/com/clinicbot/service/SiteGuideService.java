@@ -310,7 +310,7 @@ public class SiteGuideService {
                     "社交发布有帖子、视频任务和语音任务。一行如 15s video and post Monday to Wednesday 会保存一个视频任务，并在吉隆坡时间每天 10:00 为这些日子各排一条 Facebook 帖。时长写在提示里。视频文件不会附在帖子上。也可以自己写文案并选日期。",
                     "social", "post", "caption", "facebook", "instagram", "video", "voice", "command", "schedule", "视频", "发帖", "社交", "声音"),
             new Topic(
-                    "On Dashboard, Today in Asia/Kuala Lumpur counts confirmed bookings, open handovers, posts scheduled today, video jobs created today, stamps added today, and AI replies today. Revenue stays 0 because no revenue is stored.",
+                    "On Dashboard, Today in Asia/Kuala Lumpur counts confirmed bookings, open handovers, posts scheduled today, video jobs created today, stamps added today, and AI replies today. Revenue is real customer payments (deposit/full Stripe links paid minus refunds, mock excluded); manage links and Stripe setup on the Payments page.",
                     "Pada Papan pemuka, Hari ini dalam Asia/Kuala Lumpur mengira tempahan disahkan, serahan yang masih terbuka, siaran dijadualkan hari ini, kerja video dicipta hari ini, setem ditambah hari ini, dan balasan AI hari ini. Hasil kekal 0 kerana tiada hasil disimpan.",
                     "仪表板上，今天（吉隆坡时间）统计已确认预约、仍开放的转人工、今天排期的帖子、今天创建的视频任务、今天加的印章，以及今天的 AI 回复。收入保持 0，因为没有存储收入。",
                     "today", "dashboard", "ops", "papan", "仪表", "今天"),
