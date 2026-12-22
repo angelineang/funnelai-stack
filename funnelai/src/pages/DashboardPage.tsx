@@ -200,7 +200,12 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       setData(next);
       // Count only: the gated Lead Ads note is shown once above; appending
       // the backend message here duplicated it on the card.
-      setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0));
+      setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0)
+        + (result.leadAdsAccess === "granted"
+          ? " · Lead Ads: " + String(result.leadAdsSynced ?? 0)
+          : result.leadAdsAccess === "leads_blocked"
+            ? " · Lead Ads forms readable, leads blocked — assign Lead Access to antcoreAI for this Page"
+            : ""));
     } catch (err) {
       setChannelError(err instanceof Error ? err.message : "Facebook lead sync failed");
     } finally {

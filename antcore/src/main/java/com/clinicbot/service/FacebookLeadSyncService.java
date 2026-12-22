@@ -41,10 +41,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * messages land in chat_log deduped by external message id so they show in the
  * Chatbot inbox and CRM thread.
  *
- * Lead Ads form submissions need leads_retrieval Advanced Access, which is in
- * the separate ads submission. The leadgen webhook + form fetch below are
- * ready but gated: without that permission Graph rejects the fetch and we
- * report leadAdsAccess=gated instead of faking data.
+ * Lead Ads form submissions: testing works before Advanced Access under
+ * Standard Access when the connecting profile has an app role / Page admin
+ * task, the token actually carries leads_retrieval (+ pages_manage_ads),
+ * and Lead Access is assigned to this app for the Page. Advanced Access
+ * (separate ads submission) is only needed for customer Pages whose admins
+ * have no app role. Until the test setup is complete Graph rejects the
+ * fetch and we report leadAdsAccess=gated with the exact test steps
+ * instead of faking data.
  */
 @Service
 public class FacebookLeadSyncService {
@@ -52,8 +56,14 @@ public class FacebookLeadSyncService {
     private static final Logger log = LoggerFactory.getLogger(FacebookLeadSyncService.class);
     private static final String GRAPH = "https://graph.facebook.com/v21.0";
     public static final String LEAD_ADS_GATED_MESSAGE =
-            "Lead Ads sync needs leads_retrieval Advanced Access (ads submission). "
-                    + "Messenger and comment leads sync now; Lead Ads form leads will sync once Meta approves that permission.";
+            "Lead Ads test setup incomplete. Test leads CAN sync before Advanced Access: "
+                    + "1) reconnect Facebook and grant leads_retrieval, "
+                    + "2) Business Settings > Integrations > Lead Access: assign the antcoreAI app to this Page, "
+                    + "3) create a test lead in Meta's Lead Ads Testing Tool, "
+                    + "4) Sync Facebook leads again. "
+                    + "Advanced Access (ads submission) is only needed for customer Pages.";
+    public static final String LEAD_ADS_GRANTED_MESSAGE =
+            "Lead Ads access works (test/Standard Access or Advanced Access): form leads sync into CRM.";
 
     private final CompanyChannelRepository channels;
     private final LeadRepository leads;
@@ -125,14 +135,20 @@ public class FacebookLeadSyncService {
         out.put("facebookConnected", Boolean.valueOf(connected));
         out.put("facebookLeadCount", Long.valueOf(tenant == null || tenant.getId() == null
                 ? 0L : leads.countByTenantIdAndChannel(tenant.getId(), "facebook")));
-        out.put("leadAdsAccess", connected ? "gated" : "not_connected");
-        out.put("leadAdsMessage", LEAD_ADS_GATED_MESSAGE);
+        String access = connected ? "gated" : "not_connected";
         if (tenant != null && tenant.getId() != null) {
             Map<String, Object> job = jobs.get(tenant.getId());
             if (job != null) {
                 out.put("syncJob", new LinkedHashMap<String, Object>(job));
+                Object last = job.get("leadAdsAccess");
+                if (last != null) {
+                    access = String.valueOf(last);
+                }
             }
         }
+        out.put("leadAdsAccess", access);
+        out.put("leadAdsMessage", "granted".equals(access)
+                ? LEAD_ADS_GRANTED_MESSAGE : LEAD_ADS_GATED_MESSAGE);
         return out;
     }
 
@@ -238,11 +254,10 @@ public class FacebookLeadSyncService {
             out.put("partial", Boolean.TRUE);
             out.put("errors", errors);
         }
-        out.putAll(leadAds);
         out.putAll(statusFor(tenant));
-        if ("gated".equals(String.valueOf(leadAds.get("leadAdsAccess")))) {
-            out.put("message", LEAD_ADS_GATED_MESSAGE);
-        }
+        out.putAll(leadAds);
+        out.put("message", "granted".equals(String.valueOf(leadAds.get("leadAdsAccess")))
+                ? LEAD_ADS_GRANTED_MESSAGE : LEAD_ADS_GATED_MESSAGE);
         return out;
     }
 
@@ -445,15 +460,25 @@ public class FacebookLeadSyncService {
             ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
             JsonNode data = mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
             int synced = 0;
+            boolean leadsBlocked = false;
             if (data.isArray()) {
                 for (JsonNode form : data) {
-                    synced += syncFormLeads(tenant, pageId, token, text(form, "id"), text(form, "name"));
+                    int n = syncFormLeads(tenant, pageId, token, text(form, "id"), text(form, "name"));
+                    if (n < 0) {
+                        leadsBlocked = true;
+                    } else {
+                        synced += n;
+                    }
                 }
             }
-            out.put("leadAdsAccess", "granted");
+            // Forms readable but lead fetch rejected = token has the scope
+            // yet Lead Access is not assigned to this app for the Page.
+            out.put("leadAdsAccess", leadsBlocked ? "leads_blocked" : "granted");
             out.put("leadAdsSynced", Integer.valueOf(synced));
         } catch (Exception ex) {
-            // Missing leads_retrieval (ads submission) is the expected state today.
+            // Token lacks leads_retrieval (reconnect needed), the Capture
+            // leads use case is missing, or no app role/Page task: test
+            // setup incomplete, not an Advanced Access verdict.
             log.info("Lead Ads forms not accessible for {} yet: {}", tenant.getCode(), safeMsg(ex));
             out.put("leadAdsAccess", "gated");
             out.put("leadAdsSynced", Integer.valueOf(0));
@@ -484,7 +509,7 @@ public class FacebookLeadSyncService {
             return n;
         } catch (Exception ex) {
             log.info("Lead Ads form leads not accessible for {} yet: {}", tenant.getCode(), safeMsg(ex));
-            return 0;
+            return -1;
         }
     }
 

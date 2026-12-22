@@ -99,6 +99,15 @@ class FacebookLeadSyncServiceTest {
     }
 
     @Test
+    void gatedMessageGivesTestStepsNotAdvancedAccessOnly() {
+        String m = FacebookLeadSyncService.LEAD_ADS_GATED_MESSAGE;
+        assertTrue(m.contains("reconnect Facebook"));
+        assertTrue(m.contains("Lead Access"));
+        assertTrue(m.contains("Lead Ads Testing Tool"));
+        assertTrue(m.contains("before Advanced Access"));
+    }
+
+    @Test
     void leadgenDetection() {
         assertTrue(FacebookLeadSyncService.isLeadgen(
                 "{\"object\":\"page\",\"entry\":[{\"changes\":[{\"field\":\"leadgen\"}]}]}"));

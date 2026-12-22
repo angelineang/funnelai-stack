@@ -907,8 +907,16 @@ public class ChannelConnectService {
             // Meta rejects login with Invalid Scopes if the Pages use case lacks it.
             // pages_manage_engagement: POST AI replies on those comments.
             // pages_manage_posts: schedule/publish. Messenger scopes for DM inbox.
+            // leads_retrieval + pages_manage_ads: Lead Ads form leads. Requested
+            // now so testing works under Standard Access for app-role users /
+            // Page admins (auth_type=rerequest re-asks on reconnect); Advanced
+            // Access for customer Pages is the separate ads submission, NOT
+            // the core App Review list. The Capture & manage ad leads use
+            // case must be on the app or login returns Invalid Scopes. If a
+            // Login for Business config_id is set, add these two permissions
+            // to that configuration instead (scope is not sent then).
             return facebookDialog(platform, state,
-                    "public_profile,ads_read,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata");
+                    "public_profile,ads_read,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "public_profile,groups_access_member_info");
