@@ -4,8 +4,9 @@ import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
-import { hoverSlate, hoverSlateMid, hoverTeal, hoverTealChip } from "../lib/hover";
+import { hoverSlate, hoverSlateMid, hoverTeal } from "../lib/hover";
 import { MediaJobs } from "./MediaJobs";
+import { SocialAutomation } from "./SocialAutomation";
 import { platformLabel } from "../lib/platforms";
 import type { Lang } from "../lib/types";
 
@@ -44,7 +45,9 @@ function SafeThumb({ src, alt, platform, className, onClick }: {
 }
 
 function socialTabClass(on: boolean) {
-  return "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
+  return "rounded-full px-3 py-1 text-sm " + (on
+    ? "bg-gold-grad font-bold text-[#1a1206] shadow-gold"
+    : "border border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]");
 }
 
 function canConnectAccounts() {
@@ -93,7 +96,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [pendingIgComments, setPendingIgComments] = useState(0);
   const [commentTab, setCommentTab] = useState("All");
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
-  const [tab, setTab] = useState<"posts" | "video" | "voice">("posts");
+  const [tab, setTab] = useState<"posts" | "comments" | "automation" | "autopost" | "video" | "voice">("posts");
+  const [automationPending, setAutomationPending] = useState(0);
   const [commandText, setCommandText] = useState("");
   const [commandNote, setCommandNote] = useState("");
   const [note, setNote] = useState("");
@@ -174,6 +178,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setPendingComments(typeof social.pendingComments === "number" ? social.pendingComments : 0);
       setPendingFbComments(typeof social.pendingFacebookComments === "number" ? social.pendingFacebookComments : 0);
       setPendingIgComments(typeof social.pendingInstagramComments === "number" ? social.pendingInstagramComments : 0);
+      setAutomationPending(typeof social.automationPendingMatched === "number" ? social.automationPendingMatched : 0);
     }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
       ? social.platforms
@@ -194,7 +199,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
 
   useEffect(() => {
-    if (tab !== "posts" || (!facebookConnected && !instagramConnected) || !company) return;
+    if ((tab !== "posts" && tab !== "comments" && tab !== "automation") || (!facebookConnected && !instagramConnected) || !company) return;
     let stopped = false;
     let inflight = false;
     async function pollComments() {
@@ -651,6 +656,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
     setFocusComment(Number(item.comment?.id));
     setScheduleOpen(false);
+    setTab("comments");
   }
 
   return (
@@ -672,6 +678,15 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       </header>
       <div className="flex flex-wrap gap-2" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "posts"} className={socialTabClass(tab === "posts")} onClick={() => setTab("posts")}>{t.socialTabPosts || "Posts"}</button>
+        <button type="button" role="tab" aria-selected={tab === "comments"} className={socialTabClass(tab === "comments")} onClick={() => setTab("comments")}>
+          {t.socialTabComments || "Comments"}
+          {pendingComments > 0 && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">{pendingComments > 9 ? "9+" : pendingComments}</span>}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "automation"} className={socialTabClass(tab === "automation")} onClick={() => setTab("automation")}>
+          {t.socialTabAutomation || "Automation"}
+          {automationPending > 0 && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">{automationPending > 9 ? "9+" : automationPending}</span>}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "autopost"} className={socialTabClass(tab === "autopost")} onClick={() => setTab("autopost")}>{t.autoPost || "Auto-post"}</button>
         <button type="button" role="tab" aria-selected={tab === "video"} className={socialTabClass(tab === "video")} onClick={() => setTab("video")}>{t.videoJobs}</button>
         <button type="button" role="tab" aria-selected={tab === "voice"} className={socialTabClass(tab === "voice")} onClick={() => setTab("voice")}>{t.voiceJobs || "Voice jobs"}</button>
       </div>
@@ -697,75 +712,169 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       </form>
       {error && <p className="text-sm text-red-300">{error}</p>}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
-            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "border border-gold-500/40 bg-gold-500/10 text-gold-200" : "border border-slate-700 text-slate-400")}>
-              {autoPostLive ? (t.live || "Live") : (t.inactive || "Inactive")}
-            </span>
-          </div>
-          <p className="mt-2 text-sm leading-6 text-slate-400">
-            {facebookConnected
-              ? (t.autoPostReady || "When live, antcore schedules one AI Facebook post on selected weekdays (Asia/Kuala_Lumpur). Uses the Page token from Facebook Connect.")
-              : (t.autoPostConnectFirst || "Connect your Facebook Page first, then turn on auto-post.")}
-          </p>
-          {(autoPostEnabled || autoPostContent.trim() !== "") && (
-            <div className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-3 text-sm text-slate-300">
-              <div>
-                {autoPostDays.slice().sort((a, b) => a - b).map((d) => days[d - 1]).join(" · ")}
-                {" — " + String(autoPostHour).padStart(2, "0") + ":" + String(autoPostMinute).padStart(2, "0") + " MYT"}
-              </div>
-              {autoPostContent.trim() !== "" && (
-                <p className="mt-1 line-clamp-2 text-slate-400">{autoPostContent}</p>
-              )}
-            </div>
-          )}
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"
-              disabled={!facebookConnected || action.busy !== ""}
-              onClick={() => openAutoPostSetup()}
-            >
-              {autoPostEnabled
-                ? (t.editAutoPostSettings || "Edit settings")
-                : (t.turnOnAutoPost || "Turn on auto-post")}
-            </button>
-            {autoPostEnabled && (
-              <button
-                type="button"
-                className={"inline-flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-60 " + hoverSlateMid}
-                disabled={action.busy !== ""}
-                onClick={() => turnOffAutoPost()}
-              >
-                {action.busy === "autoPost" && <BusySpinner onDark />}
-                {action.busy === "autoPost" ? t.actionWorking : (t.turnOffAutoPost || "Turn off auto-post")}
-              </button>
-            )}
-          </div>
-          <div className="mt-4 grid grid-cols-7 overflow-hidden rounded-xl border border-slate-800">
-            {days.map((day, index) => {
-              const isoDay = index + 1;
-              const cell = autoPostWeek.find((row) => Number(row.isoDay) === isoDay) || {};
-              const on = (cell.selected ?? cell.enabled) === true;
-              const hasPost = cell.hasPost === true;
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  className={"border-r border-slate-800 bg-[#0b1426] px-1 py-3 text-center last:border-r-0 disabled:opacity-60 " + (autoPostEnabled && facebookConnected ? hoverSlate : "")}
-                  disabled={!autoPostEnabled || !facebookConnected || action.busy !== ""}
-                  onClick={() => toggleAutoPostDay(isoDay)}
-                >
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-300">{day}</div>
-                  <div className={"mx-auto mt-2 h-1.5 w-1.5 rounded-full " + (on ? (hasPost ? "bg-emerald-400" : "bg-teal-400") : "bg-slate-600")} />
-                  <div className={"mt-2 text-[10px] " + (on ? "text-teal-300" : "text-slate-500")}>
-                    {on && autoPostEnabled ? (hasPost ? (t.posted || "posted") : (t.live || "Live")) : on ? (t.selected || "Selected") : (t.inactive || "Inactive")}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
+        </div>
+        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+          {[...posts]
+            .sort((a, b) => actionTime(b.postedAt || b.scheduledAt || b.createdAt) - actionTime(a.postedAt || a.scheduledAt || a.createdAt))
+            .map((post) => {
+            const status = String(post.status || "");
+            const tone = status === "NOT_SENT"
+              ? "bg-amber-950/70 text-amber-200"
+              : status === "FAILED"
+                ? "bg-red-950/70 text-red-200"
+                : status === "POSTED"
+                  ? "bg-emerald-950 text-emerald-200"
+                  : "bg-teal-950/70 text-teal-200";
+            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
+            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
+            const href = externalPostHref(post);
+            const thumb = post.mediaUrl && /^https?:\/\//i.test(String(post.mediaUrl)) ? String(post.mediaUrl) : "";
+            const pendingOnPost = comments.filter((c) => String(c.externalPostId || "") === String(post.externalPostId || "")
+              && !c.fromPage && String(c.replyStatus || "PENDING") === "PENDING").length;
+            return (
+              <li key={post.id} className="bg-[#0b1426]">
+                <div className="flex gap-3 px-4 py-3">
+                  {(thumb || post.source === "facebook-feed" || post.source === "instagram-media") && (
+                    <SafeThumb src={thumb} alt={preview} platform={String(post.platform || "")}
+                      className="h-16 w-16 rounded-lg"
+                      onClick={thumb ? () => setEnlargedImage(thumb) : undefined} />
+                  )}
+                  <button
+                    type="button"
+                    className={"min-w-0 flex-1 text-left transition-colors " + hoverSlate}
+                    onClick={() => setSelectedPost(post)}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
+                      <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
+                      {post.source && post.source !== "antcore" && (
+                        <span className="rounded-full border border-gold-500/40 px-2 py-0.5 text-[11px] text-gold-200">{post.source}</span>
+                      )}
+                      <span className="text-xs text-slate-500">{postWhen(post.postedAt || post.scheduledAt)}</span>
+                      {typeof post.commentCount === "number" && (
+                        <span className="text-xs text-slate-400">{post.commentCount} comments</span>
+                      )}
+                      {pendingOnPost > 0 && (
+                        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">{pendingOnPost} {t.pendingReply || "Pending reply"}</span>
+                      )}
+                    </div>
+                    <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
+                    {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
+                    {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
+                  </button>
+                  {href && (
+                    <a href={href} target="_blank" rel="noreferrer" className="shrink-0 self-start text-xs text-teal-300 hover:underline">↗</a>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+          {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
+        </ul>
       </section>
+      </div>
+      <div className="space-y-6">
+      <aside className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4" aria-label={t.latestActions || "Latest 10"}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
+          <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => { setScheduleOpen(false); setReplyOpen(true); }}>
+            {t.openReply || "Reply"}
+          </button>
+        </div>
+        <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto">
+          {latestActions.map((item) => (
+            <li key={item.id}>
+              <button type="button" className={"flex w-full gap-2 rounded-lg px-2 py-1.5 text-left " + hoverSlate} onClick={() => openActivity(item)}>
+                <span className={"mt-0.5 h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium " + (item.kind === "reply" ? "bg-teal-950 text-teal-200" : "bg-slate-800 text-slate-300")}>
+                  {item.kind === "reply" ? (t.aiReply || "AI reply") : (t.postAction || "Post")}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs text-slate-100">{item.title}</span>
+                  <span className="block truncate text-[11px] text-slate-400">{item.detail}</span>
+                  <span className="block text-[10px] text-slate-500">{postWhen(item.at)} · {item.status === "NOT_SENT" ? (t.notSent || "Not sent") : (String(item.status || "—").toLowerCase())}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
+        </ol>
+      </aside>
+      <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <h2 className="text-base font-medium text-slate-100">Platforms</h2>
+        <ul className="mt-4 rounded-xl border border-slate-800">
+          {platforms.map((row) => {
+            const linked = row.connected === true;
+            const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
+            return (
+              <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 border-b border-slate-800 bg-[#0b1426] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
+                <div className="min-w-0">
+                  <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
+                  <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
+                </div>
+                <div>
+                  {linked ? (
+                    <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 text-xs font-medium text-gold-200">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                      {t.connected || "Connected"}
+                    </span>
+                  ) : allowConnect ? (
+                    <button
+                      type="button"
+                      className={"inline-flex h-8 items-center justify-center rounded-full bg-gold-grad px-3 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}
+                      disabled={channelBusy !== ""}
+                      onClick={() => connectPlatform(row.id)}
+                    >
+                      {channelBusy === row.id ? t.actionWorking : t.connect}
+                    </button>
+                  ) : (
+                    <span className="inline-flex h-8 items-center justify-center text-xs text-slate-500">{t.notConnected}</span>
+                  )}
+                </div>
+                <div className="relative flex justify-center" data-channel-menu>
+                  <button
+                    type="button"
+                    className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
+                    aria-label={platformLabel[row.id] || row.id}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu === row.id}
+                    onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
+                  >
+                    ⋮
+                  </button>
+                  {openMenu === row.id && (
+                    <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={"block w-full px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (linked && allowConnect ? "text-red-300 hover:bg-slate-800" : "")}
+                        disabled={!linked || !allowConnect || channelBusy !== ""}
+                        onClick={() => {
+                          if (!linked || !allowConnect) return;
+                          setOpenMenu("");
+                          disconnectPlatform(row.id);
+                        }}
+                      >
+                        {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
+      </div>
+      </div>
+      </div>
+      )}
+      {tab === "comments" && (
+      <div className="space-y-6">
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      {note && <p className="text-sm text-slate-300">{note}</p>}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
@@ -776,6 +885,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               </span>
             )}
             <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
+            <button
+              type="button"
+              className={"inline-flex items-center gap-2 rounded-full border border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-200 disabled:opacity-60 " + hoverSlateMid}
+              onClick={() => { setScheduleOpen(false); setReplyOpen(true); }}
+            >
+              {t.autoReply || "AI auto-reply"}
+            </button>
             <button
               type="button"
               className={"inline-flex items-center gap-2 rounded-full bg-gold-grad px-3.5 py-1.5 text-xs font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60"}
@@ -940,70 +1056,93 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           );
         })()}
       </section>
+      </div>
+      )}
+      {tab === "automation" && (
+        <SocialAutomation
+          company={company}
+          lang={lang}
+          posts={posts}
+          facebookConnected={facebookConnected}
+          instagramConnected={instagramConnected}
+          onChanged={() => { load().catch(() => undefined); }}
+        />
+      )}
+      {tab === "autopost" && (
+      <div className="space-y-6">
+      {error && <p className="text-sm text-red-300">{error}</p>}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
-        </div>
-        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
-          {[...posts]
-            .sort((a, b) => actionTime(b.postedAt || b.scheduledAt || b.createdAt) - actionTime(a.postedAt || a.scheduledAt || a.createdAt))
-            .map((post) => {
-            const status = String(post.status || "");
-            const tone = status === "NOT_SENT"
-              ? "bg-amber-950/70 text-amber-200"
-              : status === "FAILED"
-                ? "bg-red-950/70 text-red-200"
-                : status === "POSTED"
-                  ? "bg-emerald-950 text-emerald-200"
-                  : "bg-teal-950/70 text-teal-200";
-            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
-            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
-            const href = externalPostHref(post);
-            const thumb = post.mediaUrl && /^https?:\/\//i.test(String(post.mediaUrl)) ? String(post.mediaUrl) : "";
-            const pendingOnPost = comments.filter((c) => String(c.externalPostId || "") === String(post.externalPostId || "")
-              && !c.fromPage && String(c.replyStatus || "PENDING") === "PENDING").length;
-            return (
-              <li key={post.id} className="bg-[#0b1426]">
-                <div className="flex gap-3 px-4 py-3">
-                  {(thumb || post.source === "facebook-feed" || post.source === "instagram-media") && (
-                    <SafeThumb src={thumb} alt={preview} platform={String(post.platform || "")}
-                      className="h-16 w-16 rounded-lg"
-                      onClick={thumb ? () => setEnlargedImage(thumb) : undefined} />
-                  )}
-                  <button
-                    type="button"
-                    className={"min-w-0 flex-1 text-left transition-colors " + hoverSlate}
-                    onClick={() => setSelectedPost(post)}
-                  >
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
-                      <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
-                      {post.source && post.source !== "antcore" && (
-                        <span className="rounded-full border border-gold-500/40 px-2 py-0.5 text-[11px] text-gold-200">{post.source}</span>
-                      )}
-                      <span className="text-xs text-slate-500">{postWhen(post.postedAt || post.scheduledAt)}</span>
-                      {typeof post.commentCount === "number" && (
-                        <span className="text-xs text-slate-400">{post.commentCount} comments</span>
-                      )}
-                      {pendingOnPost > 0 && (
-                        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">{pendingOnPost} {t.pendingReply || "Pending reply"}</span>
-                      )}
-                    </div>
-                    <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
-                    {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
-                    {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
-                  </button>
-                  {href && (
-                    <a href={href} target="_blank" rel="noreferrer" className="shrink-0 self-start text-xs text-teal-300 hover:underline">↗</a>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-          {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
-        </ul>
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
+            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "border border-gold-500/40 bg-gold-500/10 text-gold-200" : "border border-slate-700 text-slate-400")}>
+              {autoPostLive ? (t.live || "Live") : (t.inactive || "Inactive")}
+            </span>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-slate-400">
+            {facebookConnected
+              ? (t.autoPostReady || "When live, antcore schedules one AI Facebook post on selected weekdays (Asia/Kuala_Lumpur). Uses the Page token from Facebook Connect.")
+              : (t.autoPostConnectFirst || "Connect your Facebook Page first, then turn on auto-post.")}
+          </p>
+          {(autoPostEnabled || autoPostContent.trim() !== "") && (
+            <div className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-3 text-sm text-slate-300">
+              <div>
+                {autoPostDays.slice().sort((a, b) => a - b).map((d) => days[d - 1]).join(" · ")}
+                {" — " + String(autoPostHour).padStart(2, "0") + ":" + String(autoPostMinute).padStart(2, "0") + " MYT"}
+              </div>
+              {autoPostContent.trim() !== "" && (
+                <p className="mt-1 line-clamp-2 text-slate-400">{autoPostContent}</p>
+              )}
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"
+              disabled={!facebookConnected || action.busy !== ""}
+              onClick={() => openAutoPostSetup()}
+            >
+              {autoPostEnabled
+                ? (t.editAutoPostSettings || "Edit settings")
+                : (t.turnOnAutoPost || "Turn on auto-post")}
+            </button>
+            {autoPostEnabled && (
+              <button
+                type="button"
+                className={"inline-flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-60 " + hoverSlateMid}
+                disabled={action.busy !== ""}
+                onClick={() => turnOffAutoPost()}
+              >
+                {action.busy === "autoPost" && <BusySpinner onDark />}
+                {action.busy === "autoPost" ? t.actionWorking : (t.turnOffAutoPost || "Turn off auto-post")}
+              </button>
+            )}
+          </div>
+          <div className="mt-4 grid grid-cols-7 overflow-hidden rounded-xl border border-slate-800">
+            {days.map((day, index) => {
+              const isoDay = index + 1;
+              const cell = autoPostWeek.find((row) => Number(row.isoDay) === isoDay) || {};
+              const on = (cell.selected ?? cell.enabled) === true;
+              const hasPost = cell.hasPost === true;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  className={"border-r border-slate-800 bg-[#0b1426] px-1 py-3 text-center last:border-r-0 disabled:opacity-60 " + (autoPostEnabled && facebookConnected ? hoverSlate : "")}
+                  disabled={!autoPostEnabled || !facebookConnected || action.busy !== ""}
+                  onClick={() => toggleAutoPostDay(isoDay)}
+                >
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-300">{day}</div>
+                  <div className={"mx-auto mt-2 h-1.5 w-1.5 rounded-full " + (on ? (hasPost ? "bg-emerald-400" : "bg-teal-400") : "bg-slate-600")} />
+                  <div className={"mt-2 text-[10px] " + (on ? "text-teal-300" : "text-slate-500")}>
+                    {on && autoPostEnabled ? (hasPost ? (t.posted || "posted") : (t.live || "Live")) : on ? (t.selected || "Selected") : (t.inactive || "Inactive")}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
       </section>
+      </div>
+      )}
       {enlargedImage && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-6"
           onClick={() => setEnlargedImage("")} role="dialog" aria-modal="true" aria-label="Enlarged image">
@@ -1231,102 +1370,6 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </section>
         </div>
         </div>
-      )}
-      </div>
-      <div className="space-y-6">
-      <aside className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4" aria-label={t.latestActions || "Latest 10"}>
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-medium text-slate-100">{t.latestActions || "Latest 10"}</h2>
-          <button type="button" className={"rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white " + hoverTeal} onClick={() => { setScheduleOpen(false); setReplyOpen(true); }}>
-            {t.openReply || "Reply"}
-          </button>
-        </div>
-        <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto">
-          {latestActions.map((item) => (
-            <li key={item.id}>
-              <button type="button" className={"flex w-full gap-2 rounded-lg px-2 py-1.5 text-left " + hoverSlate} onClick={() => openActivity(item)}>
-                <span className={"mt-0.5 h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium " + (item.kind === "reply" ? "bg-teal-950 text-teal-200" : "bg-slate-800 text-slate-300")}>
-                  {item.kind === "reply" ? (t.aiReply || "AI reply") : (t.postAction || "Post")}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-xs text-slate-100">{item.title}</span>
-                  <span className="block truncate text-[11px] text-slate-400">{item.detail}</span>
-                  <span className="block text-[10px] text-slate-500">{postWhen(item.at)} · {item.status === "NOT_SENT" ? (t.notSent || "Not sent") : (String(item.status || "—").toLowerCase())}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-          {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
-        </ol>
-      </aside>
-      <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-        <h2 className="text-base font-medium text-slate-100">Platforms</h2>
-        <ul className="mt-4 rounded-xl border border-slate-800">
-          {platforms.map((row) => {
-            const linked = row.connected === true;
-            const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
-            return (
-              <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 border-b border-slate-800 bg-[#0b1426] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
-                <div className="min-w-0">
-                  <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
-                  <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
-                </div>
-                <div>
-                  {linked ? (
-                    <span className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 text-xs font-medium text-gold-200">
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
-                      {t.connected || "Connected"}
-                    </span>
-                  ) : allowConnect ? (
-                    <button
-                      type="button"
-                      className={"inline-flex h-8 items-center justify-center rounded-full bg-gold-grad px-3 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}
-                      disabled={channelBusy !== ""}
-                      onClick={() => connectPlatform(row.id)}
-                    >
-                      {channelBusy === row.id ? t.actionWorking : t.connect}
-                    </button>
-                  ) : (
-                    <span className="inline-flex h-8 items-center justify-center text-xs text-slate-500">{t.notConnected}</span>
-                  )}
-                </div>
-                <div className="relative flex justify-center" data-channel-menu>
-                  <button
-                    type="button"
-                    className={"rounded px-1 text-base leading-none text-slate-300 " + hoverSlate}
-                    aria-label={platformLabel[row.id] || row.id}
-                    aria-haspopup="menu"
-                    aria-expanded={openMenu === row.id}
-                    onClick={() => setOpenMenu(openMenu === row.id ? "" : row.id)}
-                  >
-                    ⋮
-                  </button>
-                  {openMenu === row.id && (
-                    <div role="menu" className="absolute right-0 top-full z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={"block w-full px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (linked && allowConnect ? "text-red-300 hover:bg-slate-800" : "")}
-                        disabled={!linked || !allowConnect || channelBusy !== ""}
-                        onClick={() => {
-                          if (!linked || !allowConnect) return;
-                          setOpenMenu("");
-                          disconnectPlatform(row.id);
-                        }}
-                      >
-                        {channelBusy === row.id ? t.actionWorking : (t.disconnect || "Disconnect")}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
-      </div>
-      </div>
-      </div>
       )}
       {selectedPost && (
         <div

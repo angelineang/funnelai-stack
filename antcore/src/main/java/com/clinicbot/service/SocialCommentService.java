@@ -60,6 +60,14 @@ public class SocialCommentService {
     private final TelemetryService telemetryService;
     private final RestTemplate restTemplate;
     private OpenAiClientService openAiClientService;
+    private CommentDmService commentDmService;
+
+    /** Lazy: CommentDmService depends on this service for public replies. */
+    @Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    public void setCommentDmService(CommentDmService commentDmService) {
+        this.commentDmService = commentDmService;
+    }
 
     @Autowired(required = false)
     public void setOpenAiClientService(OpenAiClientService openAiClientService) {
@@ -231,6 +239,12 @@ public class SocialCommentService {
             }
             try {
                 syncComments(tenant);
+                // Keyword automation first: a matched comment gets its DM +
+                // template reply and is marked REPLIED, so AI auto-reply
+                // never double-replies to it.
+                if (commentDmService != null) {
+                    commentDmService.runPending(tenant, 25);
+                }
                 if (tenant.isSocialCommentAutoReply()) {
                     autoReplyPending(tenant, 10);
                 }
@@ -285,6 +299,11 @@ public class SocialCommentService {
             throw new IllegalStateException("AI did not return a reply.");
         }
         return answer.trim();
+    }
+
+    /** Post a fixed template reply (Comment-to-DM public reply). Throws on failure. */
+    public void postTemplateReply(Tenant tenant, SocialComment comment, String answer) {
+        postReply(tenant, comment, answer);
     }
 
     private void postReply(Tenant tenant, SocialComment comment, String answer) {

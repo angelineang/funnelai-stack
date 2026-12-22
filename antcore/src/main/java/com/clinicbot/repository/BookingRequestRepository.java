@@ -10,6 +10,9 @@ import java.util.Optional;
 
 public interface BookingRequestRepository extends JpaRepository<BookingRequest, Long> {
     long countByTenantIdAndStatusAndWaUserIn(Long tenantId, String status, Collection<String> waUsers);
+    /** Bookings belonging to captured leads (Comment-to-DM attribution). */
+    long countByTenantIdAndLeadIdInAndStatusNotIn(Long tenantId, Collection<Long> leadIds,
+                                                  Collection<String> statuses);
     long countByTenantIdAndStatusAndPhoneIn(Long tenantId, String status, Collection<String> phones);
     Optional<BookingRequest> findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(Long tenantId, String waUser);
     List<BookingRequest> findByTenantIdOrderByCreatedAtDesc(Long tenantId);

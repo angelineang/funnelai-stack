@@ -10,6 +10,7 @@ import com.clinicbot.service.SocialAutoPosterService;
 import com.clinicbot.service.ChannelConnectService;
 import com.clinicbot.service.FacebookLeadSyncService;
 import com.clinicbot.service.InstagramSyncService;
+import com.clinicbot.service.CommentDmService;
 import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.WeekdayPlanService;
@@ -38,6 +39,7 @@ public class SocialController {
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
     private final WeekdayPlanService weekdayPlanService;
+    private final CommentDmService commentDmService;
 
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
@@ -48,7 +50,8 @@ public class SocialController {
                             SocialAutoPostService socialAutoPostService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService,
-                            WeekdayPlanService weekdayPlanService) {
+                            WeekdayPlanService weekdayPlanService,
+                            CommentDmService commentDmService) {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
@@ -59,6 +62,7 @@ public class SocialController {
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
         this.weekdayPlanService = weekdayPlanService;
+        this.commentDmService = commentDmService;
     }
 
     @PostMapping("/{tenantCode}/command")
@@ -144,6 +148,9 @@ public class SocialController {
         out.putAll(socialAutoPostService.statusFor(tenant));
         out.putAll(instagramSyncService.statusFor(tenant));
         out.put("comments", socialCommentService.listComments(tenant, 100));
+        out.put("automationStats", commentDmService.statsFor(tenant, null));
+        out.put("automationPendingMatched",
+                Integer.valueOf(commentDmService.pendingMatched(tenant).size()));
         return out;
     }
 
@@ -238,6 +245,11 @@ public class SocialController {
                 } catch (RuntimeException ex) {
                     out.put("instagramError", ex.getMessage());
                 }
+            }
+            try {
+                out.put("automation", commentDmService.runPending(tenant, 10));
+            } catch (RuntimeException ex) {
+                out.put("automationError", ex.getMessage());
             }
             out.put("comments", socialCommentService.listComments(tenant, 100));
             out.putAll(socialCommentService.statusFor(tenant));
@@ -348,6 +360,100 @@ public class SocialController {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(error(ex.getMessage()));
+        }
+    }
+
+    // --- Comment-to-DM automation (Automation tab) ---
+
+    @GetMapping("/{tenantCode}/automation")
+    public Map<String, Object> automation(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return commentDmService.overview(tenant);
+    }
+
+    @PostMapping("/{tenantCode}/automation/rules")
+    public ResponseEntity<?> createAutomationRule(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                  @PathVariable String tenantCode,
+                                                  @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(commentDmService.createRule(tenant, body));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{tenantCode}/automation/rules/{ruleId}")
+    public ResponseEntity<?> updateAutomationRule(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                  @PathVariable String tenantCode,
+                                                  @PathVariable Long ruleId,
+                                                  @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(commentDmService.updateRule(tenant, ruleId, body));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{tenantCode}/automation/rules/{ruleId}/enabled")
+    public ResponseEntity<?> setAutomationRuleEnabled(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                      @PathVariable String tenantCode,
+                                                      @PathVariable Long ruleId,
+                                                      @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            boolean enabled = body != null && Boolean.TRUE.equals(body.get("enabled"));
+            return ResponseEntity.ok(commentDmService.setEnabled(tenant, ruleId, enabled));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/{tenantCode}/automation/rules/{ruleId}")
+    public ResponseEntity<?> deleteAutomationRule(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                  @PathVariable String tenantCode,
+                                                  @PathVariable Long ruleId) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            commentDmService.deleteRule(tenant, ruleId);
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("deleted", Boolean.TRUE);
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    /** Run enabled rules over pending matched comments now. */
+    @PostMapping("/{tenantCode}/automation/run")
+    public ResponseEntity<?> runAutomation(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                           @PathVariable String tenantCode) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("summary", commentDmService.runPending(tenant, 50));
+            out.putAll(commentDmService.overview(tenant));
+            out.put("comments", socialCommentService.listComments(tenant, 100));
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        }
+    }
+
+    /** Test simulator: dry-run a comment, nothing is sent. */
+    @PostMapping("/{tenantCode}/automation/simulate")
+    public ResponseEntity<?> simulateAutomation(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @PathVariable String tenantCode,
+                                                @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(commentDmService.simulate(tenant, body));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,6 +22,9 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
                                                                          Pageable pageable);
 
     Optional<SocialComment> findByIdAndTenantId(Long id, Long tenantId);
+
+    List<SocialComment> findByTenantIdAndReplyStatusInOrderByCommentedAtAsc(
+            Long tenantId, Collection<SocialCommentStatus> replyStatuses, Pageable pageable);
 
     @Query("select count(c) from SocialComment c where c.tenantId = :tenantId "
             + "and c.replyStatus = :replyStatus and c.fromPage = false "
