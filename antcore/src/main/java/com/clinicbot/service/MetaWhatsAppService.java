@@ -105,6 +105,185 @@ public class MetaWhatsAppService {
         }
     }
 
+
+    public boolean mockEnabled() {
+        return appProperties.getMockMeta().isEnabled();
+    }
+
+    public boolean tokenConfigured() {
+        String token = metaProperties.getWhatsapp().getAccessToken();
+        return token != null && !token.trim().isEmpty() && !"changeme".equalsIgnoreCase(token.trim());
+    }
+
+    /** Estimated Meta per-message fee in RM for a template category (config, not billing). */
+    public double rateRm(String category) {
+        String c = category == null ? "" : category.trim().toUpperCase();
+        if ("UTILITY".equals(c)) {
+            return metaProperties.getWhatsapp().getUtilityRateRm();
+        }
+        if ("AUTHENTICATION".equals(c)) {
+            return metaProperties.getWhatsapp().getAuthenticationRateRm();
+        }
+        return metaProperties.getWhatsapp().getMarketingRateRm();
+    }
+
+    public String fallbackWabaId() {
+        String id = metaProperties.getWhatsapp().getWabaId();
+        return id == null || id.trim().isEmpty() ? null : id.trim();
+    }
+
+    /**
+     * Sends one approved template message. Returns Meta's wamid so delivery/read
+     * webhooks can be matched back to the campaign recipient.
+     */
+    public String sendTemplate(String phoneNumberId, String toWaUser, String templateName,
+                               String language, java.util.List<String> variables) {
+        if (appProperties.getMockMeta().isEnabled()) {
+            log.warn("[MOCK META] template send skipped — APP_MOCK_META=true. to={} template={}",
+                    toWaUser, templateName);
+            return "mock." + System.nanoTime() + "." + safe(toWaUser);
+        }
+        requireTokenAndPhone(phoneNumberId);
+        try {
+            String url = metaProperties.getWhatsapp().getApiBase()
+                    + "/" + phoneNumberId.trim() + "/messages";
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("messaging_product", "whatsapp");
+            body.put("to", toWaUser);
+            body.put("type", "template");
+            ObjectNode template = body.putObject("template");
+            template.put("name", templateName);
+            template.putObject("language").put("code", language == null || language.trim().isEmpty() ? "en" : language.trim());
+            if (variables != null && !variables.isEmpty()) {
+                com.fasterxml.jackson.databind.node.ArrayNode components = template.putArray("components");
+                ObjectNode bodyComponent = components.addObject();
+                bodyComponent.put("type", "body");
+                com.fasterxml.jackson.databind.node.ArrayNode parameters = bodyComponent.putArray("parameters");
+                for (String variable : variables) {
+                    ObjectNode param = parameters.addObject();
+                    param.put("type", "text");
+                    param.put("text", variable == null ? "" : variable);
+                }
+            }
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(metaProperties.getWhatsapp().getAccessToken().trim());
+            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode messages = objectMapper.readTree(response.getBody()).path("messages");
+            String wamid = messages.isArray() && messages.size() > 0 ? messages.get(0).path("id").asText("") : "";
+            log.info("WhatsApp template ok phoneNumberId={} to={} template={} wamid={}",
+                    phoneNumberId, toWaUser, templateName, wamid);
+            return wamid;
+        } catch (RestClientResponseException e) {
+            String err = graphError(e.getResponseBodyAsString());
+            log.error("WhatsApp template send failed to={} template={} http={} detail={}",
+                    toWaUser, templateName, e.getRawStatusCode(), err);
+            throw new IllegalStateException("WhatsApp template send failed: " + err, e);
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("WhatsApp template send failed", e);
+        }
+    }
+
+    /** Lists templates on a WhatsApp Business Account. Throws with Meta's reason on failure. */
+    public JsonNode listTemplates(String wabaId) {
+        if (appProperties.getMockMeta().isEnabled()) {
+            throw new IllegalStateException("Mock Meta is on (APP_MOCK_META=true), so templates cannot sync.");
+        }
+        if (wabaId == null || wabaId.trim().isEmpty()) {
+            throw new IllegalStateException("WhatsApp Business Account id (META_WABA_ID) is not set, so templates cannot sync from Meta.");
+        }
+        if (!tokenConfigured()) {
+            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+        }
+        String url = metaProperties.getWhatsapp().getApiBase() + "/" + wabaId.trim()
+                + "/message_templates?limit=200&fields=name,status,category,language,components,rejected_reason";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(metaProperties.getWhatsapp().getAccessToken().trim());
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET,
+                    new HttpEntity<String>(headers), String.class);
+            return objectMapper.readTree(response.getBody()).path("data");
+        } catch (RestClientResponseException e) {
+            throw new IllegalStateException("Meta template sync failed: " + graphError(e.getResponseBodyAsString()), e);
+        } catch (Exception e) {
+            throw new IllegalStateException("Meta template sync failed", e);
+        }
+    }
+
+    /**
+     * Submits a new template to Meta for approval. Returns Meta's template id.
+     * Approval is Meta's decision and usually takes minutes to a day.
+     */
+    public String createTemplate(String wabaId, String name, String language, String category,
+                                 String bodyText, java.util.List<String> buttons) {
+        if (appProperties.getMockMeta().isEnabled()) {
+            throw new IllegalStateException("Mock Meta is on (APP_MOCK_META=true), so the template was saved locally only.");
+        }
+        if (wabaId == null || wabaId.trim().isEmpty()) {
+            throw new IllegalStateException("WhatsApp Business Account id (META_WABA_ID) is not set, so the template was saved locally only.");
+        }
+        if (!tokenConfigured()) {
+            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+        }
+        try {
+            ObjectNode payload = objectMapper.createObjectNode();
+            payload.put("name", name);
+            payload.put("language", language == null || language.trim().isEmpty() ? "en" : language.trim());
+            payload.put("category", category == null ? "MARKETING" : category.trim().toUpperCase());
+            com.fasterxml.jackson.databind.node.ArrayNode components = payload.putArray("components");
+            ObjectNode bodyComponent = components.addObject();
+            bodyComponent.put("type", "BODY");
+            bodyComponent.put("text", bodyText == null ? "" : bodyText);
+            int vars = com.clinicbot.domain.WaTemplate.countVariables(bodyText);
+            if (vars > 0) {
+                ObjectNode example = bodyComponent.putObject("example");
+                com.fasterxml.jackson.databind.node.ArrayNode rows = example.putArray("body_text");
+                com.fasterxml.jackson.databind.node.ArrayNode row = rows.addArray();
+                for (int i = 0; i < vars; i++) {
+                    row.add("Example");
+                }
+            }
+            if (buttons != null && !buttons.isEmpty()) {
+                ObjectNode buttonComponent = components.addObject();
+                buttonComponent.put("type", "BUTTONS");
+                com.fasterxml.jackson.databind.node.ArrayNode list = buttonComponent.putArray("buttons");
+                for (String label : buttons) {
+                    if (label == null || label.trim().isEmpty()) {
+                        continue;
+                    }
+                    ObjectNode button = list.addObject();
+                    button.put("type", "QUICK_REPLY");
+                    button.put("text", label.trim());
+                }
+            }
+            String url = metaProperties.getWhatsapp().getApiBase() + "/" + wabaId.trim() + "/message_templates";
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(metaProperties.getWhatsapp().getAccessToken().trim());
+            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST,
+                    new HttpEntity<String>(payload.toString(), headers), String.class);
+            return objectMapper.readTree(response.getBody()).path("id").asText("");
+        } catch (RestClientResponseException e) {
+            throw new IllegalStateException("Meta rejected the template submission: " + graphError(e.getResponseBodyAsString()), e);
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Meta template submission failed", e);
+        }
+    }
+
+    private void requireTokenAndPhone(String phoneNumberId) {
+        if (!tokenConfigured()) {
+            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+        }
+        if (phoneNumberId == null || phoneNumberId.trim().isEmpty()) {
+            throw new IllegalStateException("WhatsApp phone_number_id is missing");
+        }
+    }
+
     /**
      * Downloads one WhatsApp voice or audio attachment. The Graph media URL is short-lived
      * and is not returned to the caller.

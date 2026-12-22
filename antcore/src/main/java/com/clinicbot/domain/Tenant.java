@@ -41,6 +41,10 @@ public class Tenant {
     @Column(name = "meta_phone_number_id", length = 64)
     private String metaPhoneNumberId;
 
+    /** WhatsApp Business Account id, needed to sync/create message templates. */
+    @Column(name = "meta_waba_id", length = 64)
+    private String metaWabaId;
+
     @Column(nullable = false, length = 16)
     private String locale = "en";
 

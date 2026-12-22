@@ -8,6 +8,7 @@ export type Page =
   | "intake"
   | "knowledge"
   | "promoSchedule"
+  | "campaigns"
   | "calendar"
   | "market"
   | "analytics"

@@ -11,4 +11,6 @@ public interface LoyaltyCardRepository extends JpaRepository<LoyaltyCard, Long> 
             Long tenantId, String waUser, String programId, String yearMonth);
 
     List<LoyaltyCard> findByTenantIdAndWaUserOrderByIdAsc(Long tenantId, String waUser);
+
+    List<LoyaltyCard> findByTenantIdAndWaUserIn(Long tenantId, java.util.Collection<String> waUsers);
 }

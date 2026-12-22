@@ -115,6 +115,10 @@ meta:
     access-token: ${META_ACCESS_TOKEN:changeme}
     app-secret: ${META_APP_SECRET:changeme}
     phone-number-id: ${META_PHONE_NUMBER_ID:changeme}
+    waba-id: ${META_WABA_ID:}
+    marketing-rate-rm: ${META_WA_RATE_MARKETING_RM:0.13}
+    utility-rate-rm: ${META_WA_RATE_UTILITY_RM:0.04}
+    authentication-rate-rm: ${META_WA_RATE_AUTH_RM:0.04}
   # Facebook / Instagram Graph for social auto-poster
   graph:
     page-access-token: ${META_PAGE_ACCESS_TOKEN:changeme}

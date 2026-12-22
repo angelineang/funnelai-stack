@@ -10,6 +10,7 @@ export const nav: { id: Page; key: string; r1: boolean; soon?: boolean }[] = [
   { id: "intake", key: "intake", r1: true },
   { id: "knowledge", key: "knowledge", r1: true },
   { id: "promoSchedule", key: "promoSchedule", r1: true },
+  { id: "campaigns", key: "campaigns", r1: true },
   { id: "calendar", key: "calendar", r1: true },
   { id: "market", key: "market", r1: true, soon: true },
   { id: "analytics", key: "analytics", r1: true },

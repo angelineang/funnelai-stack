@@ -175,6 +175,9 @@ public class PromoScheduleService {
             if (!ChannelRouting.isWhatsApp(lead, lead.getWaUser())) {
                 continue;
             }
+            if (Boolean.FALSE.equals(lead.getWaOptIn())) {
+                continue;
+            }
             try {
                 metaWhatsAppService.sendText(phoneNumberId, lead.getWaUser(), text);
             } catch (Exception e) {

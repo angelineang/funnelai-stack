@@ -25,7 +25,7 @@ function tomorrowIso() {
   return nextDay(todayIso());
 }
 
-export function PromoSchedulePage({ company, t }: { company: string; t: Record<string, string> }) {
+export function PromoSchedulePage({ company, t, onCreateCampaign }: { company: string; t: Record<string, string>; onCreateCampaign?: (promoId: number) => void }) {
   const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
@@ -415,9 +415,16 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
           <div><dt className="text-xs text-slate-500">{t.promoEnds || "Ends"}</dt><dd className="mt-1 text-slate-200">{detailPromo.endsOn || "—"}</dd></div>
           <div className="md:col-span-2"><dt className="text-xs text-slate-500">{t.promoScheduleBox || "Schedule?"}</dt><dd className="mt-1 text-slate-200">{(() => { const linked = rows.filter((row) => String(row.promotionId) === String(detailPromo.id)); return linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", "); })()}</dd></div>
         </dl>
-        <button type="button" className="mt-4 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-bold text-[#1a1206]" disabled={action.busy !== ""} onClick={() => openEdit(detailPromo)}>
-          {t.promoEdit || "Edit"}
-        </button>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" className="rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-bold text-[#1a1206]" disabled={action.busy !== ""} onClick={() => openEdit(detailPromo)}>
+            {t.promoEdit || "Edit"}
+          </button>
+          {onCreateCampaign && detailPromo.active && (
+            <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-3 py-2 text-sm font-semibold text-amber-100" onClick={() => onCreateCampaign(detailPromo.id)}>
+              {t.createCampaign || "Create campaign"}
+            </button>
+          )}
+        </div>
       </div>
       </div>
       )}
@@ -454,6 +461,11 @@ export function PromoSchedulePage({ company, t }: { company: string; t: Record<s
                     <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", ")}</td>
                     <td className="px-4 py-2">
                       <div className="flex gap-2">
+                        {onCreateCampaign && promo.active && (
+                          <button type="button" className="rounded-full bg-gold-grad px-2 py-1 text-xs font-bold text-[#1a1206]" onClick={(e) => { e.stopPropagation(); onCreateCampaign(promo.id); }}>
+                            {t.createCampaign || "Create campaign"}
+                          </button>
+                        )}
                         <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); openEdit(promo); }}>
                           {t.promoEdit || "Edit"}
                         </button>

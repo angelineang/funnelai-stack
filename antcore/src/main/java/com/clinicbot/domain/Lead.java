@@ -136,6 +136,20 @@ public class Lead {
     @Column(name = "loyalty_stamps")
     private Integer loyaltyStamps;
 
+    /**
+     * WhatsApp marketing opt-in. True = consented, false = opted out (STOP),
+     * null = never recorded. Campaigns only send to true; opt-out is always honoured.
+     */
+    @Column(name = "wa_opt_in")
+    private Boolean waOptIn;
+
+    @Column(name = "wa_opt_in_at")
+    private Instant waOptInAt;
+
+    /** keyword, staff, bulk-staff, import. */
+    @Column(name = "wa_opt_in_source", length = 32)
+    private String waOptInSource;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 

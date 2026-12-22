@@ -22,6 +22,12 @@ public class MetaProperties {
         private String accessToken;
         private String appSecret;
         private String phoneNumberId;
+        /** Fallback WhatsApp Business Account id when a tenant has none saved. */
+        private String wabaId;
+        /** Estimated Meta per-message fees for Malaysia, in RM. Confirm in WhatsApp billing. */
+        private double marketingRateRm = 0.13;
+        private double utilityRateRm = 0.04;
+        private double authenticationRateRm = 0.04;
     }
 
     @Getter

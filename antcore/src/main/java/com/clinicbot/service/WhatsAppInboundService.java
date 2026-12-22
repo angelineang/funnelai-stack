@@ -23,6 +23,12 @@ public class WhatsAppInboundService {
     private final TelemetryService telemetryService;
     private final WhatsAppVoiceService whatsAppVoiceService;
     private LeadRepository leadRepository;
+    private CampaignService campaignService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCampaignService(CampaignService campaignService) {
+        this.campaignService = campaignService;
+    }
     private FacebookMessengerService facebookMessengerService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -113,6 +119,20 @@ public class WhatsAppInboundService {
                 "{\"from\":\"" + safe(fromWaUser) + "\",\"preview\":\""
                         + safe(TelemetryService.preview(text, 160)) + "\"}",
                 tenant.getId(), tenant.getCode(), 200);
+        if (campaignService != null) {
+            // STOP/START opt keywords are honoured instantly and never reach the bot.
+            String optReply = campaignService.handleOptKeyword(tenant, fromWaUser, text);
+            if (optReply != null) {
+                metaWhatsAppService.sendText(phoneNumberId, waUser, optReply);
+                return new AskResult(optReply, "neutral", false, 0, false);
+            }
+            // Credit a campaign reply (first inbound within 30 days of the send).
+            try {
+                campaignService.noteInboundReply(tenant, fromWaUser);
+            } catch (RuntimeException ex) {
+                log.warn("Campaign reply tracking failed for {}: {}", fromWaUser, ex.getMessage());
+            }
+        }
         return customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
             @Override
             public String send(String message) {
@@ -155,6 +175,14 @@ public class WhatsAppInboundService {
             String state = status.path("status").asText("");
             String wamid = status.path("id").asText("");
             String recipient = status.path("recipient_id").asText("");
+            if (campaignService != null) {
+                try {
+                    campaignService.noteStatus(wamid, state,
+                            "failed".equals(state) ? statusError(status) : null);
+                } catch (RuntimeException ex) {
+                    log.warn("Campaign status tracking failed wamid={}: {}", wamid, ex.getMessage());
+                }
+            }
             if (!"failed".equals(state)) {
                 log.debug("WhatsApp delivery status={} wamid={} phoneNumberId={} to={}",
                         state, wamid, phoneNumberId, recipient);

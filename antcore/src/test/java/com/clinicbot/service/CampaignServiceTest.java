@@ -1,0 +1,275 @@
+package com.clinicbot.service;
+
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadStatus;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.domain.WaCampaign;
+import com.clinicbot.domain.WaCampaignRecipient;
+import com.clinicbot.domain.WaTemplate;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.LoyaltyCardRepository;
+import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.repository.WaCampaignRecipientRepository;
+import com.clinicbot.repository.WaCampaignRepository;
+import com.clinicbot.repository.WaTemplateRepository;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class CampaignServiceTest {
+
+    private final WaCampaignRepository campaignRepo = mock(WaCampaignRepository.class);
+    private final WaCampaignRecipientRepository recipientRepo = mock(WaCampaignRecipientRepository.class);
+    private final WaTemplateRepository templateRepo = mock(WaTemplateRepository.class);
+    private final LeadRepository leadRepo = mock(LeadRepository.class);
+    private final PromotionRepository promotionRepo = mock(PromotionRepository.class);
+    private final TenantRepository tenantRepo = mock(TenantRepository.class);
+    private final BookingRequestRepository bookingRepo = mock(BookingRequestRepository.class);
+    private final LoyaltyCardRepository loyaltyRepo = mock(LoyaltyCardRepository.class);
+    private final MetaWhatsAppService meta = mock(MetaWhatsAppService.class);
+    private final CampaignService campaigns = new CampaignService(campaignRepo, recipientRepo,
+            templateRepo, leadRepo, promotionRepo, tenantRepo, bookingRepo, loyaltyRepo, meta);
+
+    private Tenant tenant() {
+        Tenant t = new Tenant();
+        t.setId(7L);
+        t.setCode("demo");
+        t.setName("Demo");
+        t.setWhatsappFrom("60120000000");
+        t.setMetaPhoneNumberId("123456");
+        return t;
+    }
+
+    private Lead lead(long id, String waUser, Boolean optIn) {
+        Lead lead = new Lead();
+        lead.setId(id);
+        lead.setTenantId(7L);
+        lead.setWaUser(waUser);
+        lead.setName("Customer " + id);
+        lead.setStatus(LeadStatus.ENGAGED);
+        lead.setWaOptIn(optIn);
+        return lead;
+    }
+
+    private WaTemplate template(String status) {
+        WaTemplate template = new WaTemplate();
+        template.setId(3L);
+        template.setTenantId(7L);
+        template.setName("promo_august");
+        template.setLanguage("en");
+        template.setCategory("MARKETING");
+        template.setStatus(status);
+        template.setBodyText("Hi {{1}}, {{2}} is on now.");
+        return template;
+    }
+
+    @Test
+    void audienceExcludesOptOutUnknownNoPhoneAndDuplicates() {
+        Lead ok = lead(1L, "60121111111", Boolean.TRUE);
+        Lead optedOut = lead(2L, "60122222222", Boolean.FALSE);
+        Lead unknown = lead(3L, "60123333333", null);
+        Lead fbLead = lead(4L, "fb-lead:999", Boolean.TRUE);
+        Lead duplicate = lead(5L, "60121111111", Boolean.TRUE);
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Arrays.asList(ok, optedOut, unknown, fbLead, duplicate));
+
+        CampaignService.Audience audience = campaigns.resolveAudience(tenant(), new HashMap<String, Object>());
+
+        assertEquals(5, audience.matched);
+        assertEquals(1, audience.eligible.size());
+        assertEquals(1, audience.excludedOptOut);
+        assertEquals(1, audience.excludedUnknown);
+        assertEquals(1, audience.excludedNoPhone);
+        assertEquals(1, audience.excludedDuplicate);
+    }
+
+    @Test
+    void segmentFiltersChannelStageTagConvertedAndStamp() {
+        Lead vip = lead(1L, "60121111111", Boolean.TRUE);
+        vip.setStatus(LeadStatus.CONVERTED);
+        vip.setConverted(true);
+        vip.setCrmTags("vip, facial");
+        vip.setLoyaltyStamps(8);
+        Lead other = lead(2L, "60122222222", Boolean.TRUE);
+        other.setStatus(LeadStatus.NEW);
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L)).thenReturn(Arrays.asList(vip, other));
+
+        Map<String, Object> segment = new HashMap<String, Object>();
+        segment.put("channel", "whatsapp");
+        segment.put("stage", "CONVERTED");
+        segment.put("tag", "vip");
+        segment.put("converted", "yes");
+        segment.put("stamp", "yes");
+        CampaignService.Audience audience = campaigns.resolveAudience(tenant(), segment);
+        assertEquals(1, audience.eligible.size());
+        assertEquals(Long.valueOf(1L), audience.eligible.get(0).getId());
+    }
+
+    @Test
+    void optKeywordsAreWholeMessageOnly() {
+        assertEquals(Boolean.FALSE, CampaignService.optKeyword("STOP"));
+        assertEquals(Boolean.FALSE, CampaignService.optKeyword("berhenti"));
+        assertEquals(Boolean.FALSE, CampaignService.optKeyword("停止"));
+        assertEquals(Boolean.TRUE, CampaignService.optKeyword("START"));
+        assertNull(CampaignService.optKeyword("please stop sending me the price list"));
+        assertNull(CampaignService.optKeyword("book tomorrow"));
+    }
+
+    @Test
+    void stopKeywordOptsOutAndConfirms() {
+        Lead lead = lead(1L, "60121111111", Boolean.TRUE);
+        when(leadRepo.findByTenantIdAndWaUser(7L, "60121111111")).thenReturn(Optional.of(lead));
+        String reply = campaigns.handleOptKeyword(tenant(), "60121111111", "STOP");
+        assertNotNull(reply);
+        assertEquals(Boolean.FALSE, lead.getWaOptIn());
+        assertEquals("keyword", lead.getWaOptInSource());
+        verify(leadRepo).save(lead);
+    }
+
+    @Test
+    void previewCountsRecipientsAndCost() {
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L)).thenReturn(Arrays.asList(
+                lead(1L, "60121111111", Boolean.TRUE), lead(2L, "60122222222", Boolean.TRUE),
+                lead(3L, "60123333333", Boolean.FALSE)));
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.APPROVED)));
+        when(meta.rateRm("MARKETING")).thenReturn(0.13);
+        when(campaignRepo.findByTenantIdAndTemplateNameAndSentAtAfter(eq(7L), eq("promo_august"), any(Instant.class)))
+                .thenReturn(Collections.<WaCampaign>emptyList());
+
+        Map<String, Object> preview = campaigns.preview(tenant(), new HashMap<String, Object>(), 3L);
+        assertEquals(2, preview.get("recipients"));
+        assertEquals(1, preview.get("excludedOptOut"));
+        assertEquals(0.26, (Double) preview.get("estimatedCostRm"), 0.001);
+        assertEquals(Boolean.TRUE, preview.get("templateApproved"));
+    }
+
+    @Test
+    void createRejectsUnapprovedTemplateForSend() {
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.PENDING)));
+        Map<String, Object> body = new HashMap<String, Object>();
+        body.put("templateId", 3L);
+        body.put("mode", "now");
+        assertThrows(IllegalArgumentException.class, () -> campaigns.create(tenant(), body));
+        verify(campaignRepo, never()).save(any(WaCampaign.class));
+    }
+
+    @Test
+    void createIsIdempotentOnClientRequestId() {
+        WaCampaign existing = new WaCampaign();
+        existing.setId(9L);
+        existing.setTenantId(7L);
+        when(campaignRepo.findByTenantIdAndClientRequestId(7L, "req-1")).thenReturn(Optional.of(existing));
+        Map<String, Object> body = new HashMap<String, Object>();
+        body.put("clientRequestId", "req-1");
+        body.put("templateId", 3L);
+        body.put("mode", "now");
+        assertEquals(Long.valueOf(9L), campaigns.create(tenant(), body).getId());
+        verify(campaignRepo, never()).save(any(WaCampaign.class));
+    }
+
+    @Test
+    void executeSendSkipsOptedOutAtSendTimeAndRecordsWamid() {
+        Tenant tenant = tenant();
+        Lead ok = lead(1L, "60121111111", Boolean.TRUE);
+        Lead flipped = lead(2L, "60122222222", Boolean.TRUE);
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L)).thenReturn(Arrays.asList(ok, flipped));
+        when(leadRepo.findById(1L)).thenReturn(Optional.of(ok));
+        // Opted out after the audience was resolved, before their send.
+        Lead flippedNow = lead(2L, "60122222222", Boolean.FALSE);
+        when(leadRepo.findById(2L)).thenReturn(Optional.of(flippedNow));
+
+        WaCampaign campaign = new WaCampaign();
+        campaign.setId(11L);
+        campaign.setTenantId(7L);
+        campaign.setName("August promo");
+        campaign.setTemplateName("promo_august");
+        campaign.setTemplateLanguage("en");
+        campaign.setCategory("MARKETING");
+        campaign.setStatus(WaCampaign.SENDING);
+        campaign.setSegmentJson("{}");
+        campaign.setVariablesJson("[\"{name}\",\"August promo\"]");
+        when(campaignRepo.findById(11L)).thenReturn(Optional.of(campaign));
+        when(tenantRepo.findById(7L)).thenReturn(Optional.of(tenant));
+        when(meta.rateRm("MARKETING")).thenReturn(0.13);
+        when(meta.sendTemplate(eq("123456"), eq("60121111111"), eq("promo_august"), eq("en"), anyList()))
+                .thenReturn("wamid.1");
+
+        final List<WaCampaignRecipient> stored = new ArrayList<WaCampaignRecipient>();
+        when(recipientRepo.findByCampaignIdOrderByIdAsc(11L)).thenAnswer(invocation -> new ArrayList<WaCampaignRecipient>(stored));
+        when(recipientRepo.save(any(WaCampaignRecipient.class))).thenAnswer(invocation -> {
+            WaCampaignRecipient r = invocation.getArgument(0);
+            if (!stored.contains(r)) {
+                stored.add(r);
+            }
+            return r;
+        });
+        when(campaignRepo.save(any(WaCampaign.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        campaigns.executeSend(11L);
+
+        assertEquals(2, stored.size());
+        assertEquals(WaCampaignRecipient.SENT, stored.get(0).getStatus());
+        assertEquals("wamid.1", stored.get(0).getWamid());
+        assertEquals(WaCampaignRecipient.SKIPPED_OPTOUT, stored.get(1).getStatus());
+        assertEquals(WaCampaign.SENT, campaign.getStatus());
+        verify(meta, never()).sendTemplate(anyString(), eq("60122222222"), anyString(), anyString(), anyList());
+    }
+
+    @Test
+    void webhookStatusAndReplyTracking() {
+        WaCampaignRecipient recipient = new WaCampaignRecipient();
+        recipient.setId(5L);
+        recipient.setCampaignId(11L);
+        recipient.setTenantId(7L);
+        recipient.setWaUser("60121111111");
+        recipient.setStatus(WaCampaignRecipient.SENT);
+        recipient.setWamid("wamid.1");
+        recipient.setSentAt(Instant.now());
+        when(recipientRepo.findByWamid("wamid.1")).thenReturn(Optional.of(recipient));
+
+        campaigns.noteStatus("wamid.1", "delivered", null);
+        assertEquals(WaCampaignRecipient.DELIVERED, recipient.getStatus());
+        assertNotNull(recipient.getDeliveredAt());
+        campaigns.noteStatus("wamid.1", "read", null);
+        assertEquals(WaCampaignRecipient.READ, recipient.getStatus());
+        assertNotNull(recipient.getReadAt());
+
+        when(recipientRepo.findByTenantIdAndWaUserAndRepliedAtIsNullOrderByCreatedAtDesc(7L, "60121111111"))
+                .thenReturn(Collections.singletonList(recipient));
+        campaigns.noteInboundReply(tenant(), "60121111111");
+        assertEquals(WaCampaignRecipient.REPLIED, recipient.getStatus());
+        assertNotNull(recipient.getRepliedAt());
+    }
+
+    @Test
+    void templateVariableCountAndStatusNormalize() {
+        assertEquals(2, WaTemplate.countVariables("Hi {{1}}, {{2}} — {{1}} again"));
+        assertEquals(0, WaTemplate.countVariables("No variables"));
+        assertEquals("APPROVED", CampaignService.normalizeStatus("approved"));
+        assertEquals("PENDING", CampaignService.normalizeStatus("IN_APPEAL"));
+        assertTrue(template(WaTemplate.APPROVED).isApproved());
+    }
+}
