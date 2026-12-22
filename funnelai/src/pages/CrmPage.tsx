@@ -122,7 +122,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
 
   async function loadRequests() {
     const data = await api("/api/bookings/" + company);
-    setRequests(data.bookings || []);
+    setRequests((data.bookings || []).filter((row: any) => row.status !== "SUPERSEDED"));
   }
   async function confirmRequest(id: number) {
     if (!action.start("confirm-" + id)) return;

@@ -897,6 +897,7 @@ public class ConversationService {
         if (tenant == null || tenant.getId() == null) {
             return;
         }
+        dedupeOpenBookings(tenant);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         for (int i = 0; i < leads.size(); i++) {
             Lead lead = leads.get(i);
@@ -928,6 +929,9 @@ public class ConversationService {
         }
         if (BookingRequest.REJECTED.equals(booking.getStatus())) {
             throw new IllegalArgumentException("This booking request was rejected.");
+        }
+        if (BookingRequest.SUPERSEDED.equals(booking.getStatus())) {
+            throw new IllegalArgumentException("This duplicate request was merged into the kept request.");
         }
         if (!BookingRequest.CONFIRMED.equals(booking.getStatus())) {
             Instant slot = bookingAvailabilityService.resolveSlot(
@@ -1028,21 +1032,31 @@ public class ConversationService {
         if (!force && !leadQualifier.wantsBooking(question) && !hasOpenBooking(tenant, lead.getWaUser())) {
             return null;
         }
-        BookingRequest booking = bookingRequestRepository
-                .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), lead.getWaUser())
-                .orElse(null);
-        if (booking == null
-                || BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus())
-                || BookingRequest.CONFIRMED.equals(booking.getStatus())
-                || BookingRequest.REJECTED.equals(booking.getStatus())) {
+        String treatmentHint = extracted != null && !blank(extracted.get("treatment"))
+                ? extracted.get("treatment") : lead.getInterestTreatment();
+        // One pending request per tenant + lead + treatment: a repeat booking
+        // message updates the waiting row instead of creating another one.
+        // (Previously a SENT_TO_RECEPTIONIST row forced a new row every time,
+        // so each follow-up message duplicated the CRM waiting list.)
+        BookingRequest booking = findOpenBooking(tenant, lead.getWaUser(), treatmentHint);
+        boolean reusedWaiting = booking != null
+                && BookingRequest.SENT_TO_RECEPTIONIST.equals(booking.getStatus());
+        if (booking == null) {
+            BookingRequest latest = bookingRequestRepository
+                    .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), lead.getWaUser())
+                    .orElse(null);
             if (!force && !leadQualifier.wantsBooking(question)) {
-                return booking;
+                return latest;
             }
             booking = new BookingRequest();
             booking.setTenantId(tenant.getId());
             booking.setWaUser(lead.getWaUser());
             booking.setStatus(BookingRequest.COLLECTING);
         }
+        String beforeTreatment = booking.getTreatment();
+        String beforeDate = booking.getPreferredDate();
+        String beforeTime = booking.getPreferredTime();
+        String beforePhone = booking.getPhone();
         String previousPhone = booking.getPhone();
         applyExtracted(booking, extracted);
         String phone = extracted == null ? null : PhoneNumbers.canonical(extracted.get("phone"));
@@ -1066,13 +1080,16 @@ public class ConversationService {
         if (blank(booking.getVisitType()) && !blank(lead.getVisitType())) {
             booking.setVisitType(lead.getVisitType());
         }
-        if (blank(booking.getTreatment()) && !blank(lead.getInterestTreatment())) {
+        if (!blank(lead.getInterestTreatment())
+                && (blank(booking.getTreatment())
+                        || normalizeTreatment(lead.getInterestTreatment())
+                                .equals(normalizeTreatment(booking.getTreatment())))) {
             booking.setTreatment(lead.getInterestTreatment());
         }
-        if (blank(booking.getPreferredDate()) && !blank(lead.getPreferredDay())) {
+        if (!blank(lead.getPreferredDay())) {
             booking.setPreferredDate(lead.getPreferredDay());
         }
-        if (blank(booking.getPreferredTime()) && !blank(lead.getPreferredTime())) {
+        if (!blank(lead.getPreferredTime())) {
             booking.setPreferredTime(lead.getPreferredTime());
         }
         List<IntakeSettingsService.Question> questions = intakeSettings.questions(tenant);
@@ -1083,7 +1100,11 @@ public class ConversationService {
 
         boolean ready = bookingReady(questions, answers, booking);
         boolean collecting = BookingRequest.COLLECTING.equals(booking.getStatus());
-        if (collecting && (ready || awaitTeam)) {
+        boolean materialChange = !sameText(beforeTreatment, booking.getTreatment())
+                || !sameText(beforeDate, booking.getPreferredDate())
+                || !sameText(beforeTime, booking.getPreferredTime())
+                || !sameText(beforePhone, booking.getPhone());
+        if ((collecting && (ready || awaitTeam)) || (reusedWaiting && materialChange)) {
             boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
             Instant slot = null;
             if (DirectBooking.reserveSlot(awaitTeam, ready, bookingAvailabilityService.autoConfirmEnabled(tenant))) {
@@ -1381,10 +1402,179 @@ public class ConversationService {
     }
 
     private boolean hasOpenBooking(Tenant tenant, String waUser) {
-        BookingRequest booking = bookingRequestRepository
-                .findFirstByTenantIdAndWaUserOrderByCreatedAtDesc(tenant.getId(), waUser)
-                .orElse(null);
-        return booking != null && BookingRequest.COLLECTING.equals(booking.getStatus());
+        return !openBookings(tenant, waUser).isEmpty();
+    }
+
+    static final java.util.List<String> OPEN_BOOKING_STATUSES = Arrays.asList(
+            BookingRequest.COLLECTING, BookingRequest.SENT_TO_RECEPTIONIST);
+
+    private List<BookingRequest> openBookings(Tenant tenant, String waUser) {
+        if (tenant == null || tenant.getId() == null || waUser == null) {
+            return new ArrayList<BookingRequest>();
+        }
+        return bookingRequestRepository.findByTenantIdAndWaUserAndStatusInOrderByCreatedAtDesc(
+                tenant.getId(), waUser, OPEN_BOOKING_STATUSES);
+    }
+
+    static String normalizeTreatment(String treatment) {
+        return treatment == null ? "" : treatment.trim().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("\\s+", " ");
+    }
+
+    private static boolean sameText(String a, String b) {
+        String x = a == null ? "" : a.trim();
+        String y = b == null ? "" : b.trim();
+        return x.equals(y);
+    }
+
+    /** Open request for this lead + treatment; a blank-treatment row matches any. */
+    BookingRequest findOpenBooking(Tenant tenant, String waUser, String treatmentHint) {
+        List<BookingRequest> open = openBookings(tenant, waUser);
+        String want = normalizeTreatment(treatmentHint);
+        BookingRequest blankMatch = null;
+        for (BookingRequest row : open) {
+            String have = normalizeTreatment(row.getTreatment());
+            if (want.isEmpty() || want.equals(have)) {
+                return row;
+            }
+            if (have.isEmpty() && blankMatch == null) {
+                blankMatch = row;
+            }
+        }
+        return blankMatch;
+    }
+
+    /**
+     * Merge duplicate pending rows (same lead + treatment) into one kept row.
+     * Keeper = most data, then SENT over COLLECTING, then earliest. Other rows
+     * become SUPERSEDED with audit fields; no customer notification is sent.
+     * Idempotent: safe on every dashboard/CRM load. Returns rows superseded.
+     */
+    @Transactional
+    public int dedupeOpenBookings(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            return 0;
+        }
+        List<BookingRequest> open = bookingRequestRepository
+                .findByTenantIdAndStatusInOrderByCreatedAtAsc(tenant.getId(), OPEN_BOOKING_STATUSES);
+        Map<String, List<BookingRequest>> groups =
+                new java.util.LinkedHashMap<String, List<BookingRequest>>();
+        for (BookingRequest row : open) {
+            String key = String.valueOf(row.getWaUser()) + "\u0001"
+                    + normalizeTreatment(row.getTreatment());
+            List<BookingRequest> group = groups.get(key);
+            if (group == null) {
+                group = new ArrayList<BookingRequest>();
+                groups.put(key, group);
+            }
+            group.add(row);
+        }
+        // Blank-treatment rows for a lead with exactly one named group belong to it.
+        List<String> keys = new ArrayList<String>(groups.keySet());
+        for (String key : keys) {
+            if (!key.endsWith("\u0001")) {
+                continue;
+            }
+            String wa = key.substring(0, key.length() - 1);
+            String named = null;
+            for (String other : keys) {
+                if (other.startsWith(wa) && !other.equals(key)) {
+                    if (named != null) {
+                        named = null;
+                        break;
+                    }
+                    named = other;
+                }
+            }
+            if (named != null) {
+                groups.get(named).addAll(groups.remove(key));
+            }
+        }
+        int superseded = 0;
+        for (List<BookingRequest> group : groups.values()) {
+            if (group.size() < 2) {
+                continue;
+            }
+            BookingRequest keeper = group.get(0);
+            for (BookingRequest row : group) {
+                if (bookingDataScore(row) > bookingDataScore(keeper)
+                        || (bookingDataScore(row) == bookingDataScore(keeper)
+                                && BookingRequest.SENT_TO_RECEPTIONIST.equals(row.getStatus())
+                                && !BookingRequest.SENT_TO_RECEPTIONIST.equals(keeper.getStatus()))) {
+                    keeper = row;
+                }
+            }
+            for (BookingRequest row : group) {
+                if (row == keeper) {
+                    continue;
+                }
+                mergeBookingInto(keeper, row);
+                row.setStatus(BookingRequest.SUPERSEDED);
+                row.setSlotStart(null);
+                row.setSupersededAt(Instant.now());
+                row.setSupersededById(keeper.getId());
+                bookingRequestRepository.save(row);
+                superseded++;
+            }
+            bookingRequestRepository.save(keeper);
+        }
+        if (superseded > 0) {
+            log.info("Merged {} duplicate pending booking requests tenant={}",
+                    superseded, tenant.getCode());
+        }
+        return superseded;
+    }
+
+    private static int bookingDataScore(BookingRequest b) {
+        int score = 0;
+        if (!blankStatic(b.getName())) score++;
+        if (!blankStatic(b.getPhone())) score++;
+        if (!blankStatic(b.getTreatment())) score++;
+        if (!blankStatic(b.getPreferredDate())) score++;
+        if (!blankStatic(b.getPreferredTime())) score++;
+        if (!blankStatic(b.getVisitType())) score++;
+        if (!blankStatic(b.getAnswers())) score++;
+        if (b.getLeadId() != null) score++;
+        if (b.getSlotStart() != null) score++;
+        return score;
+    }
+
+    private static boolean blankStatic(String v) {
+        return v == null || v.trim().isEmpty();
+    }
+
+    private static void mergeBookingInto(BookingRequest keeper, BookingRequest dup) {
+        if (blankStatic(keeper.getName()) && !blankStatic(dup.getName())) keeper.setName(dup.getName());
+        if (blankStatic(keeper.getPhone()) && !blankStatic(dup.getPhone())) keeper.setPhone(dup.getPhone());
+        if (blankStatic(keeper.getIc()) && !blankStatic(dup.getIc())) keeper.setIc(dup.getIc());
+        if (blankStatic(keeper.getTreatment()) && !blankStatic(dup.getTreatment())) {
+            keeper.setTreatment(dup.getTreatment());
+        }
+        // Latest stated preference wins when the duplicate is newer than the keeper.
+        boolean dupNewer = dup.getCreatedAt() != null && keeper.getCreatedAt() != null
+                && dup.getCreatedAt().isAfter(keeper.getCreatedAt());
+        if (!blankStatic(dup.getPreferredDate())
+                && (blankStatic(keeper.getPreferredDate()) || dupNewer)) {
+            keeper.setPreferredDate(dup.getPreferredDate());
+        }
+        if (!blankStatic(dup.getPreferredTime())
+                && (blankStatic(keeper.getPreferredTime()) || dupNewer)) {
+            keeper.setPreferredTime(dup.getPreferredTime());
+        }
+        if (blankStatic(keeper.getVisitType()) && !blankStatic(dup.getVisitType())) {
+            keeper.setVisitType(dup.getVisitType());
+        }
+        if (blankStatic(keeper.getAnswers()) && !blankStatic(dup.getAnswers())) {
+            keeper.setAnswers(dup.getAnswers());
+        }
+        if (keeper.getLeadId() == null) keeper.setLeadId(dup.getLeadId());
+        if (BookingRequest.SENT_TO_RECEPTIONIST.equals(dup.getStatus())) {
+            keeper.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+        }
+        if (keeper.getSentAt() == null || (dup.getSentAt() != null
+                && dup.getSentAt().isBefore(keeper.getSentAt()))) {
+            keeper.setSentAt(dup.getSentAt());
+        }
     }
 
     private void applyExtracted(BookingRequest booking, Map<String, String> extracted) {

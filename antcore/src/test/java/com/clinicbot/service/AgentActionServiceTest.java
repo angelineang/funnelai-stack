@@ -76,6 +76,9 @@ public class AgentActionServiceTest {
                         savedBookings.add(args[0]);
                         return args[0];
                     }
+                    if ("findByTenantIdAndWaUserAndStatusInOrderByCreatedAtDesc".equals(method.getName())) {
+                        return new ArrayList<Object>();
+                    }
                     throw new UnsupportedOperationException(method.getName());
                 });
         LeadRepository leadRepo = (LeadRepository) Proxy.newProxyInstance(

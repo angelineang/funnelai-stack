@@ -27,6 +27,8 @@ public class BookingRequest {
     public static final String CONFIRMED = "CONFIRMED";
     /** Team declined a waiting request. A later booking can open a new row. */
     public static final String REJECTED = "REJECTED";
+    /** Duplicate pending row merged into the kept request. Never shown as waiting. */
+    public static final String SUPERSEDED = "SUPERSEDED";
     public static final String CUSTOMER_EXISTING = "existing";
     public static final String CUSTOMER_NEW = "new";
 
@@ -94,6 +96,13 @@ public class BookingRequest {
 
     @Column(name = "sent_at")
     private Instant sentAt;
+
+    /** When this duplicate was merged into supersededById (audit only, no customer notice). */
+    @Column(name = "superseded_at")
+    private Instant supersededAt;
+
+    @Column(name = "superseded_by_id")
+    private Long supersededById;
 
     /** Set after the one pre-appointment reminder is accepted by the channel. */
     @Column(name = "reminded_at")

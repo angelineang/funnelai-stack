@@ -101,20 +101,43 @@ public class AgentActionService {
         }
         // Customer confirmed their preference only. Create a request for the
         // team to confirm/reject — never a confirmed booking, no slot held.
-        BookingRequest booking = new BookingRequest();
-        booking.setTenantId(tenant.getId());
-        booking.setWaUser(lead.getWaUser());
+        // One pending request per lead + treatment: reuse the waiting row.
+        String wantTreatment = pending.getTreatment() != null
+                ? pending.getTreatment() : lead.getInterestTreatment();
+        BookingRequest booking = null;
+        for (BookingRequest open : bookingRequestRepository
+                .findByTenantIdAndWaUserAndStatusInOrderByCreatedAtDesc(
+                        tenant.getId(), lead.getWaUser(),
+                        ConversationService.OPEN_BOOKING_STATUSES)) {
+            String have = ConversationService.normalizeTreatment(open.getTreatment());
+            if (have.isEmpty()
+                    || have.equals(ConversationService.normalizeTreatment(wantTreatment))) {
+                booking = open;
+                break;
+            }
+        }
+        if (booking == null) {
+            booking = new BookingRequest();
+            booking.setTenantId(tenant.getId());
+            booking.setWaUser(lead.getWaUser());
+        }
         booking.setName(lead.getName());
         booking.setPhone(lead.getPhone());
         booking.setTreatment(pending.getTreatment() != null
                 ? pending.getTreatment() : lead.getInterestTreatment());
-        booking.setPreferredDate(lead.getPreferredDay());
-        booking.setPreferredTime(lead.getPreferredTime());
+        if (lead.getPreferredDay() != null && !lead.getPreferredDay().trim().isEmpty()) {
+            booking.setPreferredDate(lead.getPreferredDay());
+        }
+        if (lead.getPreferredTime() != null && !lead.getPreferredTime().trim().isEmpty()) {
+            booking.setPreferredTime(lead.getPreferredTime());
+        }
         booking.setVisitType(lead.getVisitType());
         booking.setSlotStart(null);
         booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
         booking.setNotifiedVia("dashboard");
-        booking.setSentAt(Instant.now());
+        if (booking.getSentAt() == null) {
+            booking.setSentAt(Instant.now());
+        }
         bookingRequestRepository.save(booking);
 
         pending.setStatus(PendingAction.STATUS_REQUEST_SENT);
