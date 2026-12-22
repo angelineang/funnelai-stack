@@ -221,6 +221,42 @@ public class FacebookMessengerService {
         return sendText(page, token, igsid, text, "RESPONSE", null);
     }
 
+    /** Business Suite Messenger inbox link for this tenant's Page, or null when not connected. */
+    public String businessSuiteInboxUrl(Tenant tenant) {
+        String page = pageId(channelFor(tenant));
+        if (page == null) {
+            return null;
+        }
+        return "https://business.facebook.com/latest/inbox/messenger?asset_id=" + page;
+    }
+
+    /**
+     * Best-effort Graph profile picture for a Messenger PSID. Meta only returns
+     * profile_pic with Advanced Access / Business Asset User Profile Access;
+     * any failure returns null and the portal shows initials instead.
+     */
+    public String profilePicUrl(Tenant tenant, String psid) {
+        CompanyChannel row = channelFor(tenant);
+        String token = sendToken(row);
+        String id = psid == null ? "" : psid.trim();
+        if (token == null || id.isEmpty() || !id.matches("[0-9]{5,25}")) {
+            return null;
+        }
+        try {
+            String url = "https://graph.facebook.com/v21.0/" + id
+                    + "?fields=profile_pic&access_token=" + token;
+            String body = restTemplate.getForObject(url, String.class);
+            if (body == null) {
+                return null;
+            }
+            String pic = objectMapper.readTree(body).path("profile_pic").asText("").trim();
+            return pic.startsWith("https://") ? pic : null;
+        } catch (Exception ex) {
+            log.debug("Messenger profile_pic unavailable: {}", ex.getMessage());
+            return null;
+        }
+    }
+
     public String sendToCompany(Tenant tenant, String psid, String text) {
         CompanyChannel row = channelFor(tenant);
         String token = sendToken(row);

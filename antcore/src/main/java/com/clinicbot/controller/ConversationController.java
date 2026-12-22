@@ -16,6 +16,7 @@ import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
+import com.clinicbot.service.FacebookMessengerService;
 import com.clinicbot.service.KnowledgeFileStore;
 import com.clinicbot.service.KnowledgeQuota;
 import com.clinicbot.service.PortalAuthService;
@@ -63,6 +64,7 @@ public class ConversationController {
     private final WhatsAppInboundService whatsAppInboundService;
     private final KnowledgeFileStore knowledgeFileStore;
     private final TelemetryService telemetryService;
+    private final FacebookMessengerService facebookMessengerService;
 
     public ConversationController(ConversationService conversationService,
                                   LeadRepository leadRepository,
@@ -75,7 +77,8 @@ public class ConversationController {
                                   PortalAuthService portalAuthService,
                                   WhatsAppInboundService whatsAppInboundService,
                                   KnowledgeFileStore knowledgeFileStore,
-                                  TelemetryService telemetryService) {
+                                  TelemetryService telemetryService,
+                                  FacebookMessengerService facebookMessengerService) {
         this.conversationService = conversationService;
         this.leadRepository = leadRepository;
         this.bookingRequestRepository = bookingRequestRepository;
@@ -88,6 +91,7 @@ public class ConversationController {
         this.whatsAppInboundService = whatsAppInboundService;
         this.knowledgeFileStore = knowledgeFileStore;
         this.telemetryService = telemetryService;
+        this.facebookMessengerService = facebookMessengerService;
     }
 
     /** Body {"active": false} hands the chat back to the bot; true pauses the bot for that customer. */
@@ -137,6 +141,56 @@ public class ConversationController {
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("ic", found ? ic.trim() : null);
+        return out;
+    }
+
+    /**
+     * Customer profile pop-out data. A Messenger PSID / Instagram IGSID is
+     * Page-scoped: Meta exposes no public profile link for it, so this returns
+     * name/avatar (Graph profile_pic when Meta allows), masked channel ID,
+     * real contact only, and the Business Suite inbox link for the Page.
+     * The full channel ID is never in this payload.
+     */
+    @GetMapping("/leads/{tenantCode}/{waUser}/profile")
+    public Map<String, Object> customerProfile(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode, @PathVariable String waUser) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        String channel = LeadViews.channelOf(lead);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("name", lead == null ? null : lead.getName());
+        out.put("channel", channel);
+        out.put("contact", LeadViews.displayContact(lead, waUser));
+        out.put("channelIdMasked", LeadViews.channelIdMasked(lead, waUser));
+        out.put("channelIdLabel", LeadViews.channelIdLabel(lead));
+        out.put("avatarUrl", "facebook".equals(channel) && facebookMessengerService != null
+                ? facebookMessengerService.profilePicUrl(tenant, waUser) : null);
+        out.put("businessSuiteUrl", "facebook".equals(channel) && facebookMessengerService != null
+                ? facebookMessengerService.businessSuiteInboxUrl(tenant) : null);
+        out.put("canCopyChannelId", Boolean.valueOf(portalAuthService.canEditModelKeys(authorization)));
+        return out;
+    }
+
+    /**
+     * Reveal/copy the full channel ID (PSID/IGSID). Owner/admin of this tenant
+     * only, audit-logged (actor, tenant, time — never the ID value in telemetry).
+     */
+    @PostMapping("/leads/{tenantCode}/{waUser}/channel-id/reveal")
+    public Map<String, Object> revealChannelId(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode, @PathVariable String waUser) {
+        Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        String actorLabel = portalAuthService.actorLabel(authorization);
+        boolean found = lead != null;
+        log.info("Channel ID reveal tenant={} actor={} found={}", tenant.getCode(), actorLabel, Boolean.valueOf(found));
+        if (telemetryService != null) {
+            telemetryService.recordEvent("privacy", "channel_id.reveal", LeadViews.channelIdMasked(lead, waUser),
+                    "actor=" + actorLabel + " found=" + found,
+                    tenant.getId(), tenant.getCode(), found ? 200 : 404);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("channelId", found ? waUser : null);
+        out.put("channelIdLabel", LeadViews.channelIdLabel(lead));
         return out;
     }
 

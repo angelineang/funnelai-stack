@@ -10,6 +10,7 @@ import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
+import com.clinicbot.service.FacebookMessengerService;
 import com.clinicbot.service.KnowledgeFileStore;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
@@ -34,7 +35,8 @@ class IcRevealTest {
                 mock(BookingRequestRepository.class), mock(PromotionRepository.class),
                 mock(KnowledgeChunkRepository.class), mock(KnowledgeDocumentRepository.class),
                 mock(QaCacheEntryRepository.class), mock(SubscriptionBillingService.class),
-                auth, mock(WhatsAppInboundService.class), mock(KnowledgeFileStore.class), telemetry);
+                auth, mock(WhatsAppInboundService.class), mock(KnowledgeFileStore.class), telemetry,
+                mock(FacebookMessengerService.class));
     }
 
     @Test

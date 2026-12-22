@@ -536,6 +536,9 @@ export function Child({
   const [characterBusy, setCharacterBusy] = useState(false);
   const [characterNote, setCharacterNote] = useState("");
   const [stampOpen, setStampOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileData, setProfileData] = useState<any>(null);
+  const [profileNote, setProfileNote] = useState("");
   const [stampAdding, setStampAdding] = useState(false);
   const [stampRemoving, setStampRemoving] = useState<any | null>(null);
   const [stampEvents, setStampEvents] = useState<any[]>([]);
@@ -1431,9 +1434,27 @@ export function Child({
           {selected && (
           <div className="flex min-h-0 flex-col overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0d1830_0%,#060b16_100%)] shadow-card">
             <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-4 py-3">
-              <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />
+              <button type="button" title="View profile" className="shrink-0 rounded-full hover:opacity-85"
+                onClick={() => {
+                  const waUser = sessionWaUser(selected);
+                  setProfileOpen(true); setProfileData(null); setProfileNote("");
+                  if (!waUser) return;
+                  api("/api/leads/" + company + "/" + encodeURIComponent(waUser) + "/profile")
+                    .then((body: any) => setProfileData(body))
+                    .catch((err: any) => setProfileNote(String(err.message || err)));
+                }}>
+                <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />
+              </button>
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold text-[#f4eee2]">{shown(selected.name) || realContact(selected.facts) || maskChannelId(selected.key)}</div>
+                <button type="button" title="View profile" className="block max-w-full truncate text-left font-semibold text-[#f4eee2] hover:underline"
+                  onClick={() => {
+                    const waUser = sessionWaUser(selected);
+                    setProfileOpen(true); setProfileData(null); setProfileNote("");
+                    if (!waUser) return;
+                    api("/api/leads/" + company + "/" + encodeURIComponent(waUser) + "/profile")
+                      .then((body: any) => setProfileData(body))
+                      .catch((err: any) => setProfileNote(String(err.message || err)));
+                  }}>{shown(selected.name) || realContact(selected.facts) || maskChannelId(selected.key)}</button>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <ChannelBadge channel={sessionChannel(selected)} />
                   <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (selected.handover ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/12 text-emerald-300")}>{sessionStatus(selected, t)}</span>
@@ -1653,6 +1674,69 @@ export function Child({
             </div>
           </div>
           )}
+        </div>
+      )}
+      {profileOpen && selected && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/75 p-4"
+          onClick={() => setProfileOpen(false)}>
+          <div className="w-full max-w-sm rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[#0d1830] p-5 shadow-card"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {profileData && profileData.avatarUrl
+                  ? <img src={profileData.avatarUrl} alt="" referrerPolicy="no-referrer"
+                      className="h-14 w-14 rounded-full border border-[rgba(216,180,106,.35)] object-cover"
+                      onError={(e: any) => { e.currentTarget.style.display = "none"; }} />
+                  : <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />}
+                <div>
+                  <div className="font-semibold text-[#f4eee2]">{shown((profileData && profileData.name) || selected.name) || maskChannelId(selected.key)}</div>
+                  <div className="mt-1"><ChannelBadge channel={sessionChannel(selected)} /></div>
+                </div>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => setProfileOpen(false)}
+                className="rounded-full border border-[rgba(216,180,106,.4)] px-2.5 py-1 text-sm text-[#f1dba4] hover:bg-white/10">×</button>
+            </div>
+            <div className="mt-4 space-y-2 text-sm">
+              {profileData && profileData.contact && (
+                <div className="flex justify-between gap-3"><span className="text-slate-400">Contact</span><span className="text-slate-100">{profileData.contact}</span></div>
+              )}
+              {profileData && profileData.channelIdMasked && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-400">{profileData.channelIdLabel || "Channel ID"}</span>
+                  <span className="flex items-center gap-2 text-slate-100">{profileData.channelIdMasked}
+                    {profileData.canCopyChannelId && (
+                      <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-2.5 py-0.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"
+                        onClick={() => {
+                          const waUser = sessionWaUser(selected);
+                          api("/api/leads/" + company + "/" + encodeURIComponent(waUser) + "/channel-id/reveal", { method: "POST" })
+                            .then((body: any) => {
+                              const id = String(body.channelId || "");
+                              if (id && navigator.clipboard) return navigator.clipboard.writeText(id);
+                              return null;
+                            })
+                            .then(() => setProfileNote("Full ID copied."))
+                            .catch((err: any) => setProfileNote(String(err.message || err)));
+                        }}>Copy full ID</button>
+                    )}
+                  </span>
+                </div>
+              )}
+              {!profileData && !profileNote && <div className="text-slate-400">Loading profile…</div>}
+              {profileNote && <div className="text-amber-300">{profileNote}</div>}
+            </div>
+            {sessionChannel(selected) === "Facebook" && (
+              <p className="mt-4 text-xs leading-relaxed text-slate-400">
+                Meta does not expose the public Facebook profile from a Messenger ID — it is Page-scoped.
+                Open the Page inbox in Business Suite to see this conversation there.
+              </p>
+            )}
+            {profileData && profileData.businessSuiteUrl && (
+              <a href={profileData.businessSuiteUrl} target="_blank" rel="noreferrer"
+                className="mt-4 inline-block rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105">
+                View in Business Suite
+              </a>
+            )}
+          </div>
         </div>
       )}
       {stampOpen && selected && sessionChannel(selected) === "WhatsApp" && (
