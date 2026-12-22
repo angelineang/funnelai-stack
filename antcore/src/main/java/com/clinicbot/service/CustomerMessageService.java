@@ -90,7 +90,7 @@ public class CustomerMessageService {
             conversationService.markDelivery(turn, "mock".equals(sentId) ? "mock" : "sent",
                     "mock".equals(sentId)
                             ? "Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered."
-                            : null);
+                            : null, sentId);
             return sentId;
         } catch (RuntimeException e) {
             conversationService.markDelivery(turn, "failed", e.getMessage());

@@ -16,6 +16,15 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     List<ChatLog> findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(Long tenantId, String waUser, Long id, Pageable pageable);
     long countByTenantId(Long tenantId);
     boolean existsByTenantIdAndExternalId(Long tenantId, String externalId);
+    boolean existsByTenantIdAndOutboundExternalId(Long tenantId, String outboundExternalId);
+
+    /** Same reply text already stored for this customer in the window: the
+     *  sync-imported Page-sent copy of a bot/staff reply we already recorded
+     *  (covers rows sent before outbound ids were stored). */
+    @Query("select count(c) from ChatLog c where c.tenantId = ?1 and c.waUser = ?2 "
+            + "and c.answer in ?3 and c.createdAt >= ?4 and c.createdAt <= ?5")
+    long countIdenticalAnswerInWindow(Long tenantId, String waUser, java.util.Collection<String> answers,
+                                      Instant from, Instant to);
     long countByTenantIdAndWaUser(Long tenantId, String waUser);
     /** Newest bot replies that recorded a model, for route-score auto wins/losses. */
     List<ChatLog> findByTenantIdAndWaUserAndReplyModelIsNotNullAndCacheHitFalseOrderByIdDesc(

@@ -585,7 +585,48 @@ public class ConversationService {
     public static final int INBOX_PAGE = 30;
 
     public List<ChatLog> chatHistory(Tenant tenant, String waUser) {
-        return chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser);
+        return hideImportedReplyDuplicates(
+                chatLogRepository.findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser));
+    }
+
+    /**
+     * Rows imported by conversation sync before outbound-id dedupe: the
+     * Page-sent copy of a bot reply (outcome=imported, no question, no
+     * tokens) sitting next to the real turn row with identical answer.
+     * Hide the imported copy; keep genuine imported history (no twin).
+     */
+    static List<ChatLog> hideImportedReplyDuplicates(List<ChatLog> rows) {
+        if (rows == null || rows.size() < 2) {
+            return rows;
+        }
+        List<ChatLog> out = new ArrayList<ChatLog>();
+        for (ChatLog row : rows) {
+            boolean importedCopy = row != null && "imported".equals(row.getOutcome())
+                    && (row.getQuestion() == null || row.getQuestion().trim().isEmpty())
+                    && row.getAnswer() != null && !row.getAnswer().trim().isEmpty();
+            if (importedCopy) {
+                boolean twin = false;
+                for (ChatLog other : rows) {
+                    if (other == row || other == null || "imported".equals(other.getOutcome())) {
+                        continue;
+                    }
+                    String a = other.getAnswer() == null ? "" : other.getAnswer().trim();
+                    if ((a.equals(row.getAnswer().trim())
+                            || a.equals("[staff] " + row.getAnswer().trim()))
+                            && row.getCreatedAt() != null && other.getCreatedAt() != null
+                            && Math.abs(row.getCreatedAt().getEpochSecond()
+                                    - other.getCreatedAt().getEpochSecond()) <= 900) {
+                        twin = true;
+                        break;
+                    }
+                }
+                if (twin) {
+                    continue;
+                }
+            }
+            out.add(row);
+        }
+        return out;
     }
 
     public List<ChatLog> inbox(Tenant tenant, String waUser) {
@@ -604,7 +645,7 @@ public class ConversationService {
             found = new ArrayList<ChatLog>(found);
         }
         Collections.reverse(found);
-        return new OlderInbox(found, hasMore);
+        return new OlderInbox(hideImportedReplyDuplicates(found), hasMore);
     }
 
     /** Older chat rows for one company conversation, newest of that page first in the query then reversed to chronological order. */
@@ -619,7 +660,7 @@ public class ConversationService {
             found = new ArrayList<ChatLog>(found);
         }
         Collections.reverse(found);
-        return new OlderInbox(found, hasMore);
+        return new OlderInbox(hideImportedReplyDuplicates(found), hasMore);
     }
 
     public static final class OlderInbox {
@@ -716,6 +757,9 @@ public class ConversationService {
         log.setCacheHit(false);
         log.setTokensUsed(0);
         log.setDeliveryStatus("mock".equals(sentId) ? "mock" : "sent");
+        if (sentId != null && !"mock".equals(sentId)) {
+            log.setOutboundExternalId(sentId);
+        }
         if ("mock".equals(sentId)) {
             log.setDeliveryError("Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered.");
         }
@@ -763,6 +807,10 @@ public class ConversationService {
 
     /** Record outbound delivery outcome on the saved reply row (portal shows it). */
     public void markDelivery(ChatLog turn, String status, String error) {
+        markDelivery(turn, status, error, null);
+    }
+
+    public void markDelivery(ChatLog turn, String status, String error, String outboundExternalId) {
         if (turn == null || turn.getId() == null) {
             return;
         }
@@ -770,6 +818,10 @@ public class ConversationService {
             ChatLog row = chatLogRepository.findById(turn.getId()).orElse(turn);
             row.setDeliveryStatus(status);
             row.setDeliveryError(error);
+            if (outboundExternalId != null && !"mock".equals(outboundExternalId)) {
+                row.setOutboundExternalId(outboundExternalId);
+                turn.setOutboundExternalId(outboundExternalId);
+            }
             chatLogRepository.save(row);
             turn.setDeliveryStatus(status);
             turn.setDeliveryError(error);
@@ -811,6 +863,9 @@ public class ConversationService {
         try {
             String sentId = sendOnChannel(tenant, lead, row.getWaUser(), answer);
             row.setDeliveryStatus("mock".equals(sentId) ? "mock" : "sent");
+            if (sentId != null && !"mock".equals(sentId)) {
+                row.setOutboundExternalId(sentId);
+            }
             row.setDeliveryError("mock".equals(sentId)
                     ? "Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered." : null);
         } catch (RuntimeException e) {

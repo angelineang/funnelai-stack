@@ -414,8 +414,19 @@ public class InstagramSyncService {
                 String body = text(m, "message");
                 String fromId = text(m.path("from"), "id");
                 if (mid.isEmpty() || body.isEmpty()
-                        || chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)) {
+                        || chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
+                        || chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), mid)) {
                     continue;
+                }
+                boolean fromCustomerEarly = !igId.equals(fromId) && !pageId.equals(fromId);
+                if (!fromCustomerEarly) {
+                    Instant at = FacebookLeadSyncService.parseTime(text(m, "created_time"));
+                    Instant when = at == null ? Instant.now() : at;
+                    if (chatLogs.countIdenticalAnswerInWindow(tenant.getId(), igsid,
+                            java.util.Arrays.asList(body, "[staff] " + body),
+                            when.minusSeconds(900), when.plusSeconds(900)) > 0) {
+                        continue;
+                    }
                 }
                 ChatLog row = new ChatLog();
                 row.setTenantId(tenant.getId());

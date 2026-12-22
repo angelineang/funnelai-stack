@@ -86,6 +86,12 @@ public class ChatLog {
     @Column(name = "external_id", length = 128)
     private String externalId;
 
+    /** Provider id of the outbound reply (Messenger/IG mid). Conversation sync
+     *  dedupes the Page-sent copy against this instead of importing the bot's
+     *  own reply a second time. Null on old/imported rows. */
+    @Column(name = "outbound_external_id", length = 128)
+    private String outboundExternalId;
+
     /** PLATFORM (Smart Routing credits) or BYOK (tenant's own key). Null on old rows. */
     @Column(name = "key_source", length = 16)
     private String keySource;

@@ -475,7 +475,15 @@ public class FacebookLeadSyncService {
                 if (mid.isEmpty() || body.isEmpty()) {
                     continue;
                 }
-                if (chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)) {
+                if (chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
+                        || chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), mid)) {
+                    continue;
+                }
+                boolean fromCustomerEarly = !pageId.equals(fromId);
+                if (!fromCustomerEarly && alreadyRecordedReply(tenant.getId(), psid, body,
+                        parseTime(text(m, "created_time")))) {
+                    // Page-sent copy of a bot/staff reply already on the turn
+                    // row (one with tokens): importing it showed the reply twice.
                     continue;
                 }
                 ChatLog row = new ChatLog();
@@ -497,6 +505,17 @@ public class FacebookLeadSyncService {
             leads.save(lead);
         }
         return new int[]{1, imported};
+    }
+
+    /** Identical reply already stored near the message time (bot turn row or staff row). */
+    boolean alreadyRecordedReply(Long tenantId, String psid, String body, Instant at) {
+        if (body == null || body.trim().isEmpty()) {
+            return false;
+        }
+        Instant when = at == null ? Instant.now() : at;
+        return chatLogs.countIdenticalAnswerInWindow(tenantId, psid,
+                java.util.Arrays.asList(body, "[staff] " + body),
+                when.minusSeconds(900), when.plusSeconds(900)) > 0;
     }
 
     // --- Comments -> leads ---

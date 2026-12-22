@@ -21,6 +21,14 @@ public class FacebookMessengerInboundService {
     private final TenantRepository tenantRepository;
     private final TelemetryService telemetryService;
     private final ConversationService conversationService;
+    /** Per-mid locks: check-then-answer must be atomic or two workers can
+     *  both pass hasExternalMessage and reply twice to one message. */
+    private final Object[] midLocks = new Object[64];
+    {
+        for (int i = 0; i < midLocks.length; i++) {
+            midLocks[i] = new Object();
+        }
+    }
 
     public FacebookMessengerInboundService(FacebookMessengerService facebookMessengerService,
                                            CustomerMessageService customerMessageService,
@@ -70,24 +78,29 @@ public class FacebookMessengerInboundService {
                 + safe(TelemetryService.preview(event.getText(), 160)) + "\"}";
         telemetryService.recordInbound(TelemetryService.MODULE_MESSENGER, "messenger.inbound",
                 pageId == null ? event.getPageId() : pageId, detail, tenant.getId(), tenant.getCode(), 200);
-        // Idempotent upsert: 1-min conversation sync may have imported this
-        // mid already (or a webhook retry). Stored once = shown once, and
-        // the bot does not answer the same message twice.
-        if (conversationService.hasExternalMessage(tenant.getId(), event.getMessageId())) {
-            log.info("Messenger mid already stored for tenant {}; skipping duplicate", tenant.getCode());
-            return;
+        String lockKey = tenant.getId() + ":" + String.valueOf(event.getMessageId());
+        Object lock = midLocks[Math.abs(lockKey.hashCode()) % midLocks.length];
+        synchronized (lock) {
+                // Idempotent upsert: 1-min conversation sync may have imported
+                // this mid already (or a webhook retry). Stored once = shown
+                // once, and the bot does not answer the same message twice.
+                // Sync-imported rows never trigger a reply here.
+                if (conversationService.hasExternalMessage(tenant.getId(), event.getMessageId())) {
+                    log.info("Messenger mid already stored for tenant {}; skipping duplicate", tenant.getCode());
+                    return;
+                }
+                if (token == null || pageId == null) {
+                    customerMessageService.storeWithoutReply(tenant, event.getSenderId(), event.getText(), "facebook");
+                    return;
+                }
+                final String senderId = event.getSenderId();
+                customerMessageService.handle(tenant, senderId, event.getText(), new ReplySender() {
+                    @Override
+                    public String send(String text) {
+                        return facebookMessengerService.sendText(pageId, token, senderId, text);
+                    }
+                }, "facebook", null, event.getMessageId());
         }
-        if (token == null || pageId == null) {
-            customerMessageService.storeWithoutReply(tenant, event.getSenderId(), event.getText(), "facebook");
-            return;
-        }
-        final String senderId = event.getSenderId();
-        customerMessageService.handle(tenant, senderId, event.getText(), new ReplySender() {
-            @Override
-            public String send(String text) {
-                return facebookMessengerService.sendText(pageId, token, senderId, text);
-            }
-        }, "facebook", null, event.getMessageId());
     }
 
     private static String safe(String value) {

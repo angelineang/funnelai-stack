@@ -80,7 +80,17 @@ public class InboundQueue {
     }
 
     public void handleNow(String payload) {
-        dispatch(payload);
+        // Redis-down fallback used to bypass the dedupe claim entirely, so a
+        // Meta retry could answer the same message twice.
+        Claim claim = claim(payload);
+        try {
+            if (claim.process) {
+                dispatch(payload);
+            }
+        } catch (RuntimeException ex) {
+            release(claim.held);
+            throw ex;
+        }
     }
 
     @javax.annotation.PostConstruct

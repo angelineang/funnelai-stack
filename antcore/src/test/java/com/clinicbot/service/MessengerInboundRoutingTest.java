@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.CompanyChannel;
 import org.junit.jupiter.api.Test;
 
@@ -49,6 +50,32 @@ class MessengerInboundRoutingTest {
     void retryBackoffGrowsInsteadOfInstantDrop() {
         assertTrue(InboundQueue.backoffSeconds(1) >= 5L);
         assertTrue(InboundQueue.backoffSeconds(4) > InboundQueue.backoffSeconds(1));
+    }
+
+    @Test
+    void importedCopyOfBotReplyHiddenButGenuineImportedHistoryKept() {
+        Instant at = Instant.now();
+        ChatLog turn = new ChatLog();
+        turn.setQuestion("How many types of rejuran");
+        turn.setAnswer("We have four types of Rejuran.");
+        turn.setTokensUsed(1766);
+        turn.setOutcome("answered");
+        turn.setCreatedAt(at);
+        ChatLog importedCopy = new ChatLog();
+        importedCopy.setQuestion("");
+        importedCopy.setAnswer("We have four types of Rejuran.");
+        importedCopy.setOutcome("imported");
+        importedCopy.setCreatedAt(at.plusSeconds(60));
+        ChatLog genuine = new ChatLog();
+        genuine.setQuestion("");
+        genuine.setAnswer("Staff replied in Business Suite.");
+        genuine.setOutcome("imported");
+        genuine.setCreatedAt(at.plusSeconds(120));
+        List<ChatLog> shown = ConversationService.hideImportedReplyDuplicates(
+                Arrays.asList(turn, importedCopy, genuine));
+        assertEquals(2, shown.size());
+        assertTrue(shown.contains(turn));
+        assertTrue(shown.contains(genuine));
     }
 
     @Test
