@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface LoyaltyStampRepository extends JpaRepository<LoyaltyStamp, Long> {
     long countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(Long tenantId, Instant start, Instant end);
+    java.util.List<LoyaltyStamp> findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(Long tenantId, Instant start, Instant end);
 
     List<LoyaltyStamp> findByTenantIdAndWaUserOrderByCreatedAtDesc(Long tenantId, String waUser);
 }

@@ -5,6 +5,10 @@ import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LeadStatus;
+import com.clinicbot.domain.LoyaltyStamp;
+import com.clinicbot.domain.SocialPost;
+import com.clinicbot.domain.VideoJob;
 import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
@@ -128,10 +132,11 @@ public class CompanyController {
         Instant serverNow = Instant.now();
         conversationService.expireAgentSessions(tenant.getId(), leads, serverNow);
         long chatCount = chatLogRepository.countByTenantId(tenant.getId());
-        ZoneId zone = ZoneId.systemDefault();
+        ZoneId zone = ZoneId.of("Asia/Kuala_Lumpur");
         Instant startOfToday = LocalDate.now(zone).atStartOfDay(zone).toInstant();
+        Instant endOfToday = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant();
         long aiActionsToday = chatLogRepository
-                .countByTenantIdAndCreatedAtGreaterThanEqual(tenant.getId(), startOfToday);
+                .countByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(tenant.getId(), startOfToday, endOfToday);
         Map<String, Object> funnel = funnelTrackingService.summary(tenant.getId(), tenant.getLocale());
         // "Requested a booking" is the CRM waiting list, not funnel BOOKING
         // events: same BookingRequest rows, same waiting statuses, so the
@@ -181,6 +186,200 @@ public class CompanyController {
             log.info("dashboard tenant={} ms={} leads={}", tenant.getCode(), dashboardMs, leads.size());
         }
         return out;
+    }
+
+
+    /**
+     * Rows behind a dashboard number card. Tenant-scoped, contacts masked
+     * (real phone/email only, else masked channel ID), IC never returned.
+     * kind: leads|conversion|revenue|aiActions|bookings|handovers|posts|videos|stamps|aiReplies
+     */
+    @GetMapping("/dashboard/{tenantCode}/detail")
+    public Map<String, Object> dashboardDetail(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode,
+            @RequestParam(value = "kind", required = false) String kind) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        String k = kind == null ? "" : kind.trim();
+        ZoneId zone = ZoneId.of("Asia/Kuala_Lumpur");
+        LocalDate day = LocalDate.now(zone);
+        Instant start = day.atStartOfDay(zone).toInstant();
+        Instant end = day.plusDays(1).atStartOfDay(zone).toInstant();
+        List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
+        Map<String, Lead> byWa = new HashMap<String, Lead>();
+        for (Lead lead : leads) {
+            if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
+                byWa.put(lead.getWaUser(), lead);
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        long total = 0L;
+        String note = null;
+        if ("leads".equals(k)) {
+            total = leads.size();
+            for (Lead lead : leads) {
+                if (rows.size() >= 200) break;
+                rows.add(leadDetailRow(lead, lead.getLastMessageAt(),
+                        lead.getInterestTreatment(), lead.getStatus() == null ? null : lead.getStatus().name()));
+            }
+        } else if ("conversion".equals(k)) {
+            // Converted people from funnel events (same source as the % numerator), deduped.
+            java.util.Set<String> seen = new HashSet<String>();
+            for (FunnelEvent event : funnelEventRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+                if (event.getStep() == null || !"CONVERTED".equals(event.getStep().name())) continue;
+                String key = event.getWaUser() == null ? "anon:" + event.getId() : event.getWaUser();
+                if (!seen.add(key)) continue;
+                Lead lead = event.getWaUser() == null ? null : byWa.get(event.getWaUser());
+                if (lead != null) {
+                    rows.add(leadDetailRow(lead, event.getCreatedAt(), event.getTreatment(), "CONVERTED"));
+                } else {
+                    Map<String, Object> row = personRow(null, event.getWaUser());
+                    row.put("time", instantText(event.getCreatedAt()));
+                    row.put("note", event.getTreatment());
+                    row.put("status", "CONVERTED");
+                    rows.add(row);
+                }
+            }
+            // Leads flagged converted in CRM but without a funnel event still count as people.
+            for (Lead lead : leads) {
+                boolean conv = lead.isConverted() || lead.getStatus() == LeadStatus.CONVERTED;
+                if (conv && lead.getWaUser() != null && seen.add(lead.getWaUser())) {
+                    rows.add(leadDetailRow(lead, lead.getLastMessageAt(), lead.getInterestTreatment(), "CONVERTED"));
+                }
+            }
+            total = rows.size();
+            note = total + " converted / " + leads.size() + " leads";
+        } else if ("revenue".equals(k)) {
+            total = 0L;
+            note = "No revenue is stored yet, so there is nothing to list. "
+                    + "Subscription payments are in Settings & Billing; customer revenue will appear here once it is recorded.";
+        } else if ("aiActions".equals(k) || "aiReplies".equals(k)) {
+            List<ChatLog> chats = chatLogRepository
+                    .findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(
+                            tenant.getId(), start, end);
+            total = chats.size();
+            for (int i = chats.size() - 1; i >= 0 && rows.size() < 200; i--) {
+                ChatLog chat = chats.get(i);
+                Lead lead = chat.getWaUser() == null ? null : byWa.get(chat.getWaUser());
+                Map<String, Object> row = personRow(lead, chat.getWaUser());
+                row.put("id", chat.getId());
+                row.put("time", instantText(chat.getCreatedAt()));
+                String q = chat.getQuestion() == null ? "" : chat.getQuestion().trim();
+                if (q.length() > 120) q = q.substring(0, 120) + "…";
+                row.put("note", q);
+                row.put("status", chat.getIntent() != null ? chat.getIntent()
+                        : chat.isDeterministic() ? "deterministic" : chat.getOutcome());
+                rows.add(row);
+            }
+        } else if ("bookings".equals(k)) {
+            List<BookingRequest> bookings = bookingRequestRepository
+                    .findByTenantIdAndStatusAndSlotStartGreaterThanEqualAndSlotStartLessThan(
+                            tenant.getId(), BookingRequest.CONFIRMED, start, end);
+            total = bookings.size();
+            for (BookingRequest b : bookings) {
+                Lead lead = b.getWaUser() == null ? null : byWa.get(b.getWaUser());
+                Map<String, Object> row = personRow(lead, b.getWaUser());
+                if (b.getName() != null && !b.getName().trim().isEmpty()) row.put("name", b.getName().trim());
+                row.put("id", b.getId());
+                row.put("time", instantText(b.getSlotStart()));
+                row.put("note", b.getTreatment());
+                row.put("status", b.getStatus());
+                rows.add(row);
+            }
+            if (rows.isEmpty()) {
+                note = "No confirmed bookings scheduled today. Waiting requests are in CRM Booking requests.";
+            }
+        } else if ("handovers".equals(k)) {
+            for (Lead lead : leads) {
+                if (!lead.isHandover()) continue;
+                total++;
+                if (rows.size() < 200) {
+                    rows.add(leadDetailRow(lead, lead.getHandoverAt() != null ? lead.getHandoverAt() : lead.getLastMessageAt(),
+                            lead.getHandoverReason(), "HANDOVER"));
+                }
+            }
+        } else if ("posts".equals(k)) {
+            List<SocialPost> posts = socialPostRepository
+                    .findByTenantIdAndScheduledAtGreaterThanEqualAndScheduledAtLessThanOrderByScheduledAtAsc(
+                            tenant.getId(), start, end);
+            total = posts.size();
+            for (SocialPost post : posts) {
+                Map<String, Object> row = new LinkedHashMap<String, Object>();
+                row.put("id", post.getId());
+                row.put("name", post.getPlatform() == null ? "Post" : post.getPlatform().name());
+                String caption = post.getCaption() == null ? "" : post.getCaption().trim();
+                if (caption.length() > 140) caption = caption.substring(0, 140) + "…";
+                row.put("note", caption);
+                row.put("time", instantText(post.getScheduledAt()));
+                row.put("status", post.getStatus() == null ? null : post.getStatus().name());
+                rows.add(row);
+            }
+        } else if ("videos".equals(k)) {
+            List<VideoJob> jobs = videoJobRepository
+                    .findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
+                            tenant.getId(), start, end);
+            total = jobs.size();
+            for (VideoJob job : jobs) {
+                Map<String, Object> row = new LinkedHashMap<String, Object>();
+                row.put("id", job.getId());
+                row.put("name", job.getTitle() == null || job.getTitle().trim().isEmpty() ? "Video job" : job.getTitle().trim());
+                row.put("note", job.getProvider());
+                row.put("time", instantText(job.getCreatedAt()));
+                row.put("status", job.getStatus() == null ? null : job.getStatus().name());
+                rows.add(row);
+            }
+        } else if ("stamps".equals(k)) {
+            List<LoyaltyStamp> stamps = loyaltyStampRepository
+                    .findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(
+                            tenant.getId(), start, end);
+            total = stamps.size();
+            for (LoyaltyStamp stamp : stamps) {
+                Lead lead = stamp.getWaUser() == null ? null : byWa.get(stamp.getWaUser());
+                Map<String, Object> row = personRow(lead, stamp.getWaUser());
+                row.put("id", stamp.getId());
+                row.put("time", instantText(stamp.getCreatedAt()));
+                row.put("note", (stamp.getKind() == null ? "Stamp" : stamp.getKind())
+                        + " · balance " + stamp.getStampsAfter());
+                row.put("status", stamp.getProgramId());
+                rows.add(row);
+            }
+        } else {
+            note = "Unknown dashboard detail.";
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("kind", k);
+        out.put("total", Long.valueOf(total));
+        out.put("rows", rows);
+        out.put("note", note);
+        out.put("zone", "Asia/Kuala_Lumpur");
+        return out;
+    }
+
+    private static String instantText(Instant value) {
+        return value == null ? null : value.toString();
+    }
+
+    /** Person row with masked contact only; never IC, never a raw PSID as contact. */
+    private static Map<String, Object> personRow(Lead lead, String waUser) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        String name = lead != null && lead.getName() != null && !lead.getName().trim().isEmpty()
+                ? lead.getName().trim() : LeadViews.channelIdMasked(lead, waUser);
+        row.put("name", name == null || name.trim().isEmpty() ? "Anonymous" : name);
+        row.put("waUser", waUser);
+        row.put("channel", LeadViews.channelOf(lead));
+        row.put("contact", LeadViews.displayContact(lead, waUser));
+        row.put("channelIdMasked", LeadViews.channelIdMasked(lead, waUser));
+        row.put("channelIdLabel", LeadViews.channelIdLabel(lead));
+        return row;
+    }
+
+    private static Map<String, Object> leadDetailRow(Lead lead, Instant time, String note, String status) {
+        Map<String, Object> row = personRow(lead, lead.getWaUser());
+        row.put("id", lead.getId());
+        row.put("time", instantText(time));
+        row.put("note", note);
+        row.put("status", status);
+        return row;
     }
 
     private void ensureListedBookingsAsync(final Tenant tenant) {

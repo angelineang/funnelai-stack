@@ -573,6 +573,15 @@ const copy: Record<Lang, Record<string, string>> = {
     conversationInterest: "Treatment interest",
     conversationTime: "Preferred time",
     totalLeads: "Total leads",
+    dashView: "View",
+    dashDetailEmpty: "Nothing here yet.",
+    dashOpenCrm: "Open CRM",
+    dashOpenChat: "Open chat",
+    dashOpenSocial: "Open Social Publisher",
+    dashOpenPromo: "Open Promo event",
+    dashOpenBilling: "Open Settings & Billing",
+    dashOpenBookings: "Open Booking requests",
+    dashLoading: "Loading…",
     conversion: "Conversion",
     conversionBasis: "Converted / leads",
     aiToday: "AI actions today",
@@ -1410,6 +1419,15 @@ const copy: Record<Lang, Record<string, string>> = {
     conversationInterest: "Minat rawatan",
     conversationTime: "Masa pilihan",
     totalLeads: "Jumlah prospek",
+    dashView: "Lihat",
+    dashDetailEmpty: "Belum ada apa-apa di sini.",
+    dashOpenCrm: "Buka CRM",
+    dashOpenChat: "Buka sembang",
+    dashOpenSocial: "Buka Social Publisher",
+    dashOpenPromo: "Buka Promo event",
+    dashOpenBilling: "Buka Settings & Billing",
+    dashOpenBookings: "Buka Booking requests",
+    dashLoading: "Memuatkan…",
     conversion: "Penukaran",
     conversionBasis: "Yang bertukar / prospek",
     aiToday: "Tindakan AI hari ini",
@@ -2260,6 +2278,15 @@ const copy: Record<Lang, Record<string, string>> = {
     conversationInterest: "感兴趣的疗程",
     conversationTime: "首选时间",
     totalLeads: "潜在客户总数",
+    dashView: "查看",
+    dashDetailEmpty: "这里暂时没有内容。",
+    dashOpenCrm: "打开 CRM",
+    dashOpenChat: "打开聊天",
+    dashOpenSocial: "打开 Social Publisher",
+    dashOpenPromo: "打开 Promo event",
+    dashOpenBilling: "打开 Settings & Billing",
+    dashOpenBookings: "打开 Booking requests",
+    dashLoading: "加载中…",
     conversion: "转化",
     conversionBasis: "已转化 / 潜在客户",
     aiToday: "今日 AI 操作",
@@ -3412,7 +3439,7 @@ export default function App() {
             : "overflow-y-auto")
         }
       >
-        {screen === "dashboard" && <Dashboard company={company} t={t} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
+        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("prospects"); setCrmInitialSource(""); setPage("crm"); } else setPage(target); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}

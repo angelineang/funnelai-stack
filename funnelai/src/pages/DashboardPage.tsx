@@ -39,10 +39,13 @@ function canConnectAccounts() {
   }
 }
 
-export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLeads }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void; onOpenFacebookLeads?: () => void }) {
+export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLeads, onNavigate }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void; onOpenFacebookLeads?: () => void; onNavigate?: (target: string, waUser?: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
+  const [detail, setDetail] = useState<{ kind: string; title: string } | null>(null);
+  const [detailData, setDetailData] = useState<any>(null);
+  const [detailError, setDetailError] = useState("");
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [channelBusy, setChannelBusy] = useState("");
   const [channelError, setChannelError] = useState("");
@@ -112,6 +115,24 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [step, openRow]);
+
+  useEffect(() => {
+    if (!detail) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setDetail(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detail]);
+
+  function openDetail(kind: string, title: string) {
+    setDetail({ kind, title });
+    setDetailData(null);
+    setDetailError("");
+    api("/api/dashboard/" + company + "/detail?kind=" + encodeURIComponent(kind))
+      .then(setDetailData)
+      .catch((err) => setDetailError(String(err.message || err)));
+  }
 
   if (error) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
@@ -289,24 +310,26 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card label={t.totalLeads} value={data.leadCount} />
-        <Card label={t.conversion} value={conversion} hint={t.conversionBasis} />
+        <Card label={t.totalLeads} value={data.leadCount} viewLabel={t.dashView || "View"} onClick={() => openDetail("leads", t.totalLeads)} />
+        <Card label={t.conversion} value={conversion} hint={t.conversionBasis} viewLabel={t.dashView || "View"} onClick={() => openDetail("conversion", t.conversion)} />
         <Card
           label={t.revenue}
           value={data.revenueStored === true ? data.revenue : 0}
           hint={data.revenueStored === true ? undefined : t.revenueNote}
+          viewLabel={t.dashView || "View"}
+          onClick={() => openDetail("revenue", t.revenue)}
         />
-        <Card label={t.aiToday} value={data.aiActionsToday == null ? 0 : data.aiActionsToday} />
+        <Card label={t.aiToday} value={data.aiActionsToday == null ? 0 : data.aiActionsToday} viewLabel={t.dashView || "View"} onClick={() => openDetail("aiActions", t.aiToday)} />
       </div>
       <h2 className="mt-6 text-lg">{t.todayOps || "Today"}</h2>
       <p className="mt-1 text-xs text-slate-500">{(data.today && data.today.zone) || t.todayZone || "Asia/Kuala Lumpur"}</p>
       <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Card label={t.todayBookings || "Bookings today"} value={data.today ? data.today.bookings : 0} />
-        <Card label={t.todayHandovers || "Open handovers"} value={data.today ? data.today.openHandovers : 0} hint={t.todayHandoverHint || "Open now"} />
-        <Card label={t.todayPosts || "Posts scheduled today"} value={data.today ? data.today.postsScheduled : 0} />
-        <Card label={t.todayVideos || "Video jobs today"} value={data.today ? data.today.videoJobs : 0} />
-        <Card label={t.todayStamps || "Stamps today"} value={data.today ? data.today.stamps : 0} />
-        <Card label={t.todayAi || "AI replies today"} value={data.today ? data.today.aiActions : 0} />
+        <Card label={t.todayBookings || "Bookings today"} value={data.today ? data.today.bookings : 0} viewLabel={t.dashView || "View"} onClick={() => openDetail("bookings", t.todayBookings || "Bookings today")} />
+        <Card label={t.todayHandovers || "Open handovers"} value={data.today ? data.today.openHandovers : 0} hint={t.todayHandoverHint || "Open now"} viewLabel={t.dashView || "View"} onClick={() => openDetail("handovers", t.todayHandovers || "Open handovers")} />
+        <Card label={t.todayPosts || "Posts scheduled today"} value={data.today ? data.today.postsScheduled : 0} viewLabel={t.dashView || "View"} onClick={() => openDetail("posts", t.todayPosts || "Posts scheduled today")} />
+        <Card label={t.todayVideos || "Video jobs today"} value={data.today ? data.today.videoJobs : 0} viewLabel={t.dashView || "View"} onClick={() => openDetail("videos", t.todayVideos || "Video jobs today")} />
+        <Card label={t.todayStamps || "Stamps today"} value={data.today ? data.today.stamps : 0} viewLabel={t.dashView || "View"} onClick={() => openDetail("stamps", t.todayStamps || "Stamps today")} />
+        <Card label={t.todayAi || "AI replies today"} value={data.today ? data.today.aiActions : 0} viewLabel={t.dashView || "View"} onClick={() => openDetail("aiReplies", t.todayAi || "AI replies today")} />
       </div>
       <h2 className="mt-6 text-lg">{t.funnelPerformance}</h2>
       <div className="mt-2 grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
@@ -464,6 +487,99 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
               <div><dt className="text-xs text-slate-500">{t.bookingVisit}</dt><dd className="break-words">{shown(person.visitType)}</dd></div>
               <div className="sm:col-span-2"><dt className="text-xs text-slate-500">{t.bookingPrevious}</dt><dd className="break-words">{shown(person.previousTreatments)}</dd></div>
             </dl>
+            )}
+          </div>
+        </div>
+      )}
+      {detail && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          onClick={() => setDetail(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={detail.title}
+            className="mt-8 w-full max-w-3xl rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg text-slate-100">{detail.title}</h3>
+                {detailData && <p className="text-xs text-slate-400">{String(detailData.total ?? 0)} · Asia/Kuala_Lumpur</p>}
+                <div className="mt-1 flex flex-wrap gap-3">
+                  {(detail.kind === "leads" || detail.kind === "conversion") && onNavigate && (
+                    <button type="button" className="text-sm text-gold-200 underline-offset-2 hover:underline" onClick={() => onNavigate("crm")}>
+                      {t.dashOpenCrm || "Open CRM"} →
+                    </button>
+                  )}
+                  {detail.kind === "bookings" && onOpenBookingRequests && (
+                    <button type="button" className="text-sm text-gold-200 underline-offset-2 hover:underline" onClick={onOpenBookingRequests}>
+                      {t.dashOpenBookings || "Open Booking requests"} →
+                    </button>
+                  )}
+                  {(detail.kind === "posts" || detail.kind === "videos") && onNavigate && (
+                    <button type="button" className="text-sm text-gold-200 underline-offset-2 hover:underline" onClick={() => onNavigate("social")}>
+                      {t.dashOpenSocial || "Open Social Publisher"} →
+                    </button>
+                  )}
+                  {detail.kind === "stamps" && onNavigate && (
+                    <button type="button" className="text-sm text-gold-200 underline-offset-2 hover:underline" onClick={() => onNavigate("promoSchedule")}>
+                      {t.dashOpenPromo || "Open Promo event"} →
+                    </button>
+                  )}
+                  {detail.kind === "revenue" && onNavigate && (
+                    <button type="button" className="text-sm text-gold-200 underline-offset-2 hover:underline" onClick={() => onNavigate("billing")}>
+                      {t.dashOpenBilling || "Open Settings & Billing"} →
+                    </button>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate}
+                aria-label="Close"
+                onClick={() => setDetail(null)}
+              >
+                ×
+              </button>
+            </div>
+            {!detailData && !detailError && <p className="mt-4 text-sm text-slate-400">{t.dashLoading || "Loading…"}</p>}
+            {detailError && <p className="mt-4 text-sm text-red-300">{detailError}</p>}
+            {detailData && detailData.note && <p className="mt-3 text-sm text-slate-300">{shown(detailData.note)}</p>}
+            {detailData && Array.isArray(detailData.rows) && detailData.rows.length === 0 && !detailData.note && (
+              <p className="mt-4 text-sm text-slate-500">{t.dashDetailEmpty || "Nothing here yet."}</p>
+            )}
+            {detailData && Array.isArray(detailData.rows) && detailData.rows.length > 0 && (
+              <div className="mt-3 max-h-[60vh] overflow-auto">
+                <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="text-xs text-slate-500">
+                      <th className="px-3 py-2 font-medium">{t.bookingName || "Name"}</th>
+                      <th className="px-3 py-2 font-medium">{t.bookingContact || "Contact"}</th>
+                      <th className="px-3 py-2 font-medium">{t.funnelWhen || "When"}</th>
+                      <th className="px-3 py-2 font-medium">{t.funnelNote || "Note"}</th>
+                      <th className="px-3 py-2 font-medium">{t.bookingStatus || "Status"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detailData.rows.map((row: any, i: number) => (
+                      <tr
+                        key={row.id ?? i}
+                        className={"border-t border-slate-800 " + (row.waUser && onNavigate ? "cursor-pointer hover:bg-slate-900" : "")}
+                        title={row.waUser && onNavigate ? (t.dashOpenChat || "Open chat") : undefined}
+                        onClick={() => { if (row.waUser && onNavigate) onNavigate("chat", String(row.waUser)); }}
+                      >
+                        <td className="px-3 py-2">{shown(row.name)}</td>
+                        <td className="px-3 py-2">{contactShown(row)}</td>
+                        <td className="whitespace-nowrap px-3 py-2">{activityTime(row.time)}</td>
+                        <td className="px-3 py-2">{shown(row.note)}</td>
+                        <td className="px-3 py-2 text-amber-200">{shown(row.status)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
@@ -642,12 +758,19 @@ function funnelCopyKey(step: string) {
   return "funnel" + step.charAt(0) + step.slice(1).toLowerCase();
 }
 
-function Card({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
+function Card({ label, value, hint, viewLabel, onClick }: { label: string; value: number | string; hint?: string; viewLabel?: string; onClick?: () => void }) {
   return (
-    <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0f1a31] px-4 py-4">
-      <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
+    <button
+      type="button"
+      onClick={onClick}
+      className="group min-w-0 cursor-pointer rounded-2xl border border-slate-800 bg-[#0f1a31] px-4 py-4 text-left transition hover:border-[rgba(216,180,106,.55)] hover:bg-[#12203c] focus:outline-none focus:ring-2 focus:ring-gold-500/60"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
+        <span className="shrink-0 text-[11px] font-medium text-gold-200/70 transition group-hover:text-gold-200">{viewLabel || "View"} →</span>
+      </div>
       <div className="mt-3 break-words text-3xl font-semibold tracking-tight text-white">{value}</div>
       {hint && <p className="mt-2 break-words text-xs text-slate-500">{hint}</p>}
-    </div>
+    </button>
   );
 }
