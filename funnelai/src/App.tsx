@@ -505,6 +505,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsDragHint: "Drag the handle to change tag order.",
     promoSchedule: "Promo event",
     campaigns: "WhatsApp Campaigns",
+    campaignsShort: "Campaigns",
     createCampaign: "Create campaign",
     calendar: "Booking calendar",
     promoScheduleIntro: "Send a verified promotion on the clinic WhatsApp number. Choose a monthly day, a custom period, one date, or an interest match.",
@@ -1357,6 +1358,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsDragHint: "Seret pemegang untuk tukar susunan tag.",
     promoSchedule: "Acara promosi",
     campaigns: "Kempen WhatsApp",
+    campaignsShort: "Kempen",
     createCampaign: "Cipta kempen",
     calendar: "Kalendar tempahan",
     promoScheduleIntro: "Hantar promosi yang disahkan pada nombor WhatsApp klinik. Pilih hari setiap bulan, tempoh tersuai, satu tarikh, atau padanan minat.",
@@ -2222,6 +2224,7 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsDragHint: "拖动手柄可调整标签顺序。",
     promoSchedule: "促销活动",
     campaigns: "WhatsApp 活动",
+    campaignsShort: "活动",
     createCampaign: "创建活动",
     calendar: "预约日历",
     promoScheduleIntro: "通过诊所 WhatsApp 号码发送已核实的促销。可选每月某一天、自定义间隔、指定日期，或按兴趣匹配。",
@@ -2711,6 +2714,13 @@ function NavGlyph({ id }: { id: Page }) {
         <svg {...common}>
           <rect x="4" y="5" width="16" height="15" rx="2" />
           <path d="M8 3v4M16 3v4M4 10h16" />
+        </svg>
+      );
+    case "campaigns":
+      return (
+        <svg {...common}>
+          <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z" />
+          <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" />
         </svg>
       );
     case "market":
@@ -3394,12 +3404,15 @@ export default function App() {
         </button>
       );
     }
+    const label = indent && item.id === "campaigns"
+      ? (t.campaignsShort || "Campaigns")
+      : t[item.key];
     return (
-      <button key={item.id} type="button" className={itemClass(item.id, false, indent)} onClick={() => choosePage(item.id)}>
+      <button key={item.id} type="button" className={itemClass(item.id, false, indent)} title={t[item.key]} onClick={() => choosePage(item.id)}>
         <span className="inline-flex shrink-0">
           <NavGlyph id={item.id} />
         </span>
-        <span className="min-w-0 break-words">{t[item.key]}</span>
+        <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>
         {item.id === "child" && learningPending > 0 && (
           <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(learningPending)}>
             {learningPending}
@@ -3450,7 +3463,7 @@ export default function App() {
           <span className="inline-flex shrink-0">
             <MarketingGlyph />
           </span>
-          <span className="min-w-0 break-words">{t.groupMarketing || "Marketing"}</span>
+          <span className="min-w-0 flex-1 truncate whitespace-nowrap">{t.groupMarketing || "Marketing"}</span>
           {!marketingOpen && anySoon && (
             <span className="ml-auto shrink-0 text-xs font-semibold text-amber-200">{t.soon}</span>
           )}
