@@ -11,6 +11,7 @@ import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialCommentRepository;
+import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,7 @@ class InstagramSyncServiceTest {
         comments = mock(SocialCommentRepository.class);
         service = new InstagramSyncService(
                 mock(CompanyChannelRepository.class), leads, chatLogs, comments,
+                mock(SocialPostRepository.class),
                 mock(TenantRepository.class), mock(CustomerMessageService.class),
                 new AppProperties(), new RestTemplate());
         tenant = new Tenant();

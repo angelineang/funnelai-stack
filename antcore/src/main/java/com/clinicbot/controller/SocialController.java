@@ -139,7 +139,7 @@ public class SocialController {
         out.putAll(socialCommentService.statusFor(tenant));
         out.putAll(socialAutoPostService.statusFor(tenant));
         out.putAll(instagramSyncService.statusFor(tenant));
-        out.put("comments", socialCommentService.listComments(tenant, 50));
+        out.put("comments", socialCommentService.listComments(tenant, 100));
         return out;
     }
 
@@ -214,7 +214,37 @@ public class SocialController {
                                           @PathVariable String tenantCode) {
         try {
             Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-            return ResponseEntity.ok(socialCommentService.syncComments(tenant));
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            String fbError = null;
+            try {
+                out.putAll(socialCommentService.syncComments(tenant));
+            } catch (IllegalStateException ex) {
+                fbError = ex.getMessage();
+            }
+            // Same Refresh pulls real IG media + comments when connected;
+            // IG not connected is reported, never faked.
+            out.putAll(instagramSyncService.statusFor(tenant));
+            if (Boolean.TRUE.equals(out.get("instagramConnected"))) {
+                try {
+                    Map<String, Object> ig = instagramSyncService.sync(tenant);
+                    out.put("instagramCommentsSeen", ig.get("commentsSeen"));
+                    if (ig.get("errors") != null) {
+                        out.put("instagramErrors", ig.get("errors"));
+                    }
+                } catch (RuntimeException ex) {
+                    out.put("instagramError", ex.getMessage());
+                }
+            }
+            out.put("comments", socialCommentService.listComments(tenant, 100));
+            out.putAll(socialCommentService.statusFor(tenant));
+            out.putAll(instagramSyncService.statusFor(tenant));
+            if (fbError != null && !Boolean.TRUE.equals(out.get("instagramConnected"))) {
+                throw new IllegalStateException(fbError);
+            }
+            if (fbError != null) {
+                out.put("facebookError", fbError);
+            }
+            return ResponseEntity.ok(out);
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(error(ex.getMessage()));
         } catch (IllegalArgumentException ex) {

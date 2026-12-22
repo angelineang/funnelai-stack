@@ -65,6 +65,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [autoPostFormDays, setAutoPostFormDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
   const [autoPostFormError, setAutoPostFormError] = useState("");
   const [facebookConnected, setFacebookConnected] = useState(false);
+  const [instagramConnected, setInstagramConnected] = useState(false);
+  const [pendingComments, setPendingComments] = useState(0);
+  const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
   const [tab, setTab] = useState<"posts" | "video" | "voice">("posts");
   const [commandText, setCommandText] = useState("");
   const [commandNote, setCommandNote] = useState("");
@@ -140,6 +143,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         setAutoPostDays(social.autoPostDays.map((d: any) => Number(d)));
       }
       setFacebookConnected(social.facebookConnected === true);
+      setInstagramConnected(social.instagramConnected === true);
+      setPendingComments(typeof social.pendingComments === "number" ? social.pendingComments : 0);
     }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
       ? social.platforms
@@ -160,7 +165,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
 
   useEffect(() => {
-    if (tab !== "posts" || !facebookConnected || !company) return;
+    if (tab !== "posts" || (!facebookConnected && !instagramConnected) || !company) return;
     let stopped = false;
     let inflight = false;
     async function pollComments() {
@@ -170,6 +175,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
         if (stopped) return;
         setComments(Array.isArray(body?.comments) ? body.comments : []);
+        if (Array.isArray(body?.posts)) setPosts(body.posts);
+        if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
         setAutoReply(String(body?.autoReply || "not-connected"));
         setAutoReplyEnabled(body?.autoReplyEnabled === true);
       } catch {
@@ -184,7 +191,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [company, tab, facebookConnected]);
+  }, [company, tab, facebookConnected, instagramConnected]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -352,6 +359,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     try {
       const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
       setComments(Array.isArray(body?.comments) ? body.comments : []);
+      if (Array.isArray(body?.posts)) setPosts(body.posts);
+      if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
+      setInstagramConnected(body?.instagramConnected === true);
       setAutoReply(String(body?.autoReply || autoReply));
       setAutoReplyEnabled(body?.autoReplyEnabled === true);
       setFacebookConnected(body?.facebookConnected === true);
@@ -484,15 +494,16 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setFacebookConnected(body?.facebookConnected === true);
   }
 
-  async function replyToComment(commentId: number) {
+  async function replyToComment(commentId: number, manualText?: string) {
     if (!action.start("commentReply-" + commentId)) return;
     setError("");
     try {
       await api("/api/social/comments/" + commentId + "/reply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantCode: company })
+        body: JSON.stringify({ tenantCode: company, text: manualText || undefined })
       });
+      setCommentDrafts((d) => ({ ...d, [commentId]: "" }));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Comment reply failed");
@@ -516,12 +527,16 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     if (value == null || String(value).trim() === "") return "—";
     const date = new Date(String(value));
     if (Number.isNaN(date.getTime())) return String(value);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
-      + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false
+    }).formatToParts(date);
+    const get = (k: string) => parts.find((x) => x.type === k)?.value || "";
+    return get("year") + "-" + get("month") + "-" + get("day") + " " + get("hour") + ":" + get("minute");
   }
 
   function externalPostHref(post: any) {
+    if (post?.permalink && /^https?:\/\//i.test(String(post.permalink))) return String(post.permalink);
     const id = post?.externalPostId == null ? "" : String(post.externalPostId).trim();
     if (!id) return "";
     if (/^https?:\/\//i.test(id)) return id;
@@ -716,53 +731,35 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           </div>
       </section>
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
-        </div>
-        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
-          {posts.map((post) => {
-            const status = String(post.status || "");
-            const tone = status === "NOT_SENT"
-              ? "bg-amber-950/70 text-amber-200"
-              : status === "FAILED"
-                ? "bg-red-950/70 text-red-200"
-                : status === "POSTED"
-                  ? "bg-emerald-950 text-emerald-200"
-                  : "bg-teal-950/70 text-teal-200";
-            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
-            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
-            return (
-              <li key={post.id} className="bg-[#0b1426]">
-                <button
-                  type="button"
-                  className={"block w-full px-4 py-3 text-left transition-colors " + hoverSlate}
-                  onClick={() => setSelectedPost(post)}
-                >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
-                    <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
-                    <span className="text-xs text-slate-500">{postWhen(post.scheduledAt)}</span>
-                    <span className="text-xs text-slate-500">{post.utmCampaign || "—"}</span>
-                  </div>
-                  <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
-                  {post.mediaUrl && <div className="mt-1 truncate text-xs text-slate-500">{post.mediaUrl}</div>}
-                  {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
-                  {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
-                </button>
-              </li>
-            );
-          })}
-          {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
-        </ul>
-      </section>
-      <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.pageComments || "Page comments"}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
+          <div className="flex items-center gap-2">
+            {pendingComments > 0 && (
+              <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                {pendingComments > 10 ? "10+" : pendingComments} {t.pendingReply || "Pending reply"}
+              </span>
+            )}
+            <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
+            <button
+              type="button"
+              className={"inline-flex items-center gap-2 rounded-full bg-gold-grad px-3.5 py-1.5 text-xs font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60"}
+              disabled={action.busy !== ""}
+              onClick={() => syncComments()}
+            >
+              {action.busy === "syncComments" && <BusySpinner onDark />}
+              {action.busy === "syncComments" ? t.actionWorking : (t.refreshFeed || "Refresh posts & comments")}
+            </button>
+          </div>
         </div>
-        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
-          {comments.map((row) => {
+        <p className="mt-1 text-xs text-slate-500">{t.realFeedNote || "Real Facebook Page posts + Instagram media (when connected). Pending comments first, like Business Suite."}</p>
+        {!instagramConnected && (
+          <p className="mt-1 text-xs text-amber-200/90">{t.igConnectForComments || "Connect Instagram to fetch its posts and comments here."}</p>
+        )}
+        {(() => {
+          const isPending = (row: any) => !row.fromPage && (String(row.replyStatus || "PENDING") === "PENDING" || String(row.replyStatus || "") === "FAILED");
+          const pending = comments.filter(isPending);
+          const done = comments.filter((row) => !isPending(row));
+          const renderRow = (row: any) => {
             const status = String(row.replyStatus || "PENDING");
             const tone = status === "REPLIED"
               ? "bg-emerald-950 text-emerald-200"
@@ -770,11 +767,16 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 ? "bg-red-950/70 text-red-200"
                 : status === "SKIPPED"
                   ? "bg-slate-800 text-slate-400"
-                  : "bg-teal-950/70 text-teal-200";
+                  : "bg-amber-950/80 text-amber-200";
             const busyKey = "commentReply-" + row.id;
+            const plat = String(row.platform || "FACEBOOK").toUpperCase();
+            const draft = commentDrafts[Number(row.id)] || "";
             return (
-              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0b1426] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "")}>
+              <li key={row.id} id={"comment-" + row.id} className={"bg-[#0b1426] px-4 py-3" + (focusComment === Number(row.id) ? " ring-1 ring-inset ring-teal-500" : "") + (isPending(row) ? " border-l-2 border-l-amber-400" : "")}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-bold " + (plat === "INSTAGRAM" ? "bg-pink-950 text-pink-200" : "bg-blue-950 text-blue-200")}>
+                    {plat === "INSTAGRAM" ? "Instagram" : "Facebook"}
+                  </span>
                   <span className="text-sm text-slate-100">{row.authorName || row.authorId || "—"}</span>
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
                   <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
@@ -782,8 +784,24 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || "—"}</p>
                 {row.replyText && <p className="mt-1 text-xs leading-5 text-teal-200/90">{t.replyLabel || "Reply"}: {row.replyText}</p>}
                 {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
-                {status === "PENDING" && !row.fromPage && (
-                  <div className="mt-2">
+                {isPending(row) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      className="min-w-[220px] flex-1 rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-700"
+                      placeholder={t.replyPlaceholder || "Write a reply…"}
+                      value={draft}
+                      onChange={(e) => setCommentDrafts((d) => ({ ...d, [Number(row.id)]: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) replyToComment(Number(row.id), draft.trim()); }}
+                    />
+                    <button
+                      type="button"
+                      className={"inline-flex items-center gap-2 rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-bold text-[#1a1206] disabled:opacity-60"}
+                      disabled={action.busy !== "" || !draft.trim()}
+                      onClick={() => replyToComment(Number(row.id), draft.trim())}
+                    >
+                      {action.busy === busyKey && <BusySpinner onDark />}
+                      {t.sendReply || "Send reply"}
+                    </button>
                     <button
                       type="button"
                       className={"inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white disabled:opacity-60 " + hoverTeal}
@@ -797,12 +815,94 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 )}
               </li>
             );
+          };
+          return (
+            <>
+              <h3 className="mt-4 text-xs font-bold uppercase tracking-[0.14em] text-amber-200">
+                {t.pendingReply || "Pending reply"} · {pending.length}
+              </h3>
+              <ul className="mt-2 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+                {pending.map(renderRow)}
+                {pending.length === 0 && (
+                  <li className="bg-[#0b1426] px-4 py-4 text-center text-sm text-slate-500">
+                    {facebookConnected || instagramConnected ? (t.commentsEmpty || "No comments synced yet.") : (t.autoReplyOff || "Auto-reply is not connected.")}
+                  </li>
+                )}
+              </ul>
+              {done.length > 0 && (
+                <>
+                  <h3 className="mt-5 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                    {t.repliedSkipped || "Replied / skipped"} · {done.length}
+                  </h3>
+                  <ul className="mt-2 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+                    {done.map(renderRow)}
+                  </ul>
+                </>
+              )}
+            </>
+          );
+        })()}
+      </section>
+      <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
+        </div>
+        <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
+          {[...posts]
+            .sort((a, b) => actionTime(b.postedAt || b.scheduledAt || b.createdAt) - actionTime(a.postedAt || a.scheduledAt || a.createdAt))
+            .map((post) => {
+            const status = String(post.status || "");
+            const tone = status === "NOT_SENT"
+              ? "bg-amber-950/70 text-amber-200"
+              : status === "FAILED"
+                ? "bg-red-950/70 text-red-200"
+                : status === "POSTED"
+                  ? "bg-emerald-950 text-emerald-200"
+                  : "bg-teal-950/70 text-teal-200";
+            const statusLabel = status === "NOT_SENT" ? t.notSent : (status.toLowerCase() || "—");
+            const preview = String(post.caption || "").trim() || post.utmCampaign || "—";
+            const href = externalPostHref(post);
+            const thumb = post.mediaUrl && /^https?:\/\//i.test(String(post.mediaUrl)) ? String(post.mediaUrl) : "";
+            const pendingOnPost = comments.filter((c) => String(c.externalPostId || "") === String(post.externalPostId || "")
+              && !c.fromPage && String(c.replyStatus || "PENDING") === "PENDING").length;
+            return (
+              <li key={post.id} className="bg-[#0b1426]">
+                <div className="flex gap-3 px-4 py-3">
+                  {thumb && (
+                    <img src={thumb} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+                  )}
+                  <button
+                    type="button"
+                    className={"min-w-0 flex-1 text-left transition-colors " + hoverSlate}
+                    onClick={() => setSelectedPost(post)}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-sm text-slate-100">{platformName(post.platform)}</span>
+                      <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{statusLabel}</span>
+                      {post.source && post.source !== "antcore" && (
+                        <span className="rounded-full border border-gold-500/40 px-2 py-0.5 text-[11px] text-gold-200">{post.source}</span>
+                      )}
+                      <span className="text-xs text-slate-500">{postWhen(post.postedAt || post.scheduledAt)}</span>
+                      {typeof post.commentCount === "number" && (
+                        <span className="text-xs text-slate-400">{post.commentCount} comments</span>
+                      )}
+                      {pendingOnPost > 0 && (
+                        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">{pendingOnPost} {t.pendingReply || "Pending reply"}</span>
+                      )}
+                    </div>
+                    <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-400">{preview}</div>
+                    {status === "NOT_SENT" && <div className="mt-1 text-xs text-amber-200/90">{t.notSentDetail}</div>}
+                    {status !== "NOT_SENT" && post.errorMessage && <div className="mt-1 text-xs text-red-300">{post.errorMessage}</div>}
+                  </button>
+                  {href && (
+                    <a href={href} target="_blank" rel="noreferrer" className="shrink-0 self-start text-xs text-teal-300 hover:underline">↗</a>
+                  )}
+                </div>
+              </li>
+            );
           })}
-          {comments.length === 0 && (
-            <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">
-              {facebookConnected ? (t.commentsEmpty || "No comments synced yet.") : (t.autoReplyOff || "Auto-reply is not connected.")}
-            </li>
-          )}
+          {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
       </section>
       {autoPostOpen && (

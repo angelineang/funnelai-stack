@@ -6,9 +6,12 @@ import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.SocialComment;
 import com.clinicbot.domain.SocialCommentStatus;
 import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.SocialPost;
+import com.clinicbot.domain.SocialPostStatus;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.SocialCommentRepository;
+import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,6 +50,7 @@ public class SocialCommentService {
                     + "If a next step helps, invite them to WhatsApp. No hashtags, no markdown.";
 
     private final SocialCommentRepository socialCommentRepository;
+    private final SocialPostRepository socialPostRepository;
     private final CompanyChannelRepository companyChannelRepository;
     private final TenantRepository tenantRepository;
     private final MetaProperties metaProperties;
@@ -60,6 +64,7 @@ public class SocialCommentService {
             new java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean>();
 
     public SocialCommentService(SocialCommentRepository socialCommentRepository,
+                                SocialPostRepository socialPostRepository,
                                 CompanyChannelRepository companyChannelRepository,
                                 TenantRepository tenantRepository,
                                 MetaProperties metaProperties,
@@ -68,6 +73,7 @@ public class SocialCommentService {
                                 TelemetryService telemetryService,
                                 RestTemplate restTemplate) {
         this.socialCommentRepository = socialCommentRepository;
+        this.socialPostRepository = socialPostRepository;
         this.companyChannelRepository = companyChannelRepository;
         this.tenantRepository = tenantRepository;
         this.metaProperties = metaProperties;
@@ -82,6 +88,9 @@ public class SocialCommentService {
         boolean enabled = tenant != null && tenant.isSocialCommentAutoReply();
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("facebookConnected", Boolean.valueOf(connected));
+        out.put("pendingComments", Long.valueOf(tenant == null || tenant.getId() == null ? 0L
+                : socialCommentRepository.countByTenantIdAndReplyStatusAndFromPageFalse(
+                        tenant.getId(), SocialCommentStatus.PENDING)));
         out.put("autoReplyEnabled", Boolean.valueOf(enabled));
         if (!connected) {
             out.put("autoReply", "not-connected");
@@ -96,8 +105,23 @@ public class SocialCommentService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listComments(Tenant tenant, int limit) {
         int size = limit <= 0 ? 50 : Math.min(limit, 200);
-        List<SocialComment> rows = socialCommentRepository.findByTenantIdOrderByCommentedAtDesc(
-                tenant.getId(), PageRequest.of(0, size));
+        List<SocialComment> rows = new ArrayList<SocialComment>(socialCommentRepository
+                .findByTenantIdOrderByCommentedAtDesc(tenant.getId(), PageRequest.of(0, 200)));
+        // Business Suite order: pending/unreplied first (newest first), then
+        // replied/skipped below. Own-account comments are SKIPPED, never pending.
+        rows.sort((a, b) -> {
+            int ra = pendingRank(a);
+            int rb = pendingRank(b);
+            if (ra != rb) {
+                return Integer.compare(ra, rb);
+            }
+            Instant ta = a.getCommentedAt() == null ? Instant.EPOCH : a.getCommentedAt();
+            Instant tb = b.getCommentedAt() == null ? Instant.EPOCH : b.getCommentedAt();
+            return tb.compareTo(ta);
+        });
+        if (rows.size() > size) {
+            rows = rows.subList(0, size);
+        }
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         for (int i = 0; i < rows.size(); i++) {
             out.add(toMap(rows.get(i)));
@@ -139,6 +163,7 @@ public class SocialCommentService {
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             out.put("synced", Integer.valueOf(upserted));
             out.put("comments", listComments(tenant, 50));
+            out.put("posts", socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()));
             out.putAll(statusFor(tenant));
             return out;
         } finally {
@@ -299,6 +324,7 @@ public class SocialCommentService {
             for (int i = 0; i < data.size(); i++) {
                 JsonNode post = data.get(i);
                 String postId = text(post, "id");
+                upsertFeedPost(tenant, post);
                 JsonNode comments = post.path("comments").path("data");
                 if (!comments.isArray()) {
                     continue;
@@ -322,7 +348,9 @@ public class SocialCommentService {
     static URI feedCommentsUri(String graphBase, String pageId, String accessToken) {
         return UriComponentsBuilder.fromHttpUrl(graphBase + "/" + pageId + "/feed")
                 .queryParam("fields",
-                        "id,message,created_time,comments.limit(40){id,from{id,name},message,created_time}")
+                        "id,message,story,created_time,permalink_url,full_picture,"
+                                + "comments.summary(true).limit(40){id,from{id,name},message,created_time,"
+                                + "comments.limit(5){id,from{id,name},message,created_time}}")
                 .queryParam("limit", "20")
                 .queryParam("access_token", accessToken)
                 .build()
@@ -342,6 +370,17 @@ public class SocialCommentService {
         String message = text(node, "message");
         Instant when = parseTime(text(node, "created_time"));
         boolean fromPage = !blank(pageId) && pageId.equals(authorId);
+        // Already answered on the Page itself? Nested replies from the Page
+        // mean this comment is not pending (Business Suite to-do parity).
+        String pageReply = null;
+        JsonNode replies = node.path("comments").path("data");
+        if (replies.isArray()) {
+            for (int i = 0; i < replies.size(); i++) {
+                if (!blank(pageId) && pageId.equals(text(replies.get(i).path("from"), "id"))) {
+                    pageReply = text(replies.get(i), "message");
+                }
+            }
+        }
         if (existing != null) {
             existing.setMessage(message);
             existing.setAuthorId(authorId);
@@ -352,6 +391,13 @@ public class SocialCommentService {
             existing.setSyncedAt(Instant.now());
             if (fromPage && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
                 existing.setReplyStatus(SocialCommentStatus.SKIPPED);
+            }
+            if (!fromPage && pageReply != null
+                    && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
+                existing.setReplyStatus(SocialCommentStatus.REPLIED);
+                if (blank(existing.getReplyText())) {
+                    existing.setReplyText(pageReply);
+                }
             }
             socialCommentRepository.save(existing);
             return false;
@@ -367,9 +413,71 @@ public class SocialCommentService {
         row.setFromPage(fromPage);
         row.setCommentedAt(when);
         row.setSyncedAt(Instant.now());
-        row.setReplyStatus(fromPage ? SocialCommentStatus.SKIPPED : SocialCommentStatus.PENDING);
+        row.setReplyStatus(fromPage ? SocialCommentStatus.SKIPPED
+                : pageReply != null ? SocialCommentStatus.REPLIED : SocialCommentStatus.PENDING);
+        if (!fromPage && pageReply != null) {
+            row.setReplyText(pageReply);
+        }
         socialCommentRepository.save(row);
-        return !fromPage;
+        return !fromPage && pageReply == null;
+    }
+
+
+    static int pendingRank(SocialComment row) {
+        if (row == null || row.isFromPage()) {
+            return 2;
+        }
+        SocialCommentStatus st = row.getReplyStatus();
+        return st == SocialCommentStatus.PENDING || st == SocialCommentStatus.FAILED ? 0 : 1;
+    }
+
+    /** Upsert one real Page feed post (dedupe tenant+external id; merges auto-post rows). */
+    boolean upsertFeedPost(Tenant tenant, JsonNode post) {
+        String postId = text(post, "id");
+        if (blank(postId) || socialPostRepository == null) {
+            return false;
+        }
+        SocialPost row = socialPostRepository.findByTenantIdAndExternalPostId(tenant.getId(), postId)
+                .orElse(null);
+        boolean created = row == null;
+        if (created) {
+            row = new SocialPost();
+            row.setTenantId(tenant.getId());
+            row.setPlatform(SocialPlatform.FACEBOOK);
+            row.setExternalPostId(postId);
+        }
+        String caption = text(post, "message");
+        if (blank(caption)) {
+            caption = text(post, "story");
+        }
+        if (!blank(caption)) {
+            row.setCaption(caption);
+        } else if (created) {
+            row.setCaption("(no caption)");
+        }
+        String picture = text(post, "full_picture");
+        if (!blank(picture)) {
+            row.setMediaUrl(clip(picture, 512));
+        }
+        String permalink = text(post, "permalink_url");
+        if (!blank(permalink)) {
+            row.setPermalink(clip(permalink, 512));
+        }
+        Instant when = parseTime(text(post, "created_time"));
+        row.setPostedAt(when);
+        if (row.getScheduledAt() == null) {
+            row.setScheduledAt(when);
+        }
+        row.setStatus(SocialPostStatus.POSTED);
+        if (created || blank(row.getSource()) || "antcore".equals(row.getSource())) {
+            row.setSource(created ? "facebook-feed" : row.getSource());
+        }
+        JsonNode summary = post.path("comments").path("summary");
+        if (summary.has("total_count")) {
+            row.setCommentCount(Integer.valueOf(summary.path("total_count").asInt()));
+        }
+        socialPostRepository.save(row);
+        return created;
     }
 
     private boolean facebookConnected(Tenant tenant) {

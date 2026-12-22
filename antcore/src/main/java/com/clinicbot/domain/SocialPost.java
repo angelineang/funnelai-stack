@@ -53,6 +53,17 @@ public class SocialPost {
     @Column(name = "external_post_id", length = 128)
     private String externalPostId;
 
+    /** Real post permalink fetched from Graph (FB permalink_url / IG permalink). */
+    @Column(name = "permalink", length = 512)
+    private String permalink;
+
+    /** antcore (scheduled here) | facebook-feed | instagram-media (fetched real post). */
+    @Column(name = "source", length = 32)
+    private String source = "antcore";
+
+    @Column(name = "comment_count")
+    private Integer commentCount;
+
     @Column(name = "error_message", length = 512)
     private String errorMessage;
 

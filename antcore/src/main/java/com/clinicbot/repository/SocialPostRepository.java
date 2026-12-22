@@ -8,9 +8,11 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     List<SocialPost> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
+    Optional<SocialPost> findByTenantIdAndExternalPostId(Long tenantId, String externalPostId);
     List<SocialPost> findByStatusAndScheduledAtLessThanEqual(SocialPostStatus status, Instant when);
 
     boolean existsByTenantIdAndUtmCampaign(Long tenantId, String utmCampaign);

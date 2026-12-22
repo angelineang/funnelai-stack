@@ -18,4 +18,6 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
                                                                          Pageable pageable);
 
     Optional<SocialComment> findByIdAndTenantId(Long id, Long tenantId);
+
+    long countByTenantIdAndReplyStatusAndFromPageFalse(Long tenantId, SocialCommentStatus replyStatus);
 }

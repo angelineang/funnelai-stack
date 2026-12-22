@@ -8,11 +8,14 @@ import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.SocialComment;
 import com.clinicbot.domain.SocialCommentStatus;
 import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.SocialPost;
+import com.clinicbot.domain.SocialPostStatus;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.SocialCommentRepository;
+import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,6 +62,7 @@ public class InstagramSyncService {
     private final LeadRepository leads;
     private final ChatLogRepository chatLogs;
     private final SocialCommentRepository comments;
+    private final SocialPostRepository socialPosts;
     private final TenantRepository tenants;
     private final CustomerMessageService customerMessageService;
     private final AppProperties appProperties;
@@ -73,6 +77,7 @@ public class InstagramSyncService {
                                 LeadRepository leads,
                                 ChatLogRepository chatLogs,
                                 SocialCommentRepository comments,
+                                SocialPostRepository socialPosts,
                                 TenantRepository tenants,
                                 CustomerMessageService customerMessageService,
                                 AppProperties appProperties,
@@ -81,6 +86,7 @@ public class InstagramSyncService {
         this.leads = leads;
         this.chatLogs = chatLogs;
         this.comments = comments;
+        this.socialPosts = socialPosts;
         this.tenants = tenants;
         this.customerMessageService = customerMessageService;
         this.appProperties = appProperties;
@@ -222,7 +228,8 @@ public class InstagramSyncService {
             return new int[]{0, 0};
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + igId + "/media")
-                .queryParam("fields", "id,caption,timestamp,comments.limit(" + MAX_COMMENTS_PER_MEDIA
+                .queryParam("fields", "id,caption,timestamp,permalink,media_url,thumbnail_url,media_type,"
+                        + "comments_count,comments.limit(" + MAX_COMMENTS_PER_MEDIA
                         + "){id,text,username,timestamp}")
                 .queryParam("limit", String.valueOf(MAX_MEDIA))
                 .queryParam("access_token", token)
@@ -238,6 +245,7 @@ public class InstagramSyncService {
         int newLeads = 0;
         if (data.isArray()) {
             for (JsonNode media : data) {
+                upsertMediaPost(tenant, media);
                 int[] r = importMediaComments(tenant, row, text(media, "id"), media.path("comments").path("data"));
                 seen += r[0];
                 newLeads += r[1];
@@ -264,6 +272,16 @@ public class InstagramSyncService {
             seen++;
             boolean fromOwn = !blank(username) && username.equalsIgnoreCase(ownUsername);
             SocialComment existing = comments.findByExternalCommentId(commentId).orElse(null);
+            if (existing != null) {
+                existing.setMessage(text(node, "text"));
+                existing.setExternalPostId(mediaId);
+                existing.setFromPage(fromOwn);
+                if (fromOwn && existing.getReplyStatus() == SocialCommentStatus.PENDING) {
+                    existing.setReplyStatus(SocialCommentStatus.SKIPPED);
+                }
+                existing.setSyncedAt(Instant.now());
+                comments.save(existing);
+            }
             if (existing == null) {
                 SocialComment c = new SocialComment();
                 c.setTenantId(tenant.getId());
@@ -290,6 +308,50 @@ public class InstagramSyncService {
             }
         }
         return new int[]{seen, newLeads};
+    }
+
+
+    /** Upsert one real IG media item as a post (dedupe tenant+external id). */
+    boolean upsertMediaPost(Tenant tenant, JsonNode media) {
+        String mediaId = text(media, "id");
+        if (blank(mediaId) || socialPosts == null) {
+            return false;
+        }
+        SocialPost row = socialPosts.findByTenantIdAndExternalPostId(tenant.getId(), mediaId).orElse(null);
+        boolean created = row == null;
+        if (created) {
+            row = new SocialPost();
+            row.setTenantId(tenant.getId());
+            row.setPlatform(SocialPlatform.INSTAGRAM);
+            row.setExternalPostId(mediaId);
+            row.setSource("instagram-media");
+        }
+        String caption = text(media, "caption");
+        if (!blank(caption)) {
+            row.setCaption(caption);
+        } else if (created) {
+            row.setCaption("(no caption)");
+        }
+        String thumb = text(media, "thumbnail_url");
+        String mediaUrl = blank(thumb) ? text(media, "media_url") : thumb;
+        if (!blank(mediaUrl)) {
+            row.setMediaUrl(mediaUrl.length() <= 512 ? mediaUrl : mediaUrl.substring(0, 512));
+        }
+        String permalink = text(media, "permalink");
+        if (!blank(permalink)) {
+            row.setPermalink(permalink.length() <= 512 ? permalink : permalink.substring(0, 512));
+        }
+        Instant when = FacebookLeadSyncService.parseTime(text(media, "timestamp"));
+        row.setPostedAt(when);
+        if (row.getScheduledAt() == null) {
+            row.setScheduledAt(when);
+        }
+        row.setStatus(SocialPostStatus.POSTED);
+        if (media.has("comments_count")) {
+            row.setCommentCount(Integer.valueOf(media.path("comments_count").asInt()));
+        }
+        socialPosts.save(row);
+        return created;
     }
 
     /** Returns {conversationsSeen, messagesImported}. */
