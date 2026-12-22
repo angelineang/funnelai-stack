@@ -22,6 +22,27 @@ const fallbackPlatforms = [
   { id: "google-business", code: "GOOGLE_BUSINESS", state: "not-connected", connected: false, accountName: "", schedulable: true, recordOnly: true }
 ];
 
+function SafeThumb({ src, alt, platform, className, onClick }: {
+  src: string; alt: string; platform: string; className: string; onClick?: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const ig = String(platform || "").toUpperCase() === "INSTAGRAM";
+  if (!src || failed) {
+    return (
+      <div aria-label={alt} title={alt}
+        className={className + " flex shrink-0 items-center justify-center border border-slate-800 text-sm font-bold "
+          + (ig ? "bg-pink-950 text-pink-200" : "bg-blue-950 text-blue-200")}>
+        {ig ? "IG" : "f"}
+      </div>
+    );
+  }
+  return (
+    <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer"
+      className={className + " shrink-0 object-cover" + (onClick ? " cursor-zoom-in" : "")}
+      onClick={onClick} onError={() => setFailed(true)} />
+  );
+}
+
 function socialTabClass(on: boolean) {
   return "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
 }
@@ -78,6 +99,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState("");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
+  const [enlargedImage, setEnlargedImage] = useState("");
   const [replyOpen, setReplyOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [focusComment, setFocusComment] = useState<number | null>(null);
@@ -804,7 +826,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           const isPending = (row: any) => !row.fromPage && (String(row.replyStatus || "PENDING") === "PENDING" || String(row.replyStatus || "") === "FAILED");
           const inTab = (row: any) => commentTab === "All"
             || String(row.platform || "FACEBOOK").toUpperCase() === commentTab;
-          const trulyEmpty = (row: any) => !String(row.authorName || "").trim() && !String(row.authorId || "").trim() && !String(row.message || "").trim();
+          const trulyEmpty = (row: any) => !String(row.authorName || "").trim() && !String(row.authorId || "").trim() && !String(row.message || "").trim() && !String(row.attachmentUrl || "").trim();
           const pending = comments.filter((row) => inTab(row) && isPending(row) && !trulyEmpty(row));
           const done = comments.filter((row) => inTab(row) && !isPending(row) && !trulyEmpty(row));
           const renderRow = (row: any) => {
@@ -829,7 +851,18 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
                   <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
                 </div>
-                <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || t.attachmentOnlyComment || "[Attachment]"}</p>
+                {row.attachmentUrl && /^https?:\/\//i.test(String(row.attachmentUrl)) ? (
+                  <div className="mt-2 flex items-start gap-3">
+                    <SafeThumb src={String(row.attachmentUrl)} alt={String(row.message || "[Sticker]")}
+                      platform={plat} className="h-24 w-24 rounded-xl bg-[#0b1220]"
+                      onClick={() => setEnlargedImage(String(row.attachmentUrl))} />
+                    {!/^\[(Sticker|Photo attachment|GIF attachment|Attachment)\]/.test(String(row.message || "")) && (
+                      <p className="text-sm leading-6 text-slate-300">{row.message}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || t.attachmentOnlyComment || "[Attachment]"}</p>
+                )}
                 {row.replyText && <p className="mt-1 text-xs leading-5 text-teal-200/90">{t.replyLabel || "Reply"}: {row.replyText}</p>}
                 {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
                 {isPending(row) && (
@@ -917,8 +950,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             return (
               <li key={post.id} className="bg-[#0b1426]">
                 <div className="flex gap-3 px-4 py-3">
-                  {thumb && (
-                    <img src={thumb} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+                  {(thumb || post.source === "facebook-feed" || post.source === "instagram-media") && (
+                    <SafeThumb src={thumb} alt={preview} platform={String(post.platform || "")}
+                      className="h-16 w-16 rounded-lg"
+                      onClick={thumb ? () => setEnlargedImage(thumb) : undefined} />
                   )}
                   <button
                     type="button"
@@ -953,6 +988,17 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
       </section>
+      {enlargedImage && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-6"
+          onClick={() => setEnlargedImage("")} role="dialog" aria-modal="true" aria-label="Enlarged image">
+          <button type="button" aria-label={t.close || "Close"}
+            className="absolute right-5 top-5 rounded-full bg-slate-800 px-3 py-1 text-lg text-slate-100"
+            onClick={() => setEnlargedImage("")}>×</button>
+          <img src={enlargedImage} alt="" referrerPolicy="no-referrer"
+            className="max-h-[86vh] max-w-[92vw] rounded-2xl object-contain"
+            onClick={(e) => e.stopPropagation()} onError={() => setEnlargedImage("")} />
+        </div>
+      )}
       {autoPostOpen && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"

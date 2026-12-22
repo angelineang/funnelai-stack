@@ -335,11 +335,11 @@ public class InstagramSyncService {
         String thumb = text(media, "thumbnail_url");
         String mediaUrl = blank(thumb) ? text(media, "media_url") : thumb;
         if (!blank(mediaUrl)) {
-            row.setMediaUrl(mediaUrl.length() <= 512 ? mediaUrl : mediaUrl.substring(0, 512));
+            if (mediaUrl.length() <= 2048) { row.setMediaUrl(mediaUrl); } // never truncate signed CDN URL
         }
         String permalink = text(media, "permalink");
         if (!blank(permalink)) {
-            row.setPermalink(permalink.length() <= 512 ? permalink : permalink.substring(0, 512));
+            if (permalink.length() <= 2048) { row.setPermalink(permalink); }
         }
         Instant when = FacebookLeadSyncService.parseTime(text(media, "timestamp"));
         row.setPostedAt(when);

@@ -31,7 +31,8 @@ public class SocialPost {
     @Column(nullable = false)
     private String caption;
 
-    @Column(name = "media_url", length = 512)
+    /** Signed FB/IG CDN URLs exceed 512 chars; truncating breaks the signature. */
+    @Column(name = "media_url", length = 2048)
     private String mediaUrl;
 
     @Column(name = "cta_whatsapp_link", length = 512)
@@ -54,7 +55,7 @@ public class SocialPost {
     private String externalPostId;
 
     /** Real post permalink fetched from Graph (FB permalink_url / IG permalink). */
-    @Column(name = "permalink", length = 512)
+    @Column(name = "permalink", length = 2048)
     private String permalink;
 
     /** antcore (scheduled here) | facebook-feed | instagram-media (fetched real post). */

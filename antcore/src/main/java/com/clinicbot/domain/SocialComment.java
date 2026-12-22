@@ -46,6 +46,13 @@ public class SocialComment {
     @Column(name = "message")
     private String message;
 
+    /** Sticker/photo attachment image (Graph attachment.media.image.src), full signed URL. */
+    @Column(name = "attachment_url", length = 2048)
+    private String attachmentUrl;
+
+    @Column(name = "attachment_type", length = 64)
+    private String attachmentType;
+
     /** True when the comment came from the Page itself (do not auto-reply). */
     @Column(name = "from_page", nullable = false)
     private boolean fromPage = false;

@@ -77,6 +77,52 @@ class SocialCommentServiceTest {
     }
 
     @Test
+    void feedPostLongSignedImageUrlNotTruncatedAndAttachmentPreferred() throws Exception {
+        AtomicReference<SocialPost> stored = new AtomicReference<SocialPost>();
+        when(posts.save(any(SocialPost.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        StringBuilder sig = new StringBuilder();
+        for (int i = 0; i < 600; i++) sig.append("a");
+        String longUrl = "https://scontent.fkul1-1.fna.fbcdn.net/v/t39/photo.jpg?oh=" + sig + "&oe=123";
+        String json = "{\"id\":\"page1_post2\",\"message\":\"Hair\","
+                + "\"created_time\":\"2026-12-22T01:00:00+0000\","
+                + "\"full_picture\":\"https://cdn.example/small.jpg\","
+                + "\"attachments\":{\"data\":[{\"type\":\"photo\",\"media\":{\"image\":{\"src\":\""
+                + longUrl + "\"}}}]},\"comments\":{\"summary\":{\"total_count\":0},\"data\":[]}}";
+        assertTrue(service.upsertFeedPost(tenant, mapper.readTree(json)));
+        assertEquals(longUrl, stored.get().getMediaUrl());
+        assertTrue(stored.get().getMediaUrl().length() > 512);
+    }
+
+    @Test
+    void stickerCommentStoresImageUrlAndLegacyLabelNeedsBackfill() throws Exception {
+        AtomicReference<SocialComment> stored = new AtomicReference<SocialComment>();
+        when(comments.save(any(SocialComment.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String img = "https://scontent.fkul1-1.fna.fbcdn.net/sticker.png?oh=abc";
+        String json = "{\"id\":\"cstk\",\"from\":{\"id\":\"u1\",\"name\":\"Cristal\"},\"message\":\"\","
+                + "\"created_time\":\"2026-12-22T01:00:00+0000\","
+                + "\"attachment\":{\"type\":\"sticker\",\"url\":\"https://facebook.com/sticker\","
+                + "\"media\":{\"image\":{\"src\":\"" + img + "\"}}}}";
+        assertTrue(service.upsertComment(tenant, "page1", "p1", mapper.readTree(json)));
+        assertEquals("[Sticker]", stored.get().getMessage());
+        assertEquals(img, stored.get().getAttachmentUrl());
+        assertEquals("sticker", stored.get().getAttachmentType());
+        assertEquals(img, SocialCommentService.toMap(stored.get()).get("attachmentUrl"));
+
+        SocialComment legacy = new SocialComment();
+        legacy.setAuthorName("Facebook user");
+        legacy.setMessage("[Sticker]");
+        assertTrue(SocialCommentService.needsBackfill(legacy));
+        legacy.setAttachmentUrl(img);
+        assertFalse(SocialCommentService.needsBackfill(legacy));
+    }
+
+    @Test
     void commentAlreadyAnsweredByPageIsNotPending() throws Exception {
         AtomicReference<SocialComment> stored = new AtomicReference<SocialComment>();
         when(comments.save(any(SocialComment.class))).thenAnswer(inv -> {

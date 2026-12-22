@@ -15,6 +15,7 @@ import com.clinicbot.repository.SocialPostRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
@@ -58,6 +59,12 @@ public class SocialCommentService {
     private final RagService ragService;
     private final TelemetryService telemetryService;
     private final RestTemplate restTemplate;
+    private OpenAiClientService openAiClientService;
+
+    @Autowired(required = false)
+    public void setOpenAiClientService(OpenAiClientService openAiClientService) {
+        this.openAiClientService = openAiClientService;
+    }
     private final ObjectMapper objectMapper = new ObjectMapper();
     /** One comment pull per tenant at a time (scheduler + manual + lead sync overlap). */
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicBoolean> syncing =
@@ -258,6 +265,11 @@ public class SocialCommentService {
         String question = comment.getMessage() == null || comment.getMessage().trim().isEmpty()
                 ? "Thanks for commenting!"
                 : comment.getMessage().trim();
+        String seen = describeAttachment(comment);
+        if (!blank(seen)) {
+            question = question + "\n[The commenter sent an image/sticker. Vision description: "
+                    + clip(seen, 500) + "] Reply to what the image shows, warmly and briefly.";
+        }
         // draft() does not persist chat and throws when the LLM call failed (e.g. retired Claude model → 404),
         // so we never post "Claude chat failed: HTTP 404." onto the Page as a reply.
         RagService.AskResult result = ragService.draft(tenant, question, REPLY_INSTRUCTIONS, null);
@@ -358,9 +370,10 @@ public class SocialCommentService {
     static URI feedCommentsUri(String graphBase, String pageId, String accessToken) {
         return UriComponentsBuilder.fromHttpUrl(graphBase + "/" + pageId + "/feed")
                 .queryParam("fields",
-                        "id,message,story,created_time,permalink_url,full_picture,"
+                        "id,message,story,created_time,permalink_url,full_picture,picture,"
+                                + "attachments{type,url,media{image{src}},subattachments{data{type,media{image{src}}}}},"
                                 + "comments.summary(true).limit(40){id,from{id,name},message,created_time,"
-                                + "attachment{type,title,url},"
+                                + "attachment{type,title,url,media{image{src}}},"
                                 + "comments.limit(5){id,from{id,name},message,created_time}}")
                 .queryParam("limit", "20")
                 .queryParam("access_token", accessToken)
@@ -383,6 +396,8 @@ public class SocialCommentService {
             // Attachment/sticker/photo-only comments have no text in Graph.
             message = attachmentLabel(node.path("attachment"));
         }
+        String attachmentUrl = attachmentImageUrl(node.path("attachment"));
+        String attachmentType = text(node.path("attachment"), "type");
         boolean fromPage = !blank(pageId) && pageId.equals(authorId);
         // Already answered on the Page itself? Nested replies from the Page
         // mean this comment is not pending (Business Suite to-do parity).
@@ -395,7 +410,7 @@ public class SocialCommentService {
                 }
             }
         }
-        if (blank(authorId) && blank(authorName) && blank(message)) {
+        if (blank(authorId) && blank(authorName) && blank(message) && blank(attachmentUrl)) {
             // Truly empty (Graph omitted author+text, e.g. deleted/hidden):
             // never create a blank pending row; retire a legacy blank row.
             if (existing != null && existing.getReplyStatus() == SocialCommentStatus.PENDING
@@ -411,6 +426,12 @@ public class SocialCommentService {
             // refresh backfills legacy blank rows instead of wiping good data.
             if (!blank(message)) {
                 existing.setMessage(message);
+            }
+            if (!blank(attachmentUrl)) {
+                existing.setAttachmentUrl(attachmentUrl);
+            }
+            if (!blank(attachmentType)) {
+                existing.setAttachmentType(clip(attachmentType, 64));
             }
             if (!blank(authorId)) {
                 existing.setAuthorId(authorId);
@@ -449,6 +470,8 @@ public class SocialCommentService {
         row.setAuthorId(blank(authorId) ? null : authorId);
         row.setAuthorName(blank(authorName) ? null : authorName);
         row.setMessage(blank(message) ? null : message);
+        row.setAttachmentUrl(blank(attachmentUrl) ? null : attachmentUrl);
+        row.setAttachmentType(blank(attachmentType) ? null : clip(attachmentType, 64));
         row.setFromPage(fromPage);
         row.setCommentedAt(parseTime(text(node, "created_time")));
         row.setSyncedAt(Instant.now());
@@ -467,6 +490,17 @@ public class SocialCommentService {
      * Bounded; a comment Graph still returns empty/deleted becomes SKIPPED
      * via {@link #upsertComment} instead of pending forever.
      */
+    /** Legacy blank rows, plus sticker/photo label rows stored before image src was fetched. */
+    static boolean needsBackfill(SocialComment row) {
+        if (blank(row.getAuthorName()) || blank(row.getMessage())) {
+            return true;
+        }
+        String m = row.getMessage().trim();
+        return blank(row.getAttachmentUrl())
+                && (m.startsWith("[Sticker]") || m.startsWith("[Photo attachment]")
+                        || m.startsWith("[GIF attachment]") || m.startsWith("[Attachment]"));
+    }
+
     int backfillBlankComments(Tenant tenant, PageCreds creds) {
         List<SocialComment> rows = socialCommentRepository
                 .findByTenantIdOrderByCommentedAtDesc(tenant.getId(), PageRequest.of(0, 200));
@@ -475,12 +509,12 @@ public class SocialCommentService {
             SocialComment row = rows.get(i);
             if (row.getPlatform() != SocialPlatform.FACEBOOK || row.isFromPage()
                     || row.getReplyStatus() != SocialCommentStatus.PENDING
-                    || (!blank(row.getAuthorName()) && !blank(row.getMessage()))) {
+                    || !needsBackfill(row)) {
                 continue;
             }
             fetched++;
             URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalCommentId())
-                    .queryParam("fields", "id,from{id,name},message,created_time,attachment{type,title,url}")
+                    .queryParam("fields", "id,from{id,name},message,created_time,attachment{type,title,url,media{image{src}}}")
                     .queryParam("access_token", creds.token)
                     .build().encode().toUri();
             try {
@@ -502,7 +536,7 @@ public class SocialCommentService {
 
     static boolean isTrulyEmpty(SocialComment row) {
         return row != null && blank(row.getAuthorId()) && blank(row.getAuthorName())
-                && blank(row.getMessage());
+                && blank(row.getMessage()) && blank(row.getAttachmentUrl());
     }
 
     /** Label for attachment-only comments so the row is never blank. */
@@ -529,6 +563,80 @@ public class SocialCommentService {
         return blank(title) ? label : label + " " + clip(title, 120);
     }
 
+
+
+    /** Best post image: attachment media first, then full_picture/picture. Never truncated. */
+    static String bestPostImageUrl(JsonNode post) {
+        java.util.List<String> candidates = new java.util.ArrayList<String>();
+        JsonNode atts = post.path("attachments").path("data");
+        if (atts.isArray()) {
+            for (JsonNode att : atts) {
+                candidates.add(text(att.path("media").path("image"), "src"));
+                JsonNode subs = att.path("subattachments").path("data");
+                if (subs.isArray()) {
+                    for (JsonNode sub : subs) {
+                        candidates.add(text(sub.path("media").path("image"), "src"));
+                    }
+                }
+            }
+        }
+        candidates.add(text(post, "full_picture"));
+        candidates.add(text(post, "picture"));
+        for (String c : candidates) {
+            if (!blank(c) && c.length() <= 2048 && c.startsWith("http")) {
+                return c;
+            }
+        }
+        return "";
+    }
+
+    /** Sticker/photo comment image src. attachment.url is a FB page link, not an image. */
+    static String attachmentImageUrl(JsonNode attachment) {
+        if (attachment == null || attachment.isMissingNode() || attachment.isNull()) {
+            return "";
+        }
+        String src = text(attachment.path("media").path("image"), "src");
+        if (blank(src)) {
+            JsonNode subs = attachment.path("subattachments").path("data");
+            if (subs.isArray()) {
+                for (JsonNode sub : subs) {
+                    src = text(sub.path("media").path("image"), "src");
+                    if (!blank(src)) break;
+                }
+            }
+        }
+        return !blank(src) && src.length() <= 2048 && src.startsWith("http") ? src : "";
+    }
+
+    /** Vision description of a sticker/photo comment, best-effort. */
+    private String describeAttachment(SocialComment comment) {
+        if (openAiClientService == null || comment == null || blank(comment.getAttachmentUrl())) {
+            return "";
+        }
+        try {
+            URI uri = URI.create(comment.getAttachmentUrl());
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            if (!"https".equalsIgnoreCase(uri.getScheme())
+                    || !(host.endsWith(".fbcdn.net") || host.endsWith(".cdninstagram.com")
+                            || host.contains("scontent"))) {
+                return "";
+            }
+            ResponseEntity<byte[]> resp = restTemplate.getForEntity(uri, byte[].class);
+            byte[] bytes = resp.getBody();
+            if (bytes == null || bytes.length == 0 || bytes.length > 5 * 1024 * 1024) {
+                return "";
+            }
+            String mime = resp.getHeaders().getContentType() == null ? "image/png"
+                    : resp.getHeaders().getContentType().toString().split(";")[0].trim();
+            if (!mime.startsWith("image/")) {
+                mime = "image/png";
+            }
+            return openAiClientService.describeImage(bytes, mime);
+        } catch (Exception ex) {
+            log.warn("comment attachment vision skipped: {}", ex.getClass().getSimpleName());
+            return "";
+        }
+    }
 
     static int pendingRank(SocialComment row) {
         if (row == null || row.isFromPage()) {
@@ -562,13 +670,13 @@ public class SocialCommentService {
         } else if (created) {
             row.setCaption("(no caption)");
         }
-        String picture = text(post, "full_picture");
+        String picture = bestPostImageUrl(post);
         if (!blank(picture)) {
-            row.setMediaUrl(clip(picture, 512));
+            row.setMediaUrl(picture);
         }
         String permalink = text(post, "permalink_url");
-        if (!blank(permalink)) {
-            row.setPermalink(clip(permalink, 512));
+        if (!blank(permalink) && permalink.length() <= 2048) {
+            row.setPermalink(permalink);
         }
         Instant when = parseTime(text(post, "created_time"));
         row.setPostedAt(when);
@@ -647,6 +755,8 @@ public class SocialCommentService {
                 ? (row.getPlatform() == SocialPlatform.INSTAGRAM ? "Instagram user" : "Facebook user")
                 : row.getAuthorName());
         m.put("message", row.getMessage());
+        m.put("attachmentUrl", row.getAttachmentUrl());
+        m.put("attachmentType", row.getAttachmentType());
         m.put("fromPage", Boolean.valueOf(row.isFromPage()));
         m.put("replyStatus", row.getReplyStatus() == null ? null : row.getReplyStatus().name());
         m.put("replyText", row.getReplyText());
