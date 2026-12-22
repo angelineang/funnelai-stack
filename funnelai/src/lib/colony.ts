@@ -1,4 +1,5 @@
 import type { Colony } from "./types";
+import { PLAN_PRICING } from "./pricing";
 
 export function colonyCode(value: unknown, companyCode?: string | null): Colony {
   const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -13,12 +14,12 @@ export function colonyTitleKey(code: Colony) {
   return "colonySprout";
 }
 
-/** Token allowance shown on the billing cards, keyed by colony. */
+/** Token allowance shown on the billing cards, keyed by colony (canopy = Agency). */
 export const colonyTokenQuota: Record<Colony | "free", number> = {
-  free: 50000,
-  sprout: 500000,
-  grove: 5000000,
-  canopy: 50000000
+  free: PLAN_PRICING.free.limits.tokensPerMonth,
+  sprout: PLAN_PRICING.sprout.limits.tokensPerMonth,
+  grove: PLAN_PRICING.grove.limits.tokensPerMonth,
+  canopy: PLAN_PRICING.canopy.limits.tokensPerMonth
 };
 
 /** Colony written by checkout. A paid Stripe plan maps onto sprout, grove, or canopy. */

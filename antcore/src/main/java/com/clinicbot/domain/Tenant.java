@@ -126,6 +126,18 @@ public class Tenant {
     @Column(name = "pending_plan_effective_at")
     private Instant pendingPlanEffectiveAt;
 
+    /** Billing currency of the current paid cycle: MYR for new plans, USD for grandfathered legacy subscribers. Null = legacy (USD if a Stripe subscription exists, else MYR). */
+    @Column(name = "billing_currency", length = 8)
+    private String billingCurrency;
+
+    /** Billing interval of the current paid cycle: month or year. Null = month. */
+    @Column(name = "billing_interval", length = 8)
+    private String billingInterval;
+
+    /** Interval for the pending plan switch (month/year); null when none pending. */
+    @Column(name = "pending_interval", length = 8)
+    private String pendingInterval;
+
     /** Stripe subscription schedule id for the pending downgrade, when Stripe accepted one. */
     @Column(name = "stripe_schedule_id", length = 128)
     private String stripeScheduleId;

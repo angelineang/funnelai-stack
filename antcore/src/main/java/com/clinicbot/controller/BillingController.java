@@ -54,7 +54,7 @@ public class BillingController {
                 planName = "STARTER";
             }
             SubscriptionPlan plan = SubscriptionPlan.valueOf(planName.trim());
-            return ResponseEntity.ok(subscriptionBillingService.createCheckout(tenant.getCode(), plan));
+            return ResponseEntity.ok(subscriptionBillingService.createCheckout(tenant.getCode(), plan, body.get("interval")));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Invalid checkout" : ex.getMessage());
         } catch (RuntimeException ex) {
@@ -78,7 +78,7 @@ public class BillingController {
                                                           @RequestBody Map<String, String> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, body == null ? null : body.get("tenantCode"));
         try {
-            return ResponseEntity.ok(subscriptionBillingService.switchPlan(tenant, body.get("colony")));
+            return ResponseEntity.ok(subscriptionBillingService.switchPlan(tenant, body.get("colony"), body.get("interval")));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage() == null ? "Invalid plan switch" : ex.getMessage());
         } catch (RuntimeException ex) {

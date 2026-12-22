@@ -227,7 +227,17 @@ mark{background:none;color:inherit;border-radius:6px;padding:1px 4px;white-space
 .cn{flex:none;width:2px;min-width:2px;height:26px;margin:4px 0 4px 26px}.cn i{width:100%;height:0;transition:height .6s ease-in-out}.cn.on i{height:100%;width:100%}.cn i::after{right:auto;left:50%;top:auto;bottom:-4px;margin:0 0 0 -4px}
 .loop{height:auto;margin-top:18px;text-align:center}.loop svg{display:none}.lp{position:static;transform:none;display:inline-flex;text-align:left}.narr{margin-top:18px}}
 @media(prefers-reduced-motion:reduce){.nd .o,.nd h4,.nd p,.cn i,.lp{transition:none}.nd.hit .o{animation:none}}
-.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.plan .price{font:600 34px Manrope;color:#f6e2ad;margin:2px 0 2px}
+.plan .price .per{font:400 15px Manrope;color:var(--mute)}
+.plan .billnote{color:var(--mute);font-size:13px;margin:0 0 16px;min-height:18px}
+#plans[data-interval="month"] [data-price="year"],#plans[data-interval="month"] [data-note="year"]{display:none}
+#plans[data-interval="year"] [data-price="month"],#plans[data-interval="year"] [data-note="month"]{display:none}
+.plantoggle{display:flex;justify-content:center;margin:0 0 26px}
+.plantoggle .seg{display:inline-flex;border:1px solid rgba(216,180,106,.35);background:rgba(11,20,38,.6);border-radius:99px;padding:4px}
+.plantoggle button{border:0;background:transparent;color:#f1dba4;font:600 14px Manrope;padding:8px 22px;border-radius:99px;cursor:pointer}
+.plantoggle button[aria-pressed="true"]{background:var(--goldg);color:#1a1206;font-weight:700}
+@media(max-width:1100px){.plans{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .plan{padding:34px 30px;border:1px solid var(--line);border-radius:22px;background:rgba(11,20,38,.88);display:flex;flex-direction:column}
 .plan.pick{border-color:var(--gold);background:radial-gradient(120% 80% at 50% 0%,rgba(216,180,106,.14),var(--bg2) 60%)}
 .plan .tag{align-self:flex-start;font:600 12px Manrope;color:#1a1206;background:var(--goldg);padding:4px 12px;border-radius:99px;margin-bottom:14px}
@@ -464,12 +474,17 @@ body.in #site{display:none}body.in #app{display:grid}
   </div>
 </div></section>
 
-<section class="band" id="plans" style="background-color:rgba(11,20,38,.28)"><div class="wrap">
-  <div class="head center" style="text-align:center"><h2 data-i18n="plan.h">Choose your colony size</h2><p data-i18n="plan.p">Every plan includes the full funnel. Pricing is shared privately during early access.</p></div>
+<section class="band" id="plans" data-interval="month" style="background-color:rgba(11,20,38,.28)"><div class="wrap">
+  <div class="head center" style="text-align:center"><h2 data-i18n="plan.h">Choose your colony size</h2><p data-i18n="plan.p">Every plan includes the full funnel. Prices in RM. Yearly billing saves 20% — the per-month price is shown, billed once a year.</p></div>
+  <div class="plantoggle"><div class="seg" role="group" aria-label="Billing interval">
+    <button type="button" data-interval-btn="month" aria-pressed="true" data-i18n="plan.monthly">Monthly</button>
+    <button type="button" data-interval-btn="year" aria-pressed="false" data-i18n="plan.yearly">Yearly — save 20%</button>
+  </div></div>
   <div class="plans">
-    <div class="plan"><h3>Sprout</h3><p class="for" data-i18n="plan.s.for">For solo founders and single outlets</p><ul><li data-i18n="plan.s.l1">1 AI chatbot</li><li data-i18n="plan.s.l2">2 connected channels</li><li data-i18n="plan.s.l3">Monthly content calendar</li><li data-i18n="plan.s.l4">Lead inbox and basic CRM</li></ul><a class="btn ghost" href="#access" data-plan="Sprout" data-i18n="plan.request">Request access</a></div>
-    <div class="plan pick"><span class="tag" data-i18n="plan.chosen">Most chosen</span><h3>Grove</h3><p class="for" data-i18n="plan.g.for">For growing brands with a small team</p><ul><li data-i18n="plan.g.l1">3 AI chatbots with distinct personalities</li><li data-i18n="plan.g.l2">All supported channels</li><li data-i18n="plan.g.l3">Funnel builder and follow-up automation</li><li data-i18n="plan.g.l4">Weekly performance reports</li></ul><a class="btn gold" href="#access" data-plan="Grove" data-i18n="plan.request">Request access</a></div>
-    <div class="plan"><h3>Canopy</h3><p class="for" data-i18n="plan.c.for">For agencies and multi-outlet groups</p><ul><li data-i18n="plan.c.l1">Unlimited chatbots and workspaces</li><li data-i18n="plan.c.l2">Voice bot and human expert marketplace</li><li data-i18n="plan.c.l3">White-label client reporting</li><li data-i18n="plan.c.l4">Priority onboarding</li></ul><a class="btn ghost" href="#access" data-plan="Canopy" data-i18n="plan.talk">Talk to us</a></div>
+    <div class="plan"><h3 data-i18n="plan.f.h">Free</h3><p class="for" data-i18n="plan.f.for">Starter — try the platform</p><p class="price">RM0<span class="per" data-i18n="plan.perMonth">/mo</span></p><p class="billnote"><span data-note="month" data-i18n="plan.billedMonthly">Billed monthly</span><span data-note="year" data-i18n="plan.f.billedYearly">Free forever</span></p><ul><li data-i18n="plan.f.l1">1 AI chatbot</li><li data-i18n="plan.f.l2">1 connected channel</li><li data-i18n="plan.f.l3">20 knowledge items</li><li data-i18n="plan.f.l4">50,000 tokens / mo</li><li data-i18n="plan.f.l5">Platform tokens only</li></ul><a class="btn ghost" href="#access" data-plan="Free" data-i18n="plan.request">Request access</a></div>
+    <div class="plan"><h3>Sprout</h3><p class="for" data-i18n="plan.s.for">For solo founders and single outlets</p><p class="price"><span data-price="month">RM199</span><span data-price="year">RM159</span><span class="per" data-i18n="plan.perMonth">/mo</span></p><p class="billnote"><span data-note="month" data-i18n="plan.billedMonthly">Billed monthly</span><span data-note="year" data-i18n="plan.s.billedYearly">Billed yearly: RM1,908/yr</span></p><ul><li data-i18n="plan.s.l1">1 AI chatbot</li><li data-i18n="plan.s.l2">3 connected channels</li><li data-i18n="plan.s.l3">200 knowledge items</li><li data-i18n="plan.s.l4">500,000 tokens / mo</li><li data-i18n="plan.s.l5">Lead inbox and basic CRM</li></ul><a class="btn ghost" href="#access" data-plan="Sprout" data-i18n="plan.request">Request access</a></div>
+    <div class="plan pick"><span class="tag" data-i18n="plan.chosen">Most chosen</span><h3>Grove</h3><p class="for" data-i18n="plan.g.for">For growing brands with a small team</p><p class="price"><span data-price="month">RM499</span><span data-price="year">RM399</span><span class="per" data-i18n="plan.perMonth">/mo</span></p><p class="billnote"><span data-note="month" data-i18n="plan.billedMonthly">Billed monthly</span><span data-note="year" data-i18n="plan.g.billedYearly">Billed yearly: RM4,788/yr</span></p><ul><li data-i18n="plan.g.l1">5 AI chatbots with distinct personalities</li><li data-i18n="plan.g.l2">10 connected channels</li><li data-i18n="plan.g.l3">2,000 knowledge items</li><li data-i18n="plan.g.l4">5,000,000 tokens / mo</li><li data-i18n="plan.g.l5">Funnel builder and follow-up automation</li></ul><a class="btn gold" href="#access" data-plan="Grove" data-i18n="plan.request">Request access</a></div>
+    <div class="plan"><h3>Agency</h3><p class="for" data-i18n="plan.c.for">For agencies and multi-outlet groups</p><p class="price" data-i18n="plan.custom">Custom</p><p class="billnote" data-i18n="plan.agencyNote">Custom pricing — talk to us</p><ul><li data-i18n="plan.c.l1">999 chatbots</li><li data-i18n="plan.c.l2">50 connected channels</li><li data-i18n="plan.c.l3">50,000 knowledge items</li><li data-i18n="plan.c.l4">50,000,000 tokens / mo</li><li data-i18n="plan.c.l5">White-label client reporting</li></ul><a class="btn ghost" href="mailto:admin@antcore.ai?subject=AntcoreAI%20Agency%20plan" data-i18n="plan.talk">Contact sales</a></div>
   </div>
 </div></section>
 
@@ -1029,6 +1044,17 @@ if(still){for(const d of dots)for(let i=0;i<14;i++)step(d,60);frame(performance.
 </script>
 <script>
 (function(){var btn=document.getElementById('filmPlay'),vid=document.getElementById('filmVideo');if(!btn||!vid)return;btn.addEventListener('click',function(){btn.disabled=true;Promise.all([1,2,3,4,5,6,7,8].map(function(i){return fetch('/antcoreai-landing-video.part'+i+'.b64').then(function(r){return r.text()})})).then(function(parts){return parts.join('')}).then(function(t){var bin=atob(t.replace(/\s/g,''));var bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);vid.src=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));btn.hidden=true;vid.play();}).catch(function(){btn.disabled=false;});});})();
+</script>
+<script>
+document.querySelectorAll('[data-interval-btn]').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var section=document.getElementById('plans');
+    if(section) section.setAttribute('data-interval', btn.getAttribute('data-interval-btn'));
+    document.querySelectorAll('[data-interval-btn]').forEach(function(b){
+      b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
+    });
+  });
+});
 </script>
 </body>
 </html>

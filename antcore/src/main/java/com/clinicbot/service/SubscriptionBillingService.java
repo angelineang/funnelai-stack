@@ -54,26 +54,45 @@ public class SubscriptionBillingService {
 
     @Transactional
     public Map<String, Object> createCheckout(String tenantCode, SubscriptionPlan plan) {
+        return createCheckout(tenantCode, plan, "month");
+    }
+
+    @Transactional
+    public Map<String, Object> createCheckout(String tenantCode, SubscriptionPlan plan, String intervalRaw) {
         Tenant tenant = tenantRepository.findByCode(tenantCode)
                 .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
-
+        String interval = normalizeInterval(intervalRaw);
+        if (plan == SubscriptionPlan.AGENCY || plan == SubscriptionPlan.PRO) {
+            throw new IllegalArgumentException("Agency is custom pricing. Contact sales at admin@antcore.ai and we will set it up with you. No charge was made.");
+        }
         if (appProperties.getMockPayment().isEnabled() || !hasStripeSecret()) {
-            return activateWithoutCharge(tenant, plan);
+            return activateWithoutCharge(tenant, plan, interval, null);
+        }
+        String priceId = myrPriceId(plan, interval);
+        if (!isConfiguredPriceId(priceId)) {
+            // Graceful: never fall back to a legacy USD price. Mock-activate, clearly labelled.
+            return activateWithoutCharge(tenant, plan, interval,
+                    "Stripe MYR price for this plan is not configured yet, so no card was charged (mock mode).");
         }
 
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("tenant", tenant.getCode());
         out.put("plan", plan.name());
+        out.put("currency", "MYR");
+        out.put("interval", interval);
+        out.put("amountRm", Long.valueOf(priceRmCharge(colonyForPlan(plan), interval)));
 
         try {
             Stripe.apiKey = paymentProperties.getStripe().getSecretKey();
-            String priceId = priceForPlan(plan);
             SessionCreateParams.Builder params = SessionCreateParams.builder()
                     .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
                     .setSuccessUrl(paymentProperties.getStripe().getSuccessUrl())
                     .setCancelUrl(paymentProperties.getStripe().getCancelUrl())
                     .putMetadata("tenant_code", tenant.getCode())
                     .putMetadata("plan", plan.name())
+                    .putMetadata("currency", "MYR")
+                    .putMetadata("interval", interval)
+                    .putMetadata("colony", colonyForPlan(plan))
                     .addLineItem(SessionCreateParams.LineItem.builder()
                             .setPrice(priceId)
                             .setQuantity(1L)
@@ -117,7 +136,10 @@ public class SubscriptionBillingService {
             if (knowledgePlan != null && knowledgePlan.trim().length() > 0) {
                 return activateKnowledge(tenantCode, knowledgePlan);
             }
-            markActiveFromWebhook(tenantCode, session.getCustomer(), session.getSubscription(), SubscriptionPlan.valueOf(planName));
+            String interval = session.getMetadata() == null ? null : session.getMetadata().get("interval");
+            String currency = session.getMetadata() == null ? null : session.getMetadata().get("currency");
+            markActiveFromWebhook(tenantCode, session.getCustomer(), session.getSubscription(),
+                    SubscriptionPlan.valueOf(planName), interval, currency);
             Tenant tenant = tenantRepository.findByCode(tenantCode)
                     .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
             Map<String, Object> out = status(tenant);
@@ -137,17 +159,32 @@ public class SubscriptionBillingService {
 
     @Transactional
     public void markActiveFromWebhook(String tenantCode, String stripeCustomerId, String subscriptionId, SubscriptionPlan plan) {
+        markActiveFromWebhook(tenantCode, stripeCustomerId, subscriptionId, plan, null, null);
+    }
+
+    @Transactional
+    public void markActiveFromWebhook(String tenantCode, String stripeCustomerId, String subscriptionId,
+                                      SubscriptionPlan plan, String intervalRaw, String currencyRaw) {
         Tenant tenant = tenantRepository.findByCode(tenantCode)
                 .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
+        String interval = normalizeInterval(intervalRaw);
+        // Sessions created before RM pricing carry no currency: they are legacy USD.
+        String currency = currencyRaw != null && currencyRaw.trim().length() > 0
+                ? currencyRaw.trim().toUpperCase() : "USD";
         tenant.setSubscriptionPlan(plan);
         rememberColony(tenant, plan);
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
         tenant.setStripeCustomerId(stripeCustomerId);
         tenant.setStripeSubscriptionId(subscriptionId);
-        tenant.setSubscriptionEndsAt(Instant.now().plus(30, ChronoUnit.DAYS));
+        tenant.setBillingCurrency(currency);
+        tenant.setBillingInterval(interval);
+        clearPending(tenant, false);
+        tenant.setSubscriptionEndsAt(Instant.now().plus("year".equals(interval) ? 365 : 30, ChronoUnit.DAYS));
         tenantRepository.save(tenant);
         saveEvent(tenant.getId(), PaymentProvider.STRIPE, "subscription.active", subscriptionId);
-        recordHistory(tenant, "payment.renewed", tenant.getColony(), priceUsdForColony(tenant.getColony()),
+        long amount = "MYR".equals(currency)
+                ? priceRmCharge(tenant.getColony(), interval) : priceUsdForColony(tenant.getColony());
+        recordHistory(tenant, "payment.renewed", tenant.getColony(), amount, currency, interval,
                 "ACTIVE", plan.name() + " subscription active via Stripe");
     }
 
@@ -183,7 +220,7 @@ public class SubscriptionBillingService {
             tenant.setSubscriptionStatus(SubscriptionStatus.CANCELED);
             tenant.setSubscriptionCancelledAt(now);
             tenantRepository.save(tenant);
-            recordHistory(tenant, "subscription.cancelled", tenant.getColony(), 0L, "CANCELED",
+            recordHistory(tenant, "subscription.cancelled", tenant.getColony(), 0L, currencyOf(tenant), intervalOf(tenant), "CANCELED",
                     "Subscription ended at period end; access stopped");
             return true;
         }
@@ -223,14 +260,37 @@ public class SubscriptionBillingService {
                 || plan == SubscriptionPlan.PRO;
     }
 
+    /** Aligned with the billing/landing cards: Free 1, Sprout 3, Grove 10, Agency 50 channels. */
     public int channelLimit(SubscriptionPlan plan) {
         if (plan == SubscriptionPlan.GROWTH) {
-            return 3;
-        }
-        if (plan == SubscriptionPlan.AGENCY || plan == SubscriptionPlan.PRO) {
             return 10;
         }
+        if (plan == SubscriptionPlan.AGENCY || plan == SubscriptionPlan.PRO) {
+            return 50;
+        }
+        if (plan == SubscriptionPlan.STARTER) {
+            return 3;
+        }
         return 1;
+    }
+
+    /** Canonical plan limits shown on billing + landing (chatbots / knowledge items / channels / tokens per month). */
+    static Map<String, Object> planLimits(String colony) {
+        Map<String, Object> limits = new HashMap<String, Object>();
+        if ("canopy".equals(colony)) {
+            limits.put("chatbots", 999); limits.put("knowledgeItems", 50000);
+            limits.put("channels", 50); limits.put("tokensPerMonth", 50000000);
+        } else if ("grove".equals(colony)) {
+            limits.put("chatbots", 5); limits.put("knowledgeItems", 2000);
+            limits.put("channels", 10); limits.put("tokensPerMonth", 5000000);
+        } else if ("sprout".equals(colony)) {
+            limits.put("chatbots", 1); limits.put("knowledgeItems", 200);
+            limits.put("channels", 3); limits.put("tokensPerMonth", 500000);
+        } else {
+            limits.put("chatbots", 1); limits.put("knowledgeItems", 20);
+            limits.put("channels", 1); limits.put("tokensPerMonth", 50000);
+        }
+        return limits;
     }
 
     @Transactional
@@ -251,6 +311,16 @@ public class SubscriptionBillingService {
         out.put("cancelledAt", tenant.getSubscriptionCancelledAt());
         out.put("pendingColony", tenant.getPendingColony());
         out.put("pendingEffectiveAt", tenant.getPendingPlanEffectiveAt());
+        out.put("pendingInterval", tenant.getPendingInterval());
+        out.put("pendingCheckoutDue", Boolean.valueOf(pendingCheckoutDue(tenant)));
+        out.put("currency", currencyOf(tenant));
+        out.put("interval", intervalOf(tenant));
+        out.put("grandfatheredUsd", Boolean.valueOf(isGrandfatheredUsd(tenant)));
+        out.put("legacyUsdMonthly", Long.valueOf(isGrandfatheredUsd(tenant) ? priceUsdForColony(tenant.getColony()) : 0L));
+        out.put("stripeMyrConfigured", Boolean.valueOf(stripeMyrConfigured()));
+        out.put("mockPayment", Boolean.valueOf(appProperties.getMockPayment().isEnabled() || !hasStripeSecret()));
+        out.put("pricing", pricingCatalog());
+        out.put("limits", planLimits(tenant.getColony()));
         return out;
     }
 
@@ -276,6 +346,7 @@ public class SubscriptionBillingService {
         return SubscriptionPlan.TRIAL;
     }
 
+    /** Legacy USD monthly prices, grandfathered subscribers + old history only. */
     static long priceUsdForColony(String colony) {
         if ("canopy".equals(colony)) return 999L;
         if ("grove".equals(colony)) return 199L;
@@ -283,55 +354,192 @@ public class SubscriptionBillingService {
         return 0L;
     }
 
+    /** RM per month on monthly billing. Agency (canopy) is custom: -1. */
+    static long priceRmMonthly(String colony) {
+        if ("grove".equals(colony)) return 499L;
+        if ("sprout".equals(colony)) return 199L;
+        if ("canopy".equals(colony)) return -1L;
+        return 0L;
+    }
+
+    /** RM per month equivalent on yearly billing (~20% off): Sprout 159, Grove 399. */
+    static long priceRmYearlyMonthly(String colony) {
+        if ("grove".equals(colony)) return 399L;
+        if ("sprout".equals(colony)) return 159L;
+        if ("canopy".equals(colony)) return -1L;
+        return 0L;
+    }
+
+    /** Amount actually charged per cycle in RM (yearly = monthly-equivalent x 12). */
+    static long priceRmCharge(String colony, String interval) {
+        if ("canopy".equals(colony)) return -1L;
+        if ("year".equals(normalizeInterval(interval))) {
+            return priceRmYearlyMonthly(colony) * 12L;
+        }
+        return priceRmMonthly(colony);
+    }
+
+    static String normalizeInterval(String value) {
+        String code = value == null ? "" : value.trim().toLowerCase();
+        if ("year".equals(code) || "yearly".equals(code) || "annual".equals(code)) return "year";
+        return "month";
+    }
+
+    static String colonyForPlan(SubscriptionPlan plan) {
+        if (plan == SubscriptionPlan.GROWTH) return "grove";
+        if (plan == SubscriptionPlan.AGENCY || plan == SubscriptionPlan.PRO) return "canopy";
+        if (plan == SubscriptionPlan.STARTER) return "sprout";
+        return "free";
+    }
+
+    static String intervalOf(Tenant tenant) {
+        return normalizeInterval(tenant.getBillingInterval());
+    }
+
+    /** Existing paid Stripe subscribers from before RM pricing keep their USD price until they choose to switch. */
+    static boolean isGrandfatheredUsd(Tenant tenant) {
+        if (tenant == null || "free".equals(tenant.getColony())) return false;
+        String currency = tenant.getBillingCurrency();
+        if (currency != null && currency.trim().length() > 0) {
+            return "USD".equalsIgnoreCase(currency.trim());
+        }
+        return tenant.getStripeSubscriptionId() != null
+                && tenant.getStripeSubscriptionId().trim().length() > 0;
+    }
+
+    static String currencyOf(Tenant tenant) {
+        return isGrandfatheredUsd(tenant) ? "USD" : "MYR";
+    }
+
+    private boolean stripeMyrConfigured() {
+        return isConfiguredPriceId(paymentProperties.getStripe().getPriceSproutMonthlyMyr())
+                && isConfiguredPriceId(paymentProperties.getStripe().getPriceSproutYearlyMyr())
+                && isConfiguredPriceId(paymentProperties.getStripe().getPriceGroveMonthlyMyr())
+                && isConfiguredPriceId(paymentProperties.getStripe().getPriceGroveYearlyMyr());
+    }
+
+    static boolean isConfiguredPriceId(String priceId) {
+        if (priceId == null) return false;
+        String trimmed = priceId.trim();
+        return trimmed.startsWith("price_") && trimmed.length() > 10
+                && !"price_starter".equals(trimmed) && !"price_growth".equals(trimmed)
+                && !"price_pro".equals(trimmed);
+    }
+
+    private List<Map<String, Object>> pricingCatalog() {
+        List<Map<String, Object>> catalog = new ArrayList<Map<String, Object>>();
+        String[] colonies = new String[] {"free", "sprout", "grove", "canopy"};
+        for (String colony : colonies) {
+            Map<String, Object> row = new HashMap<String, Object>();
+            row.put("colony", colony);
+            row.put("currency", "MYR");
+            row.put("custom", Boolean.valueOf("canopy".equals(colony)));
+            row.put("monthlyRm", Long.valueOf(priceRmMonthly(colony)));
+            row.put("yearlyMonthlyRm", Long.valueOf(priceRmYearlyMonthly(colony)));
+            row.put("yearlyTotalRm", Long.valueOf("canopy".equals(colony) ? -1L : priceRmCharge(colony, "year")));
+            row.put("limits", planLimits(colony));
+            catalog.add(row);
+        }
+        return catalog;
+    }
+
+    /** Pending switch that still needs an explicit RM checkout (never auto-charged/applied free). */
+    boolean pendingCheckoutDue(Tenant tenant) {
+        if (tenant == null || tenant.getPendingColony() == null
+                || tenant.getPendingPlanEffectiveAt() == null) {
+            return false;
+        }
+        return pendingRequiresCheckout(tenant)
+                && !tenant.getPendingPlanEffectiveAt().isAfter(Instant.now());
+    }
+
+    private boolean pendingRequiresCheckout(Tenant tenant) {
+        String target = tenant.getPendingColony();
+        if (target == null || "free".equals(target) || "canopy".equals(target)) return false;
+        return isGrandfatheredUsd(tenant)
+                || colonyRank(target) >= colonyRank(tenant.getColony());
+    }
+
     /**
-     * Switch plan from the Billing pop-out. Upgrade: immediate (Stripe checkout, prorated by
-     * Stripe; mock activates now). Downgrade while a paid cycle is still running: recorded as
-     * pending and applied at cycle end, with a Stripe schedule / cancel-at-period-end attempted
-     * first when Stripe is integrated; the stored pending record is the fallback and the source
-     * the portal banner reads.
+     * Switch plan from the Billing pop-out, in RM (monthly or yearly).
+     * Agency is custom/contact-sales and is never checked out here.
+     * Grandfathered USD subscribers are never charged by surprise: while their paid
+     * cycle is running, any switch to an RM plan is recorded as pending for cycle
+     * end, and they complete the RM checkout explicitly then (or earlier, by choice).
+     * Downgrades and interval changes also wait for cycle end. Other upgrades
+     * check out immediately at the RM price for the chosen interval.
      */
     @Transactional
     public Map<String, Object> switchPlan(Tenant tenant, String targetColonyRaw) {
+        return switchPlan(tenant, targetColonyRaw, intervalOf(tenant));
+    }
+
+    @Transactional
+    public Map<String, Object> switchPlan(Tenant tenant, String targetColonyRaw, String intervalRaw) {
         applyPendingIfDue(tenant);
         String target = normalizeColony(targetColonyRaw);
+        String interval = "free".equals(target) ? "month" : normalizeInterval(intervalRaw);
         String current = tenant.getColony();
-        if (target.equals(current)) {
-            throw new IllegalArgumentException("You are already on the " + target + " plan.");
+        if ("canopy".equals(target)) {
+            // Existing Agency (canopy) tenants keep their plan; any move onto/renewing Agency is arranged with sales, never auto-charged.
+            throw new IllegalArgumentException("Agency is custom pricing. Contact sales at admin@antcore.ai and we will set it up with you. No charge was made.");
         }
-        if (colonyRank(target) > colonyRank(current)) {
-            clearPending(tenant, false);
-            Map<String, Object> out = createCheckout(tenant.getCode(), planForColony(target));
-            out.put("changeType", "upgrade");
-            out.put("message", out.get("checkoutUrl") != null
-                    ? "Upgrade to " + target + " takes effect immediately after checkout; Stripe prorates the difference."
-                    : String.valueOf(out.get("message")));
-            recordHistory(tenant, "plan.upgraded", target, priceUsdForColony(target), "ACTIVE",
-                    "Upgraded from " + current + " to " + target);
-            return out;
+        boolean samePlan = target.equals(current);
+        boolean sameInterval = interval.equals(intervalOf(tenant));
+        boolean grandfathered = isGrandfatheredUsd(tenant);
+        // Completing a pending RM checkout the user explicitly confirmed.
+        boolean completingPending = target.equals(tenant.getPendingColony())
+                && interval.equals(normalizeInterval(tenant.getPendingInterval()));
+        if (samePlan && (sameInterval || "free".equals(target)) && !grandfathered && !completingPending) {
+            throw new IllegalArgumentException("You are already on the " + target + " plan.");
         }
         Instant now = Instant.now();
         Instant endsAt = tenant.getSubscriptionEndsAt();
         boolean cycleRunning = tenant.hasActiveSubscription() && endsAt != null && endsAt.isAfter(now)
                 && colonyRank(current) > 0;
-        if (!cycleRunning) {
-            applyColony(tenant, target, now);
-            recordHistory(tenant, "plan.downgrade_applied", target, priceUsdForColony(target), "ACTIVE",
+        boolean downgrade = colonyRank(target) < colonyRank(current);
+        boolean intervalChange = samePlan && !sameInterval;
+        // No surprise charge: grandfathered migration, downgrade, and interval
+        // changes wait until the current paid cycle ends.
+        if (cycleRunning && !completingPending && (grandfathered || downgrade || intervalChange)) {
+            tenant.setPendingColony(target);
+            tenant.setPendingInterval(interval);
+            tenant.setPendingPlanEffectiveAt(endsAt);
+            String stripeNote = downgrade ? scheduleStripeDowngrade(tenant, target, endsAt) : "";
+            tenantRepository.save(tenant);
+            recordHistory(tenant, downgrade ? "plan.downgrade_scheduled" : "plan.switch_scheduled",
+                    target, priceRmCharge(target, interval), "MYR", interval, "PENDING",
+                    "Switch from " + current + " to " + target + " (" + interval + ") scheduled for " + endsAt + stripeNote);
+            Map<String, Object> out = status(tenant);
+            out.put("changeType", downgrade ? "downgrade" : "pending-switch");
+            out.put("message", grandfathered && !downgrade
+                    ? "No charge now. You keep your current USD price until " + endsAt
+                            + ". From then, " + target + " is RM" + priceRmCharge(target, interval)
+                            + " per " + interval + " — complete the RM checkout at cycle end to continue. You can cancel this pending switch anytime before that."
+                    : "You still have an ongoing " + current + " subscription until " + endsAt
+                            + ". The switch to " + target + " (" + interval + ") takes effect from the next cycle. No charge now.");
+            return out;
+        }
+        if (downgrade && !cycleRunning) {
+            applyColony(tenant, target, interval, now);
+            recordHistory(tenant, "plan.downgrade_applied", target, priceRmCharge(target, interval), "MYR", interval, "ACTIVE",
                     "Downgraded from " + current + " to " + target + " immediately (no paid cycle running)");
             Map<String, Object> out = status(tenant);
             out.put("changeType", "downgrade");
             out.put("message", "Downgraded to " + target + " now.");
             return out;
         }
-        tenant.setPendingColony(target);
-        tenant.setPendingPlanEffectiveAt(endsAt);
-        String stripeNote = scheduleStripeDowngrade(tenant, target, endsAt);
-        tenantRepository.save(tenant);
-        recordHistory(tenant, "plan.downgrade_scheduled", target, priceUsdForColony(target), "PENDING",
-                "Downgrade from " + current + " to " + target + " scheduled for " + endsAt + stripeNote);
-        Map<String, Object> out = status(tenant);
-        out.put("changeType", "downgrade");
-        out.put("message", "You still have an ongoing " + current + " subscription until " + endsAt
-                + ". Downgrade to " + target + " takes effect from the next cycle.");
+        // Upgrade, new paid plan, grandfathered switch after cycle end, or explicit
+        // completion of a pending switch: RM checkout (or labelled mock) now.
+        clearPending(tenant, false);
+        Map<String, Object> out = createCheckout(tenant.getCode(), planForColony(target), interval);
+        out.put("changeType", "upgrade");
+        if (out.get("checkoutUrl") != null) {
+            out.put("message", "Complete checkout to start " + target + " at RM"
+                    + priceRmCharge(target, interval) + " per " + interval + ".");
+        }
+        recordHistory(tenant, "plan.upgraded", target, priceRmCharge(target, interval), "MYR", interval, "ACTIVE",
+                "Switched from " + current + " to " + target + " (" + interval + ")");
         return out;
     }
 
@@ -344,7 +552,7 @@ public class SubscriptionBillingService {
         releaseStripeDowngrade(tenant);
         clearPending(tenant, true);
         recordHistory(tenant, "plan.downgrade_cancelled", tenant.getColony(),
-                priceUsdForColony(tenant.getColony()), "ACTIVE",
+                currentAmount(tenant), currencyOf(tenant), intervalOf(tenant), "ACTIVE",
                 "Pending downgrade to " + pending + " cancelled; staying on " + tenant.getColony());
         Map<String, Object> out = status(tenant);
         out.put("message", "Pending downgrade cancelled. You stay on " + tenant.getColony() + ".");
@@ -353,6 +561,7 @@ public class SubscriptionBillingService {
 
     private void clearPending(Tenant tenant, boolean save) {
         tenant.setPendingColony(null);
+        tenant.setPendingInterval(null);
         tenant.setPendingPlanEffectiveAt(null);
         tenant.setStripeScheduleId(null);
         if (save) {
@@ -371,24 +580,44 @@ public class SubscriptionBillingService {
         if (effective.isAfter(Instant.now())) {
             return false;
         }
+        if (pendingRequiresCheckout(tenant)) {
+            // Due, but the RM checkout must be completed explicitly: keep the
+            // pending record so the portal can prompt. Never charge or grant free.
+            return false;
+        }
         String target = tenant.getPendingColony();
+        String interval = normalizeInterval(tenant.getPendingInterval());
         String from = tenant.getColony();
         clearPending(tenant, false);
-        applyColony(tenant, target, effective);
-        recordHistory(tenant, "plan.downgrade_applied", target, priceUsdForColony(target), "ACTIVE",
+        applyColony(tenant, target, interval, effective);
+        recordHistory(tenant, "plan.downgrade_applied", target, priceRmCharge(target, interval), "MYR", interval, "ACTIVE",
                 "Downgrade from " + from + " to " + target + " applied at cycle end");
         return true;
     }
 
     private void applyColony(Tenant tenant, String colony, Instant cycleStart) {
+        applyColony(tenant, colony, "month", cycleStart);
+    }
+
+    private void applyColony(Tenant tenant, String colony, String intervalRaw, Instant cycleStart) {
+        String interval = "free".equals(colony) ? "month" : normalizeInterval(intervalRaw);
         tenant.setColony(colony);
         tenant.setSubscriptionPlan(planForColony(colony));
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
-        tenant.setSubscriptionEndsAt(cycleStart.plus(30, ChronoUnit.DAYS));
+        tenant.setBillingCurrency("MYR");
+        tenant.setBillingInterval(interval);
+        tenant.setSubscriptionEndsAt(cycleStart.plus("year".equals(interval) ? 365 : 30, ChronoUnit.DAYS));
         if ("free".equals(colony)) {
             tenant.setStripeSubscriptionId(null);
         }
         tenantRepository.save(tenant);
+    }
+
+    /** Amount of the tenant's current cycle in their current currency (USD if grandfathered, else RM). */
+    private long currentAmount(Tenant tenant) {
+        return isGrandfatheredUsd(tenant)
+                ? priceUsdForColony(tenant.getColony())
+                : Math.max(0L, priceRmCharge(tenant.getColony(), intervalOf(tenant)));
     }
 
     /** Best-effort Stripe side of a downgrade; stored pending record remains authoritative. */
@@ -441,7 +670,15 @@ public class SubscriptionBillingService {
 
     /** Subscription history row, stored in payment_event with a small JSON payload. */
     void recordHistory(Tenant tenant, String type, String colony, long amountUsd, String status, String message) {
-        String payload = "{\"colony\":\"" + colony + "\",\"amountUsd\":" + amountUsd
+        recordHistory(tenant, type, colony, amountUsd, "USD", "month", status, message);
+    }
+
+    void recordHistory(Tenant tenant, String type, String colony, long amount, String currency,
+                       String interval, String status, String message) {
+        String cur = currency == null ? "MYR" : currency.trim().toUpperCase();
+        String payload = "{\"colony\":\"" + colony + "\",\"amount\":" + amount
+                + ",\"currency\":\"" + cur + "\",\"interval\":\"" + normalizeInterval(interval) + "\""
+                + ("USD".equals(cur) ? ",\"amountUsd\":" + amount : ",\"amountRm\":" + amount)
                 + ",\"status\":\"" + status + "\",\"message\":\""
                 + String.valueOf(message).replace("\\", " ").replace("\"", "'") + "\"}";
         PaymentEvent e = new PaymentEvent();
@@ -472,7 +709,7 @@ public class SubscriptionBillingService {
             tenant.setSubscriptionCancelledAt(now);
             tenant.setSubscriptionEndsAt(now);
             tenantRepository.save(tenant);
-            recordHistory(tenant, "subscription.cancelled", tenant.getColony(), 0L, "CANCELED",
+            recordHistory(tenant, "subscription.cancelled", tenant.getColony(), 0L, currencyOf(tenant), intervalOf(tenant), "CANCELED",
                     "Subscription cancelled immediately");
             Map<String, Object> out = status(tenant);
             out.put("message", "Subscription cancelled. Access stops now.");
@@ -487,7 +724,7 @@ public class SubscriptionBillingService {
         tenant.setSubscriptionCancelAtPeriodEnd(true);
         tenantRepository.save(tenant);
         recordHistory(tenant, "subscription.cancel_scheduled", tenant.getColony(),
-                priceUsdForColony(tenant.getColony()), "PENDING",
+                currentAmount(tenant), currencyOf(tenant), intervalOf(tenant), "PENDING",
                 "Cancellation scheduled; access until " + endsAt);
         Map<String, Object> out = status(tenant);
         out.put("message", "Subscription will stop on " + endsAt
@@ -510,7 +747,7 @@ public class SubscriptionBillingService {
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
         tenantRepository.save(tenant);
         recordHistory(tenant, "subscription.resumed", tenant.getColony(),
-                priceUsdForColony(tenant.getColony()), "ACTIVE", "Scheduled cancellation withdrawn; subscription resumed");
+                currentAmount(tenant), currencyOf(tenant), intervalOf(tenant), "ACTIVE", "Scheduled cancellation withdrawn; subscription resumed");
         Map<String, Object> out = status(tenant);
         out.put("message", "Subscription resumed. It will renew as normal.");
         return out;
@@ -614,7 +851,7 @@ public class SubscriptionBillingService {
             return null;
         }
         Map<String, Object> row = historyRow(e);
-        Object amount = row.get("amountUsd");
+        Object amount = row.get("amount");
         if (recordedRenewal) {
             String status = String.valueOf(row.get("status"));
             if (!"ACTIVE".equalsIgnoreCase(status) && !"PAID".equalsIgnoreCase(status)) {
@@ -641,7 +878,7 @@ public class SubscriptionBillingService {
     private static String paymentKey(Map<String, Object> row) {
         Instant date = parseInstant(row.get("date"));
         String day = date == null ? "" : date.toString().substring(0, 10);
-        return "payment:" + day + ":" + row.get("amountUsd") + ":" + row.get("colony");
+        return "payment:" + day + ":" + row.get("currency") + ":" + row.get("amount") + ":" + row.get("colony");
     }
 
     private static Instant parseInstant(Object value) {
@@ -659,8 +896,22 @@ public class SubscriptionBillingService {
         row.put("date", e.getCreatedAt() == null ? null : e.getCreatedAt().toString());
         String payload = e.getPayloadJson() == null ? "" : e.getPayloadJson();
         row.put("colony", jsonField(payload, "colony", e.getExternalEventId()));
-        String amount = jsonField(payload, "amountUsd", null);
-        row.put("amountUsd", amount == null ? null : Long.valueOf(amount));
+        // New rows carry amount+currency (MYR). Legacy rows only have amountUsd: label them USD, never relabel as RM.
+        String amount = jsonField(payload, "amount", null);
+        String currency = jsonField(payload, "currency", null);
+        String amountUsd = jsonField(payload, "amountUsd", null);
+        String amountRm = jsonField(payload, "amountRm", null);
+        if (amount == null) {
+            amount = amountRm != null ? amountRm : amountUsd;
+        }
+        if (currency == null) {
+            currency = amountRm != null ? "MYR" : "USD";
+        }
+        row.put("amount", amount == null ? null : Long.valueOf(amount));
+        row.put("currency", currency);
+        row.put("interval", jsonField(payload, "interval", "month"));
+        row.put("amountUsd", amountUsd == null ? null : Long.valueOf(amountUsd));
+        row.put("amountRm", amountRm == null ? null : Long.valueOf(amountRm));
         row.put("status", jsonField(payload, "status", null));
         row.put("message", jsonField(payload, "message", e.getEventType()));
         return row;
@@ -680,10 +931,15 @@ public class SubscriptionBillingService {
         return end == start ? fallback : json.substring(start, end);
     }
 
-    private static String colonyForAmount(long amountUsd, String fallback) {
-        if (amountUsd == 999L) return "canopy";
-        if (amountUsd == 199L) return "grove";
-        if (amountUsd == 49L) return "sprout";
+    private static String colonyForAmount(long amount, String currency, String fallback) {
+        if ("MYR".equalsIgnoreCase(String.valueOf(currency))) {
+            if (amount == 499L || amount == 4788L) return "grove";
+            if (amount == 199L || amount == 1908L) return "sprout";
+            return fallback;
+        }
+        if (amount == 999L) return "canopy";
+        if (amount == 199L) return "grove";
+        if (amount == 49L) return "sprout";
         return fallback;
     }
 
@@ -700,17 +956,22 @@ public class SubscriptionBillingService {
                             .setCustomer(tenant.getStripeCustomerId().trim())
                             .setLimit(100L).build());
             for (com.stripe.model.Invoice inv : invoices.getData()) {
-                long paidUsd = inv.getAmountPaid() == null ? 0L : inv.getAmountPaid().longValue() / 100L;
-                if (!"paid".equalsIgnoreCase(String.valueOf(inv.getStatus())) || paidUsd <= 0L) {
+                // Minor units: USD cents and MYR sen both divide by 100. Currency comes from Stripe, so old USD invoices stay USD.
+                long paid = inv.getAmountPaid() == null ? 0L : inv.getAmountPaid().longValue() / 100L;
+                if (!"paid".equalsIgnoreCase(String.valueOf(inv.getStatus())) || paid <= 0L) {
                     continue;
                 }
+                String currency = inv.getCurrency() == null ? "USD" : inv.getCurrency().trim().toUpperCase();
                 Map<String, Object> row = new HashMap<String, Object>();
                 row.put("id", inv.getId());
                 row.put("type", "payment.invoice");
                 row.put("date", inv.getCreated() == null ? null
                         : Instant.ofEpochSecond(inv.getCreated().longValue()).toString());
-                row.put("colony", colonyForAmount(paidUsd, tenant.getColony()));
-                row.put("amountUsd", Long.valueOf(paidUsd));
+                row.put("colony", colonyForAmount(paid, currency, tenant.getColony()));
+                row.put("amount", Long.valueOf(paid));
+                row.put("currency", currency);
+                row.put("amountUsd", "USD".equals(currency) ? Long.valueOf(paid) : null);
+                row.put("amountRm", "MYR".equals(currency) ? Long.valueOf(paid) : null);
                 row.put("status", "PAID");
                 row.put("message", "Subscription payment successful");
                 rows.add(row);
@@ -741,10 +1002,18 @@ public class SubscriptionBillingService {
     }
 
     private Map<String, Object> activateWithoutCharge(Tenant tenant, SubscriptionPlan plan) {
-        Instant endsAt = Instant.now().plus(30, ChronoUnit.DAYS);
+        return activateWithoutCharge(tenant, plan, "month", null);
+    }
+
+    private Map<String, Object> activateWithoutCharge(Tenant tenant, SubscriptionPlan plan,
+                                                      String intervalRaw, String reason) {
+        String interval = normalizeInterval(intervalRaw);
+        Instant endsAt = Instant.now().plus("year".equals(interval) ? 365 : 30, ChronoUnit.DAYS);
         tenant.setSubscriptionPlan(plan);
         rememberColony(tenant, plan);
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
+        tenant.setBillingCurrency("MYR");
+        tenant.setBillingInterval(interval);
         tenant.setSubscriptionEndsAt(endsAt);
         tenantRepository.save(tenant);
         Map<String, Object> out = new HashMap<String, Object>();
@@ -752,14 +1021,22 @@ public class SubscriptionBillingService {
         out.put("plan", plan.name());
         out.put("colony", tenant.getColony());
         out.put("status", SubscriptionStatus.ACTIVE.name());
+        out.put("currency", "MYR");
+        out.put("interval", interval);
+        out.put("amountRm", Long.valueOf(priceRmCharge(tenant.getColony(), interval)));
         out.put("endsAt", endsAt.toString());
         out.put("activeUntil", endsAt.toString());
         out.put("charged", Boolean.FALSE);
         out.put("provider", "MOCK");
-        out.put("message", localeService.msg("billing.active", tenant.getLocale())
-                + " " + plan.name() + " is active for 30 days, until " + endsAt.toString() + ". No card was charged.");
+        out.put("stripeMyrConfigured", Boolean.valueOf(stripeMyrConfigured()));
+        out.put("message", (reason == null ? "" : reason + " ")
+                + localeService.msg("billing.active", tenant.getLocale())
+                + " " + plan.name() + " is active until " + endsAt.toString()
+                + " at RM" + priceRmCharge(tenant.getColony(), interval) + " per " + interval
+                + ". No card was charged.");
         saveEvent(tenant.getId(), PaymentProvider.MOCK, "mock_checkout", plan.name());
-        recordHistory(tenant, "plan.started", tenant.getColony(), priceUsdForColony(tenant.getColony()),
+        recordHistory(tenant, "plan.started", tenant.getColony(),
+                Math.max(0L, priceRmCharge(tenant.getColony(), interval)), "MYR", interval,
                 "ACTIVE", plan.name() + " activated (no card charged)");
         return out;
     }
@@ -928,14 +1205,18 @@ public class SubscriptionBillingService {
         return trimmed.startsWith("sk_");
     }
 
-    private String priceForPlan(SubscriptionPlan plan) {
+    /** New checkouts use MYR price ids only. Legacy USD ids are never a fallback. */
+    private String myrPriceId(SubscriptionPlan plan, String interval) {
+        boolean yearly = "year".equals(normalizeInterval(interval));
         if (plan == SubscriptionPlan.GROWTH) {
-            return paymentProperties.getStripe().getPriceGrowth();
+            return yearly ? paymentProperties.getStripe().getPriceGroveYearlyMyr()
+                    : paymentProperties.getStripe().getPriceGroveMonthlyMyr();
         }
-        if (plan == SubscriptionPlan.PRO || plan == SubscriptionPlan.AGENCY) {
-            return paymentProperties.getStripe().getPricePro();
+        if (plan == SubscriptionPlan.STARTER) {
+            return yearly ? paymentProperties.getStripe().getPriceSproutYearlyMyr()
+                    : paymentProperties.getStripe().getPriceSproutMonthlyMyr();
         }
-        return paymentProperties.getStripe().getPriceStarter();
+        return null;
     }
 
     private void saveEvent(Long tenantId, PaymentProvider provider, String type, String externalId) {

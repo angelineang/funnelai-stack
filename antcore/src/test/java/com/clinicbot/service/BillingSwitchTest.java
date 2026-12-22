@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -167,5 +168,99 @@ class BillingSwitchTest {
         billing.switchPlan(tenant, "grove");
         List<?> rows = (List<?>) billing.history(tenant).get("history");
         assertEquals(0, rows.size());
+    }
+
+    @Test
+    void rmPricingYearlyDiscountAndAlignedLimits() {
+        assertEquals(199L, SubscriptionBillingService.priceRmMonthly("sprout"));
+        assertEquals(499L, SubscriptionBillingService.priceRmMonthly("grove"));
+        assertEquals(159L, SubscriptionBillingService.priceRmYearlyMonthly("sprout"));
+        assertEquals(399L, SubscriptionBillingService.priceRmYearlyMonthly("grove"));
+        assertEquals(1908L, SubscriptionBillingService.priceRmCharge("sprout", "year"));
+        assertEquals(4788L, SubscriptionBillingService.priceRmCharge("grove", "year"));
+        assertEquals(-1L, SubscriptionBillingService.priceRmCharge("canopy", "month"));
+        service("grove", Instant.now().plus(5, ChronoUnit.DAYS));
+        assertEquals(1, billing.channelLimit(com.clinicbot.domain.SubscriptionPlan.TRIAL));
+        assertEquals(3, billing.channelLimit(com.clinicbot.domain.SubscriptionPlan.STARTER));
+        assertEquals(10, billing.channelLimit(com.clinicbot.domain.SubscriptionPlan.GROWTH));
+        assertEquals(50, billing.channelLimit(com.clinicbot.domain.SubscriptionPlan.AGENCY));
+        Map<String, Object> status = billing.status(tenant);
+        assertEquals("MYR", status.get("currency"));
+        assertEquals(Boolean.FALSE, status.get("grandfatheredUsd"));
+        assertEquals(Boolean.FALSE, status.get("stripeMyrConfigured"));
+    }
+
+    @Test
+    void agencyIsContactSalesNeverCheckout() {
+        service("grove", Instant.now().plus(5, ChronoUnit.DAYS));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> billing.switchPlan(tenant, "canopy", "month"));
+        assertTrue(ex.getMessage().contains("Contact sales"));
+        assertEquals("grove", tenant.getColony());
+        assertNull(tenant.getPendingColony());
+    }
+
+    @Test
+    void grandfatheredUsdSwitchIsPendingNoSurpriseChargeThenExplicitCheckout() {
+        Instant endsAt = Instant.now().plus(10, ChronoUnit.DAYS);
+        service("sprout", endsAt);
+        tenant.setStripeSubscriptionId("sub_legacy_usd");
+        Map<String, Object> status = billing.status(tenant);
+        assertEquals(Boolean.TRUE, status.get("grandfatheredUsd"));
+        assertEquals("USD", status.get("currency"));
+        assertEquals(49L, status.get("legacyUsdMonthly"));
+
+        Map<String, Object> out = billing.switchPlan(tenant, "grove", "year");
+        assertEquals("sprout", tenant.getColony());
+        assertEquals("grove", tenant.getPendingColony());
+        assertEquals("year", tenant.getPendingInterval());
+        assertEquals(endsAt, tenant.getPendingPlanEffectiveAt());
+        assertTrue(String.valueOf(out.get("message")).contains("No charge now"));
+        assertNull(out.get("checkoutUrl"));
+
+        // Due pending RM switch is not auto-applied free; it waits for explicit checkout.
+        tenant.setPendingPlanEffectiveAt(Instant.now().minus(1, ChronoUnit.HOURS));
+        assertFalse(billing.applyPendingIfDue(tenant));
+        assertEquals("sprout", tenant.getColony());
+        assertEquals(Boolean.TRUE, billing.status(tenant).get("pendingCheckoutDue"));
+
+        Map<String, Object> done = billing.switchPlan(tenant, "grove", "year");
+        assertEquals("grove", tenant.getColony());
+        assertEquals("MYR", tenant.getBillingCurrency());
+        assertEquals("year", tenant.getBillingInterval());
+        assertEquals(Boolean.FALSE, done.get("charged"));
+        assertNull(tenant.getPendingColony());
+    }
+
+    @Test
+    void intervalChangeWaitsForCycleEnd() {
+        Instant endsAt = Instant.now().plus(8, ChronoUnit.DAYS);
+        service("sprout", endsAt);
+        tenant.setBillingCurrency("MYR");
+        tenant.setBillingInterval("month");
+        Map<String, Object> out = billing.switchPlan(tenant, "sprout", "year");
+        assertEquals("pending-switch", out.get("changeType"));
+        assertEquals("sprout", tenant.getPendingColony());
+        assertEquals("year", tenant.getPendingInterval());
+        assertEquals("month", tenant.getBillingInterval());
+    }
+
+    @Test
+    void historyLabelsNewRmAndLegacyUsd() {
+        service("grove", Instant.now().plus(20, ChronoUnit.DAYS));
+        Instant now = Instant.now();
+        addEvent("payment.renewed", now.minus(2, ChronoUnit.DAYS),
+                "{\"colony\":\"grove\",\"amountUsd\":199,\"status\":\"ACTIVE\",\"message\":\"legacy usd\"}");
+        addEvent("payment.renewed", now.minus(1, ChronoUnit.DAYS),
+                "{\"colony\":\"grove\",\"amount\":499,\"currency\":\"MYR\",\"amountRm\":499,\"status\":\"ACTIVE\",\"message\":\"rm\"}");
+        List<?> rows = (List<?>) billing.history(tenant).get("history");
+        assertEquals(2, rows.size());
+        Map<?, ?> rm = (Map<?, ?>) rows.get(0);
+        assertEquals(499L, rm.get("amount"));
+        assertEquals("MYR", rm.get("currency"));
+        Map<?, ?> usd = (Map<?, ?>) rows.get(1);
+        assertEquals(199L, usd.get("amount"));
+        assertEquals("USD", usd.get("currency"));
+        assertEquals(199L, usd.get("amountUsd"));
     }
 }

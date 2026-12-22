@@ -148,10 +148,17 @@ payment:
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:whsec_changeme}
     success-url: ${STRIPE_SUCCESS_URL:http://43.106.97.36/login?billing=success&session_id={CHECKOUT_SESSION_ID}}
     cancel-url: ${STRIPE_CANCEL_URL:http://43.106.97.36/login?billing=cancel}
-    # Create these Price IDs once in Stripe Dashboard (free to create)
-    price-starter: ${STRIPE_PRICE_STARTER:price_starter}
-    price-growth: ${STRIPE_PRICE_GROWTH:price_growth}
-    price-pro: ${STRIPE_PRICE_PRO:price_pro}
+    # Legacy USD price ids (grandfathered subscribers only; new checkouts never use them)
+    price-starter: ${STRIPE_PRICE_STARTER:}
+    price-growth: ${STRIPE_PRICE_GROWTH:}
+    price-pro: ${STRIPE_PRICE_PRO:}
+    # MYR price ids: create once in Stripe Dashboard with currency MYR.
+    # Sprout RM199/mo or RM1,908/yr (RM159/mo billed yearly); Grove RM499/mo or RM4,788/yr (RM399/mo billed yearly).
+    # Agency is custom/contact-sales. Blank = not configured: checkout activates in mock mode with no charge, clearly labelled.
+    price-sprout-monthly-myr: ${STRIPE_PRICE_SPROUT_MONTHLY_MYR:}
+    price-sprout-yearly-myr: ${STRIPE_PRICE_SPROUT_YEARLY_MYR:}
+    price-grove-monthly-myr: ${STRIPE_PRICE_GROVE_MONTHLY_MYR:}
+    price-grove-yearly-myr: ${STRIPE_PRICE_GROVE_YEARLY_MYR:}
   billplz:
     enabled: false
     api-key: ${BILLPLZ_API_KEY:}

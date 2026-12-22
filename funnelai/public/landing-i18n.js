@@ -112,13 +112,20 @@
       viz: { key: "Your own API key", byo: "One model at a time handles every task", orch: "Antcore sends each task to the model best suited to it" },
       plan: {
         h: "Choose your colony size",
-        p: "Every plan includes the full funnel. Pricing is shared privately during early access.",
+        p: "Every plan includes the full funnel. Prices in RM. Yearly billing saves 20% — the per-month price is shown, billed once a year.",
         request: "Request access",
-        talk: "Talk to us",
+        talk: "Contact sales",
         chosen: "Most chosen",
-        s: { h: "Sprout", for: "For solo founders and single outlets", l1: "1 AI chatbot", l2: "2 connected channels", l3: "Monthly content calendar", l4: "Lead inbox and basic CRM" },
-        g: { h: "Grove", for: "For growing brands with a small team", l1: "3 AI chatbots with distinct personalities", l2: "All supported channels", l3: "Funnel builder and follow-up automation", l4: "Weekly performance reports" },
-        c: { h: "Canopy", for: "For agencies and multi-outlet groups", l1: "Unlimited chatbots and workspaces", l2: "Voice bot and human expert marketplace", l3: "White-label client reporting", l4: "Priority onboarding" }
+        monthly: "Monthly",
+        yearly: "Yearly — save 20%",
+        perMonth: "/mo",
+        billedMonthly: "Billed monthly",
+        custom: "Custom",
+        agencyNote: "Custom pricing — talk to us",
+        f: { h: "Free", for: "Starter — try the platform", l1: "1 AI chatbot", l2: "1 connected channel", l3: "20 knowledge items", l4: "50,000 tokens / mo", l5: "Platform tokens only", billedYearly: "Free forever" },
+        s: { h: "Sprout", for: "For solo founders and single outlets", l1: "1 AI chatbot", l2: "3 connected channels", l3: "200 knowledge items", l4: "500,000 tokens / mo", l5: "Lead inbox and basic CRM", billedYearly: "Billed yearly: RM1,908/yr" },
+        g: { h: "Grove", for: "For growing brands with a small team", l1: "5 AI chatbots with distinct personalities", l2: "10 connected channels", l3: "2,000 knowledge items", l4: "5,000,000 tokens / mo", l5: "Funnel builder and follow-up automation", billedYearly: "Billed yearly: RM4,788/yr" },
+        c: { h: "Agency", for: "For agencies and multi-outlet groups", l1: "999 chatbots", l2: "50 connected channels", l3: "50,000 knowledge items", l4: "50,000,000 tokens / mo", l5: "White-label client reporting", billedYearly: "Custom pricing — talk to us" }
       },
       faq: {
         h: "Questions about AI chat in Malaysia",
@@ -320,13 +327,20 @@
       viz: { key: "Kunci API anda sendiri", byo: "Satu model pada satu masa mengendalikan setiap tugas", orch: "Antcore menghantar setiap tugas ke model yang paling sesuai" },
       plan: {
         h: "Pilih saiz koloni anda",
-        p: "Setiap pelan termasuk corong penuh. Harga dikongsi secara peribadi semasa akses awal.",
+        p: "Setiap pelan termasuk corong penuh. Harga dalam RM. Bil tahunan jimat 20% — harga sebulan dipaparkan, dibil sekali setahun.",
         request: "Minta akses",
-        talk: "Hubungi kami",
+        talk: "Hubungi jualan",
         chosen: "Paling dipilih",
-        s: { h: "Sprout", for: "Untuk pengasas solo dan satu cawangan", l1: "1 chatbot AI", l2: "2 saluran bersambung", l3: "Kalendar kandungan bulanan", l4: "Peti masuk prospek dan CRM asas" },
-        g: { h: "Grove", for: "Untuk jenama yang sedang berkembang dengan pasukan kecil", l1: "3 chatbot AI dengan personaliti berbeza", l2: "Semua saluran yang disokong", l3: "Pembina corong dan automasi susulan", l4: "Laporan prestasi mingguan" },
-        c: { h: "Canopy", for: "Untuk agensi dan kumpulan berbilang cawangan", l1: "Chatbot dan ruang kerja tanpa had", l2: "Bot suara dan pasaran pakar manusia", l3: "Laporan pelanggan label putih", l4: "Onboarding keutamaan" }
+        monthly: "Bulanan",
+        yearly: "Tahunan — jimat 20%",
+        perMonth: "/bln",
+        billedMonthly: "Dibil bulanan",
+        custom: "Custom",
+        agencyNote: "Harga custom — hubungi kami",
+        f: { h: "Percuma", for: "Permulaan — cuba platform", l1: "1 chatbot AI", l2: "1 saluran bersambung", l3: "20 item pengetahuan", l4: "50,000 token / bln", l5: "Token platform sahaja", billedYearly: "Percuma selamanya" },
+        s: { h: "Sprout", for: "Untuk pengasas solo dan satu cawangan", l1: "1 chatbot AI", l2: "3 saluran bersambung", l3: "200 item pengetahuan", l4: "500,000 token / bln", l5: "Peti masuk prospek dan CRM asas", billedYearly: "Dibil tahunan: RM1,908/thn" },
+        g: { h: "Grove", for: "Untuk jenama yang sedang berkembang dengan pasukan kecil", l1: "5 chatbot AI dengan personaliti berbeza", l2: "10 saluran bersambung", l3: "2,000 item pengetahuan", l4: "5,000,000 token / bln", l5: "Pembina corong dan automasi susulan", billedYearly: "Dibil tahunan: RM4,788/thn" },
+        c: { h: "Agency", for: "Untuk agensi dan kumpulan berbilang cawangan", l1: "999 chatbot", l2: "50 saluran bersambung", l3: "50,000 item pengetahuan", l4: "50,000,000 token / bln", l5: "Laporan pelanggan label putih", billedYearly: "Harga custom — hubungi kami" }
       },
       faq: {
         h: "Soalan tentang sembang AI di Malaysia",
@@ -528,13 +542,20 @@
       viz: { key: "您自己的 API 密钥", byo: "一次由一个模型处理所有任务", orch: "Antcore 把每项任务发给最合适的模型" },
       plan: {
         h: "选择群落规模",
-        p: "每个方案都包含完整漏斗。早期开通期间，价格会私下告知。",
+        p: "每个方案都包含完整漏斗。价格以 RM 计算。按年计费省 20% — 显示每月价格，每年计费一次。",
         request: "申请开通",
-        talk: "联系我们",
+        talk: "联系销售",
         chosen: "最多人选",
-        s: { h: "Sprout", for: "适合个人创始人和单店", l1: "1 个 AI 聊天机器人", l2: "2 个已连接渠道", l3: "每月内容日历", l4: "线索收件箱和基础 CRM" },
-        g: { h: "Grove", for: "适合有小团队的成长品牌", l1: "3 个个性不同的 AI 聊天机器人", l2: "全部支持的渠道", l3: "漏斗搭建和跟进自动化", l4: "每周表现报告" },
-        c: { h: "Canopy", for: "适合代理商和多门店集团", l1: "不限聊天机器人和工作台", l2: "语音机器人与人工专家市场", l3: "白标客户报告", l4: "优先开通" }
+        monthly: "按月",
+        yearly: "按年 — 省 20%",
+        perMonth: "/月",
+        billedMonthly: "按月计费",
+        custom: "定制",
+        agencyNote: "定制价格 — 联系我们",
+        f: { h: "Free", for: "入门 — 试用平台", l1: "1 个 AI 聊天机器人", l2: "1 个已连接渠道", l3: "20 条知识", l4: "每月 50,000 token", l5: "仅平台 token", billedYearly: "永久免费" },
+        s: { h: "Sprout", for: "适合个人创始人和单店", l1: "1 个 AI 聊天机器人", l2: "3 个已连接渠道", l3: "200 条知识", l4: "每月 500,000 token", l5: "线索收件箱和基础 CRM", billedYearly: "按年计费：RM1,908/年" },
+        g: { h: "Grove", for: "适合有小团队的成长品牌", l1: "5 个个性不同的 AI 聊天机器人", l2: "10 个已连接渠道", l3: "2,000 条知识", l4: "每月 5,000,000 token", l5: "漏斗搭建和跟进自动化", billedYearly: "按年计费：RM4,788/年" },
+        c: { h: "Agency", for: "适合代理商和多门店集团", l1: "999 个聊天机器人", l2: "50 个已连接渠道", l3: "50,000 条知识", l4: "每月 50,000,000 token", l5: "白标客户报告", billedYearly: "定制价格 — 联系我们" }
       },
       faq: {
         h: "关于马来西亚 AI 对话的问题",

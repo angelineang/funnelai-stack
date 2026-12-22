@@ -3,6 +3,18 @@ import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { colonyCode, colonyFromCheckout } from "../lib/colony";
+import {
+  AGENCY_CONTACT_EMAIL,
+  LEGACY_USD_MONTHLY,
+  PLAN_IDS,
+  chargeRm,
+  formatRm,
+  historyAmountLabel,
+  monthlyEquivalentRm,
+  yearlySavingPercent,
+  type BillingInterval,
+  type PlanId
+} from "../lib/pricing";
 import type { Colony } from "../lib/types";
 
 function GoogleIntegration({ company }: { company: string }) {
@@ -94,24 +106,7 @@ function GoogleIntegration({ company }: { company: string }) {
   );
 }
 
-const PLAN_IDS = ["free", "sprout", "grove", "canopy"] as const;
-
-/** Existing checkout prices. Free has none, so Default does not open Stripe. */
-const CHECKOUT_PLAN: Record<(typeof PLAN_IDS)[number], string> = {
-  free: "",
-  sprout: "STARTER",
-  grove: "GROWTH",
-  canopy: "AGENCY"
-};
-
-const PRICE: Record<(typeof PLAN_IDS)[number], number> = {
-  free: 0,
-  sprout: 49,
-  grove: 199,
-  canopy: 999
-};
-
-function planCopyKey(id: (typeof PLAN_IDS)[number]) {
+function planCopyKey(id: PlanId) {
   if (id === "free") return "planFree";
   if (id === "grove") return "planGrove";
   if (id === "canopy") return "planCanopy";
@@ -144,13 +139,19 @@ export function Billing({
   const [status, setStatus] = useState<any>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [confirmTarget, setConfirmTarget] = useState<(typeof PLAN_IDS)[number] | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<PlanId | null>(null);
+  const [interval, setInterval] = useState<BillingInterval>("month");
+  const [confirmInterval, setConfirmInterval] = useState<BillingInterval>("month");
   const [stopOpen, setStopOpen] = useState(false);
   const [stopImmediate, setStopImmediate] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const action = useActionLock();
   const current = billingColony(status && status.colony ? status.colony : colony, company);
   const stripeOn = !!(status && status.stripeConfigured === true);
+  const grandfathered = !!(status && status.grandfatheredUsd === true);
+  const currentInterval: BillingInterval = status && status.interval === "year" ? "year" : "month";
+  const pendingCheckoutDue = !!(status && status.pendingCheckoutDue === true);
+  const myrNotConfigured = !!(status && status.stripeConfigured === true && status.stripeMyrConfigured === false && status.mockPayment !== true);
   const byok = status && status.llmMode
     ? String(status.llmMode).toUpperCase() === "BYOK"
     : tokenLabel.toLowerCase().indexOf("byok") >= 0;
@@ -185,7 +186,19 @@ export function Billing({
     const d = new Date(String(value));
     return isNaN(d.getTime()) ? String(value) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   };
-  const planName = (id: string) => t[planCopyKey(id as (typeof PLAN_IDS)[number])] || id;
+  const planName = (id: string) => t[planCopyKey(id as PlanId)] || id;
+  const currentPriceLabel = () =>
+    grandfathered
+      ? "US$" + LEGACY_USD_MONTHLY[current] + " (USD)/" + t.billingPerMonth
+      : chargeRm(current, currentInterval) == null
+        ? t.billingCustom
+        : formatRm(chargeRm(current, currentInterval) as number) + "/" + (currentInterval === "year" ? t.billingPerYear : t.billingPerMonth);
+  const targetPriceLabel = (id: PlanId, iv: BillingInterval) =>
+    chargeRm(id, iv) == null
+      ? t.billingCustom
+      : formatRm(chargeRm(id, iv) as number) + "/" + (iv === "year" ? t.billingPerYear : t.billingPerMonth);
+  const isPendingSwitch = (id: PlanId, iv: BillingInterval) =>
+    grandfathered || rank(id) < rank(current) || (id === current && iv !== currentInterval);
 
   async function refreshBilling() {
     const nextStatus = await api("/api/billing/" + company);
@@ -208,7 +221,7 @@ export function Billing({
       const body = await api("/api/billing/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantCode: company, colony: id })
+        body: JSON.stringify({ tenantCode: company, colony: id, interval: confirmInterval })
       });
       if (body.checkoutUrl) {
         window.location.href = body.checkoutUrl;
@@ -248,7 +261,7 @@ export function Billing({
 
   const subtitle = status
     ? fill(t.billingSubtitle, {
-        colony: current,
+        colony: planName(current),
         status: String(status.status || "").toLowerCase(),
         mode: byok ? t.billingModeByok : t.billingModePlatform
       })
@@ -259,9 +272,25 @@ export function Billing({
       <h1 className="font-display text-5xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
       <div className="mt-3 h-px w-24 bg-gold-grad" aria-hidden="true" />
       {subtitle && <p className="mt-2 max-w-3xl text-sm text-slate-400">{subtitle}</p>}
+      {grandfathered && (
+        <div className="mt-4 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[rgba(216,180,106,.08)] px-4 py-3 text-sm text-[#f6e2ad] shadow-card">
+          {fill(t.billingGrandfathered, { price: "US$" + LEGACY_USD_MONTHLY[current] + " (USD)", date: fmtDate(status && status.endsAt) })}
+        </div>
+      )}
+      {myrNotConfigured && (
+        <div className="mt-4 rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[rgba(216,180,106,.05)] px-4 py-3 text-sm text-slate-300 shadow-card">
+          {t.billingMyrNotConfigured}
+        </div>
+      )}
       {status && status.pendingColony && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[rgba(216,180,106,.08)] px-4 py-3 text-sm text-[#f6e2ad] shadow-card">
-          <span>{fill(t.billingPendingDowngrade, { target: planName(String(status.pendingColony)), date: fmtDate(status.pendingEffectiveAt), current: planName(current) })}</span>
+          <span>{fill(pendingCheckoutDue ? t.billingPendingCheckoutDue : t.billingPendingDowngrade, { target: planName(String(status.pendingColony)), date: fmtDate(status.pendingEffectiveAt), current: planName(current), interval: status.pendingInterval === "year" ? t.billingYearly : t.billingMonthly })}</span>
+          {pendingCheckoutDue && (
+            <button type="button" disabled={action.busy !== ""} onClick={() => { setConfirmInterval(status.pendingInterval === "year" ? "year" : "month"); setConfirmTarget(String(status.pendingColony) as PlanId); }}
+              className="ml-auto rounded-full bg-gold-grad px-4 py-1.5 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
+              {t.billingCompleteCheckout}
+            </button>
+          )}
           <button type="button" disabled={action.busy !== ""} onClick={() => void billingAction("/api/billing/switch/cancel", "cancelPending")}
             className="ml-auto rounded-full border border-[rgba(216,180,106,.55)] px-4 py-1.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)] disabled:opacity-50">
             {t.billingCancelPending}
@@ -277,12 +306,44 @@ export function Billing({
           </button>
         </div>
       )}
-      <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="inline-flex rounded-full border border-[rgba(216,180,106,.35)] bg-[rgba(11,20,38,.6)] p-1" role="group" aria-label={t.billingIntervalLabel}>
+          {(["month", "year"] as BillingInterval[]).map((iv) => (
+            <button
+              key={iv}
+              type="button"
+              aria-pressed={interval === iv}
+              onClick={() => setInterval(iv)}
+              className={interval === iv
+                ? "rounded-full bg-gold-grad px-5 py-2 text-sm font-bold text-[#1a1206] shadow-gold"
+                : "rounded-full px-5 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]"}
+            >
+              {iv === "month" ? t.billingMonthly : t.billingYearly}
+            </button>
+          ))}
+        </div>
+        <span className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-bold text-gold-200">
+          {fill(t.billingYearlySave, { pct: String(yearlySavingPercent("sprout")) })}
+        </span>
+        <span className="text-sm text-slate-400">{interval === "year" ? t.billingYearlyNote : t.billingMonthlyNote}</span>
+      </div>
+      <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {PLAN_IDS.map((id) => {
           const key = planCopyKey(id);
           const isCurrent = id === current;
-          const outline = isCurrent;
-          const label = isCurrent ? t.planCurrent : t.planSwitch;
+          const isAgency = id === "canopy";
+          const isExactCurrent = isCurrent && (id === "free" || isAgency || (interval === currentInterval && !grandfathered));
+          const perMonth = monthlyEquivalentRm(id, interval);
+          const charge = chargeRm(id, interval);
+          const label = isExactCurrent
+            ? t.planCurrent
+            : isAgency
+              ? t.billingContactSales
+              : isCurrent && grandfathered
+                ? t.billingMoveToRm
+                : isCurrent
+                  ? t.billingSwitchInterval
+                  : t.planSwitch;
           return (
             <article
               key={id}
@@ -290,38 +351,57 @@ export function Billing({
             >
               <div className="flex items-center gap-2"><h2 className="font-display text-2xl text-[#f4eee2]">{t[key]}</h2>{isCurrent && <span className="ml-auto rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-gold-200">{t.planCurrent}</span>}</div>
               <div className="mt-2 text-3xl font-semibold text-[#f6e2ad]">
-                ${PRICE[id].toLocaleString("en-US")}
-                <span className="text-base font-normal text-slate-400"> /mo</span>
+                {perMonth == null ? t.billingCustom : formatRm(perMonth)}
+                {perMonth != null && <span className="text-base font-normal text-slate-400"> /{t.billingPerMonth}</span>}
               </div>
+              <p className="mt-1 min-h-[20px] text-xs text-slate-400">
+                {isAgency
+                  ? t.billingAgencyNote
+                  : interval === "year" && charge != null && charge > 0
+                    ? fill(t.billingBilledYearly, { total: formatRm(charge) })
+                    : grandfathered && isCurrent
+                      ? fill(t.billingGrandfatheredShort, { price: "US$" + LEGACY_USD_MONTHLY[current] + " (USD)" })
+                      : t.billingBilledMonthly}
+              </p>
               <p className="mt-2 text-sm font-medium text-slate-200">{t[key + "For"]}</p>
               <ul className="mt-4 flex-1 space-y-1.5 border-t border-[rgba(216,180,106,.14)] pt-4 text-sm text-slate-400">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <li key={n}>{t[key + n]}</li>
                 ))}
               </ul>
-              <button
-                type="button"
-                className={
-                  outline
-                    ? "mt-5 rounded-full border border-[rgba(216,180,106,.55)] bg-[rgba(216,180,106,.08)] px-4 py-2.5 text-sm font-bold text-[#f1dba4] disabled:opacity-80"
-                    : "mt-5 rounded-full bg-gold-grad px-4 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold transition enabled:hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
-                }
-                disabled={action.busy !== "" || isCurrent}
-                onClick={() => {
-                  if (isCurrent) return;
-                  setConfirmTarget(id);
-                }}
-              >
-                {action.busy === id ? (
-                  <span className="inline-flex items-center gap-2">
-                    <BusySpinner onDark />
-                    {t.actionWorking}
-                    <SavingDots />
-                  </span>
-                ) : (
-                  label
-                )}
-              </button>
+              {isAgency && !isCurrent ? (
+                <a
+                  href={"mailto:" + AGENCY_CONTACT_EMAIL + "?subject=" + encodeURIComponent("AntcoreAI Agency plan")}
+                  className="mt-5 rounded-full bg-gold-grad px-4 py-2.5 text-center text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105"
+                >
+                  {label}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className={
+                    isExactCurrent
+                      ? "mt-5 rounded-full border border-[rgba(216,180,106,.55)] bg-[rgba(216,180,106,.08)] px-4 py-2.5 text-sm font-bold text-[#f1dba4] disabled:opacity-80"
+                      : "mt-5 rounded-full bg-gold-grad px-4 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold transition enabled:hover:brightness-105 disabled:opacity-60 disabled:shadow-none"
+                  }
+                  disabled={action.busy !== "" || isExactCurrent}
+                  onClick={() => {
+                    if (isExactCurrent) return;
+                    setConfirmInterval(interval);
+                    setConfirmTarget(id);
+                  }}
+                >
+                  {action.busy === id ? (
+                    <span className="inline-flex items-center gap-2">
+                      <BusySpinner onDark />
+                      {t.actionWorking}
+                      <SavingDots />
+                    </span>
+                  ) : (
+                    label
+                  )}
+                </button>
+              )}
             </article>
           );
         })}
@@ -382,7 +462,7 @@ export function Billing({
                 <span className="w-28 shrink-0 text-slate-400">{fmtDate(row.date)}</span>
                 <span className="font-semibold text-[#f4eee2]">{planName(String(row.colony || current))}</span>
                 <span className="flex-1 text-slate-300">{row.message || row.type}</span>
-                {row.amountUsd != null && <span className="font-semibold text-[#f6e2ad]">${Number(row.amountUsd).toLocaleString("en-US")}</span>}
+                {historyAmountLabel(row) && <span className="font-semibold text-[#f6e2ad]">{historyAmountLabel(row)}</span>}
                 {row.status && (
                   <span className={`rounded-full px-2 py-0.5 text-xs ${String(row.status).toUpperCase() === "PENDING" ? "bg-amber-500/15 text-amber-200" : String(row.status).toUpperCase() === "CANCELED" ? "bg-rose-500/15 text-rose-200" : "bg-emerald-500/15 text-emerald-200"}`}>
                     {row.status}
@@ -400,12 +480,14 @@ export function Billing({
               className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-[rgba(216,180,106,.4)] text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]">×</button>
             <h2 className="font-display text-3xl text-[#f4eee2]">{t.billingSwitchTitle}</h2>
             <div className="mt-4 space-y-2 text-sm text-slate-300">
-              <p>{t.billingCurrentPlan}: <span className="font-medium text-white">{planName(current)}</span> (${PRICE[current]}/mo)</p>
-              <p>{t.billingNewPlan}: <span className="font-medium text-white">{planName(confirmTarget)}</span> (${PRICE[confirmTarget]}/mo)</p>
+              <p>{t.billingCurrentPlan}: <span className="font-medium text-white">{planName(current)}</span> ({currentPriceLabel()})</p>
+              <p>{t.billingNewPlan}: <span className="font-medium text-white">{planName(confirmTarget)}</span> ({targetPriceLabel(confirmTarget, confirmInterval)}{confirmInterval === "year" && monthlyEquivalentRm(confirmTarget, "year") ? ", " + formatRm(monthlyEquivalentRm(confirmTarget, "year") as number) + "/" + t.billingPerMonth : ""})</p>
               <p className="pt-1 text-slate-400">
-                {rank(confirmTarget) < rank(current)
-                  ? fill(t.billingDowngradeNote, { current: planName(current), target: planName(confirmTarget), date: fmtDate(status && status.endsAt) })
-                  : fill(t.billingUpgradeNote, { target: planName(confirmTarget) })}
+                {pendingCheckoutDue && confirmTarget === String(status && status.pendingColony)
+                  ? fill(t.billingCompleteCheckoutNote, { target: planName(confirmTarget), price: targetPriceLabel(confirmTarget, confirmInterval) })
+                  : isPendingSwitch(confirmTarget, confirmInterval)
+                    ? fill(t.billingPendingSwitchNote, { current: planName(current), target: planName(confirmTarget), date: fmtDate(status && status.endsAt), price: targetPriceLabel(confirmTarget, confirmInterval) })
+                    : fill(t.billingUpgradeNote, { target: planName(confirmTarget), price: targetPriceLabel(confirmTarget, confirmInterval) })}
               </p>
             </div>
             <div className="mt-6 flex justify-end gap-3">
@@ -414,7 +496,11 @@ export function Billing({
               <button type="button" disabled={action.busy !== ""} onClick={() => void confirmSwitch()}
                 className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold transition enabled:hover:brightness-105 disabled:opacity-60 disabled:shadow-none">
                 {action.busy === confirmTarget && <BusySpinner onDark />}
-                {rank(confirmTarget) < rank(current) ? t.billingConfirmDowngrade : t.billingConfirmUpgrade}
+                {pendingCheckoutDue && confirmTarget === String(status && status.pendingColony)
+                  ? t.billingCompleteCheckout
+                  : isPendingSwitch(confirmTarget, confirmInterval)
+                    ? t.billingConfirmPendingSwitch
+                    : t.billingConfirmUpgrade}
               </button>
             </div>
           </div>

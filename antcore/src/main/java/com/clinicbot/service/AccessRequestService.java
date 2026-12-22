@@ -66,8 +66,11 @@ public class AccessRequestService {
             }
         }
         String cleaned = out.toString().trim();
-        if ("Sprout".equals(cleaned) || "Grove".equals(cleaned) || "Canopy".equals(cleaned)) {
+        if ("Free".equals(cleaned) || "Sprout".equals(cleaned) || "Grove".equals(cleaned) || "Agency".equals(cleaned)) {
             return cleaned;
+        }
+        if ("Canopy".equals(cleaned)) {
+            return "Agency";
         }
         return "";
     }
