@@ -7,6 +7,7 @@ import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRe
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
+import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 
 function fill(template: string, values: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -453,7 +454,8 @@ function tokenQuota(colony: string, company: string) {
 function CapturedFacts({ session, t, company }: { session: any; t: Record<string, string>; company: string }) {
   const facts = [
     [t.bookingName, session.facts.name],
-    [t.bookingContact, session.facts.contact],
+    [t.bookingContact, realContact(session.facts)],
+    [session.facts.channelIdLabel || "Channel ID", session.facts.channelIdMasked],
     [t.conversationInterest, session.facts.interest],
     [t.bookingConcern, session.facts.mainConcern],
     [t.bookingDate, session.facts.preferredDate],
@@ -1413,12 +1415,12 @@ export function Child({
             <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-4 py-3">
               <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold text-[#f4eee2]">{shown(selected.name) || shown(selected.contact) || shown(selected.key)}</div>
+                <div className="truncate font-semibold text-[#f4eee2]">{shown(selected.name) || realContact(selected.facts) || maskChannelId(selected.key)}</div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <ChannelBadge channel={sessionChannel(selected)} />
                   <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (selected.handover ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/12 text-emerald-300")}>{sessionStatus(selected, t)}</span>
-                  {shown(selected.contact) !== "" && shown(selected.contact) !== shown(selected.name) && (
-                    <span className="truncate text-[11px] text-slate-500">{shown(selected.contact)}</span>
+                  {(realContact(selected.facts) || channelIdText(selected.facts)) !== "" && (
+                    <span className="truncate text-[11px] text-slate-500">{realContact(selected.facts) || channelIdText(selected.facts)}</span>
                   )}
                 </div>
               </div>

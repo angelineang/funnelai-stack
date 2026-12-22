@@ -30,7 +30,10 @@ final class LeadViews {
             return row;
         }
         row.put("waUser", lead.getWaUser());
-        row.put("channel", "facebook".equals(lead.getChannel()) ? "facebook" : "whatsapp");
+        row.put("channel", channelOf(lead));
+        row.put("contact", displayContact(lead, lead.getWaUser()));
+        row.put("channelIdMasked", channelIdMasked(lead, lead.getWaUser()));
+        row.put("channelIdLabel", channelIdLabel(lead));
         row.put("source", lead.getReferralSource());
         row.put("name", lead.getName());
         row.put("phone", lead.getPhone());
@@ -95,10 +98,13 @@ final class LeadViews {
         Map<String, Object> row = booking(b);
         String name = first(b.getName(), lead == null ? null : lead.getName());
         if (blank(name)) {
-            name = b.getWaUser();
+            name = channelIdMasked(lead, b.getWaUser());
         }
         row.put("name", name);
-        row.put("contact", first(b.getPhone(), lead == null ? null : lead.getPhone(), b.getWaUser()));
+        row.put("contact", realContact(first(b.getPhone(), lead == null ? null : lead.getPhone()), "whatsapp".equals(channelOf(lead)) ? b.getWaUser() : null));
+        row.put("channel", channelOf(lead));
+        row.put("channelIdMasked", channelIdMasked(lead, b.getWaUser()));
+        row.put("channelIdLabel", channelIdLabel(lead));
         row.put("ic", SensitiveIds.maskIc(emptyToNull(first(b.getIc(), lead == null ? null : lead.getIc()))));
         if (blank(b.getPreferredDate()) && lead != null && !blank(lead.getPreferredDay())) {
             row.put("preferredDate", lead.getPreferredDay());
@@ -163,25 +169,57 @@ final class LeadViews {
         row.put("createdAt", createdAt);
         row.put("time", createdAt);
         row.put("at", createdAt);
-        row.put("who", name != null ? name : chat.getWaUser());
+        row.put("who", name != null ? name : channelIdMasked(lead, chat.getWaUser()));
         row.put("text", chat.getAnswer());
-        row.put("channel", facebook(lead) ? "facebook" : "whatsapp");
+        row.put("channel", channelOf(lead));
+        row.put("channelIdMasked", channelIdMasked(lead, chat.getWaUser()));
+        row.put("channelIdLabel", channelIdLabel(lead));
         row.put("agentName", chat.getChatbotAgentName());
         ratingFields(row, chat);
         return row;
     }
 
-    /** Real phone only — never an interest sentence stored by a bad extractor. */
+    /** Real phone/email only — a Messenger PSID / Instagram IGSID is a channel ID, never a contact. */
     static String displayContact(Lead lead, String waUser) {
-        if (lead != null && LeadFieldGuard.validContactPhone(lead.getPhone())) {
-            String canonical = PhoneNumbers.canonical(lead.getPhone());
-            return canonical != null ? canonical : lead.getPhone().trim();
+        return realContact(lead == null ? null : lead.getPhone(), "whatsapp".equals(channelOf(lead)) ? waUser : null);
+    }
+
+    static String realContact(String phone, String waUser) {
+        if (phone != null && phone.trim().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            return phone.trim();
+        }
+        if (LeadFieldGuard.validContactPhone(phone)) {
+            String canonical = PhoneNumbers.canonical(phone);
+            return canonical != null ? canonical : phone.trim();
         }
         if (waUser != null && PhoneNumbers.valid(waUser)) {
             String canonical = PhoneNumbers.canonical(waUser);
             return canonical != null ? canonical : waUser.trim();
         }
-        return waUser;
+        return null;
+    }
+
+    static String channelOf(Lead lead) {
+        String ch = lead == null || lead.getChannel() == null ? "" : lead.getChannel().trim().toLowerCase();
+        if ("facebook".equals(ch) || "messenger".equals(ch)) return "facebook";
+        if ("instagram".equals(ch)) return "instagram";
+        return "whatsapp";
+    }
+
+    static String channelIdLabel(Lead lead) {
+        String ch = channelOf(lead);
+        if ("facebook".equals(ch)) return "Messenger ID";
+        if ("instagram".equals(ch)) return "Instagram ID";
+        return "WhatsApp";
+    }
+
+    /** Channel ID masked to last 4; null when the ID is itself the real phone contact. */
+    static String channelIdMasked(Lead lead, String waUser) {
+        if (waUser == null || waUser.trim().isEmpty()) return null;
+        String id = waUser.trim();
+        if ("whatsapp".equals(channelOf(lead)) && PhoneNumbers.valid(id)) return null;
+        String tail = id.length() <= 4 ? id : id.substring(id.length() - 4);
+        return "\u2022\u2022\u2022\u2022" + tail;
     }
 
     /** Which model wrote the reply, the staff thumb on it, and whether staff may rate it. */

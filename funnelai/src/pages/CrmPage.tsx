@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { reorderItem } from "../lib/moveItem";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
+import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 
 function stampWhen(value: unknown) {
   const date = new Date(String(value || ""));
@@ -448,7 +449,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
                   return (
                     <tr key={row.id} className="border-t border-slate-800 align-top">
                       <td className="px-3 py-2">{row.name || "—"}</td>
-                      <td className="px-3 py-2">{row.contact || row.phone || row.waUser || "—"}</td>
+                      <td className="px-3 py-2">{realContact(row) || channelIdText(row) || "—"}</td>
                       <td className="px-3 py-2">{row.treatment || "—"}</td>
                       <td className="px-3 py-2">{row.preferredDate || "—"}</td>
                       <td className="px-3 py-2">{row.preferredTime || "—"}</td>
@@ -514,7 +515,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
                   onClick={() => chooseLead(lead)}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{lead.name || lead.waUser}</span>
+                    <span className="font-medium">{lead.name || realContact(lead) || maskChannelId(lead.waUser)}</span>
                     {lead.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}</span>}
                     {lead.booking?.booked && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{t.bookedChip}</span>}
                   </div>
@@ -549,7 +550,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
           ) : (
             <>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                <span>{selected.name || selected.waUser}</span>
+                <span>{selected.name || realContact(selected) || maskChannelId(selected.waUser)}</span>{channelIdText(selected) && <span className="text-xs text-slate-400">{channelIdText(selected)}</span>}
                 {selected.booking?.booked && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{t.bookedChip}{selected.booking.slotLabel ? ": " + selected.booking.slotLabel : ""}</span>}
                 {selected.booking?.remindedAt && <span className="rounded bg-sky-500/20 px-2 py-0.5 text-xs text-sky-200">{t.reminderSent}</span>}
                 {selected.handover && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{t.handoverBadge}: {selected.handoverReason || "—"}</span>}
@@ -790,7 +791,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
               ×
             </button>
           </div>
-          <p className="mt-1 text-xs text-slate-400">{selected.name || selected.waUser}</p>
+          <p className="mt-1 text-xs text-slate-400">{selected.name || realContact(selected) || maskChannelId(selected.waUser)}</p>
           <select
             className="mt-3 w-full rounded border border-slate-700 bg-[#0f1a31] px-2 py-2 text-sm text-slate-100"
             value={stampForm.promotionId}

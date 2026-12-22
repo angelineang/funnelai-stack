@@ -122,6 +122,25 @@ class LeadViewsTest {
     }
 
     @Test
+    void messengerPsidIsChannelIdNotContact() {
+        ChatLog chat = new ChatLog();
+        chat.setWaUser("1234567890123456");
+        chat.setQuestion("Hi");
+        chat.setAnswer("Hello");
+        Lead lead = new Lead();
+        lead.setChannel("facebook");
+        lead.setName("Aina");
+        Map<String, Object> row = LeadViews.chatActivity(chat, lead);
+        assertNull(row.get("contact"));
+        assertEquals("Messenger ID", row.get("channelIdLabel"));
+        assertEquals("\u2022\u2022\u2022\u20223456", row.get("channelIdMasked"));
+
+        lead.setPhone("0123456789");
+        Map<String, Object> withPhone = LeadViews.chatActivity(chat, lead);
+        assertEquals("0123456789", withPhone.get("contact"));
+    }
+
+    @Test
     void leadAndAnswersMaskIcEverywhere() {
         Lead lead = new Lead();
         lead.setWaUser("601111");
