@@ -1,10 +1,13 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.FunnelEvent;
+import com.clinicbot.domain.FunnelStep;
 import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.TenantRepository;
@@ -38,6 +41,7 @@ class FunnelBuilderServiceTest {
     private LlmChatService llm;
     private LeadRepository leads;
     private ChatLogRepository chatLogs;
+    private FunnelEventRepository funnelEvents;
     private FunnelBuilderService service;
     private Tenant tenant;
 
@@ -51,8 +55,9 @@ class FunnelBuilderServiceTest {
         llm = mock(LlmChatService.class);
         leads = mock(LeadRepository.class);
         chatLogs = mock(ChatLogRepository.class);
+        funnelEvents = mock(FunnelEventRepository.class);
         service = new FunnelBuilderService(tenantService, tenants, knowledge, tracking, channels,
-                new ObjectMapper(), llm, leads, chatLogs);
+                new ObjectMapper(), llm, leads, chatLogs, funnelEvents);
         tenant = new Tenant();
         tenant.setId(7L);
         tenant.setCode("nuvo");
@@ -75,6 +80,12 @@ class FunnelBuilderServiceTest {
         fb.setInsightsError("Facebook Page insights permission missing. Reconnect Facebook and grant read_insights.");
         when(channels.fresh(7L)).thenReturn(Collections.singletonList(fb));
         Lead converted = new Lead();
+        converted.setId(11L);
+        converted.setWaUser("60123456789");
+        converted.setName("Aina Tan");
+        converted.setPhone("60123456789");
+        converted.setChannel("whatsapp");
+        converted.setInterestTreatment("Hydrafacial");
         converted.setConverted(true);
         converted.setLoyaltyStamps(3);
         converted.setReferralSource("friend");
@@ -191,5 +202,54 @@ class FunnelBuilderServiceTest {
         Map<String, Object> view = service.refreshInsights("nuvo");
         verify(channels).refreshInsights(7L);
         assertTrue(view.containsKey("channelInsights"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventsPopOutListsPeopleMaskedAndSearchable() {
+        FunnelEvent e1 = new FunnelEvent();
+        e1.setId(1L);
+        e1.setTenantId(7L);
+        e1.setWaUser("60123456789");
+        e1.setStep(FunnelStep.INTEREST);
+        e1.setTreatment("Hydrafacial 900101-14-5678");
+        e1.setCreatedAt(java.time.Instant.parse("2026-12-22T01:00:00Z"));
+        FunnelEvent e2 = new FunnelEvent();
+        e2.setId(2L);
+        e2.setTenantId(7L);
+        e2.setStep(FunnelStep.INTEREST);
+        e2.setUtmSource("facebook");
+        e2.setUtmCampaign("Dec promo");
+        e2.setCreatedAt(java.time.Instant.parse("2026-12-22T02:00:00Z"));
+        when(funnelEvents.findByTenantIdAndStepOrderByCreatedAtDesc(7L, FunnelStep.INTEREST))
+                .thenReturn(java.util.Arrays.asList(e2, e1));
+
+        Map<String, Object> out = service.events("nuvo", "INTEREST", "", 0, 20);
+        assertEquals(2, out.get("total"));
+        assertEquals("MOFU", out.get("stage"));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("rows");
+        assertEquals(Boolean.TRUE, rows.get(0).get("anonymous"));
+        assertEquals("facebook", rows.get(0).get("channel"));
+        assertEquals("Aina Tan", rows.get(1).get("name"));
+        assertEquals("••••6789", rows.get(1).get("contactMasked"));
+        assertTrue(!String.valueOf(rows.get(1).get("topic")).contains("900101"));
+        assertEquals("60123456789", rows.get(1).get("leadKey"));
+
+        Map<String, Object> found = service.events("nuvo", "INTEREST", "aina", 0, 20);
+        assertEquals(1, found.get("total"));
+        Map<String, Object> paged = service.events("nuvo", "INTEREST", "", 1, 5);
+        assertEquals(0, ((List<?>) paged.get("rows")).size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eventsPopOutLeadDerivedStepsAndBadStep() {
+        Map<String, Object> stamps = service.events("nuvo", "STAMP_HOLDERS", "", 0, 20);
+        assertEquals(1, stamps.get("total"));
+        assertEquals("POST", stamps.get("stage"));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) stamps.get("rows");
+        assertEquals("3 stamps", rows.get(0).get("topic"));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.events("nuvo", "NOPE", "", 0, 20));
     }
 }

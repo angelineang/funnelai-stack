@@ -67,6 +67,22 @@ public class FunnelController {
         return funnelBuilderService.view(tenantCode);
     }
 
+    @GetMapping("/{tenantCode}/builder/events")
+    public ResponseEntity<Map<String, Object>> builderEvents(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode,
+            @RequestParam String step,
+            @RequestParam(required = false, defaultValue = "") String q,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "20") int size) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        try {
+            return ResponseEntity.ok(funnelBuilderService.events(tenant.getCode(), step, q, page, size));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
     @PostMapping("/{tenantCode}/builder/refresh-insights")
     public Map<String, Object> refreshInsights(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                @PathVariable String tenantCode) {

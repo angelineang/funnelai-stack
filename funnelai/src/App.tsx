@@ -225,6 +225,14 @@ const copy: Record<Lang, Record<string, string>> = {
     funnelEvent_CONVERTED_CUSTOMERS: "Converted customers",
     funnelEvent_STAMP_HOLDERS: "Stamp card holders",
     funnelEvent_REFERRAL_LEADS: "Referral-source leads",
+    funnelPopHint: "View people",
+    funnelPopSearch: "Search name, channel or topic",
+    funnelPopEmpty: "No people recorded for this yet.",
+    funnelPopTotal: "people/events",
+    funnelPopPrev: "Previous",
+    funnelPopNext: "Next",
+    funnelAnonymous: "Anonymous visitor",
+    funnelOpenChat: "Open chat",
     noEvents: "No events are stored for this stage.",
     noStrategies: "No strategies are stored for {stage}.",
     channels: "Active Channels",
@@ -1026,6 +1034,14 @@ const copy: Record<Lang, Record<string, string>> = {
     funnelEvent_CONVERTED_CUSTOMERS: "Pelanggan converted",
     funnelEvent_STAMP_HOLDERS: "Pemegang kad setem",
     funnelEvent_REFERRAL_LEADS: "Lead sumber referral",
+    funnelPopHint: "Lihat orang",
+    funnelPopSearch: "Cari nama, saluran atau topik",
+    funnelPopEmpty: "Belum ada orang direkod untuk ini.",
+    funnelPopTotal: "orang/peristiwa",
+    funnelPopPrev: "Sebelum",
+    funnelPopNext: "Seterus",
+    funnelAnonymous: "Pelawat tanpa nama",
+    funnelOpenChat: "Buka chat",
     noEvents: "Tiada peristiwa disimpan untuk peringkat ini.",
     noStrategies: "Tiada strategi disimpan untuk {stage}.",
     channels: "Saluran aktif",
@@ -1819,6 +1835,14 @@ const copy: Record<Lang, Record<string, string>> = {
     funnelEvent_CONVERTED_CUSTOMERS: "已转化客户",
     funnelEvent_STAMP_HOLDERS: "集章卡持有者",
     funnelEvent_REFERRAL_LEADS: "转介绍来源线索",
+    funnelPopHint: "查看名单",
+    funnelPopSearch: "搜索名字、渠道或主题",
+    funnelPopEmpty: "这里还没有记录到人。",
+    funnelPopTotal: "人/事件",
+    funnelPopPrev: "上一页",
+    funnelPopNext: "下一页",
+    funnelAnonymous: "匿名访客",
+    funnelOpenChat: "打开聊天",
     noEvents: "此阶段没有已保存的事件。",
     noStrategies: "{stage} 没有已保存的策略。",
     channels: "活跃渠道",
@@ -3282,7 +3306,7 @@ export default function App() {
       >
         {screen === "dashboard" && <Dashboard company={company} t={t} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
-        {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} />}
+        {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
         {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} />}
         {screen === "crm" && <Crm key={crmInitialTab + crmInitialSource} company={company} t={t} initialTab={crmInitialTab} initialSource={crmInitialSource} />}

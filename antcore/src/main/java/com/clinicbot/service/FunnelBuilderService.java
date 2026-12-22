@@ -3,9 +3,12 @@ package com.clinicbot.service;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.KnowledgeChunk;
+import com.clinicbot.domain.FunnelEvent;
+import com.clinicbot.domain.FunnelStep;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.TenantRepository;
@@ -17,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +46,7 @@ public class FunnelBuilderService {
     private final LlmChatService llmChatService;
     private final LeadRepository leadRepository;
     private final ChatLogRepository chatLogRepository;
+    private final FunnelEventRepository funnelEventRepository;
 
     public FunnelBuilderService(TenantService tenantService,
                                 TenantRepository tenantRepository,
@@ -51,7 +56,8 @@ public class FunnelBuilderService {
                                 ObjectMapper objectMapper,
                                 LlmChatService llmChatService,
                                 LeadRepository leadRepository,
-                                ChatLogRepository chatLogRepository) {
+                                ChatLogRepository chatLogRepository,
+                                FunnelEventRepository funnelEventRepository) {
         this.tenantService = tenantService;
         this.tenantRepository = tenantRepository;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
@@ -61,6 +67,7 @@ public class FunnelBuilderService {
         this.llmChatService = llmChatService;
         this.leadRepository = leadRepository;
         this.chatLogRepository = chatLogRepository;
+        this.funnelEventRepository = funnelEventRepository;
     }
 
     public Map<String, Object> view(String tenantCode) {
@@ -181,6 +188,146 @@ public class FunnelBuilderService {
         out.put("channelInsights", channelInsights(linked));
         out.put("channelSource", sources.toString());
         return out;
+    }
+
+
+    /**
+     * People/events behind one stage-metric row (pop-out). Tenant-scoped,
+     * IC never included, phone-like contacts masked to last 4 digits.
+     * Steps: AWARE/ENGAGE/INTEREST/BOOKING/CONVERTED (funnel events) and
+     * CONVERTED_CUSTOMERS/STAMP_HOLDERS/REFERRAL_LEADS (lead-derived).
+     */
+    public Map<String, Object> events(String tenantCode, String step, String query, int page, int size) {
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        String key = step == null ? "" : step.trim().toUpperCase(java.util.Locale.ROOT);
+        int pageSize = Math.max(5, Math.min(50, size <= 0 ? 20 : size));
+        int pageNo = Math.max(0, page);
+        List<Lead> tenantLeads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
+        Map<String, Lead> byWaUser = new HashMap<String, Lead>();
+        for (Lead lead : tenantLeads) {
+            if (lead.getWaUser() != null) {
+                byWaUser.put(lead.getWaUser(), lead);
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        FunnelStep funnelStep = null;
+        try {
+            funnelStep = FunnelStep.valueOf(key);
+        } catch (IllegalArgumentException ignored) {
+            funnelStep = null;
+        }
+        if (funnelStep != null) {
+            for (FunnelEvent e : funnelEventRepository
+                    .findByTenantIdAndStepOrderByCreatedAtDesc(tenant.getId(), funnelStep)) {
+                Lead lead = e.getWaUser() == null ? null : byWaUser.get(e.getWaUser());
+                String channel = lead != null && notBlank(lead.getChannel()) ? lead.getChannel()
+                        : notBlank(e.getUtmSource()) ? e.getUtmSource()
+                        : e.getWaUser() != null ? "whatsapp" : "";
+                String topic = notBlank(e.getTreatment()) ? e.getTreatment()
+                        : notBlank(e.getUtmCampaign()) ? e.getUtmCampaign()
+                        : lead != null ? lead.getInterestTreatment() : null;
+                rows.add(personRow(e.getId(), lead, e.getWaUser(), channel, topic,
+                        e.getCreatedAt(), stageOf(key)));
+            }
+        } else if ("CONVERTED_CUSTOMERS".equals(key) || "STAMP_HOLDERS".equals(key)
+                || "REFERRAL_LEADS".equals(key)) {
+            for (Lead lead : tenantLeads) {
+                boolean match = "CONVERTED_CUSTOMERS".equals(key) ? lead.isConverted()
+                        : "STAMP_HOLDERS".equals(key)
+                                ? lead.getLoyaltyStamps() != null && lead.getLoyaltyStamps().intValue() > 0
+                                : notBlank(lead.getReferralSource());
+                if (!match) {
+                    continue;
+                }
+                String topic = "STAMP_HOLDERS".equals(key)
+                        ? lead.getLoyaltyStamps() + " stamps"
+                        : "REFERRAL_LEADS".equals(key) ? lead.getReferralSource()
+                        : lead.getInterestTreatment();
+                rows.add(personRow(lead.getId(), lead, lead.getWaUser(),
+                        notBlank(lead.getChannel()) ? lead.getChannel() : "whatsapp", topic,
+                        lead.getLastMessageAt(), stageOf(key)));
+            }
+        } else {
+            throw new IllegalArgumentException("Unknown funnel step.");
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        List<Map<String, Object>> filtered = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> row : rows) {
+            if (q.length() == 0 || searchable(row).contains(q)) {
+                filtered.add(row);
+            }
+        }
+        int total = filtered.size();
+        int from = Math.min(total, pageNo * pageSize);
+        int to = Math.min(total, from + pageSize);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("step", key);
+        out.put("stage", stageOf(key));
+        out.put("total", Integer.valueOf(total));
+        out.put("page", Integer.valueOf(pageNo));
+        out.put("size", Integer.valueOf(pageSize));
+        out.put("rows", new ArrayList<Map<String, Object>>(filtered.subList(from, to)));
+        return out;
+    }
+
+    private static Map<String, Object> personRow(Object id, Lead lead, String waUser, String channel,
+                                                 String topic, java.time.Instant at, String stage) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", id == null ? "" : String.valueOf(id));
+        String name = lead != null && notBlank(lead.getName()) ? lead.getName() : "";
+        row.put("name", scrub(name));
+        row.put("anonymous", Boolean.valueOf(name.length() == 0));
+        row.put("contactMasked", maskContact(lead != null && notBlank(lead.getPhone()) ? lead.getPhone() : waUser));
+        row.put("channel", channel == null ? "" : channel);
+        row.put("topic", scrub(topic == null ? "" : topic));
+        row.put("at", at == null ? "" : at.toString());
+        row.put("stage", stage);
+        // Session key for staff click-through to the Chatbot inbox; never an IC.
+        row.put("leadKey", waUser == null ? "" : waUser);
+        return row;
+    }
+
+    private static String searchable(Map<String, Object> row) {
+        return (row.get("name") + " " + row.get("contactMasked") + " " + row.get("channel")
+                + " " + row.get("topic") + " " + row.get("stage"))
+                .toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String stageOf(String step) {
+        if ("AWARE".equals(step)) return "TOFU";
+        if ("ENGAGE".equals(step) || "INTEREST".equals(step)) return "MOFU";
+        if ("BOOKING".equals(step) || "CONVERTED".equals(step)) return "BOFU";
+        if ("REFERRAL_LEADS".equals(step)) return "ADVOCACY";
+        return "POST";
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && value.trim().length() > 0;
+    }
+
+    /** Mask phone/PSID-like contacts: keep only the last 4 characters. */
+    static String maskContact(String value) {
+        if (!notBlank(value)) {
+            return "";
+        }
+        String v = value.trim();
+        int colon = v.indexOf(':');
+        if (colon >= 0) {
+            v = v.substring(colon + 1);
+        }
+        if (v.length() <= 4) {
+            return "••••";
+        }
+        return "••••" + v.substring(v.length() - 4);
+    }
+
+    /** Strip Malaysian IC patterns from free text before it leaves the API. */
+    static String scrub(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replaceAll("\\b\\d{6}-\\d{2}-\\d{4}\\b", "••••••-••-••••")
+                .replaceAll("\\b\\d{12}\\b", "••••••••••••");
     }
 
     /** Refresh button: force insights pull now, then return the updated view. */

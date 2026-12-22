@@ -11,6 +11,7 @@ import java.util.List;
 public interface FunnelEventRepository extends JpaRepository<FunnelEvent, Long> {
 
     List<FunnelEvent> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
+    List<FunnelEvent> findByTenantIdAndStepOrderByCreatedAtDesc(Long tenantId, FunnelStep step);
     List<FunnelEvent> findByWaUser(String waUser);
 
     @Query("select e.step, count(e) from FunnelEvent e where e.tenantId = :tenantId group by e.step")

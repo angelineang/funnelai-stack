@@ -41,7 +41,7 @@ function metricText(value: unknown) {
   return "0";
 }
 
-export function FunnelBuilder({ company, t, lang }: { company: string; t: Record<string, string>; lang: Lang }) {
+export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: string; t: Record<string, string>; lang: Lang; onOpenSession?: (leadKey: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [stage, setStage] = useState("TOFU");
   const [prompt, setPrompt] = useState("");
@@ -49,6 +49,12 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   const [channelError, setChannelError] = useState("");
   const [metaGuide, setMetaGuide] = useState("");
   const [editingId, setEditingId] = useState("");
+  const [popStep, setPopStep] = useState("");
+  const [popData, setPopData] = useState<any>(null);
+  const [popQuery, setPopQuery] = useState("");
+  const [popPage, setPopPage] = useState(0);
+  const [popBusy, setPopBusy] = useState(false);
+  const [popError, setPopError] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editBody, setEditBody] = useState("");
   const action = useActionLock();
@@ -56,6 +62,39 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
   useEffect(() => {
     api("/api/funnel/" + company + "/builder").then(setData).catch((err) => setError(String(err.message || err)));
   }, [company]);
+
+
+  useEffect(() => {
+    if (!popStep) return;
+    let live = true;
+    setPopBusy(true);
+    const timer = window.setTimeout(() => {
+      api("/api/funnel/" + company + "/builder/events?step=" + encodeURIComponent(popStep)
+        + "&q=" + encodeURIComponent(popQuery.trim()) + "&page=" + popPage + "&size=20")
+        .then((body) => { if (live) { setPopData(body); setPopError(""); } })
+        .catch((err) => { if (live) setPopError(String(err.message || err)); })
+        .finally(() => { if (live) setPopBusy(false); });
+    }, popQuery ? 300 : 0);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [company, popStep, popQuery, popPage]);
+
+  function openPop(step: string) {
+    setPopStep(step);
+    setPopQuery("");
+    setPopPage(0);
+    setPopData(null);
+    setPopError("");
+  }
+
+  function klTime(value: unknown) {
+    if (!value) return "";
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false
+    }).format(date).replace(",", "");
+  }
 
   if (error && !data) return <p className="text-red-300">{error}</p>;
   if (!data) return <p>Loading…</p>;
@@ -274,10 +313,16 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
             </div>
             <div className="mt-3 space-y-1.5">
               {(selected?.events || []).map((event: any) => (
-                <div key={event.step} className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-sm">
-                  <span className="text-slate-400">{t["funnelEvent_" + event.step] || event.step}</span>
+                <button
+                  key={event.step}
+                  type="button"
+                  title={t.funnelPopHint || "View people"}
+                  className={"flex w-full items-center justify-between rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-left text-sm " + hoverSlate}
+                  onClick={() => openPop(event.step)}
+                >
+                  <span className="text-slate-400">{t["funnelEvent_" + event.step] || event.step} <span className="text-gold-200" aria-hidden="true">›</span></span>
                   <span className="font-semibold text-slate-100">{event.count}</span>
-                </div>
+                </button>
               ))}
               {(selected?.events || []).length > 0 && Number(selected?.total || 0) === 0 && (
                 <p className="text-xs text-slate-500">{t.noStageDataYet || "No data recorded for this stage yet."}</p>
@@ -363,6 +408,83 @@ export function FunnelBuilder({ company, t, lang }: { company: string; t: Record
           </div>
         </div>
       </div>
+
+      {popStep !== "" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true">
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0d1526] shadow-card">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
+              <div>
+                <h2 className="text-base font-medium text-[#f4eee2]">{t["funnelEvent_" + popStep] || popStep}</h2>
+                <p className="text-xs text-slate-500">
+                  {(t[stageKey[stage]] || stage)}
+                  {popData ? " · " + popData.total + " " + (t.funnelPopTotal || "people/events") : ""}
+                </p>
+              </div>
+              <button type="button" aria-label={t.close || "Close"} className="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-300" onClick={() => setPopStep("")}>✕</button>
+            </div>
+            <div className="px-4 pt-3">
+              <input
+                className="w-full rounded-lg border border-slate-700 bg-[#101828] px-3 py-2 text-sm text-slate-100"
+                placeholder={t.funnelPopSearch || "Search name, channel or topic"}
+                value={popQuery}
+                onChange={(e) => { setPopQuery(e.target.value); setPopPage(0); }}
+              />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              {popBusy && <p className="text-sm text-slate-400">{t.actionWorking || "Working…"}</p>}
+              {popError && <p className="text-sm text-red-300">{popError}</p>}
+              {!popBusy && !popError && popData && (popData.rows || []).length === 0 && (
+                <p className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-4 text-center text-sm text-slate-500">
+                  {t.funnelPopEmpty || "No people recorded for this yet."}
+                </p>
+              )}
+              <ul className="space-y-1.5">
+                {((popData && popData.rows) || []).map((row: any) => {
+                  const inner = (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-slate-100">
+                          {row.name || (t.funnelAnonymous || "Anonymous visitor")}
+                          {row.contactMasked ? <span className="ml-2 text-xs font-normal text-slate-500">{row.contactMasked}</span> : null}
+                        </span>
+                        <span className="text-xs text-slate-500">{klTime(row.at)}</span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-slate-400">
+                        {row.channel ? <span className="text-gold-200">{row.channel}</span> : null}
+                        {row.topic ? <span>{row.topic}</span> : null}
+                        <span>{t[stageKey[row.stage]] || row.stage}</span>
+                        {row.leadKey ? <span className="text-sky-300">{t.funnelOpenChat || "Open chat"} ›</span> : null}
+                      </div>
+                    </>
+                  );
+                  return (
+                    <li key={row.id + "-" + row.at}>
+                      {row.leadKey && onOpenSession ? (
+                        <button type="button" className={"w-full rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5 text-left text-sm " + hoverSlate} onClick={() => onOpenSession(row.leadKey)}>
+                          {inner}
+                        </button>
+                      ) : (
+                        <div className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5 text-sm">{inner}</div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            {popData && popData.total > popData.size && (
+              <div className="flex items-center justify-between border-t border-slate-800 px-4 py-3 text-sm">
+                <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 disabled:opacity-40" disabled={popPage <= 0 || popBusy} onClick={() => setPopPage(popPage - 1)}>
+                  {t.funnelPopPrev || "Previous"}
+                </button>
+                <span className="text-xs text-slate-500">{popPage + 1} / {Math.ceil(popData.total / popData.size)}</span>
+                <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 disabled:opacity-40" disabled={(popPage + 1) * popData.size >= popData.total || popBusy} onClick={() => setPopPage(popPage + 1)}>
+                  {t.funnelPopNext || "Next"}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {metaGuide !== "" && (
         <MetaConnectGuide company={company} platform={metaGuide} t={t} onClose={() => setMetaGuide("")} onError={setChannelError} />
       )}
