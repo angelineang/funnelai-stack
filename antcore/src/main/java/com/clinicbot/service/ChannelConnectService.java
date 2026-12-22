@@ -851,20 +851,26 @@ public class ChannelConnectService {
     }
 
     private void subscribeMessenger(String pageId, String pageToken) {
+        // One call with every field: a second subscribed_apps POST replaces the
+        // field list, so subscribing leadgen separately dropped messages.
+        // message_deliveries/message_reads/message_echoes let the portal show
+        // real delivery state instead of assuming a saved reply was received.
+        String fields = "messages,messaging_postbacks,message_deliveries,message_reads,message_echoes,leadgen";
         try {
             String url = "https://graph.facebook.com/v21.0/" + enc(pageId)
-                    + "/subscribed_apps?subscribed_fields=messages&access_token=" + enc(pageToken);
+                    + "/subscribed_apps?subscribed_fields=" + fields + "&access_token=" + enc(pageToken);
             http.postForObject(url, null, String.class);
         } catch (RuntimeException ex) {
-            // The company stays connected. Messenger delivery starts once the page subscription succeeds.
-        }
-        try {
-            // Lead Ads webhook; harmless if leads_retrieval is not approved yet.
-            String url = "https://graph.facebook.com/v21.0/" + enc(pageId)
-                    + "/subscribed_apps?subscribed_fields=leadgen&access_token=" + enc(pageToken);
-            http.postForObject(url, null, String.class);
-        } catch (RuntimeException ex) {
-            // Leadgen starts once the ads submission grants leads_retrieval.
+            // Retry without leadgen (harmless if leads_retrieval is not approved yet),
+            // but never drop the messaging fields.
+            try {
+                String url = "https://graph.facebook.com/v21.0/" + enc(pageId)
+                        + "/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_deliveries,message_reads,message_echoes&access_token="
+                        + enc(pageToken);
+                http.postForObject(url, null, String.class);
+            } catch (RuntimeException ignored) {
+                // The company stays connected. Messenger delivery starts once the page subscription succeeds.
+            }
         }
     }
 

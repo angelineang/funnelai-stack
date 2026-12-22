@@ -125,8 +125,9 @@ public class TelegramInboundService {
                 tenant.getId(), tenant.getCode(), 200);
         customerMessageService.handle(tenant, "tg:" + chatId, incoming.getText(), new ReplySender() {
             @Override
-            public void send(String text) {
+            public String send(String text) {
                 sendText(tenant, token, chatId, text);
+                return null;
             }
         }, "telegram");
     }

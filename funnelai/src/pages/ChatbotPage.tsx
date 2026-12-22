@@ -345,6 +345,8 @@ type ThreadBubble = {
   lowConfidence: boolean;
   rateable: boolean;
   unanswered: boolean;
+  deliveryStatus: string;
+  deliveryError: string;
 };
 
 function conversationBubbles(row: any): ThreadBubble[] {
@@ -354,7 +356,7 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const hover = instant ? hoverStamp(instant) : "";
   const day = instant ? dayKey(instant) : "";
   const label = instant ? dayLabel(instant) : "";
-  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false, unanswered: false };
+  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false, unanswered: false, deliveryStatus: "", deliveryError: "" };
   const question = shown(row.question);
   const rawAnswer = shown(row.answer).trim();
   const questionUnanswered = !!question && question !== "[staff]" && (
@@ -389,12 +391,14 @@ function conversationBubbles(row: any): ThreadBubble[] {
       hover,
       day,
       dayLabel: label,
-      id: bot && Number.isFinite(idNum) && idNum > 0 ? idNum : null,
+      id: Number.isFinite(idNum) && idNum > 0 ? idNum : null,
       rating: bot && (row.rating === "up" || row.rating === "down") ? row.rating : "",
       ratingReason: bot && (row.ratingReason === "model" || row.ratingReason === "knowledge") ? row.ratingReason : "",
       lowConfidence: bot && row.lowConfidence === true,
       rateable: bot && row.rateable === true,
-      unanswered: false
+      unanswered: false,
+      deliveryStatus: shown(row.deliveryStatus),
+      deliveryError: shown(row.deliveryError)
     });
   }
   return bubbles;
@@ -1045,6 +1049,27 @@ export function Child({
     setDownReasonFor(bubble.id);
   }
 
+  async function retryDelivery(messageId: number) {
+    const forCompany = company;
+    setThreadError("");
+    setThreadBusy("reply");
+    try {
+      await api("/api/inbox/" + forCompany + "/retry-delivery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatLogId: messageId })
+      });
+      if (companyRef.current !== forCompany) return;
+      await reloadConversation(sessionKey, forCompany);
+    } catch (err) {
+      if (companyRef.current !== forCompany) return;
+      await reloadConversation(sessionKey, forCompany);
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (companyRef.current === forCompany) setThreadBusy("");
+    }
+  }
+
   async function sendStaffReply(event: FormEvent) {
     event.preventDefault();
     if (!selected || threadBusy) return;
@@ -1461,6 +1486,17 @@ export function Child({
                       {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] font-bold " + (piece.bubble.side === "bot" ? "text-[#5c4518]" : "text-slate-400")}>{piece.bubble.agentName}</div>}
                       <div className={"whitespace-pre-wrap break-words" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className={"mt-1 text-[10px] " + (piece.bubble.side === "bot" ? "text-[#7a5c2a]" : "text-slate-500")}>{piece.bubble.tokens} tok</div>}
+                      {(piece.bubble.deliveryStatus === "failed" || piece.bubble.deliveryStatus === "mock") && (
+                        <div className="mt-1.5 rounded-lg border border-rose-900/50 bg-rose-950/30 px-2 py-1.5 text-[11px] font-semibold text-rose-800">
+                          <span>{piece.bubble.deliveryStatus === "mock" ? (t.deliveryMock || "Not delivered — mock Meta is on") : (t.deliveryFailed || "Not delivered")}</span>
+                          {piece.bubble.deliveryError && <span className="block font-normal">{piece.bubble.deliveryError}</span>}
+                          {piece.bubble.id != null && (
+                            <button type="button" className="mt-1 rounded-full border border-rose-800/50 px-2.5 py-0.5 text-[10px] font-bold hover:bg-rose-100/40" onClick={() => retryDelivery(piece.bubble.id!)}>
+                              {t.deliveryRetry || "Retry send"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {piece.bubble.side === "bot" && piece.bubble.rateable && piece.bubble.id != null && (
                         <div className="mt-2 space-y-1">
                           <div className="flex items-center justify-end gap-1">

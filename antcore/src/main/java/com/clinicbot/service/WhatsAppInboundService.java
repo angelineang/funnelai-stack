@@ -101,8 +101,9 @@ public class WhatsAppInboundService {
                 tenant.getId(), tenant.getCode(), 200);
         return customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
             @Override
-            public void send(String message) {
+            public String send(String message) {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, message);
+                return null;
             }
         }, "whatsapp", profileName);
     }
@@ -118,8 +119,9 @@ public class WhatsAppInboundService {
                 tenant.getId(), tenant.getCode(), 200);
         customerMessageService.replyUnheardVoice(tenant, fromWaUser, new ReplySender() {
             @Override
-            public void send(String message) {
+            public String send(String message) {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, message);
+                return null;
             }
         }, "whatsapp", profileName);
     }
@@ -204,8 +206,9 @@ public class WhatsAppInboundService {
         final String to = waUser.trim();
         return customerMessageService.answerHeldAfterHandback(tenant, to, new ReplySender() {
             @Override
-            public void send(String message) {
+            public String send(String message) {
                 metaWhatsAppService.sendText(phoneNumberId, to, message);
+                return null;
             }
         }, "whatsapp");
     }

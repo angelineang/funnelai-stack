@@ -16,6 +16,7 @@ import java.util.Collections;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -116,6 +117,35 @@ class FacebookMessengerTokenTest {
         tenant.setId(Long.valueOf(4L));
         assertNull(service.channelFor(tenant));
         assertThrows(IllegalStateException.class, () -> service.sendToCompany(tenant, "999", "Hello"));
+    }
+
+    @Test
+    void missingPagesMessagingScopeBlocksWithReconnectMessage() {
+        CompanyChannel row = facebook();
+        row.setGrantedScopes("public_profile,pages_show_list");
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> FacebookMessengerService.requireMessagingScope(row));
+        assertTrue(ex.getMessage().contains("pages_messaging"));
+        row.setGrantedScopes("public_profile,pages_messaging");
+        FacebookMessengerService.requireMessagingScope(row);
+        row.setGrantedScopes(null);
+        FacebookMessengerService.requireMessagingScope(row);
+    }
+
+    @Test
+    void metaErrorParsesGraphBody() {
+        org.springframework.web.client.HttpClientErrorException http =
+                new org.springframework.web.client.HttpClientErrorException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Bad Request",
+                        new org.springframework.http.HttpHeaders() {{
+                            setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+                        }},
+                        "{\"error\":{\"message\":\"(#200) Permission error\",\"code\":200,\"error_subcode\":2018028}}"
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        String reason = FacebookMessengerService.metaError(http);
+        assertTrue(reason.contains("Permission error"));
+        assertTrue(reason.contains("200/2018028"));
     }
 
     private static FacebookMessengerService service(CompanyChannelRepository repo) {

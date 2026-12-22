@@ -140,6 +140,8 @@ final class LeadViews {
         row.put("staff", Boolean.valueOf(staff));
         row.put("cacheHit", Boolean.valueOf(chat.isCacheHit()));
         row.put("tokens", Integer.valueOf(chat.getTokensUsed()));
+        row.put("deliveryStatus", chat.getDeliveryStatus());
+        row.put("deliveryError", chat.getDeliveryError());
         row.put("status", lead == null || lead.getStatus() == null ? "NEW" : lead.getStatus().name());
         row.put("handover", Boolean.valueOf(lead != null && lead.isHandover()));
         row.put("handoverReason", lead == null ? null : emptyToNull(lead.getHandoverReason()));

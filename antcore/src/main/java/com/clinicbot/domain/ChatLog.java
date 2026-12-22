@@ -90,6 +90,15 @@ public class ChatLog {
     @Column(name = "key_source", length = 16)
     private String keySource;
 
+    /** sent / failed / mock for the outbound reply. Null on old/imported rows. */
+    @Column(name = "delivery_status", length = 16)
+    private String deliveryStatus;
+
+    /** Sanitised provider error when delivery_status=failed. Never contains tokens. */
+    @Type(type = "text")
+    @Column(name = "delivery_error")
+    private String deliveryError;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

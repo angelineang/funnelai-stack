@@ -66,8 +66,8 @@ public class FacebookMessengerInboundService {
         final String senderId = event.getSenderId();
         customerMessageService.handle(tenant, senderId, event.getText(), new ReplySender() {
             @Override
-            public void send(String text) {
-                facebookMessengerService.sendText(pageId, token, senderId, text);
+            public String send(String text) {
+                return facebookMessengerService.sendText(pageId, token, senderId, text);
             }
         }, "facebook");
     }

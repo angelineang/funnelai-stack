@@ -14,6 +14,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
@@ -115,7 +116,7 @@ public class FacebookMessengerService {
     }
 
     /** Instagram DM reply via the linked Page messages endpoint (IGSID recipient). */
-    public void sendToInstagram(Tenant tenant, String igsid, String text) {
+    public String sendToInstagram(Tenant tenant, String igsid, String text) {
         CompanyChannel row = tenant == null || tenant.getId() == null ? null
                 : channels.findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
         String page = row == null ? null : usable(row.getPageId());
@@ -133,39 +134,51 @@ public class FacebookMessengerService {
             throw new IllegalStateException(
                     "Instagram is not connected. Connect Instagram as the Page admin (Darryl for Nuvo) first.");
         }
-        sendText(page, token, igsid, text, "RESPONSE", null);
+        return sendText(page, token, igsid, text, "RESPONSE", null);
     }
 
-    public void sendToCompany(Tenant tenant, String psid, String text) {
+    public String sendToCompany(Tenant tenant, String psid, String text) {
         CompanyChannel row = channelFor(tenant);
         String token = sendToken(row);
         String page = pageId(row);
         if (token == null || page == null) {
             throw new IllegalStateException("Facebook is not connected");
         }
-        sendText(page, token, psid, text, "RESPONSE", null);
+        requireMessagingScope(row);
+        return sendText(page, token, psid, text, "RESPONSE", null);
     }
 
     /** Appointment reminder. Meta allows this tag outside the 24-hour reply window. */
-    public void sendEventUpdate(Tenant tenant, String psid, String text) {
+    public String sendEventUpdate(Tenant tenant, String psid, String text) {
         CompanyChannel row = channelFor(tenant);
         String token = sendToken(row);
         String page = pageId(row);
         if (token == null || page == null) {
             throw new IllegalStateException("Facebook is not connected");
         }
-        sendText(page, token, psid, text, "MESSAGE_TAG", "CONFIRMED_EVENT_UPDATE");
+        requireMessagingScope(row);
+        return sendText(page, token, psid, text, "MESSAGE_TAG", "CONFIRMED_EVENT_UPDATE");
     }
 
-    public void sendText(String pageId, String pageAccessToken, String psid, String text) {
-        sendText(pageId, pageAccessToken, psid, text, "RESPONSE", null);
+    public String sendText(String pageId, String pageAccessToken, String psid, String text) {
+        return sendText(pageId, pageAccessToken, psid, text, "RESPONSE", null);
     }
 
-    private void sendText(String pageId, String pageAccessToken, String psid, String text,
+    /** Only block when the granted-scope list proves pages_messaging was not granted. */
+    static void requireMessagingScope(CompanyChannel row) {
+        String granted = row == null ? null : row.getGrantedScopes();
+        if (granted != null && !granted.trim().isEmpty()
+                && !("," + granted + ",").contains(",pages_messaging,")) {
+            throw new IllegalStateException(
+                    "pages_messaging was not granted. Disconnect Facebook and reconnect as the Page admin, granting Messenger permissions.");
+        }
+    }
+
+    private String sendText(String pageId, String pageAccessToken, String psid, String text,
                           String messagingType, String tag) {
         CompanyChannel linked = findConnectedPage(pageId);
         Long tenantId = linked == null ? null : linked.getTenantId();
-        String detail = "{\"psid\":\"" + safe(psid) + "\",\"preview\":\""
+        String detail = "{\"preview\":\""
                 + safe(TelemetryService.preview(text, 160)) + "\"}";
         if (pageAccessToken == null || pageAccessToken.trim().isEmpty() || "changeme".equalsIgnoreCase(pageAccessToken.trim())) {
             telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
@@ -173,13 +186,13 @@ public class FacebookMessengerService {
             throw new IllegalStateException("Facebook is not connected");
         }
         if (appProperties.getMockMeta().isEnabled()) {
-            log.info("[MOCK META] Messenger send to {} via page {}: {}", psid, pageId, text);
+            log.warn("[MOCK META] Messenger reply NOT delivered (APP_MOCK_META=true) via page {}", pageId);
             telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
                     "mock:" + pageId, detail + ",\"mock\":true", tenantId, null, 200);
-            return;
+            return "mock";
         }
         try {
-            String url = metaProperties.getWhatsapp().getApiBase() + "/" + pageId + "/messages";
+            String url = metaProperties.getWhatsapp().getApiBase() + "/me/messages";
             ObjectNode body = objectMapper.createObjectNode();
             ObjectNode recipient = body.putObject("recipient");
             recipient.put("id", psid);
@@ -193,15 +206,52 @@ public class FacebookMessengerService {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.setBearerAuth(pageAccessToken.trim());
-            restTemplate.exchange(url, HttpMethod.POST, new HttpEntity<String>(body.toString(), headers), String.class);
+            String response = restTemplate.exchange(url, HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class).getBody();
+            String messageId = "";
+            try {
+                messageId = objectMapper.readTree(response == null ? "{}" : response)
+                        .path("message_id").asText("");
+            } catch (Exception ignored) {
+                // A 2xx without a parseable body still counts as accepted by Meta.
+            }
             telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
                     pageId, detail, tenantId, null, 200);
+            return messageId;
         } catch (RuntimeException e) {
-            log.error("Failed to send Messenger message", e);
+            String reason = metaError(e);
+            log.error("Failed to send Messenger message: {}", reason);
             telemetryService.recordOutbound(TelemetryService.MODULE_MESSENGER, "messenger.sendText",
-                    pageId, "{\"error\":\"" + safe(e.getMessage()) + "\"}", tenantId, null, 500);
-            throw new IllegalStateException("Messenger send failed", e);
+                    pageId, "{\"error\":\"" + safe(reason) + "\"}", tenantId, null, 500);
+            throw new IllegalStateException("Messenger send failed: " + reason, e);
         }
+    }
+
+    /** Meta error message/code/subcode from a Graph error body, token-free. */
+    static String metaError(RuntimeException e) {
+        if (e instanceof HttpStatusCodeException) {
+            HttpStatusCodeException http = (HttpStatusCodeException) e;
+            try {
+                com.fasterxml.jackson.databind.JsonNode err = new ObjectMapper()
+                        .readTree(http.getResponseBodyAsString()).path("error");
+                String msg = err.path("message").asText("");
+                if (!msg.isEmpty()) {
+                    StringBuilder out = new StringBuilder(msg);
+                    if (err.has("code")) {
+                        out.append(" (code ").append(err.path("code").asText());
+                        if (err.has("error_subcode")) {
+                            out.append("/").append(err.path("error_subcode").asText());
+                        }
+                        out.append(")");
+                    }
+                    return out.toString();
+                }
+            } catch (Exception ignored) {
+                // fall through to status line
+            }
+            return "Meta HTTP " + http.getStatusCode().value();
+        }
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }
 
     private static String safe(String value) {

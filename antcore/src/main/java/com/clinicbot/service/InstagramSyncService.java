@@ -485,22 +485,29 @@ public class InstagramSyncService {
         customerMessageService.handle(tenant, senderId, event.getText(),
                 new CustomerMessageService.ReplySender() {
                     @Override
-                    public void send(String text) {
-                        sendText(pageId, token, senderId, text);
+                    public String send(String text) {
+                        return sendText(pageId, token, senderId, text);
                     }
                 }, "instagram");
     }
 
-    private void sendText(String pageId, String token, String recipientId, String text) {
+    private String sendText(String pageId, String token, String recipientId, String text) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
         form.add("recipient", "{\"id\":\"" + recipientId + "\"}");
         form.add("message", "{\"text\":\"" + text.replace("\\", "\\\\").replace("\"", "\\\"")
                 .replace("\n", "\\n") + "\"}");
         form.add("access_token", token);
         try {
-            restTemplate.postForEntity(GRAPH + "/" + pageId + "/messages", form, String.class);
-        } catch (Exception ex) {
+            String body = restTemplate.postForEntity(GRAPH + "/me/messages", form, String.class).getBody();
+            try {
+                return new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readTree(body == null ? "{}" : body).path("message_id").asText("");
+            } catch (Exception ignored) {
+                return "";
+            }
+        } catch (RuntimeException ex) {
             log.warn("Instagram DM reply failed: {}", safeMsg(ex));
+            throw new IllegalStateException("Instagram send failed: " + safeMsg(ex), ex);
         }
     }
 

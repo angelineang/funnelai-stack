@@ -221,6 +221,19 @@ public class ConversationController {
     }
 
     /** Resume the bot for this customer on the same clinic number. Body: waUser. */
+    /** Re-send a reply Meta rejected (deliveryStatus=failed/mock). Body: chatLogId. */
+    @PostMapping("/inbox/{tenantCode}/retry-delivery")
+    public Map<String, Object> retryDelivery(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable String tenantCode, @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Long chatLogId = longValue(body == null ? null : body.get("chatLogId"));
+        if (chatLogId == null) {
+            throw new IllegalArgumentException("chatLogId is required");
+        }
+        ChatLog row = conversationService.retryDelivery(tenant, chatLogId);
+        return inboxRow(row);
+    }
+
     @PostMapping("/inbox/{tenantCode}/handover/clear")
     public Map<String, Object> clearHandover(@RequestHeader(value = "Authorization", required = false) String authorization,
                                              @PathVariable String tenantCode, @RequestBody Map<String, String> body) {
@@ -702,6 +715,8 @@ public class ConversationController {
         row.put("staff", Boolean.valueOf(staff));
         row.put("cacheHit", Boolean.valueOf(log.isCacheHit()));
         row.put("tokens", Integer.valueOf(log.getTokensUsed()));
+        row.put("deliveryStatus", log.getDeliveryStatus());
+        row.put("deliveryError", log.getDeliveryError());
         String createdAt = log.getCreatedAt() == null ? null : log.getCreatedAt().toString();
         row.put("createdAt", createdAt);
         row.put("time", createdAt);

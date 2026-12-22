@@ -706,10 +706,11 @@ public class ConversationService {
             throw new IllegalStateException(
                     "This Instagram lead came from a post comment and cannot receive a DM reply here. Reply on the Instagram comment in Social Publisher.");
         }
+        String sentId = null;
         if (lead.getChannel() != null && "instagram".equalsIgnoreCase(lead.getChannel().trim())) {
-            facebookMessengerService.sendToInstagram(tenant, waUser, text.trim());
+            sentId = facebookMessengerService.sendToInstagram(tenant, waUser, text.trim());
         } else if (lead.getChannel() != null && "facebook".equalsIgnoreCase(lead.getChannel().trim())) {
-            facebookMessengerService.sendToCompany(tenant, waUser, text.trim());
+            sentId = facebookMessengerService.sendToCompany(tenant, waUser, text.trim());
         } else {
             metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text.trim());
         }
@@ -721,6 +722,10 @@ public class ConversationService {
         log.setEmotion("staff");
         log.setCacheHit(false);
         log.setTokensUsed(0);
+        log.setDeliveryStatus("mock".equals(sentId) ? "mock" : "sent");
+        if ("mock".equals(sentId)) {
+            log.setDeliveryError("Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered.");
+        }
         chatLogRepository.save(log);
         // Learn from the human's answer: capture question + staff reply as a
         // reviewable knowledge suggestion (owner approves before it is used).
@@ -740,6 +745,61 @@ public class ConversationService {
         }
         lead.setLastMessageAt(Instant.now());
         return leadRepository.save(lead);
+    }
+
+    /** Record outbound delivery outcome on the saved reply row (portal shows it). */
+    public void markDelivery(ChatLog turn, String status, String error) {
+        if (turn == null || turn.getId() == null) {
+            return;
+        }
+        try {
+            ChatLog row = chatLogRepository.findById(turn.getId()).orElse(turn);
+            row.setDeliveryStatus(status);
+            row.setDeliveryError(error);
+            chatLogRepository.save(row);
+            turn.setDeliveryStatus(status);
+            turn.setDeliveryError(error);
+        } catch (RuntimeException e) {
+            log.warn("Delivery status save failed: {}", e.getMessage());
+        }
+    }
+
+    /** Re-send a reply Meta rejected. Returns updated row; throws with Meta reason on failure. */
+    @Transactional
+    public ChatLog retryDelivery(Tenant tenant, Long chatLogId) {
+        ChatLog row = chatLogRepository.findById(chatLogId)
+                .orElseThrow(() -> new IllegalArgumentException("Message not found"));
+        if (row.getTenantId() == null || !tenant.getId().equals(row.getTenantId())) {
+            throw new IllegalArgumentException("Message not found");
+        }
+        String answer = row.getAnswer() == null ? "" : row.getAnswer().trim();
+        if (answer.startsWith("[staff]")) {
+            answer = answer.substring("[staff]".length()).trim();
+        }
+        if (answer.isEmpty() || CustomerMessageService.HELD_ANSWER.equals(answer)) {
+            throw new IllegalArgumentException("Nothing to resend");
+        }
+        Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), row.getWaUser()).orElse(null);
+        String channel = lead == null || lead.getChannel() == null ? "" : lead.getChannel().trim();
+        try {
+            String sentId = null;
+            if ("instagram".equalsIgnoreCase(channel)) {
+                sentId = facebookMessengerService.sendToInstagram(tenant, row.getWaUser(), answer);
+            } else if ("facebook".equalsIgnoreCase(channel)) {
+                sentId = facebookMessengerService.sendToCompany(tenant, row.getWaUser(), answer);
+            } else {
+                metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), row.getWaUser(), answer);
+            }
+            row.setDeliveryStatus("mock".equals(sentId) ? "mock" : "sent");
+            row.setDeliveryError("mock".equals(sentId)
+                    ? "Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered." : null);
+        } catch (RuntimeException e) {
+            row.setDeliveryStatus("failed");
+            row.setDeliveryError(e.getMessage());
+            chatLogRepository.save(row);
+            throw e;
+        }
+        return chatLogRepository.save(row);
     }
 
     public String clinicPhoneNumberId(Tenant tenant) {

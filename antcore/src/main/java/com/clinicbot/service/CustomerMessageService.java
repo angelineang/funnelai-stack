@@ -31,7 +31,8 @@ public class CustomerMessageService {
     public static final String HELD_ANSWER = "[held]";
 
     public interface ReplySender {
-        void send(String text);
+        /** Returns provider message id, "mock" when mock Meta swallowed it, or null. */
+        String send(String text);
     }
 
     private final SubscriptionBillingService subscriptionBillingService;
@@ -80,6 +81,21 @@ public class CustomerMessageService {
         this.customerMemoryService = customerMemoryService;
         this.agentActionService = agentActionService;
         this.appProperties = appProperties;
+    }
+
+    /** Send and record delivery outcome on the turn row; rethrows so callers keep their handling. */
+    private String deliver(ChatLog turn, ReplySender sender, String text) {
+        try {
+            String sentId = sender.send(text);
+            conversationService.markDelivery(turn, "mock".equals(sentId) ? "mock" : "sent",
+                    "mock".equals(sentId)
+                            ? "Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered."
+                            : null);
+            return sentId;
+        } catch (RuntimeException e) {
+            conversationService.markDelivery(turn, "failed", e.getMessage());
+            throw e;
+        }
     }
 
     /**
@@ -133,7 +149,7 @@ public class CustomerMessageService {
         ChatLog turn = ragService.openTurn(tenant, userId, question, emotion);
         ragService.closeTurnMeta(turn, answer, emotion, false, 0, ReplyIntent.classify(question), true, "deterministic");
         try {
-            sender.send(answer);
+            deliver(turn, sender, answer);
         } catch (RuntimeException e) {
             log.warn("Fixed reply send failed for {}: {}", userId, e.getMessage());
         }
@@ -180,7 +196,7 @@ public class CustomerMessageService {
             String retry = invalidIntakeLine(tenant, pendingField, replyLocale);
             ragService.closeTurnMeta(turn, retry, emotion, false, 0, ReplyIntent.classify(text), true, "clarify");
             try {
-                sender.send(retry);
+                deliver(turn, sender, retry);
             } catch (RuntimeException e) {
                 log.warn("Intake re-prompt send failed for {}: {}", userId, e.getMessage());
             }
@@ -247,7 +263,7 @@ public class CustomerMessageService {
                 ragService.closeTurnMeta(held, shown, emotion, false, 0, ReplyIntent.classify(text), true, greeting ? "greeting" : "deterministic");
             }
             try {
-                sender.send(shown);
+                deliver(held, sender, shown);
             } catch (RuntimeException sendEx) {
                 log.warn("Handback rescue send failed for {}: {}", userId, sendEx.getMessage());
             }
@@ -263,7 +279,7 @@ public class CustomerMessageService {
         if (action != null && action.reply != null) {
             ragService.closeTurnMeta(turn, action.reply, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
-                sender.send(action.reply);
+                deliver(turn, sender, action.reply);
             } catch (RuntimeException e) {
                 log.warn("Agent action reply failed for {}: {}", userId, e.getMessage());
             }
@@ -280,7 +296,7 @@ public class CustomerMessageService {
             String customerMsg = conversationService.customerHandoverMessage(tenant, handoverReason, replyLocale);
             ragService.closeTurnMeta(turn, customerMsg, emotion, false, 0, ReplyIntent.HANDOVER, true, "handover");
             try {
-                sender.send(customerMsg);
+                deliver(turn, sender, customerMsg);
             } catch (RuntimeException e) {
                 log.warn("Handover customer message failed for {}: {}", userId, e.getMessage());
             }
@@ -300,7 +316,7 @@ public class CustomerMessageService {
             }
             ragService.closeTurnMeta(turn, reply, emotion, false, 0, ReplyIntent.STAMP, true, "deterministic");
             try {
-                sender.send(reply);
+                deliver(turn, sender, reply);
             } catch (RuntimeException e) {
                 log.warn("Redeem reply failed for {}: {}", userId, e.getMessage());
             }
@@ -316,7 +332,7 @@ public class CustomerMessageService {
                 ragService.closeTurnMeta(turn, deterministic.text, emotion, false, 0,
                         deterministic.intent, true, "deterministic");
                 try {
-                    sender.send(deterministic.text);
+                    deliver(turn, sender, deterministic.text);
                 } catch (RuntimeException e) {
                     log.warn("Deterministic reply failed for {}: {}", userId, e.getMessage());
                 }
@@ -336,7 +352,7 @@ public class CustomerMessageService {
                 ragService.closeTurnMeta(turn, hello, greet.getEmotion(), false, greet.getTokensUsed(), ReplyIntent.GREETING, greet.getTokensUsed() == 0, "greeting");
             }
             try {
-                sender.send(hello);
+                deliver(turn, sender, hello);
             } catch (RuntimeException e) {
                 // Keep the warm hello in Conversation even when WhatsApp Graph send fails.
                 log.warn("Greeting send failed for {}: {}", userId, e.getMessage());
@@ -348,7 +364,7 @@ public class CustomerMessageService {
         if (bookingFollowUp != null) {
             ragService.closeTurnMeta(turn, bookingFollowUp, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
-                sender.send(bookingFollowUp);
+                deliver(turn, sender, bookingFollowUp);
             } catch (RuntimeException e) {
                 log.warn("Booking follow-up reply failed for {}: {}", userId, e.getMessage());
             }
@@ -362,7 +378,7 @@ public class CustomerMessageService {
             if (proposal != null && proposal.reply != null) {
                 ragService.closeTurnMeta(turn, proposal.reply, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
                 try {
-                    sender.send(proposal.reply);
+                    deliver(turn, sender, proposal.reply);
                 } catch (RuntimeException e) {
                     log.warn("Booking proposal send failed for {}: {}", userId, e.getMessage());
                 }
@@ -375,7 +391,7 @@ public class CustomerMessageService {
             String customerMsg = conversationService.bookingReceivedMessage(tenant, replyLocale);
             ragService.closeTurnMeta(turn, customerMsg, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
-                sender.send(customerMsg);
+                deliver(turn, sender, customerMsg);
             } catch (RuntimeException e) {
                 log.warn("Booking request reply failed for {}: {}", userId, e.getMessage());
             }
@@ -388,7 +404,7 @@ public class CustomerMessageService {
                 String question = intakeLine(tenant, next, replyLocale);
                 lead = intakeSettings.remember(lead, next.field);
                 ragService.closeTurnMeta(turn, question, emotion, false, 0, ReplyIntent.classify(text), true, "clarify");
-                sender.send(question);
+                deliver(turn, sender, question);
                 return AskResult.fromLead(question, emotion, false, 0, false, lead);
             }
         }
@@ -420,7 +436,7 @@ public class CustomerMessageService {
             if (quoted != null) {
                 ragService.closeTurnMeta(turn, quoted, emotion, false, 0, ReplyIntent.PRICE, true, "deterministic");
                 try {
-                    sender.send(quoted);
+                    deliver(turn, sender, quoted);
                 } catch (RuntimeException e) {
                     log.warn("Price reply failed for {}: {}", userId, e.getMessage());
                 }
@@ -454,7 +470,7 @@ public class CustomerMessageService {
             ragService.closeTurnMeta(turn, customerMsg, result.getEmotion(), result.isCacheHit(),
                     result.getTokensUsed(), ReplyIntent.classify(text), false, "handover");
             try {
-                sender.send(customerMsg);
+                deliver(turn, sender, customerMsg);
             } catch (RuntimeException e) {
                 log.warn("Low-confidence handover send failed for {}: {}", userId, e.getMessage());
             }
@@ -482,7 +498,7 @@ public class CustomerMessageService {
                     result.getTokensUsed(), ReplyIntent.classify(text), result.isDeterministic(),
                     result.isCacheHit() ? "cache" : "answered");
         }
-        sender.send(answer);
+        deliver(turn, sender, answer);
         customerMemoryService.remember(tenant, lead, answerLocale, booking);
         return result.withLeadAndAnswer(lead, answer);
     }
