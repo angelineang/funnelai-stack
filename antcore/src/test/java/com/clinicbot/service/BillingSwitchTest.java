@@ -31,6 +31,9 @@ class BillingSwitchTest {
     private final List<PaymentEvent> events = new ArrayList<PaymentEvent>();
     private Tenant tenant;
     private SubscriptionBillingService billing;
+    private TenantRepository tenants;
+    private PaymentEventRepository payments;
+    private LocaleService locale;
 
     private SubscriptionBillingService service(String colony, Instant endsAt) {
         tenant = new Tenant();
@@ -39,17 +42,17 @@ class BillingSwitchTest {
         tenant.setColony(colony);
         tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
         tenant.setSubscriptionEndsAt(endsAt);
-        TenantRepository tenants = mock(TenantRepository.class);
+        tenants = mock(TenantRepository.class);
         when(tenants.findByCode("demo")).thenReturn(Optional.of(tenant));
         when(tenants.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
-        PaymentEventRepository payments = mock(PaymentEventRepository.class);
+        payments = mock(PaymentEventRepository.class);
         when(payments.save(any(PaymentEvent.class))).thenAnswer(inv -> {
             PaymentEvent e = inv.getArgument(0);
             events.add(0, e);
             return e;
         });
         when(payments.findByTenantIdOrderByCreatedAtDesc(7L)).thenAnswer(inv -> new ArrayList<PaymentEvent>(events));
-        LocaleService locale = mock(LocaleService.class);
+        locale = mock(LocaleService.class);
         when(locale.msg(any(), any())).thenReturn("active");
         billing = new SubscriptionBillingService(tenants, payments, new PaymentProperties(),
                 new AppProperties(), locale, mock(TelemetryService.class));
@@ -262,5 +265,48 @@ class BillingSwitchTest {
         assertEquals(199L, usd.get("amount"));
         assertEquals("USD", usd.get("currency"));
         assertEquals(199L, usd.get("amountUsd"));
+    }
+
+    @Test
+    void checkoutWithoutSecretIsClearSetupErrorNotMock() {
+        service("free", Instant.now().plus(5, ChronoUnit.DAYS));
+        AppProperties app = new AppProperties();
+        app.getMockPayment().setEnabled(false);
+        SubscriptionBillingService real = new SubscriptionBillingService(tenants, payments,
+                new PaymentProperties(), app, locale, mock(TelemetryService.class), null);
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> real.createCheckout("demo", com.clinicbot.domain.SubscriptionPlan.STARTER, "month"));
+        assertTrue(ex.getMessage().contains("STRIPE_SECRET_KEY"));
+        assertTrue(ex.getMessage().contains("No charge was made"));
+        assertEquals("free", tenant.getColony());
+        Map<String, Object> status = real.status(tenant);
+        assertEquals(Boolean.FALSE, status.get("mockPayment"));
+        assertEquals(Boolean.FALSE, status.get("stripeConfigured"));
+        assertEquals(Boolean.FALSE, status.get("stripeMyrConfigured"));
+    }
+
+    @Test
+    void statusConfiguredAfterStripeSyncPersistsPrices() {
+        service("sprout", Instant.now().plus(5, ChronoUnit.DAYS));
+        PaymentProperties props = new PaymentProperties();
+        props.getStripe().setSecretKey("sk_test_fake");
+        com.clinicbot.domain.PlatformSetting row = new com.clinicbot.domain.PlatformSetting();
+        row.setId(Long.valueOf(com.clinicbot.domain.PlatformSetting.ROW_ID));
+        row.setStripeMyrPrices("{\"sprout_month\":\"price_aaaa1111\",\"sprout_year\":\"price_aaaa2222\","
+                + "\"grove_month\":\"price_aaaa3333\",\"grove_year\":\"price_aaaa4444\"}");
+        com.clinicbot.repository.PlatformSettingRepository settings =
+                mock(com.clinicbot.repository.PlatformSettingRepository.class);
+        when(settings.findById(Long.valueOf(com.clinicbot.domain.PlatformSetting.ROW_ID)))
+                .thenReturn(Optional.of(row));
+        StripePriceSyncService sync = new StripePriceSyncService(props, settings);
+        AppProperties app = new AppProperties();
+        app.getMockPayment().setEnabled(false);
+        SubscriptionBillingService real = new SubscriptionBillingService(tenants, payments,
+                props, app, locale, mock(TelemetryService.class), sync);
+        Map<String, Object> status = real.status(tenant);
+        assertEquals(Boolean.TRUE, status.get("stripeConfigured"));
+        assertEquals(Boolean.TRUE, status.get("stripeMyrConfigured"));
+        assertEquals("db", status.get("stripePriceSource"));
+        assertEquals(Boolean.FALSE, status.get("mockPayment"));
     }
 }

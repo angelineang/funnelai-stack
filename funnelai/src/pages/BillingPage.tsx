@@ -151,7 +151,10 @@ export function Billing({
   const grandfathered = !!(status && status.grandfatheredUsd === true);
   const currentInterval: BillingInterval = status && status.interval === "year" ? "year" : "month";
   const pendingCheckoutDue = !!(status && status.pendingCheckoutDue === true);
+  const stripeSecretMissing = !!(status && status.stripeConfigured !== true && status.mockPayment !== true);
   const myrNotConfigured = !!(status && status.stripeConfigured === true && status.stripeMyrConfigured === false && status.mockPayment !== true);
+  const mockMode = !!(status && status.mockPayment === true);
+  const canSyncStripe = !!(status && status.canSyncStripePrices === true);
   const byok = status && status.llmMode
     ? String(status.llmMode).toUpperCase() === "BYOK"
     : tokenLabel.toLowerCase().indexOf("byok") >= 0;
@@ -277,9 +280,39 @@ export function Billing({
           {fill(t.billingGrandfathered, { price: "US$" + LEGACY_USD_MONTHLY[current] + " (USD)", date: fmtDate(status && status.endsAt) })}
         </div>
       )}
-      {myrNotConfigured && (
-        <div className="mt-4 rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[rgba(216,180,106,.05)] px-4 py-3 text-sm text-slate-300 shadow-card">
-          {t.billingMyrNotConfigured}
+      {(stripeSecretMissing || myrNotConfigured || mockMode) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[rgba(216,180,106,.05)] px-4 py-3 text-sm text-slate-300 shadow-card">
+          <span>
+            {mockMode
+              ? t.billingStripeMock
+              : stripeSecretMissing
+                ? t.billingStripeSecretMissing
+                : t.billingMyrNotConfigured}
+            {status && status.stripeSyncError ? " " + String(status.stripeSyncError) : ""}
+          </span>
+          {canSyncStripe && !mockMode && (
+            <button type="button" disabled={action.busy !== ""}
+              onClick={async () => {
+                if (!action.start("stripeSync")) return;
+                setMessage("");
+                setError("");
+                try {
+                  const body = await api("/api/billing/stripe-prices/sync", { method: "POST" });
+                  setMessage(body.message || t.billingStripeSynced);
+                  await refreshBilling();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t.billingStripeSyncFailed);
+                  await refreshBilling().catch(() => null);
+                } finally {
+                  action.finish();
+                }
+              }}
+              className="ml-auto inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-1.5 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
+              {action.busy === "stripeSync" && <BusySpinner onDark />}
+              {action.busy === "stripeSync" ? t.actionWorking : t.billingStripeSync}
+              {action.busy === "stripeSync" && <SavingDots />}
+            </button>
+          )}
         </div>
       )}
       {status && status.pendingColony && (

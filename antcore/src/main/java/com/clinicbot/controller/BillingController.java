@@ -2,7 +2,11 @@ package com.clinicbot.controller;
 
 import com.clinicbot.domain.SubscriptionPlan;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.domain.PortalUser;
+import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PortalForbiddenException;
+import com.clinicbot.service.StripePriceSyncService;
 import com.clinicbot.service.SubscriptionBillingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,18 +25,52 @@ public class BillingController {
 
     private final SubscriptionBillingService subscriptionBillingService;
     private final PortalAuthService portalAuthService;
+    private final PortalAccessService portalAccessService;
+    private final StripePriceSyncService stripePriceSyncService;
 
     public BillingController(SubscriptionBillingService subscriptionBillingService,
-                             PortalAuthService portalAuthService) {
+                             PortalAuthService portalAuthService,
+                             PortalAccessService portalAccessService,
+                             StripePriceSyncService stripePriceSyncService) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.portalAuthService = portalAuthService;
+        this.portalAccessService = portalAccessService;
+        this.stripePriceSyncService = stripePriceSyncService;
     }
 
     @GetMapping("/{tenantCode}")
     public Map<String, Object> status(@RequestHeader(value = "Authorization", required = false) String authorization,
                                       @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        return subscriptionBillingService.status(tenant);
+        Map<String, Object> out = subscriptionBillingService.status(tenant);
+        out.put("canSyncStripePrices", Boolean.valueOf(isSuperuser(authorization)));
+        return out;
+    }
+
+    private boolean isSuperuser(String authorization) {
+        try {
+            PortalUser actor = portalAuthService.requireAdmin(authorization);
+            return portalAccessService.isSuperuser(actor);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Admin action: find/create the Stripe MYR products/prices server-side and
+     * persist their ids. Superuser only. The Stripe secret key never leaves the server.
+     */
+    @PostMapping("/stripe-prices/sync")
+    public ResponseEntity<Map<String, Object>> syncStripePrices(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (!isSuperuser(authorization)) {
+            throw new PortalForbiddenException("Only the platform superuser can sync Stripe prices.");
+        }
+        Map<String, Object> result = stripePriceSyncService.sync();
+        if (result.get("error") != null && !Boolean.TRUE.equals(result.get("configured"))) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(result);
+        }
+        return ResponseEntity.ok(result);
     }
 
     @PostMapping("/webhook")

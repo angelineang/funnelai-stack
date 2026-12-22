@@ -10,6 +10,7 @@ import com.stripe.model.checkout.Session;
 import com.stripe.param.checkout.SessionCreateParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,13 +37,16 @@ public class SubscriptionBillingService {
     private final AppProperties appProperties;
     private final LocaleService localeService;
     private final TelemetryService telemetryService;
+    private final StripePriceSyncService stripePriceSyncService;
 
+    @Autowired
     public SubscriptionBillingService(TenantRepository tenantRepository,
                                       PaymentEventRepository paymentEventRepository,
                                       PaymentProperties paymentProperties,
                                       AppProperties appProperties,
                                       LocaleService localeService,
-                                      @Lazy TelemetryService telemetryService) {
+                                      @Lazy TelemetryService telemetryService,
+                                      StripePriceSyncService stripePriceSyncService) {
         // @Lazy breaks PortalAuth → Billing → Telemetry → PortalAuth (antcore failed to start → 502).
         this.tenantRepository = tenantRepository;
         this.paymentEventRepository = paymentEventRepository;
@@ -50,6 +54,18 @@ public class SubscriptionBillingService {
         this.appProperties = appProperties;
         this.localeService = localeService;
         this.telemetryService = telemetryService;
+        this.stripePriceSyncService = stripePriceSyncService;
+    }
+
+    /** Test/legacy constructor without price sync (env price ids only). */
+    public SubscriptionBillingService(TenantRepository tenantRepository,
+                                      PaymentEventRepository paymentEventRepository,
+                                      PaymentProperties paymentProperties,
+                                      AppProperties appProperties,
+                                      LocaleService localeService,
+                                      TelemetryService telemetryService) {
+        this(tenantRepository, paymentEventRepository, paymentProperties, appProperties,
+                localeService, telemetryService, null);
     }
 
     @Transactional
@@ -65,14 +81,28 @@ public class SubscriptionBillingService {
         if (plan == SubscriptionPlan.AGENCY || plan == SubscriptionPlan.PRO) {
             throw new IllegalArgumentException("Agency is custom pricing. Contact sales at admin@antcore.ai and we will set it up with you. No charge was made.");
         }
-        if (appProperties.getMockPayment().isEnabled() || !hasStripeSecret()) {
+        if (appProperties.getMockPayment().isEnabled()) {
             return activateWithoutCharge(tenant, plan, interval, null);
         }
+        if (!hasStripeSecret()) {
+            throw new IllegalStateException("Stripe secret key is not configured on the server. "
+                    + "Set STRIPE_SECRET_KEY in the server .env and restart, then Sync Stripe prices on the Billing page. "
+                    + "No charge was made.");
+        }
         String priceId = myrPriceId(plan, interval);
+        if (!isConfiguredPriceId(priceId) && stripePriceSyncService != null) {
+            // Auto-create/find the MYR prices in Stripe, persist ids, then check out for real.
+            Map<String, Object> sync = stripePriceSyncService.sync();
+            priceId = myrPriceId(plan, interval);
+            if (!isConfiguredPriceId(priceId)) {
+                throw new IllegalStateException(String.valueOf(sync.get("error") != null
+                        ? sync.get("error")
+                        : "Stripe MYR prices could not be set up. Use Sync Stripe prices on the Billing page. No charge was made."));
+            }
+        }
         if (!isConfiguredPriceId(priceId)) {
-            // Graceful: never fall back to a legacy USD price. Mock-activate, clearly labelled.
-            return activateWithoutCharge(tenant, plan, interval,
-                    "Stripe MYR price for this plan is not configured yet, so no card was charged (mock mode).");
+            throw new IllegalStateException("Stripe MYR prices are not set up yet. "
+                    + "Use Sync Stripe prices on the Billing page. No charge was made.");
         }
 
         Map<String, Object> out = new HashMap<String, Object>();
@@ -318,7 +348,10 @@ public class SubscriptionBillingService {
         out.put("grandfatheredUsd", Boolean.valueOf(isGrandfatheredUsd(tenant)));
         out.put("legacyUsdMonthly", Long.valueOf(isGrandfatheredUsd(tenant) ? priceUsdForColony(tenant.getColony()) : 0L));
         out.put("stripeMyrConfigured", Boolean.valueOf(stripeMyrConfigured()));
-        out.put("mockPayment", Boolean.valueOf(appProperties.getMockPayment().isEnabled() || !hasStripeSecret()));
+        out.put("stripePriceSource", stripePriceSyncService == null ? "env" : stripePriceSyncService.priceSource());
+        out.put("stripeSyncError", stripePriceSyncService == null ? null : stripePriceSyncService.lastError());
+        out.put("canSyncStripePrices", Boolean.FALSE);
+        out.put("mockPayment", Boolean.valueOf(appProperties.getMockPayment().isEnabled()));
         out.put("pricing", pricingCatalog());
         out.put("limits", planLimits(tenant.getColony()));
         return out;
@@ -412,6 +445,9 @@ public class SubscriptionBillingService {
     }
 
     private boolean stripeMyrConfigured() {
+        if (stripePriceSyncService != null) {
+            return stripePriceSyncService.isFullyConfigured();
+        }
         return isConfiguredPriceId(paymentProperties.getStripe().getPriceSproutMonthlyMyr())
                 && isConfiguredPriceId(paymentProperties.getStripe().getPriceSproutYearlyMyr())
                 && isConfiguredPriceId(paymentProperties.getStripe().getPriceGroveMonthlyMyr())
@@ -1205,8 +1241,11 @@ public class SubscriptionBillingService {
         return trimmed.startsWith("sk_");
     }
 
-    /** New checkouts use MYR price ids only. Legacy USD ids are never a fallback. */
+    /** New checkouts use MYR price ids only (env override, else DB-persisted auto-created). Legacy USD ids are never a fallback. */
     private String myrPriceId(SubscriptionPlan plan, String interval) {
+        if (stripePriceSyncService != null) {
+            return stripePriceSyncService.resolvedPriceId(plan, normalizeInterval(interval));
+        }
         boolean yearly = "year".equals(normalizeInterval(interval));
         if (plan == SubscriptionPlan.GROWTH) {
             return yearly ? paymentProperties.getStripe().getPriceGroveYearlyMyr()

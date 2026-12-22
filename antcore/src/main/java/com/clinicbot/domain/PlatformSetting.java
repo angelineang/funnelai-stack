@@ -68,6 +68,14 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "voice_models", columnDefinition = "TEXT")
     private String voiceModels;
 
+    /**
+     * JSON map of Stripe MYR price ids auto-created/found by StripePriceSyncService
+     * ({"sprout_monthly":"price_...","sprout_yearly":...,"grove_monthly":...,"grove_yearly":...}).
+     * Env STRIPE_PRICE_*_MYR overrides these. Price ids are not secret.
+     */
+    @Column(name = "stripe_myr_prices", columnDefinition = "TEXT")
+    private String stripeMyrPrices;
+
     @Override
     public boolean isNew() {
         return isNew;

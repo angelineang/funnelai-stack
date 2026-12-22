@@ -152,9 +152,11 @@ payment:
     price-starter: ${STRIPE_PRICE_STARTER:}
     price-growth: ${STRIPE_PRICE_GROWTH:}
     price-pro: ${STRIPE_PRICE_PRO:}
-    # MYR price ids: create once in Stripe Dashboard with currency MYR.
-    # Sprout RM199/mo or RM1,908/yr (RM159/mo billed yearly); Grove RM499/mo or RM4,788/yr (RM399/mo billed yearly).
-    # Agency is custom/contact-sales. Blank = not configured: checkout activates in mock mode with no charge, clearly labelled.
+    # MYR price ids: OPTIONAL env override. When blank, the server auto-creates/finds
+    # Sprout RM199/mo or RM1,908/yr (RM159/mo billed yearly) and Grove RM499/mo or
+    # RM4,788/yr (RM399/mo billed yearly) in Stripe at startup / Billing Sync action,
+    # and persists the ids in platform_setting. Agency is custom/contact-sales.
+    # Requires STRIPE_SECRET_KEY; without it checkout shows a clear setup error.
     price-sprout-monthly-myr: ${STRIPE_PRICE_SPROUT_MONTHLY_MYR:}
     price-sprout-yearly-myr: ${STRIPE_PRICE_SPROUT_YEARLY_MYR:}
     price-grove-monthly-myr: ${STRIPE_PRICE_GROVE_MONTHLY_MYR:}
