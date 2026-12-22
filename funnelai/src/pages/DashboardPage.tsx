@@ -198,8 +198,9 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       }
       const next = await api("/api/dashboard/" + company);
       setData(next);
-      setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0)
-        + (result.message ? " · " + result.message : ""));
+      // Count only: the gated Lead Ads note is shown once above; appending
+      // the backend message here duplicated it on the card.
+      setLeadSyncNote((t.facebookLeadsSynced || "Facebook leads synced") + ": " + String(result.facebookLeadCount ?? next.facebookLeadCount ?? 0));
     } catch (err) {
       setChannelError(err instanceof Error ? err.message : "Facebook lead sync failed");
     } finally {
