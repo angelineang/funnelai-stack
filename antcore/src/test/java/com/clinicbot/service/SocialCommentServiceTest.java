@@ -232,4 +232,33 @@ class SocialCommentServiceTest {
         c.setCommentedAt(Instant.parse(at));
         return c;
     }
+
+    @Test
+    void commentAuthorNameAndAvatarStoredAndProfileLookupApplies() throws Exception {
+        AtomicReference<SocialComment> stored = new AtomicReference<SocialComment>();
+        when(comments.save(any(SocialComment.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String json = "{\"id\":\"c9\",\"from\":{\"id\":\"u9\",\"name\":\"Cristal\","
+                + "\"picture\":{\"data\":{\"url\":\"https://cdn.example/a.jpg\"}}},"
+                + "\"message\":\"Pm\",\"created_time\":\"2026-12-22T01:00:00+0000\"}";
+        assertTrue(service.upsertComment(tenant, "page1", "post1", mapper.readTree(json)));
+        assertEquals("Cristal", stored.get().getAuthorName());
+        assertEquals("https://cdn.example/a.jpg", stored.get().getAuthorAvatarUrl());
+        assertEquals("Cristal", SocialCommentService.toMap(stored.get()).get("authorName"));
+        assertEquals("https://cdn.example/a.jpg",
+                SocialCommentService.toMap(stored.get()).get("authorAvatarUrl"));
+
+        // Legacy row Graph omitted from on: profile lookup fills name+avatar.
+        SocialComment legacy = new SocialComment();
+        legacy.setAuthorId("u9");
+        legacy.setMessage("Pm");
+        assertTrue(SocialCommentService.needsBackfill(legacy));
+        SocialCommentService.applyAuthorProfile(legacy, mapper.readTree(
+                "{\"name\":\"Cristal\",\"picture\":{\"data\":{\"url\":\"https://cdn.example/a.jpg\"}}}"));
+        assertEquals("Cristal", legacy.getAuthorName());
+        assertEquals("https://cdn.example/a.jpg", legacy.getAuthorAvatarUrl());
+        assertFalse(SocialCommentService.needsBackfill(legacy));
+    }
 }

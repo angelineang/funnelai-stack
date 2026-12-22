@@ -847,6 +847,11 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-bold " + (plat === "INSTAGRAM" ? "bg-pink-950 text-pink-200" : "bg-blue-950 text-blue-200")}>
                     {plat === "INSTAGRAM" ? "Instagram" : "Facebook"}
                   </span>
+                  {row.authorAvatarUrl && /^https?:\/\//i.test(String(row.authorAvatarUrl)) && (
+                    <img src={String(row.authorAvatarUrl)} alt="" referrerPolicy="no-referrer"
+                      className="h-7 w-7 rounded-full object-cover" loading="lazy"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                  )}
                   <span className="text-sm text-slate-100">{row.authorName || row.authorId || (plat === "INSTAGRAM" ? (t.instagramUser || "Instagram user") : (t.facebookUser || "Facebook user"))}</span>
                   <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>{status.toLowerCase()}</span>
                   <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>

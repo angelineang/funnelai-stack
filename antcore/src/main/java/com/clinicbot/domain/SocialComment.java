@@ -42,6 +42,10 @@ public class SocialComment {
     @Column(name = "author_name", length = 255)
     private String authorName;
 
+    /** Commenter profile picture (Graph from.picture.data.url), full signed URL. */
+    @Column(name = "author_avatar_url", length = 2048)
+    private String authorAvatarUrl;
+
     @Type(type = "text")
     @Column(name = "message")
     private String message;

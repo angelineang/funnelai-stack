@@ -372,9 +372,9 @@ public class SocialCommentService {
                 .queryParam("fields",
                         "id,message,story,created_time,permalink_url,full_picture,picture,"
                                 + "attachments{type,url,media{image{src}},subattachments{data{type,media{image{src}}}}},"
-                                + "comments.summary(true).limit(40){id,from{id,name},message,created_time,"
+                                + "comments.summary(true).limit(40){id,from{id,name,picture{url}},message,created_time,"
                                 + "attachment{type,title,url,media{image{src}}},"
-                                + "comments.limit(5){id,from{id,name},message,created_time}}")
+                                + "comments.limit(5){id,from{id,name,picture{url}},message,created_time}}")
                 .queryParam("limit", "20")
                 .queryParam("access_token", accessToken)
                 .build()
@@ -391,6 +391,7 @@ public class SocialCommentService {
         SocialComment existing = socialCommentRepository.findByExternalCommentId(commentId).orElse(null);
         String authorId = text(node.path("from"), "id");
         String authorName = text(node.path("from"), "name");
+        String authorAvatarUrl = authorAvatarUrl(node.path("from"));
         String message = text(node, "message");
         if (blank(message)) {
             // Attachment/sticker/photo-only comments have no text in Graph.
@@ -439,6 +440,9 @@ public class SocialCommentService {
             if (!blank(authorName)) {
                 existing.setAuthorName(authorName);
             }
+            if (!blank(authorAvatarUrl)) {
+                existing.setAuthorAvatarUrl(authorAvatarUrl);
+            }
             if (!blank(authorId)) {
                 existing.setFromPage(fromPage);
             }
@@ -469,6 +473,7 @@ public class SocialCommentService {
         row.setExternalCommentId(commentId);
         row.setAuthorId(blank(authorId) ? null : authorId);
         row.setAuthorName(blank(authorName) ? null : authorName);
+        row.setAuthorAvatarUrl(blank(authorAvatarUrl) ? null : authorAvatarUrl);
         row.setMessage(blank(message) ? null : message);
         row.setAttachmentUrl(blank(attachmentUrl) ? null : attachmentUrl);
         row.setAttachmentType(blank(attachmentType) ? null : clip(attachmentType, 64));
@@ -514,13 +519,32 @@ public class SocialCommentService {
             }
             fetched++;
             URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalCommentId())
-                    .queryParam("fields", "id,from{id,name},message,created_time,attachment{type,title,url,media{image{src}}}")
+                    .queryParam("fields", "id,from{id,name,picture{url}},message,created_time,attachment{type,title,url,media{image{src}}}")
                     .queryParam("access_token", creds.token)
                     .build().encode().toUri();
             try {
                 ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
                 JsonNode node = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
                 upsertComment(tenant, creds.pageId, row.getExternalPostId(), node);
+                // Nested feed expansion / single-comment fetch can omit `from`
+                // even with pages_read_user_content. The documented route is
+                // the post's /comments edge with a Page token; then a direct
+                // author lookup by Page-scoped id as last resort.
+                SocialComment refreshed = socialCommentRepository
+                        .findByExternalCommentId(row.getExternalCommentId()).orElse(row);
+                if (blank(refreshed.getAuthorName())) {
+                    fetchAuthorFromPostComments(tenant, creds, refreshed);
+                    refreshed = socialCommentRepository
+                            .findByExternalCommentId(row.getExternalCommentId()).orElse(refreshed);
+                }
+                if (blank(refreshed.getAuthorName()) && !blank(refreshed.getAuthorId())) {
+                    fetchAuthorProfile(creds, refreshed);
+                }
+                if (blank(refreshed.getAuthorName())) {
+                    log.warn("fb-comment-author tenant={} comment={} author omitted by Graph "
+                                    + "(check pages_read_user_content granted on reconnect as Page admin)",
+                            tenant.getCode(), row.getExternalCommentId());
+                }
             } catch (Exception ex) {
                 log.warn("fb-comment-backfill tenant={} comment={} failed: {}",
                         tenant.getCode(), row.getExternalCommentId(), clip(ex.getMessage(), 200));
@@ -532,6 +556,74 @@ public class SocialCommentService {
             }
         }
         return fetched;
+    }
+
+    /** Direct /{post-id}/comments edge (Page token) — returns from.name where feed expansion omits it. */
+    private void fetchAuthorFromPostComments(Tenant tenant, PageCreds creds, SocialComment row) {
+        if (blank(row.getExternalPostId())) {
+            return;
+        }
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getExternalPostId() + "/comments")
+                    .queryParam("fields", "id,from{id,name,picture{url}},message,created_time,attachment{type,title,url,media{image{src}}}")
+                    .queryParam("limit", "100")
+                    .queryParam("access_token", creds.token)
+                    .build().encode().toUri();
+            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+            JsonNode data = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
+            if (!data.isArray()) {
+                return;
+            }
+            for (int i = 0; i < data.size(); i++) {
+                if (row.getExternalCommentId().equals(text(data.get(i), "id"))) {
+                    upsertComment(tenant, creds.pageId, row.getExternalPostId(), data.get(i));
+                    return;
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("fb-comment-author-edge tenant={} comment={} failed: {}",
+                    tenant.getCode(), row.getExternalCommentId(), clip(ex.getMessage(), 200));
+        }
+    }
+
+    /** Last resort: /{author-id}?fields=name,picture{url} with the Page token. */
+    private void fetchAuthorProfile(PageCreds creds, SocialComment row) {
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + row.getAuthorId())
+                    .queryParam("fields", "name,picture{url}")
+                    .queryParam("access_token", creds.token)
+                    .build().encode().toUri();
+            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+            JsonNode node = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+            applyAuthorProfile(row, node);
+            socialCommentRepository.save(row);
+        } catch (Exception ex) {
+            log.warn("fb-comment-author-profile comment={} failed: {}",
+                    row.getExternalCommentId(), clip(ex.getMessage(), 200));
+        }
+    }
+
+    static void applyAuthorProfile(SocialComment row, JsonNode profile) {
+        String name = text(profile, "name");
+        if (!blank(name)) {
+            row.setAuthorName(name);
+        }
+        String avatar = authorAvatarUrl(profile);
+        if (!blank(avatar)) {
+            row.setAuthorAvatarUrl(avatar);
+        }
+    }
+
+    /** from.picture.data.url (nested) or picture.url depending on field expansion. */
+    static String authorAvatarUrl(JsonNode from) {
+        if (from == null || from.isMissingNode() || from.isNull()) {
+            return "";
+        }
+        String url = text(from.path("picture").path("data"), "url");
+        if (blank(url)) {
+            url = text(from.path("picture"), "url");
+        }
+        return !blank(url) && url.length() <= 2048 && url.startsWith("http") ? url : "";
     }
 
     static boolean isTrulyEmpty(SocialComment row) {
@@ -754,6 +846,7 @@ public class SocialCommentService {
         m.put("authorName", blank(row.getAuthorName())
                 ? (row.getPlatform() == SocialPlatform.INSTAGRAM ? "Instagram user" : "Facebook user")
                 : row.getAuthorName());
+        m.put("authorAvatarUrl", row.getAuthorAvatarUrl());
         m.put("message", row.getMessage());
         m.put("attachmentUrl", row.getAttachmentUrl());
         m.put("attachmentType", row.getAttachmentType());
