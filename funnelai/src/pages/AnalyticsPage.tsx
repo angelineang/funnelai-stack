@@ -287,12 +287,161 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
   );
 }
 
+function GeoCard({ company, t }: { company: string; t: Record<string, string> }) {
+  const [geo, setGeo] = useState<any>(null);
+  const [geoError, setGeoError] = useState("");
+  const [engine, setEngine] = useState("CHATGPT");
+  const [query, setQuery] = useState("");
+  const [mentioned, setMentioned] = useState(false);
+  const [cited, setCited] = useState(false);
+  const [csv, setCsv] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = () => api("/api/analytics/" + company + "/geo").then(setGeo).catch((err: any) => setGeoError(String(err.message || err)));
+  useEffect(() => { load(); }, [company]);
+  const saveCheck = async () => {
+    if (!query.trim() || busy) return;
+    setBusy(true); setGeoError("");
+    try {
+      await api("/api/analytics/" + company + "/geo/checks", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ engine, query: query.trim(), mentioned, cited })
+      });
+      setQuery(""); setMentioned(false); setCited(false);
+      await load();
+    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
+  };
+  const importCsv = async () => {
+    if (!csv.trim() || busy) return;
+    setBusy(true); setGeoError("");
+    try {
+      await api("/api/analytics/" + company + "/geo/import", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csv })
+      });
+      setCsv("");
+      await load();
+    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
+  };
+  const engineLabel = (value: string) => value === "CHATGPT" ? "ChatGPT" : value === "GEMINI" ? "Gemini" : value === "PERPLEXITY" ? "Perplexity" : "Other";
+  const inputCls = "min-w-0 rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500";
+  return (
+    <div className="mt-4 space-y-4">
+      {geoError && <p className="text-sm text-rose-300">{geoError}</p>}
+      {!geo && !geoError && <p className="text-sm text-slate-400">Loading…</p>}
+      {geo && (
+        <>
+          {geo.hasData ? (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="rounded-xl bg-[#0b1020] px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoScore || "AI visibility score"}</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums text-gold-200">{geo.visibilityScore ?? "—"}<span className="text-sm text-slate-500"> / 100</span></div>
+              </div>
+              <div className="rounded-xl bg-[#0b1020] px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoMention || "Mention rate"}</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{geo.mentionRate ?? 0}%</div>
+              </div>
+              <div className="rounded-xl bg-[#0b1020] px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoCitation || "Citation rate"}</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{geo.citationRate ?? 0}%</div>
+              </div>
+              <div className="rounded-xl bg-[#0b1020] px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoQueries || "Tracked queries"}</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{geo.trackedQueries ?? 0}</div>
+                <div className="text-xs text-slate-500">{geo.totalChecks ?? 0} checks</div>
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-xl bg-[#0b1020] px-4 py-4 text-sm text-slate-400">
+              {t.analyticsGeoNoData || "No GEO checks recorded yet — score appears after real checks are recorded. Nothing is invented."}
+            </p>
+          )}
+          <ul className="space-y-2">
+            {(Array.isArray(geo.byEngine) ? geo.byEngine : []).map((row: any) => (
+              <li key={String(row.engine)} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm">
+                <span className="font-medium text-slate-100">{engineLabel(String(row.engine))}</span>
+                <span className="tabular-nums text-slate-400">{row.mentioned}/{row.checks} mentioned · {row.cited} cited</span>
+              </li>
+            ))}
+          </ul>
+          {Array.isArray(geo.byQuery) && geo.byQuery.length > 0 && (
+            <ul className="space-y-2">
+              {geo.byQuery.slice(0, 10).map((row: any) => (
+                <li key={String(row.query)} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm">
+                  <span className="min-w-0 break-words text-slate-200">{String(row.query)}</span>
+                  <span className="shrink-0 tabular-nums text-slate-400">{row.mentioned}/{row.checks}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div>
+            <h3 className="text-sm font-medium text-white">{t.analyticsGeoReadiness || "Entity / FAQ / schema readiness"}</h3>
+            <ul className="mt-2 space-y-1 text-sm">
+              {(Array.isArray(geo.readiness) ? geo.readiness : []).map((item: any) => (
+                <li key={String(item.key)} className="flex gap-2 rounded-xl bg-[#0b1020] px-3 py-2">
+                  <span className={item.ok ? "text-emerald-400" : "text-amber-300"}>{item.ok ? "✓" : "!"}</span>
+                  <span className="text-slate-300">{String(item.detail)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-sm font-medium text-white">{t.analyticsGeoRecommendations || "Recommendations"}</h3>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-300">
+              {(Array.isArray(geo.recommendations) ? geo.recommendations : []).map((item: any, index: number) => (
+                <li key={index}>{String(item)}</li>
+              ))}
+            </ul>
+          </div>
+          {geo.note && <p className="text-xs text-slate-500">{String(geo.note)}</p>}
+        </>
+      )}
+      <div className="rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] p-4">
+        <h3 className="text-sm font-medium text-white">{t.analyticsGeoAddCheck || "Record a check"}</h3>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <select value={engine} onChange={(e) => setEngine(e.target.value)} className={inputCls} aria-label="AI engine">
+            <option value="CHATGPT">ChatGPT</option>
+            <option value="GEMINI">Gemini</option>
+            <option value="PERPLEXITY">Perplexity</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.analyticsGeoQueryPlaceholder || "Query asked"}
+            className={inputCls + " flex-1"} />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-slate-300">
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={mentioned} onChange={(e) => setMentioned(e.target.checked)} />
+            {t.analyticsGeoMentioned || "Mentioned"}
+          </label>
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={cited} onChange={(e) => setCited(e.target.checked)} />
+            {t.analyticsGeoCited || "Cited"}
+          </label>
+          <button type="button" disabled={!query.trim() || busy} onClick={saveCheck}
+            className="ml-auto rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
+            {t.analyticsGeoSave || "Save check"}
+          </button>
+        </div>
+        <div className="mt-4">
+          <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={3}
+            placeholder={t.analyticsGeoCsvHint || "engine,query,mentioned,cited,position,sourceUrl"}
+            className={inputCls + " w-full"} />
+          <button type="button" disabled={!csv.trim() || busy} onClick={importCsv}
+            className="mt-2 rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-40">
+            {t.analyticsGeoImport || "Import CSV"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [searchTab, setSearchTab] = useState<"seo" | "geo">("seo");
 
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
@@ -455,8 +604,18 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
             </ul>
           )}
         </div>
-        <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
-          <h2 className="text-base font-medium text-white">{t.analyticsSeo}</h2>
+        <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
+            <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label="SEO GEO">
+              {(["seo", "geo"] as const).map((tab) => (
+                <button key={tab} type="button" aria-pressed={searchTab === tab}
+                  className={`rounded-md px-3 py-1 uppercase ${searchTab === tab ? `bg-gold-grad font-semibold text-[#1a1206] ${hoverActive}` : `text-slate-400 ${hoverSlate}`}`}
+                  onClick={() => setSearchTab(tab)}>{tab}</button>
+              ))}
+            </div>
+          </div>
+          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : (<>
           {seo.connected && seo.rows.length > 0 ? (
             <ul className="mt-4 space-y-2">
               {seo.rows.map((row) => (
@@ -484,6 +643,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
               )}
             </div>
           )}
+          </>)}
         </div>
       </div>
     </section>
