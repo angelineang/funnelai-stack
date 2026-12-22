@@ -268,6 +268,18 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
               </div>
             ))}
           </div>
+          <div className="mt-4">
+            <h3 className="text-sm font-medium text-white">Smart Routing vs BYOK</h3>
+            <ul className="mt-2 space-y-1 text-sm text-slate-300">
+              {rows(usage.byKeySource).filter((row: any) => row.key !== "none").map((row: any) => (
+                <li key={String(row.key)} className="flex justify-between gap-3 rounded-xl bg-[#0b1020] px-3 py-2">
+                  <span>{row.key === "PLATFORM" ? "Smart Routing (plan AI credits)" : row.key === "BYOK" ? "BYOK (your keys, no credits)" : "Before split was recorded"}</span>
+                  <span className="tabular-nums text-slate-400">{num(row.tokens)} tok · {num(row.replies)} replies · est. {rm(row.estimatedCostRm)}</span>
+                </li>
+              ))}
+              {rows(usage.byKeySource).filter((row: any) => row.key !== "none").length === 0 && <li className="text-slate-500">—</li>}
+            </ul>
+          </div>
           <p className="mt-3 text-xs text-slate-500">{t.tokenUsageEstimateNote || "Cost is an estimate from configurable per-provider prices, not billing."}</p>
         </>
       )}

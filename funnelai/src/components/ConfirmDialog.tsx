@@ -170,7 +170,17 @@ function ConfirmDialog({
         className="mt-6 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-5 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <h2 id="confirm-action-title" className="text-2xl font-medium text-white">{title}</h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id="confirm-action-title" className="text-2xl font-medium text-white">{title}</h2>
+          <button
+            type="button"
+            className="shrink-0 rounded p-1 text-slate-400 transition-colors hover:text-white"
+            onClick={onCancel}
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
         <p className="mt-1 text-sm text-slate-400">{message}</p>
         {requirePassword && (
           <label className="mt-4 block text-sm text-slate-300">

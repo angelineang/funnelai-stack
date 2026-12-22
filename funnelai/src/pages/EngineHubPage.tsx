@@ -49,7 +49,29 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
       });
       setData(next);
       setDrafts((current) => ({ ...current, [provider]: "" }));
-      setNote("Saved. Only the last 4 characters stay visible.");
+      const test = next.keyTest || {};
+      const testNote = test.status === "VALID"
+        ? "Key tested: Valid."
+        : "Key tested: " + (test.status || "Untested") + (test.message ? " — " + test.message : "");
+      if (next.llmMode !== "BYOK") {
+        // Saving a key never silently flips the mode; prompt to switch.
+        setNote("Saved encrypted. Only the last 4 characters stay visible. " + testNote
+          + " The key stays inactive in Smart Routing until you switch to BYOK.");
+        if (test.status === "VALID" || test.status === "QUOTA") {
+          confirm.ask({
+            kind: "deactivate",
+            title: "Switch to BYOK now?",
+            message: "Your key is saved and encrypted. Switch to BYOK so the bot uses your keys? "
+              + "You pay the providers directly and no plan AI credits are used. "
+              + "There is no platform fallback in BYOK if your keys fail. "
+              + "You can switch back to Smart Routing anytime; keys stay saved.",
+            confirmLabel: "Switch to BYOK",
+            run: () => switchMode("BYOK")
+          });
+        }
+      } else {
+        setNote("Saved encrypted. Only the last 4 characters stay visible. " + testNote);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot save key");
     } finally {
@@ -65,9 +87,85 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
       const next = await api("/api/engines/" + company + "/keys/" + encodeURIComponent(provider), { method: "DELETE" });
       setData(next);
       setDrafts((current) => ({ ...current, [provider]: "" }));
-      setNote("This company is using the platform key again.");
+      setNote(next.llmMode === "BYOK" && !(next.usableKeyCount > 0)
+        ? "Key removed. BYOK now has no usable key — the bot cannot answer until you add a valid key or switch to Smart Routing."
+        : "Key removed. Mode unchanged.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot clear key");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function switchMode(mode: string) {
+    if (!action.start("mode:" + mode)) return;
+    setError("");
+    setNote("");
+    try {
+      const next = await api("/api/engines/" + company + "/mode", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode })
+      });
+      setData(next);
+      setNote(mode === "BYOK"
+        ? "BYOK active. The bot uses only your keys — you pay providers, no plan AI credits."
+        : "Smart Routing active. Usage uses plan AI credits. Saved keys stay encrypted and inactive.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot switch mode");
+    } finally {
+      action.finish();
+    }
+  }
+
+  function requestSwitchMode(mode: string) {
+    if (!data || data.llmMode === mode || !data.canEditKeys) return;
+    if (mode === "BYOK" && !(data.usableKeyCount > 0)) {
+      setError("Add and test at least one valid API key below before switching to BYOK. "
+        + "BYOK has no platform fallback, so the bot would have no model to answer with.");
+      return;
+    }
+    confirm.ask({
+      kind: "deactivate",
+      title: mode === "BYOK" ? "Switch to BYOK?" : "Switch to Smart Routing?",
+      message: mode === "BYOK"
+        ? "The bot will use only your saved keys. You pay the providers directly and no plan AI credits are used. "
+          + "If all your keys fail (invalid/quota), the bot cannot answer — there is no platform fallback in BYOK."
+        : "The bot will use Antcore Smart Routing and usage counts against your plan AI credits. "
+          + "Your saved keys stay encrypted and inactive, ready if you switch back to BYOK.",
+      confirmLabel: mode === "BYOK" ? "Switch to BYOK" : "Switch to Smart Routing",
+      run: () => switchMode(mode)
+    });
+  }
+
+  async function testKey(provider: string) {
+    if (!action.start("test:" + provider)) return;
+    setError("");
+    setNote("");
+    try {
+      const next = await api("/api/engines/" + company + "/keys/" + encodeURIComponent(provider) + "/test", { method: "POST" });
+      setData(next);
+      const test = next.keyTest || {};
+      setNote("Key test: " + (test.status || "Untested") + (test.message ? " — " + test.message : ""));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot test key");
+    } finally {
+      action.finish();
+    }
+  }
+
+  async function saveRoutingPref(stage: string, provider: string) {
+    if (!action.start("pref:" + stage)) return;
+    setError("");
+    try {
+      const next = await api("/api/engines/" + company + "/routing-pref", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage, provider })
+      });
+      setData(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cannot save routing preference");
     } finally {
       action.finish();
     }
@@ -85,10 +183,13 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
   }
 
   function requestSaveKey(providerId: string, providerName: string) {
+    const byok = data && data.llmMode === "BYOK";
     confirm.ask({
       kind: "deactivate",
       title: "Save company key?",
-      message: `Replace the platform key for ${providerName} with your company key?`,
+      message: byok
+        ? `Save your ${providerName} key (encrypted) and test it? BYOK replies will use your keys.`
+        : `Save your ${providerName} key (encrypted) and test it? It stays inactive in Smart Routing until you switch to BYOK — saving does not switch the mode.`,
       confirmLabel: "Save key",
       run: () => saveKey(providerId)
     });
@@ -98,7 +199,9 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     confirm.ask({
       kind: "deactivate",
       title: "Remove company key?",
-      message: `${providerName} will fall back to the platform key after this.`,
+      message: data && data.llmMode === "BYOK"
+        ? `${providerName} will be removed from your BYOK pool. There is no platform fallback in BYOK.`
+        : `Remove the saved ${providerName} key? Smart Routing is unaffected.`,
       confirmLabel: "Remove key",
       run: () => clearKey(providerId)
     });
@@ -110,7 +213,8 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
   const engines = data.engines || [];
   const llmEngines = engines.filter((e: any) => e.group === "llm");
   const savedKeys = llmEngines.filter((e: any) => e.companyKey);
-  const byokActive = savedKeys.length > 0;
+  const byokActive = data.llmMode === "BYOK";
+  const problemKeys = savedKeys.filter((e: any) => e.keyStatus === "INVALID" || e.keyStatus === "QUOTA");
 
   const keyEditor = data.canEditKeys === true ? {
     drafts,
@@ -124,14 +228,27 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">AI Engine Hub</h1>
       <p className="mt-1 text-sm text-slate-400">
-        Choose how the chatbot picks an AI model. Use Antcore Smart Routing (no keys needed) or bring your own API keys to route to specific providers.
+        Choose one AI Engine mode. Smart Routing uses plan AI credits with no keys needed. BYOK uses only your own keys — you pay providers, no credits.
       </p>
+      {byokActive && problemKeys.length > 0 && (
+        <p className="mt-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+          BYOK alert: {problemKeys.map((e: any) => e.name + " key is " + String(e.keyStatus).toLowerCase()).join(", ")}.
+          {data.usableKeyCount > 0
+            ? " Replies use your other valid keys."
+            : " No usable key left — the bot cannot answer until you fix a key or switch to Smart Routing."}
+        </p>
+      )}
 
       {/* ── Two-card mode selector ── */}
       <div className="mt-5 grid gap-4 md:grid-cols-2">
 
         {/* Card 1 — Antcore Smart Routing */}
-        <div className={`rounded-2xl border p-5 transition-colors ${!byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0b1426]"}`}>
+        <div
+          role="radio"
+          aria-checked={!byokActive}
+          onClick={() => requestSwitchMode("PLATFORM")}
+          className={`rounded-2xl border p-5 transition-colors ${!byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0b1426]"} ${byokActive && data.canEditKeys ? "cursor-pointer" : ""}`}
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-teal-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -145,7 +262,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
               <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-500">INACTIVE</span>
             )}
           </div>
-          <p className="mt-1 text-xs text-slate-400">Recommended — Antcore provides the AI. No keys needed.</p>
+          <p className="mt-1 text-xs text-slate-400">Recommended — Antcore provides the AI. No keys needed. Uses plan AI credits.</p>
 
           <ul className="mt-4 space-y-2.5 text-sm">
             <li className="flex items-center gap-3">
@@ -166,24 +283,38 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
             <li className="flex items-center gap-3">
               <span className="text-base">🀄</span>
               <span className="text-slate-300">Chinese message</span>
-              <span className="ml-auto flex items-center gap-1 text-violet-300"><LlmMark id="qwen" /> Qwen / ChatGPT</span>
+              <span className="ml-auto flex items-center gap-1 text-slate-200"><LlmMark id="openai" /> ChatGPT</span>
             </li>
           </ul>
 
+          {byokActive && data.canEditKeys && (
+            <button
+              type="button"
+              className="mt-4 rounded-full border border-teal-500/50 px-3 py-1 text-xs font-medium text-teal-300 disabled:opacity-60"
+              disabled={action.busy !== ""}
+              onClick={(e) => { e.stopPropagation(); requestSwitchMode("PLATFORM"); }}
+            >
+              Switch to Smart Routing
+            </button>
+          )}
           {byokActive && (
-            <p className="mt-4 text-xs text-slate-500">Remove all company keys below to switch back to Smart Routing.</p>
+            <p className="mt-2 text-xs text-slate-500">Saved keys stay encrypted and inactive in Smart Routing.</p>
           )}
         </div>
 
         {/* Card 2 — Bring Your Own Keys */}
-        <div className={`rounded-2xl border p-5 transition-colors ${byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0b1426]"}`}>
+        <div
+          role="radio"
+          aria-checked={byokActive}
+          className={`rounded-2xl border p-5 transition-colors ${byokActive ? "border-teal-500 bg-[#071a1a]" : "border-slate-700 bg-[#0b1426]"}`}
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-teal-300" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="8" cy="15" r="3" />
                 <path d="M11 15h9M17 12v6" />
               </svg>
-              <span className="font-semibold text-white">Bring Your Own Keys</span>
+              <span className="font-semibold text-white">BYOK — Bring Your Own Keys</span>
             </div>
             {byokActive ? (
               <span className="shrink-0 rounded-full bg-teal-500/20 px-2 py-0.5 text-xs font-medium text-teal-300">
@@ -193,7 +324,20 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
               <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-500">INACTIVE</span>
             )}
           </div>
-          <p className="mt-1 text-xs text-slate-400">Save at least one key to activate. The routing engine uses only your saved models.</p>
+          <p className="mt-1 text-xs text-slate-400">You pay providers directly, no plan AI credits. Routing uses only your saved valid keys — no platform fallback.</p>
+          {!byokActive && data.canEditKeys && (
+            <button
+              type="button"
+              className="mt-3 rounded-full border border-teal-500/50 px-3 py-1 text-xs font-medium text-teal-300 disabled:opacity-60"
+              disabled={action.busy !== ""}
+              onClick={() => requestSwitchMode("BYOK")}
+            >
+              Switch to BYOK
+            </button>
+          )}
+          {!byokActive && savedKeys.length > 0 && (
+            <p className="mt-2 text-xs text-slate-500">{savedKeys.length} key{savedKeys.length !== 1 ? "s" : ""} saved encrypted, inactive until you switch to BYOK.</p>
+          )}
 
           {data.canEditKeys ? (
             <ul className="mt-4 space-y-3">
@@ -210,6 +354,15 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                     {engine.companyKey ? (
                       <>
                         <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-emerald-400">{engine.companyKey}</span>
+                        <KeyStatusChip status={engine.keyStatus} />
+                        <button
+                          type="button"
+                          className={"rounded px-2 py-0.5 text-xs text-teal-300 disabled:opacity-60 " + hoverSlate}
+                          disabled={action.busy !== ""}
+                          onClick={() => testKey(engine.id)}
+                        >
+                          {action.busy === "test:" + engine.id ? "Testing…" : "Test key"}
+                        </button>
                         <button
                           type="button"
                           className={"rounded px-2 py-0.5 text-xs text-slate-400 disabled:opacity-60 " + hoverSlate}
@@ -218,6 +371,12 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                         >
                           {clearing ? "Removing…" : "Remove"}
                         </button>
+                        {(engine.keyLastTestedAt || engine.keyLastError) && (
+                          <span className="w-full text-[11px] text-slate-500">
+                            {engine.keyLastTestedAt ? "Last tested " + new Date(engine.keyLastTestedAt).toLocaleString() : ""}
+                            {engine.keyLastError ? (engine.keyLastTestedAt ? " · " : "") + engine.keyLastError : ""}
+                          </span>
+                        )}
                       </>
                     ) : (
                       <form
@@ -254,6 +413,46 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
             <p className="mt-4 text-xs text-slate-500">Only an owner or admin can manage company keys.</p>
           )}
         </div>
+      </div>
+
+      {/* ── Per-task routing table ── */}
+      <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <h2 className="text-sm text-slate-300">Per-task routing {byokActive ? "(BYOK — your keys)" : "(Smart Routing — Antcore managed)"}</h2>
+        <ul className="mt-3 space-y-2">
+          {(data.routingTable || []).map((row: any) => (
+            <li key={row.stage} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
+              <span className="w-36 shrink-0 text-slate-300">{row.label}</span>
+              {row.locked || !data.canEditKeys ? (
+                <span className="flex items-center gap-1.5 text-slate-200">
+                  {row.primary ? <LlmMark id={row.primary} /> : null}
+                  {providerLabel(row.primary) || "—"}
+                  {row.locked && <span className="text-xs text-slate-500">· Antcore managed</span>}
+                </span>
+              ) : (
+                <>
+                  <select
+                    className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-200"
+                    value={row.preference || ""}
+                    disabled={action.busy !== ""}
+                    onChange={(e) => saveRoutingPref(row.stage, e.target.value)}
+                    aria-label={"Primary provider for " + row.label}
+                  >
+                    <option value="">Auto ({providerLabel(row.primary) || "none"})</option>
+                    {(row.options || []).map((id: string) => (
+                      <option key={id} value={id}>{providerLabel(id)}</option>
+                    ))}
+                  </select>
+                  {(row.options || []).length === 0 && (
+                    <span className="text-xs text-amber-300">Add a valid key above to route this task.</span>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {byokActive && (
+          <p className="mt-2 text-xs text-slate-500">Only providers with a valid saved key can be chosen. Add a key above to unlock more providers (e.g. Qwen for Chinese, Gemini for photos).</p>
+        )}
       </div>
 
       {/* ── AI stack roles (always visible) ── */}
@@ -343,6 +542,27 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
       {confirm.dialog}
     </section>
   );
+}
+
+function providerLabel(id?: string) {
+  const labels: Record<string, string> = {
+    openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
+    deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama"
+  };
+  return id ? (labels[id] || id) : "";
+}
+
+function KeyStatusChip({ status }: { status?: string }) {
+  const value = (status || "UNTESTED").toUpperCase();
+  const style = value === "VALID"
+    ? "bg-emerald-500/15 text-emerald-300"
+    : value === "INVALID"
+      ? "bg-rose-500/15 text-rose-300"
+      : value === "QUOTA"
+        ? "bg-amber-500/15 text-amber-300"
+        : "bg-slate-800 text-slate-400";
+  const label = value === "VALID" ? "Valid" : value === "INVALID" ? "Invalid" : value === "QUOTA" ? "Quota" : "Untested";
+  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${style}`}>{label}</span>;
 }
 
 function llmMarkKind(id?: string, name?: string) {
