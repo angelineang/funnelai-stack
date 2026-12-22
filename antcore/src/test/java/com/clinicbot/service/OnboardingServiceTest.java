@@ -1,6 +1,8 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.CompanyChannel;
+import com.clinicbot.domain.KnowledgeDocument;
+import com.clinicbot.domain.SubscriptionStatus;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
@@ -80,7 +82,16 @@ public class OnboardingServiceTest {
             return lead;
         });
         when(serviceRepo.findByTenantIdOrderByNameAsc(7L)).thenReturn(Collections.emptyList());
+        when(documentRepo.findByTenantId(7L)).thenReturn(Collections.<KnowledgeDocument>emptyList());
         when(hoursRepo.findByTenantIdOrderByDayOfWeekAsc(7L)).thenReturn(Collections.emptyList());
+    }
+
+    private KnowledgeDocument doc(String key, String status) {
+        KnowledgeDocument doc = new KnowledgeDocument();
+        doc.setTenantId(7L);
+        doc.setDocumentKey(key);
+        doc.setStatus(status);
+        return doc;
     }
 
     private Map<String, Object> profileBody(String industry) {
@@ -175,20 +186,22 @@ public class OnboardingServiceTest {
         assertTrue(ex.getMessage().contains("knowledge"));
 
         tenant.setMetaPhoneNumberId("123456");
-        when(documentRepo.countByTenantId(7L)).thenReturn(1L);
+        when(documentRepo.findByTenantId(7L)).thenReturn(
+                Collections.singletonList(doc("price-list", null)));
         Map<String, Object> out = service.complete(tenant);
         assertEquals(Boolean.TRUE, out.get("completed"));
         @SuppressWarnings("unchecked")
         Map<String, Object> health = (Map<String, Object>) out.get("health");
         assertEquals(Boolean.TRUE, health.get("ready"));
-        // profile 15 + channel 25 + knowledge 25; contacts/calendar/test still warnings.
+        // profile 10 + channel 25 + knowledge 20 + billing (trialing) 10.
         assertEquals(Integer.valueOf(65), health.get("score"));
     }
 
     @Test
     void existingSetupCountsAsDoneOnResume() {
         tenant.setMetaPhoneNumberId("123456");
-        when(documentRepo.countByTenantId(7L)).thenReturn(3L);
+        when(documentRepo.findByTenantId(7L)).thenReturn(java.util.Arrays.asList(
+                doc("a", null), doc("b", null), doc("c", null)));
         when(leadRepo.countByTenantId(7L)).thenReturn(9L);
         Map<String, Object> out = service.state(tenant);
         List<?> done = (List<?>) out.get("doneSteps");
@@ -207,5 +220,128 @@ public class OnboardingServiceTest {
         assertEquals("b,c", rows.get(0).get(1));
         assertEquals("d\"e", rows.get(1).get(0));
         verify(ingest, never()).ingestText(any(Tenant.class), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void templateOnlyKnowledgeIsBlockerNotReady() {
+        service.saveProfile(tenant, profileBody("beauty"));
+        tenant.setMetaPhoneNumberId("123456");
+        tenant.setMetaWabaId("99998888");
+        when(documentRepo.findByTenantId(7L)).thenReturn(java.util.Arrays.asList(
+                doc("onboarding-template-beauty", null), doc("broken", KnowledgeDocument.FAILED)));
+        Map<String, Object> out = service.state(tenant);
+        assertEquals(Long.valueOf(0), out.get("knowledgeCount"));
+        assertEquals(Long.valueOf(1), out.get("templateKnowledgeCount"));
+        assertEquals(Long.valueOf(1), out.get("failedKnowledgeCount"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> health = (Map<String, Object>) out.get("health");
+        assertTrue(((List<?>) health.get("blockers")).contains("knowledgeTemplateOnly"));
+        assertTrue(((List<?>) health.get("warnings")).contains("knowledgeFailed"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> next = (Map<String, Object>) health.get("nextAction");
+        assertEquals("knowledgeTemplateOnly", next.get("code"));
+        assertEquals("knowledge", next.get("fixPage"));
+        assertThrows(IllegalArgumentException.class, () -> service.complete(tenant));
+    }
+
+    @Test
+    void whatsappWithoutWabaWarnsAndFacebookLoginWithoutPageIsNotChannel() {
+        service.saveProfile(tenant, profileBody("beauty"));
+        tenant.setMetaPhoneNumberId("123456");
+        when(documentRepo.findByTenantId(7L)).thenReturn(
+                Collections.singletonList(doc("price-list", null)));
+        Map<String, Object> out = service.state(tenant);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> health = (Map<String, Object>) out.get("health");
+        assertTrue(((List<?>) health.get("warnings")).contains("waba"));
+        assertEquals(Boolean.FALSE, out.get("wabaSet"));
+
+        // Facebook login token but no Page selected: not a channel.
+        tenant.setMetaPhoneNumberId(null);
+        CompanyChannel fb = new CompanyChannel();
+        fb.setTenantId(7L);
+        fb.setPlatform("facebook");
+        fb.setAccessToken("token");
+        when(channelRepo.findByTenantId(7L)).thenReturn(Collections.singletonList(fb));
+        out = service.state(tenant);
+        assertEquals(Boolean.FALSE, out.get("anyChannel"));
+        assertEquals(Boolean.TRUE, out.get("facebookLoginOnly"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> health2 = (Map<String, Object>) out.get("health");
+        assertTrue(((List<?>) health2.get("blockers")).contains("channel"));
+        assertTrue(((List<?>) health2.get("warnings")).contains("facebookPage"));
+
+        // Page selected but messaging scope known-missing: channel + warning.
+        fb.setPageId("555");
+        fb.setGrantedScopes("public_profile,pages_show_list");
+        out = service.state(tenant);
+        assertEquals(Boolean.TRUE, out.get("anyChannel"));
+        assertTrue(String.valueOf(out.get("facebookMissingScopes")).contains("pages_messaging"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> health3 = (Map<String, Object>) out.get("health");
+        assertTrue(((List<?>) health3.get("warnings")).contains("facebookScopes"));
+    }
+
+    @Test
+    void billingPastDueBlocksAndStripeUnconfiguredWarns() {
+        service.saveProfile(tenant, profileBody("beauty"));
+        tenant.setMetaPhoneNumberId("123456");
+        tenant.setMetaWabaId("99998888");
+        tenant.setSubscriptionStatus(SubscriptionStatus.PAST_DUE);
+        when(documentRepo.findByTenantId(7L)).thenReturn(
+                Collections.singletonList(doc("price-list", null)));
+        Map<String, Object> out = service.state(tenant);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> billing = (Map<String, Object>) out.get("billing");
+        assertEquals("PAST_DUE", billing.get("status"));
+        assertEquals(Boolean.FALSE, billing.get("active"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> health = (Map<String, Object>) out.get("health");
+        assertTrue(((List<?>) health.get("blockers")).contains("billing"));
+        // Legacy test constructor: no Stripe config, mock off -> explicit warning.
+        assertTrue(((List<?>) health.get("warnings")).contains("stripeNotConfigured"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> next = (Map<String, Object>) health.get("nextAction");
+        assertEquals("billing", next.get("code"));
+        assertEquals("billing", next.get("fixPage"));
+        assertThrows(IllegalArgumentException.class, () -> service.complete(tenant));
+    }
+
+    @Test
+    void skippedIsNotCompleteAndResumePointsAtFirstUnfinished() {
+        service.progress(tenant, 1, "done");
+        service.progress(tenant, 2, "skip");
+        Map<String, Object> out = service.state(tenant);
+        assertEquals(Integer.valueOf(16), out.get("progressPercent")); // 1/6 done
+        assertEquals(Integer.valueOf(33), out.get("settledPercent")); // done+skipped
+        assertEquals(Integer.valueOf(3), out.get("resumeStep"));
+        assertTrue(out.get("completionPercent") instanceof Integer);
+        assertTrue(out.get("nextAction") instanceof Map);
+    }
+
+    @Test
+    void demoPreviewIsSampleAndNeverPersists() {
+        Map<String, Object> demo = service.demoPreview(tenant);
+        assertEquals(Boolean.TRUE, demo.get("sample"));
+        assertEquals(Boolean.FALSE, demo.get("persisted"));
+        assertFalse(((List<?>) demo.get("conversation")).isEmpty());
+        assertFalse(((List<?>) demo.get("contacts")).isEmpty());
+        verify(tenantRepo, never()).save(any(Tenant.class));
+        verify(leadRepo, never()).save(any(Lead.class));
+        verify(promotionRepo, never()).save(any(Promotion.class));
+        verify(ingest, never()).ingestText(any(Tenant.class), anyString(), anyString(),
+                anyString(), anyString());
+        // Health untouched by previewing.
+        Map<String, Object> out = service.state(tenant);
+        assertEquals(Long.valueOf(0), out.get("contactCount"));
+        assertEquals(Long.valueOf(0), out.get("knowledgeCount"));
+    }
+
+    @Test
+    void missingScopesUnknownIsNotMissing() {
+        assertEquals("", OnboardingService.missingScopes(null, new String[] {"pages_messaging"}));
+        assertEquals("", OnboardingService.missingScopes("", new String[] {"pages_messaging"}));
+        assertEquals("pages_messaging", OnboardingService.missingScopes(
+                "public_profile", new String[] {"pages_messaging"}));
     }
 }

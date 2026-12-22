@@ -1,6 +1,10 @@
 import {
   ONBOARDING_STEPS,
   clampStep,
+  completionPercent,
+  fixPageForHealthCode,
+  pickNextAction,
+  resumeStep,
   showSetupBanner,
   stepForHealthCode,
   stepStatus
@@ -25,5 +29,28 @@ assert(showSetupBanner({ completed: false }) === true, "banner until complete");
 assert(showSetupBanner({ completed: true }) === false, "banner hidden after go-live");
 assert(showSetupBanner(null) === false, "no banner before state loads");
 assert(clampStep(0) === 1 && clampStep(9) === 6 && clampStep(4) === 4, "step clamped");
+
+assert(stepForHealthCode("waba") === 2 && stepForHealthCode("facebookScopes") === 2, "channel accuracy -> step 2");
+assert(stepForHealthCode("knowledgeTemplateOnly") === 3, "template-only -> step 3");
+assert(stepForHealthCode("googleCalendarError") === 5, "google sync -> step 5");
+assert(fixPageForHealthCode("billing") === "billing", "billing fix page");
+assert(fixPageForHealthCode("stripePrices") === "billing", "stripe fix page");
+assert(fixPageForHealthCode("knowledgeFailed") === "knowledge", "knowledge fix page");
+assert(fixPageForHealthCode("googleCalendar") === "calendar", "calendar fix page");
+const checks = [
+  { code: "profile", status: "ok" as const, step: 1, fixPage: "onboarding" },
+  { code: "waba", status: "warning" as const, step: 2, fixPage: "onboarding" },
+  { code: "billing", status: "blocker" as const, step: 6, fixPage: "billing" }
+];
+assert(pickNextAction(checks).code === "billing", "blocker beats earlier warning");
+assert(pickNextAction(checks.slice(0, 2)).code === "waba", "warning when no blocker");
+assert(pickNextAction([]).code === "goLive", "go live when all ok");
+assert(pickNextAction([], true).code === "dashboard", "dashboard when completed");
+assert(completionPercent({ completionPercent: 65, progressPercent: 83 }) === 65, "health % wins over step %");
+assert(completionPercent({ health: { score: 120 } }) === 100, "clamped");
+assert(completionPercent(null) === 0, "no state no %");
+assert(resumeStep({ doneSteps: [1], skippedSteps: [2] }) === 3, "resume first unfinished");
+assert(resumeStep({ resumeStep: 5, doneSteps: [1] }) === 5, "backend resume wins");
+assert(resumeStep({ completed: true }) === 6, "completed resumes at go-live");
 
 console.log("onboarding tests passed");

@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
-import { showSetupBanner } from "../lib/onboarding";
+import { completionPercent, resumeStep, showSetupBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
 function shown(value: unknown) {
@@ -318,10 +318,11 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             <p className="font-semibold text-[#f1dba4]">{t.setupBannerTitle || "Finish setting up your business"}</p>
             <p className="mt-0.5 text-sm text-slate-300">{t.setupBannerBody || "Complete the 6-step setup so your bot can go live."}</p>
             <div className="mt-2 h-2 max-w-sm overflow-hidden rounded-full bg-slate-800">
-              <div className="h-full bg-gold-grad" style={{ width: (setup.progressPercent || 0) + "%" }} />
+              <div className="h-full bg-gold-grad" style={{ width: completionPercent(setup) + "%" }} />
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              {(setup.progressPercent || 0)}% · {t.setupScore || "Setup score"} {(setup.health && setup.health.score) || 0}/100
+              {completionPercent(setup)}% · {t.setupScore || "Setup score"} {(setup.health && setup.health.score) || 0}/100
+              {" · "}{t.setupNextStep || "Next: step"} {resumeStep(setup)}/6
             </p>
           </div>
           <button type="button"

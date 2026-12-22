@@ -27,7 +27,17 @@ export function stepForHealthCode(code: string): number {
       return 3;
     case "contacts":
       return 4;
+    case "waba":
+    case "facebookPage":
+    case "facebookScopes":
+    case "instagramScopes":
+      return 2;
+    case "knowledgeTemplateOnly":
+    case "knowledgeFailed":
+      return 3;
     case "calendar":
+    case "googleCalendar":
+    case "googleCalendarError":
     case "teamConfirm":
       return 5;
     default:
@@ -43,4 +53,85 @@ export function showSetupBanner(state: { completed?: boolean } | null | undefine
 export function clampStep(step: number): number {
   if (!Number.isFinite(step) || step < 1) return 1;
   return step > 6 ? 6 : Math.floor(step);
+}
+
+export type HealthCheck = {
+  code: string;
+  status: "ok" | "blocker" | "warning";
+  step: number;
+  fixPage: string;
+  detail?: string;
+};
+
+/** Exact page that fixes a health code (mirrors the backend checks). */
+export function fixPageForHealthCode(code: string): string {
+  switch (code) {
+    case "knowledge":
+    case "knowledgeTemplateOnly":
+    case "knowledgeFailed":
+      return "knowledge";
+    case "contacts":
+      return "crm";
+    case "calendar":
+    case "googleCalendar":
+    case "googleCalendarError":
+    case "teamConfirm":
+      return "calendar";
+    case "billing":
+    case "stripeNotConfigured":
+    case "stripePrices":
+      return "billing";
+    case "facebookPage":
+    case "facebookScopes":
+    case "instagramScopes":
+      return "dashboard";
+    case "dashboard":
+      return "dashboard";
+    default:
+      return "onboarding";
+  }
+}
+
+/**
+ * Single highest-priority next action: first blocker, else first warning,
+ * else go-live/dashboard. Backend sends nextAction; this is the fallback
+ * for older payloads and is unit-tested to match the backend order.
+ */
+export function pickNextAction(
+  checks: HealthCheck[] | null | undefined,
+  completed?: boolean
+): HealthCheck {
+  const rows = Array.isArray(checks) ? checks : [];
+  const blocker = rows.find((row) => row.status === "blocker");
+  if (blocker) return blocker;
+  const warning = rows.find((row) => row.status === "warning");
+  if (warning) return warning;
+  return completed
+    ? { code: "dashboard", status: "ok", step: 6, fixPage: "dashboard" }
+    : { code: "goLive", status: "ok", step: 6, fixPage: "onboarding" };
+}
+
+/** Completion % is the health score; skipped steps never inflate it. */
+export function completionPercent(state: any): number {
+  if (!state) return 0;
+  const raw = state.completionPercent != null
+    ? Number(state.completionPercent)
+    : state.health && state.health.score != null
+      ? Number(state.health.score)
+      : Number(state.progressPercent || 0);
+  if (!Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+/** Resume at the first step neither done nor skipped (backend resumeStep wins). */
+export function resumeStep(state: any): number {
+  if (!state) return 1;
+  if (state.completed) return 6;
+  if (Number(state.resumeStep) >= 1) return clampStep(Number(state.resumeStep));
+  const done: number[] = state.doneSteps || [];
+  const skipped: number[] = state.skippedSteps || [];
+  for (const step of ONBOARDING_STEPS) {
+    if (done.indexOf(step) < 0 && skipped.indexOf(step) < 0) return step;
+  }
+  return 6;
 }

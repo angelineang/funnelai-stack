@@ -1,8 +1,11 @@
 package com.clinicbot.service;
 
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.PaymentProperties;
 import com.clinicbot.domain.BookingServiceItem;
 import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.KnowledgeDocument;
 import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
@@ -15,6 +18,7 @@ import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.repository.WorkingHoursRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,7 +55,11 @@ public class OnboardingService {
     private final WorkingHoursRepository hoursRepository;
     private final PromotionRepository promotionRepository;
     private final KnowledgeIngestService knowledgeIngestService;
+    private final PaymentProperties paymentProperties;
+    private final AppProperties appProperties;
+    private final StripePriceSyncService stripePriceSyncService;
 
+    @Autowired
     public OnboardingService(TenantRepository tenantRepository,
                              CompanyChannelRepository channelRepository,
                              KnowledgeDocumentRepository documentRepository,
@@ -60,7 +68,10 @@ public class OnboardingService {
                              BookingServiceItemRepository serviceRepository,
                              WorkingHoursRepository hoursRepository,
                              PromotionRepository promotionRepository,
-                             KnowledgeIngestService knowledgeIngestService) {
+                             KnowledgeIngestService knowledgeIngestService,
+                             PaymentProperties paymentProperties,
+                             AppProperties appProperties,
+                             StripePriceSyncService stripePriceSyncService) {
         this.tenantRepository = tenantRepository;
         this.channelRepository = channelRepository;
         this.documentRepository = documentRepository;
@@ -70,6 +81,24 @@ public class OnboardingService {
         this.hoursRepository = hoursRepository;
         this.promotionRepository = promotionRepository;
         this.knowledgeIngestService = knowledgeIngestService;
+        this.paymentProperties = paymentProperties;
+        this.appProperties = appProperties;
+        this.stripePriceSyncService = stripePriceSyncService;
+    }
+
+    /** Test/legacy constructor: billing/Stripe facts read as not configured. */
+    public OnboardingService(TenantRepository tenantRepository,
+                             CompanyChannelRepository channelRepository,
+                             KnowledgeDocumentRepository documentRepository,
+                             KnowledgeChunkRepository chunkRepository,
+                             LeadRepository leadRepository,
+                             BookingServiceItemRepository serviceRepository,
+                             WorkingHoursRepository hoursRepository,
+                             PromotionRepository promotionRepository,
+                             KnowledgeIngestService knowledgeIngestService) {
+        this(tenantRepository, channelRepository, documentRepository, chunkRepository, leadRepository,
+                serviceRepository, hoursRepository, promotionRepository, knowledgeIngestService,
+                null, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -295,50 +324,150 @@ public class OnboardingService {
         return out;
     }
 
-    /** Go-live health: score, blockers and warnings from real tenant state. */
+    /**
+     * Go-live health from real tenant state only: profile, each channel
+     * (WhatsApp phone id + WABA, Facebook login + Page + scopes, Instagram
+     * login + scopes), real (non-template, non-failed) knowledge, contacts,
+     * booking calendar + Google sync, billing/Stripe, and the bot test.
+     * Score weights sum to 100. Blockers/warnings are also returned as
+     * ordered checks with the exact step/page that fixes each one, plus a
+     * single highest-priority next action.
+     */
     Map<String, Object> health(Tenant tenant, Map<String, Object> facts) {
-        List<String> blockers = new ArrayList<String>();
-        List<String> warnings = new ArrayList<String>();
+        List<Map<String, Object>> checks = new ArrayList<Map<String, Object>>();
         int score = 0;
         if (Boolean.TRUE.equals(facts.get("profileDone"))) {
-            score += 15;
+            score += 10;
+            checks.add(check("profile", "ok", 1, "onboarding", ""));
         } else {
-            blockers.add("profile");
+            checks.add(check("profile", "blocker", 1, "onboarding", ""));
         }
         if (Boolean.TRUE.equals(facts.get("anyChannel"))) {
             score += 25;
+            checks.add(check("channel", "ok", 2, "onboarding", ""));
         } else {
-            blockers.add("channel");
+            checks.add(check("channel", "blocker", 2, "onboarding", ""));
+        }
+        // Channel accuracy warnings never hide behind "any channel connected".
+        if (Boolean.TRUE.equals(facts.get("whatsappConnected"))
+                && !Boolean.TRUE.equals(facts.get("wabaSet"))) {
+            checks.add(check("waba", "warning", 2, "onboarding", ""));
+        }
+        if (Boolean.TRUE.equals(facts.get("facebookLoginOnly"))) {
+            checks.add(check("facebookPage", "warning", 2, "dashboard", ""));
+        }
+        if (Boolean.TRUE.equals(facts.get("facebookScopesMissing"))) {
+            checks.add(check("facebookScopes", "warning", 2, "dashboard",
+                    String.valueOf(facts.get("facebookMissingScopes"))));
+        }
+        if (Boolean.TRUE.equals(facts.get("instagramScopesMissing"))) {
+            checks.add(check("instagramScopes", "warning", 2, "dashboard",
+                    String.valueOf(facts.get("instagramMissingScopes"))));
         }
         if (((Number) facts.get("knowledgeCount")).longValue() > 0) {
-            score += 25;
+            score += 20;
+            checks.add(check("knowledge", "ok", 3, "knowledge", ""));
+        } else if (((Number) facts.get("templateKnowledgeCount")).longValue() > 0) {
+            // Starter template alone is not the business's real knowledge.
+            checks.add(check("knowledgeTemplateOnly", "blocker", 3, "knowledge", ""));
         } else {
-            blockers.add("knowledge");
+            checks.add(check("knowledge", "blocker", 3, "knowledge", ""));
+        }
+        if (((Number) facts.get("failedKnowledgeCount")).longValue() > 0) {
+            checks.add(check("knowledgeFailed", "warning", 3, "knowledge",
+                    String.valueOf(facts.get("failedKnowledgeCount"))));
         }
         if (((Number) facts.get("contactCount")).longValue() > 0) {
             score += 10;
+            checks.add(check("contacts", "ok", 4, "crm", ""));
         } else {
-            warnings.add("contacts");
+            checks.add(check("contacts", "warning", 4, "onboarding", ""));
         }
         if (Boolean.TRUE.equals(facts.get("calendarReady"))) {
             score += 15;
+            checks.add(check("calendar", "ok", 5, "calendar", ""));
         } else {
-            warnings.add("calendar");
+            checks.add(check("calendar", "warning", 5, "calendar",
+                    String.valueOf(facts.get("calendarMissing"))));
+        }
+        if (Boolean.TRUE.equals(facts.get("googleSyncError"))) {
+            checks.add(check("googleCalendarError", "warning", 5, "calendar",
+                    String.valueOf(facts.get("googleSyncErrorMessage"))));
+        } else if (Boolean.TRUE.equals(facts.get("calendarReady"))
+                && !Boolean.TRUE.equals(facts.get("googleConnected"))) {
+            checks.add(check("googleCalendar", "warning", 5, "calendar", ""));
+        }
+        if (Boolean.TRUE.equals(facts.get("billingActive"))) {
+            score += 10;
+            checks.add(check("billing", "ok", 6, "billing",
+                    String.valueOf(facts.get("billingStatus"))));
+        } else {
+            checks.add(check("billing", "blocker", 6, "billing",
+                    String.valueOf(facts.get("billingStatus"))));
+        }
+        if (!Boolean.TRUE.equals(facts.get("mockPayment"))
+                && !Boolean.TRUE.equals(facts.get("stripeConfigured"))) {
+            checks.add(check("stripeNotConfigured", "warning", 6, "billing", ""));
+        } else if (!Boolean.TRUE.equals(facts.get("mockPayment"))
+                && !Boolean.TRUE.equals(facts.get("stripeMyrConfigured"))) {
+            checks.add(check("stripePrices", "warning", 6, "billing", ""));
         }
         if (tenant.getOnboardingTestedAt() != null) {
             score += 10;
+            checks.add(check("testBot", "ok", 6, "onboarding", ""));
         } else {
-            warnings.add("testBot");
+            checks.add(check("testBot", "warning", 6, "onboarding", ""));
         }
         if (Boolean.TRUE.equals(facts.get("autoConfirm"))) {
-            warnings.add("teamConfirm");
+            checks.add(check("teamConfirm", "warning", 5, "calendar", ""));
+        }
+        List<String> blockers = new ArrayList<String>();
+        List<String> warnings = new ArrayList<String>();
+        Map<String, Object> nextAction = null;
+        for (Map<String, Object> row : checks) {
+            if ("blocker".equals(row.get("status"))) {
+                blockers.add(String.valueOf(row.get("code")));
+                if (nextAction == null) {
+                    nextAction = row;
+                }
+            } else if ("warning".equals(row.get("status"))) {
+                warnings.add(String.valueOf(row.get("code")));
+            }
+        }
+        if (nextAction == null) {
+            for (Map<String, Object> row : checks) {
+                if ("warning".equals(row.get("status"))) {
+                    nextAction = row;
+                    break;
+                }
+            }
+        }
+        if (nextAction == null) {
+            nextAction = tenant.getOnboardingCompletedAt() != null
+                    ? check("dashboard", "ok", 6, "dashboard", "")
+                    : check("goLive", "ok", 6, "onboarding", "");
         }
         Map<String, Object> health = new LinkedHashMap<String, Object>();
         health.put("score", Integer.valueOf(score));
+        health.put("completionPercent", Integer.valueOf(score));
         health.put("blockers", blockers);
         health.put("warnings", warnings);
+        health.put("checks", checks);
+        health.put("nextAction", nextAction);
         health.put("ready", Boolean.valueOf(blockers.isEmpty()));
         return health;
+    }
+
+    private static Map<String, Object> check(String code, String status, int step,
+                                             String fixPage, String detail) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("code", code);
+        row.put("status", status);
+        row.put("severity", status);
+        row.put("step", Integer.valueOf(step));
+        row.put("fixPage", fixPage);
+        row.put("detail", detail == null || "null".equals(detail) ? "" : detail);
+        return row;
     }
 
     private Map<String, Object> facts(Tenant tenant) {
@@ -346,36 +475,103 @@ public class OnboardingService {
         Set<Integer> done = parseSteps(tenant.getOnboardingDoneSteps());
         facts.put("profileDone", Boolean.valueOf(done.contains(Integer.valueOf(1))
                 && tenant.getName() != null && !tenant.getName().trim().isEmpty()));
+
         boolean whatsapp = accountValue(tenant.getMetaPhoneNumberId());
+        boolean wabaSet = accountValue(tenant.getMetaWabaId());
         boolean facebook = false;
+        boolean facebookLoginOnly = false;
         boolean instagram = false;
         String facebookName = "";
         String instagramName = "";
+        String facebookMissing = "";
+        String instagramMissing = "";
+        String facebookSyncedAt = "";
+        String instagramSyncedAt = "";
         for (CompanyChannel channel : channelRepository.findByTenantId(tenant.getId())) {
             if (!channel.hasLogin()) {
                 continue;
             }
             if ("facebook".equals(channel.getPlatform())) {
-                facebook = true;
+                // A user-token login without a selected Page cannot receive
+                // Messenger/comments: not a connected channel yet.
+                facebook = accountValue(channel.getPageId());
+                facebookLoginOnly = !facebook;
                 facebookName = channel.getAccountName() == null ? "" : channel.getAccountName();
+                facebookMissing = missingScopes(channel.getGrantedScopes(),
+                        new String[] {"pages_messaging", "pages_manage_metadata",
+                                "pages_read_engagement"});
+                facebookSyncedAt = channel.getSyncedAt() == null ? "" : channel.getSyncedAt().toString();
             } else if ("instagram".equals(channel.getPlatform())) {
                 instagram = true;
                 instagramName = channel.getAccountName() == null ? "" : channel.getAccountName();
+                instagramMissing = missingScopes(channel.getGrantedScopes(),
+                        new String[] {"instagram_manage_messages", "instagram_manage_comments"});
+                instagramSyncedAt = channel.getSyncedAt() == null ? "" : channel.getSyncedAt().toString();
             }
         }
+        Map<String, Object> wa = channelView(whatsapp, whatsapp ? tenant.getWhatsappFrom() : "");
+        wa.put("phoneNumberIdSet", Boolean.valueOf(whatsapp));
+        wa.put("wabaSet", Boolean.valueOf(wabaSet));
+        wa.put("wabaIdLast4", wabaSet ? last4(tenant.getMetaWabaId()) : "");
+        wa.put("status", !whatsapp ? "not_connected" : wabaSet ? "ready" : "missing_waba");
+        Map<String, Object> fb = channelView(facebook, facebookName);
+        fb.put("loginOnly", Boolean.valueOf(facebookLoginOnly));
+        fb.put("pageSelected", Boolean.valueOf(facebook));
+        fb.put("missingScopes", facebookMissing);
+        fb.put("syncedAt", facebookSyncedAt);
+        fb.put("status", facebook ? (facebookMissing.isEmpty() ? "ready" : "missing_scopes")
+                : facebookLoginOnly ? "no_page_selected" : "not_connected");
+        Map<String, Object> ig = channelView(instagram, instagramName);
+        ig.put("missingScopes", instagramMissing);
+        ig.put("syncedAt", instagramSyncedAt);
+        ig.put("status", instagram ? (instagramMissing.isEmpty() ? "ready" : "missing_scopes")
+                : "not_connected");
         Map<String, Object> channels = new LinkedHashMap<String, Object>();
-        channels.put("whatsapp", channelView(whatsapp, whatsapp ? tenant.getWhatsappFrom() : ""));
-        channels.put("facebook", channelView(facebook, facebookName));
-        channels.put("instagram", channelView(instagram, instagramName));
+        channels.put("whatsapp", wa);
+        channels.put("facebook", fb);
+        channels.put("instagram", ig);
         facts.put("channels", channels);
+        facts.put("whatsappConnected", Boolean.valueOf(whatsapp));
+        facts.put("wabaSet", Boolean.valueOf(wabaSet));
+        facts.put("facebookLoginOnly", Boolean.valueOf(facebookLoginOnly));
+        facts.put("facebookScopesMissing", Boolean.valueOf(facebook && !facebookMissing.isEmpty()));
+        facts.put("facebookMissingScopes", facebookMissing);
+        facts.put("instagramScopesMissing", Boolean.valueOf(instagram && !instagramMissing.isEmpty()));
+        facts.put("instagramMissingScopes", instagramMissing);
         facts.put("anyChannel", Boolean.valueOf(whatsapp || facebook || instagram));
-        long knowledge = documentRepository.countByTenantId(tenant.getId());
-        if (knowledge == 0) {
-            knowledge = chunkRepository.countByTenantId(tenant.getId()) > 0 ? 1 : 0;
+
+        // Real knowledge only: starter-template docs, failed and still-
+        // extracting uploads do not make the bot able to answer.
+        long realKnowledge = 0;
+        long templateKnowledge = 0;
+        long failedKnowledge = 0;
+        long extractingKnowledge = 0;
+        List<KnowledgeDocument> documents = documentRepository.findByTenantId(tenant.getId());
+        if (documents == null) {
+            documents = new ArrayList<KnowledgeDocument>();
         }
-        facts.put("knowledgeCount", Long.valueOf(knowledge));
+        for (KnowledgeDocument doc : documents) {
+            String key = doc.getDocumentKey() == null ? "" : doc.getDocumentKey();
+            if (key.startsWith("onboarding-template-")) {
+                templateKnowledge++;
+            } else if (KnowledgeDocument.FAILED.equals(doc.getStatus())) {
+                failedKnowledge++;
+            } else if (KnowledgeDocument.EXTRACTING.equals(doc.getStatus())) {
+                extractingKnowledge++;
+            } else {
+                realKnowledge++;
+            }
+        }
+        if (documents.isEmpty() && chunkRepository.countByTenantId(tenant.getId()) > 0) {
+            realKnowledge = 1; // legacy chunks stored before documents existed
+        }
+        facts.put("knowledgeCount", Long.valueOf(realKnowledge));
+        facts.put("templateKnowledgeCount", Long.valueOf(templateKnowledge));
+        facts.put("failedKnowledgeCount", Long.valueOf(failedKnowledge));
+        facts.put("extractingKnowledgeCount", Long.valueOf(extractingKnowledge));
         facts.put("contactCount", Long.valueOf(leadRepository.countByTenantId(tenant.getId())));
         facts.put("optedInCount", Long.valueOf(leadRepository.countByTenantIdAndWaOptInTrue(tenant.getId())));
+
         int services = 0;
         for (BookingServiceItem service : serviceRepository.findByTenantIdOrderByNameAsc(tenant.getId())) {
             if (service.isActive()) {
@@ -389,14 +585,155 @@ public class OnboardingService {
             }
         }
         boolean calendarEnabled = Boolean.TRUE.equals(tenant.getCalendarEnabled());
+        List<String> calendarMissing = new ArrayList<String>();
+        if (!calendarEnabled) {
+            calendarMissing.add("disabled");
+        }
+        if (services == 0) {
+            calendarMissing.add("services");
+        }
+        if (openDays == 0) {
+            calendarMissing.add("hours");
+        }
         facts.put("calendarEnabled", Boolean.valueOf(calendarEnabled));
         facts.put("serviceCount", Integer.valueOf(services));
         facts.put("openDays", Integer.valueOf(openDays));
-        facts.put("calendarReady", Boolean.valueOf(calendarEnabled && services > 0 && openDays > 0));
+        facts.put("calendarReady", Boolean.valueOf(calendarMissing.isEmpty()));
+        facts.put("calendarMissing", join(calendarMissing, ","));
+        boolean googleConnected = accountValue(tenant.getGcalRefreshToken())
+                || accountValue(tenant.getGoogleRefreshToken());
+        String googleError = tenant.getGcalSyncError();
+        facts.put("googleConnected", Boolean.valueOf(googleConnected));
+        facts.put("googleEmail", tenant.getGcalEmail() == null ? "" : tenant.getGcalEmail());
+        facts.put("googleCalendarIdSet", Boolean.valueOf(accountValue(tenant.getGcalCalendarId())));
+        facts.put("googleLastSyncAt", tenant.getGcalLastSyncAt() == null
+                ? "" : tenant.getGcalLastSyncAt().toString());
+        facts.put("googleSyncError", Boolean.valueOf(googleConnected
+                && googleError != null && !googleError.trim().isEmpty()));
+        facts.put("googleSyncErrorMessage", googleError == null ? "" : googleError.trim());
         facts.put("autoConfirm", Boolean.valueOf(tenant.isBookingAutoConfirm()));
         facts.put("promoCount", Integer.valueOf(
                 promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()).size()));
+
+        // Billing / Stripe: subscription state from the tenant row, Stripe
+        // readiness from server config + synced MYR prices. Secrets never leave.
+        boolean mockPayment = appProperties != null && appProperties.getMockPayment().isEnabled();
+        boolean stripeConfigured = paymentProperties != null
+                && accountValue(paymentProperties.getStripe().getSecretKey());
+        boolean stripeMyrConfigured = false;
+        if (stripePriceSyncService != null) {
+            try {
+                stripeMyrConfigured = stripePriceSyncService.isFullyConfigured();
+            } catch (RuntimeException ex) {
+                stripeMyrConfigured = false;
+            }
+        } else if (paymentProperties != null) {
+            PaymentProperties.Stripe stripe = paymentProperties.getStripe();
+            stripeMyrConfigured = isPriceId(stripe.getPriceSproutMonthlyMyr())
+                    && isPriceId(stripe.getPriceSproutYearlyMyr())
+                    && isPriceId(stripe.getPriceGroveMonthlyMyr())
+                    && isPriceId(stripe.getPriceGroveYearlyMyr());
+        }
+        Map<String, Object> billing = new LinkedHashMap<String, Object>();
+        billing.put("plan", tenant.getSubscriptionPlan() == null ? "" : tenant.getSubscriptionPlan().name());
+        billing.put("colony", tenant.getColony());
+        billing.put("status", tenant.getSubscriptionStatus() == null
+                ? "" : tenant.getSubscriptionStatus().name());
+        billing.put("active", Boolean.valueOf(tenant.hasActiveSubscription()));
+        billing.put("endsAt", tenant.getSubscriptionEndsAt() == null
+                ? "" : tenant.getSubscriptionEndsAt().toString());
+        billing.put("cancelAtPeriodEnd", Boolean.valueOf(tenant.isSubscriptionCancelAtPeriodEnd()));
+        billing.put("pendingColony", tenant.getPendingColony() == null ? "" : tenant.getPendingColony());
+        billing.put("currency", tenant.getBillingCurrency() == null ? "MYR" : tenant.getBillingCurrency());
+        billing.put("interval", tenant.getBillingInterval() == null ? "month" : tenant.getBillingInterval());
+        billing.put("stripeCustomerSet", Boolean.valueOf(accountValue(tenant.getStripeCustomerId())));
+        billing.put("stripeSubscriptionSet", Boolean.valueOf(accountValue(tenant.getStripeSubscriptionId())));
+        billing.put("stripeConfigured", Boolean.valueOf(stripeConfigured));
+        billing.put("stripeMyrConfigured", Boolean.valueOf(stripeMyrConfigured));
+        billing.put("mockPayment", Boolean.valueOf(mockPayment));
+        facts.put("billing", billing);
+        facts.put("billingActive", Boolean.valueOf(tenant.hasActiveSubscription()));
+        facts.put("billingStatus", billing.get("status"));
+        facts.put("stripeConfigured", Boolean.valueOf(stripeConfigured));
+        facts.put("stripeMyrConfigured", Boolean.valueOf(stripeMyrConfigured));
+        facts.put("mockPayment", Boolean.valueOf(mockPayment));
         return facts;
+    }
+
+    /** Scopes known missing; unknown (never recorded) is not reported missing. */
+    static String missingScopes(String grantedScopes, String[] needed) {
+        if (grantedScopes == null || grantedScopes.trim().isEmpty()) {
+            return "";
+        }
+        String granted = "," + grantedScopes.replace(" ", "") + ",";
+        List<String> missing = new ArrayList<String>();
+        for (String scope : needed) {
+            if (!granted.contains("," + scope + ",")) {
+                missing.add(scope);
+            }
+        }
+        return join(missing, ",");
+    }
+
+    private static boolean isPriceId(String value) {
+        return value != null && value.trim().startsWith("price_") && value.trim().length() > 10;
+    }
+
+    private static String last4(String value) {
+        String trimmed = value == null ? "" : value.trim();
+        return trimmed.length() <= 4 ? trimmed : trimmed.substring(trimmed.length() - 4);
+    }
+
+    /**
+     * Sample/demo preview: generated in memory from the industry template,
+     * clearly labelled sample, and never persisted — it cannot pollute CRM,
+     * knowledge, bookings or the health score.
+     */
+    public Map<String, Object> demoPreview(Tenant tenant) {
+        IndustryTemplates.Template template = IndustryTemplates.forIndustry(tenant.getIndustryTemplate());
+        String business = tenant.getName() == null || tenant.getName().trim().isEmpty()
+                ? "Your business" : tenant.getName().trim();
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("sample", Boolean.TRUE);
+        out.put("persisted", Boolean.FALSE);
+        out.put("industry", tenant.getIndustryTemplate());
+        out.put("businessName", business);
+        List<Map<String, Object>> knowledge = new ArrayList<Map<String, Object>>();
+        knowledge.add(sampleRow("title", template.knowledgeTitle, "detail", template.knowledgeContent));
+        knowledge.add(sampleRow("title", "Opening hours (sample)",
+                "detail", "Mon-Sat 10:00-18:00. Replace with your real hours in Train the bot."));
+        out.put("knowledge", knowledge);
+        List<Map<String, Object>> contacts = new ArrayList<Map<String, Object>>();
+        contacts.add(sampleRow("name", "Sample Customer A", "detail", "WhatsApp · opted in (sample)"));
+        contacts.add(sampleRow("name", "Sample Customer B", "detail", "Facebook · new lead (sample)"));
+        out.put("contacts", contacts);
+        List<Map<String, Object>> conversation = new ArrayList<Map<String, Object>>();
+        conversation.add(sampleRow("from", "customer",
+                "text", "Hi, what are your opening hours and can I book this Saturday?"));
+        conversation.add(sampleRow("from", "bot",
+                "text", "Hi! " + business + " is open Mon-Sat 10:00-18:00 (sample hours). "
+                        + "I can take your preferred Saturday time and the team will confirm it — "
+                        + "a slot is only confirmed after the team confirms."));
+        out.put("conversation", conversation);
+        Map<String, Object> booking = new LinkedHashMap<String, Object>();
+        booking.put("sample", Boolean.TRUE);
+        booking.put("status", "SENT_TO_RECEPTIONIST");
+        booking.put("detail", "Sample booking request waiting for team confirmation — never auto-confirmed.");
+        out.put("booking", booking);
+        Map<String, Object> promo = new LinkedHashMap<String, Object>();
+        promo.put("title", template.promoTitle);
+        promo.put("detail", template.promoDetails);
+        promo.put("active", Boolean.FALSE);
+        out.put("promo", promo);
+        return out;
+    }
+
+    private static Map<String, Object> sampleRow(String k1, String v1, String k2, String v2) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("sample", Boolean.TRUE);
+        row.put(k1, v1);
+        row.put(k2, v2);
+        return row;
     }
 
     private Map<String, Object> view(Tenant tenant, Map<String, Object> seeded) {
@@ -426,11 +763,15 @@ public class OnboardingService {
             current = 1;
         }
         int settled = 0;
+        int resumeStep = TOTAL_STEPS;
         for (int step = 1; step <= TOTAL_STEPS; step++) {
             if (done.contains(Integer.valueOf(step)) || skipped.contains(Integer.valueOf(step))) {
                 settled++;
+            } else if (resumeStep == TOTAL_STEPS) {
+                resumeStep = step;
             }
         }
+        Map<String, Object> health = health(tenant, facts);
         Map<String, Object> profile = new LinkedHashMap<String, Object>();
         profile.put("name", tenant.getName());
         profile.put("industry", tenant.getIndustryTemplate());
@@ -447,7 +788,13 @@ public class OnboardingService {
         out.put("totalSteps", Integer.valueOf(TOTAL_STEPS));
         out.put("doneSteps", new ArrayList<Integer>(done));
         out.put("skippedSteps", new ArrayList<Integer>(skipped));
-        out.put("progressPercent", Integer.valueOf(settled * 100 / TOTAL_STEPS));
+        // Skipped is not complete: progress counts done steps only.
+        out.put("progressPercent", Integer.valueOf(done.size() * 100 / TOTAL_STEPS));
+        out.put("settledPercent", Integer.valueOf(settled * 100 / TOTAL_STEPS));
+        out.put("completionPercent", health.get("completionPercent"));
+        out.put("resumeStep", Integer.valueOf(
+                tenant.getOnboardingCompletedAt() != null ? TOTAL_STEPS : resumeStep));
+        out.put("nextAction", health.get("nextAction"));
         out.put("completed", Boolean.valueOf(tenant.getOnboardingCompletedAt() != null));
         out.put("completedAt", tenant.getOnboardingCompletedAt() == null
                 ? null : tenant.getOnboardingCompletedAt().toString());
@@ -455,7 +802,7 @@ public class OnboardingService {
                 ? null : tenant.getOnboardingTestedAt().toString());
         out.put("profile", profile);
         out.putAll(facts);
-        out.put("health", health(tenant, facts));
+        out.put("health", health);
         if (seeded != null) {
             out.put("seeded", seeded);
         }

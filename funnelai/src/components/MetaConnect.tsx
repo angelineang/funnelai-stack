@@ -49,24 +49,30 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
         role="dialog"
         aria-modal="true"
         aria-label={(t.metaGuideTitle || "Connect") + " " + name}
-        className="mt-16 w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+        className="mt-16 w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.35)] bg-[#0c1220] p-4 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-lg text-slate-100">{(t.metaGuideTitle || "Connect") + " " + name}</h3>
           <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate} aria-label="Close" onClick={() => { if (!busy) onClose(); }}>×</button>
         </div>
-        <div className="mt-3 space-y-2 text-sm text-slate-300">
-          <p>{t.metaGuideProfile || "Meta connects through the personal Facebook profile that admins your Page and business portfolio — not the Page profile itself."}</p>
-          <p>{t.metaGuideSwitch || "If Facebook asks you to switch accounts, switch to that personal admin profile, then choose your business portfolio and Page in the next Meta screens. That is the correct route; your Page is selected after the switch."}</p>
-          <p>{t.metaGuidePick || "If you manage several Pages, Antcore will ask you to pick which Page to connect here."}</p>
-          <p className="text-amber-200/90">{t.metaGuideFeatureUnavailable || "If Meta shows \u201cFeature unavailable\u201d, the app owner must first grant Advanced Access for public_profile (App Review \u2192 Permissions and Features), add your personal profile under App Roles, complete App Settings \u2192 Basic, clear Required Actions, and switch the app to Live \u2014 then connect again."}</p>
+        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-300">
+          <li>{t.metaGuideProfile || "Meta connects through the personal Facebook profile that admins your Page and business portfolio — not the Page profile itself."}</li>
+          <li>{t.metaGuideSwitch || "If Facebook asks you to switch accounts, switch to that personal admin profile, then choose your business portfolio and Page in the next Meta screens. That is the correct route; your Page is selected after the switch."}</li>
+          <li>{t.metaGuideGrant || "Grant every permission Meta shows. Missing permissions (e.g. pages_messaging) mean messages/comments cannot sync — reconnect and grant them."}</li>
+          <li>{t.metaGuidePick || "If you manage several Pages, Antcore will ask you to pick which Page to connect here."}</li>
+          <li>{t.metaGuideVerify || "After connecting, check the channel shows Connected with your Page/account name. A login without a selected Page is not connected yet."}</li>
+        </ol>
+        <p className="mt-3 text-sm text-amber-200/90">{t.metaGuideFeatureUnavailable || "If Meta shows \u201cFeature unavailable\u201d, the app owner must first grant Advanced Access for public_profile (App Review \u2192 Permissions and Features), add your personal profile under App Roles, complete App Settings \u2192 Basic, clear Required Actions, and switch the app to Live \u2014 then connect again."}</p>
+        <div className="mt-3 flex flex-wrap gap-4">
+          <a className="text-sm font-semibold text-amber-200 underline-offset-2 hover:underline" href="https://business.facebook.com/settings" target="_blank" rel="noreferrer">{t.metaGuideOpenSettings || "Open Meta Business Settings"} ↗</a>
+          <a className="text-sm font-semibold text-amber-200 underline-offset-2 hover:underline" href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">{t.metaGuideOpenApps || "Open Meta for Developers"} ↗</a>
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className={"rounded bg-slate-800 px-3 py-1.5 text-sm text-slate-200 disabled:opacity-60 " + hoverSlate} disabled={busy} onClick={onClose}>
             {t.cancel || "Cancel"}
           </button>
-          <button type="button" className={"rounded bg-teal-700 px-3 py-1.5 text-sm text-white disabled:opacity-60 " + hoverSlate} disabled={busy} onClick={begin}>
+          <button type="button" className="rounded-full bg-gold-grad px-4 py-1.5 text-sm font-bold text-[#1a1206] shadow-gold disabled:opacity-60" disabled={busy} onClick={begin}>
             {busy ? (t.actionWorking || "Working…") : (t.metaGuideContinue || "Continue to Meta")}
           </button>
         </div>
@@ -127,7 +133,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
         role="dialog"
         aria-modal="true"
         aria-label={t.metaPickTitle || "Choose a Page"}
-        className="mt-16 w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1220] p-4 shadow-2xl"
+        className="mt-16 w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.35)] bg-[#0c1220] p-4 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

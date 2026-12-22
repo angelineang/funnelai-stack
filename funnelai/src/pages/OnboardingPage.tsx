@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { industries, industryLabel } from "../lib/industries";
-import { clampStep, stepForHealthCode, stepStatus } from "../lib/onboarding";
+import { clampStep, completionPercent, pickNextAction, resumeStep, stepForHealthCode, stepStatus } from "../lib/onboarding";
 import type { Lang } from "../lib/types";
 import { MetaConnectGuide } from "../components/MetaConnect";
 
@@ -44,6 +44,40 @@ const copy: Record<Lang, Record<string, string>> = {
     profile: "Business profile is incomplete", channel: "No channel connected", knowledge: "No knowledge imported",
     contacts: "No contacts imported yet", calendar: "Booking calendar is not ready",
     testBotWarn: "Bot not tested yet", teamConfirmWarn: "Auto-confirm is on — bookings confirm without your team",
+    completion: "Completion", nextAction: "Next action", doNext: "Do this next",
+    resumeNote: "Progress saved — you resumed where you left off.",
+    demoOn: "Preview sample data", demoOff: "Hide sample data", demoTitle: "Sample data preview",
+    demoNote: "Sample only — nothing here is saved. It does not change your CRM, knowledge, bookings or health score.",
+    sample: "SAMPLE", demoConversation: "Sample conversation", demoContacts: "Sample contacts",
+    demoKnowledge: "Sample knowledge", demoBooking: "Sample booking", demoPromo: "Sample promo draft",
+    checksTitle: "All checks (real status)", okLabel: "OK",
+    waba: "WhatsApp connected but WABA ID missing — templates/campaigns need it",
+    facebookPage: "Facebook login done but no Page selected",
+    facebookScopes: "Facebook permissions missing — reconnect and grant them",
+    instagramScopes: "Instagram permissions missing — reconnect and grant them",
+    knowledgeTemplateOnly: "Only starter-template knowledge — add your real services/prices/hours",
+    knowledgeFailed: "Knowledge upload(s) failed — re-upload in Train the bot",
+    googleCalendar: "Google Calendar not connected (optional 2-way sync)",
+    googleCalendarError: "Google Calendar sync error — reconnect in Booking calendar",
+    billing: "Billing not active — fix plan/payment in Billing",
+    stripeNotConfigured: "Stripe not configured on server — paid checkout unavailable",
+    stripePrices: "Stripe MYR prices not synced — open Billing and sync prices",
+    goLive: "All checks pass — finish go-live below", dashboardNext: "Live — open Dashboard",
+    waMissingWaba: "Missing WABA ID", fbNoPage: "No Page selected yet",
+    missingScopes: "Missing permissions", synced: "Last synced",
+    billingStatus: "Billing", stripeReady: "Stripe ready", stripeMock: "Mock payment (test mode)",
+    googleConnectedLabel: "Google Calendar connected", googleNotConnected: "Google Calendar not connected",
+    templateOnlyNote: "Starter template does not count as your real knowledge.",
+    metaStepsTitle: "Connect step by step",
+    metaStep1: "1. Click Connect and log in with the personal Facebook profile that admins your Page/business — not the Page profile.",
+    metaStep2: "2. If Meta asks to switch accounts, switch to that personal admin profile.",
+    metaStep3: "3. In Meta, choose your business portfolio, then your Page / Instagram account, and grant every permission shown.",
+    metaStep4: "4. Back here, pick your Page if asked. Status above turns Connected only after a Page is selected with permissions granted.",
+    waStep1: "1. Meta Business Settings → WhatsApp accounts → your account → copy the WhatsApp Business Account ID (WABA ID).",
+    waStep2: "2. WhatsApp Manager / API Setup → copy the Phone number ID (not the phone number itself).",
+    waStep3: "3. Paste the Phone number ID below and connect. Add the WABA ID on Dashboard so templates/campaigns work.",
+    waStep4: "4. Send a test WhatsApp to your business number and check the bot replies in Chatbot inbox.",
+    openMetaSettings: "Open Meta Business Settings", openMetaApps: "Open Meta for Developers",
     loadFailed: "Could not load setup."
   },
   ms: {
@@ -78,6 +112,40 @@ const copy: Record<Lang, Record<string, string>> = {
     profile: "Profil perniagaan belum lengkap", channel: "Tiada saluran disambung", knowledge: "Tiada pengetahuan diimport",
     contacts: "Tiada kenalan diimport lagi", calendar: "Kalendar tempahan belum sedia",
     testBotWarn: "Bot belum diuji", teamConfirmWarn: "Pengesahan automatik hidup — tempahan disahkan tanpa pasukan anda",
+    completion: "Peratusan siap", nextAction: "Tindakan seterusnya", doNext: "Buat ini dahulu",
+    resumeNote: "Kemajuan disimpan — anda sambung dari tempat terakhir.",
+    demoOn: "Pratonton data contoh", demoOff: "Sembunyi data contoh", demoTitle: "Pratonton data contoh",
+    demoNote: "Contoh sahaja — tiada apa-apa disimpan. Ia tidak mengubah CRM, pengetahuan, tempahan atau skor kesihatan anda.",
+    sample: "CONTOH", demoConversation: "Perbualan contoh", demoContacts: "Kenalan contoh",
+    demoKnowledge: "Pengetahuan contoh", demoBooking: "Tempahan contoh", demoPromo: "Draf promosi contoh",
+    checksTitle: "Semua semakan (status sebenar)", okLabel: "OK",
+    waba: "WhatsApp disambung tetapi ID WABA tiada — templat/kempen memerlukannya",
+    facebookPage: "Log masuk Facebook selesai tetapi tiada Page dipilih",
+    facebookScopes: "Kebenaran Facebook kurang — sambung semula dan beri kebenaran",
+    instagramScopes: "Kebenaran Instagram kurang — sambung semula dan beri kebenaran",
+    knowledgeTemplateOnly: "Hanya pengetahuan templat permulaan — tambah perkhidmatan/harga/waktu sebenar anda",
+    knowledgeFailed: "Muat naik pengetahuan gagal — muat naik semula di Latih bot",
+    googleCalendar: "Google Calendar belum disambung (penyegerakan 2 hala pilihan)",
+    googleCalendarError: "Ralat penyegerakan Google Calendar — sambung semula di Kalendar tempahan",
+    billing: "Pengebilan tidak aktif — betulkan pelan/bayaran di Pengebilan",
+    stripeNotConfigured: "Stripe belum dikonfigurasi di pelayan — pembayaran berbayar tidak tersedia",
+    stripePrices: "Harga MYR Stripe belum disegerakkan — buka Pengebilan dan segerakkan harga",
+    goLive: "Semua semakan lulus — selesaikan mula beroperasi di bawah", dashboardNext: "Sudah beroperasi — buka Papan pemuka",
+    waMissingWaba: "ID WABA tiada", fbNoPage: "Tiada Page dipilih lagi",
+    missingScopes: "Kebenaran kurang", synced: "Terakhir disegerakkan",
+    billingStatus: "Pengebilan", stripeReady: "Stripe sedia", stripeMock: "Bayaran mock (mod ujian)",
+    googleConnectedLabel: "Google Calendar disambung", googleNotConnected: "Google Calendar belum disambung",
+    templateOnlyNote: "Templat permulaan tidak dikira sebagai pengetahuan sebenar anda.",
+    metaStepsTitle: "Sambung langkah demi langkah",
+    metaStep1: "1. Klik Sambung dan log masuk dengan profil Facebook peribadi yang menjadi admin Page/perniagaan anda — bukan profil Page.",
+    metaStep2: "2. Jika Meta meminta tukar akaun, tukar kepada profil admin peribadi itu.",
+    metaStep3: "3. Dalam Meta, pilih portfolio perniagaan anda, kemudian Page / akaun Instagram anda, dan beri semua kebenaran yang ditunjukkan.",
+    metaStep4: "4. Kembali di sini, pilih Page anda jika diminta. Status di atas menjadi Disambung hanya selepas Page dipilih dengan kebenaran diberi.",
+    waStep1: "1. Meta Business Settings → WhatsApp accounts → akaun anda → salin WhatsApp Business Account ID (ID WABA).",
+    waStep2: "2. WhatsApp Manager / API Setup → salin Phone number ID (bukan nombor telefon itu sendiri).",
+    waStep3: "3. Tampal Phone number ID di bawah dan sambung. Tambah ID WABA di Papan pemuka supaya templat/kempen berfungsi.",
+    waStep4: "4. Hantar WhatsApp ujian ke nombor perniagaan anda dan semak bot membalas dalam peti masuk Chatbot.",
+    openMetaSettings: "Buka Meta Business Settings", openMetaApps: "Buka Meta for Developers",
     loadFailed: "Tidak dapat memuatkan persediaan."
   },
   zh: {
@@ -112,6 +180,40 @@ const copy: Record<Lang, Record<string, string>> = {
     profile: "业务资料不完整", channel: "未连接任何渠道", knowledge: "未导入知识",
     contacts: "尚未导入联系人", calendar: "预约日历未就绪",
     testBotWarn: "机器人尚未测试", teamConfirmWarn: "自动确认已开启——预约无需团队确认",
+    completion: "完成度", nextAction: "下一步行动", doNext: "先做这个",
+    resumeNote: "进度已保存——已从上次离开的地方继续。",
+    demoOn: "预览示例数据", demoOff: "隐藏示例数据", demoTitle: "示例数据预览",
+    demoNote: "仅为示例——不会保存任何内容，不会改变您的 CRM、知识、预约或健康分数。",
+    sample: "示例", demoConversation: "示例对话", demoContacts: "示例联系人",
+    demoKnowledge: "示例知识", demoBooking: "示例预约", demoPromo: "示例促销草稿",
+    checksTitle: "全部检查（真实状态）", okLabel: "正常",
+    waba: "WhatsApp 已连接但缺少 WABA ID——模板/活动需要它",
+    facebookPage: "Facebook 已登录但未选择主页",
+    facebookScopes: "Facebook 权限不足——重新连接并授予权限",
+    instagramScopes: "Instagram 权限不足——重新连接并授予权限",
+    knowledgeTemplateOnly: "只有入门模板知识——请添加您真实的服务/价格/营业时间",
+    knowledgeFailed: "知识上传失败——请在训练机器人中重新上传",
+    googleCalendar: "Google 日历未连接（可选的双向同步）",
+    googleCalendarError: "Google 日历同步出错——请在预约日历中重新连接",
+    billing: "账单未激活——请在账单中修复套餐/付款",
+    stripeNotConfigured: "服务器未配置 Stripe——付费结账不可用",
+    stripePrices: "Stripe MYR 价格未同步——打开账单并同步价格",
+    goLive: "全部检查通过——在下方完成上线", dashboardNext: "已上线——打开仪表盘",
+    waMissingWaba: "缺少 WABA ID", fbNoPage: "尚未选择主页",
+    missingScopes: "缺少权限", synced: "上次同步",
+    billingStatus: "账单", stripeReady: "Stripe 已就绪", stripeMock: "模拟付款（测试模式）",
+    googleConnectedLabel: "Google 日历已连接", googleNotConnected: "Google 日历未连接",
+    templateOnlyNote: "入门模板不算您的真实知识。",
+    metaStepsTitle: "逐步连接",
+    metaStep1: "1. 点击连接，用管理您的主页/业务的个人 Facebook 账户登录——不是主页账户。",
+    metaStep2: "2. 如果 Meta 要求切换账户，切换到该个人管理员账户。",
+    metaStep3: "3. 在 Meta 中选择您的业务组合，再选择主页 / Instagram 账户，并授予显示的全部权限。",
+    metaStep4: "4. 回到这里，如有提示选择您的主页。只有选好主页并授予权限后，上方状态才会变为已连接。",
+    waStep1: "1. Meta Business Settings → WhatsApp accounts → 您的账户 → 复制 WhatsApp Business Account ID（WABA ID）。",
+    waStep2: "2. WhatsApp Manager / API Setup → 复制 Phone number ID（不是电话号码本身）。",
+    waStep3: "3. 在下方粘贴 Phone number ID 并连接。在仪表盘添加 WABA ID，模板/活动才能使用。",
+    waStep4: "4. 向您的业务号码发送一条测试 WhatsApp，检查机器人在聊天收件箱中回复。",
+    openMetaSettings: "打开 Meta Business Settings", openMetaApps: "打开 Meta for Developers",
     loadFailed: "无法加载设置。"
   }
 };
@@ -142,11 +244,24 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
   const [hours, setHours] = useState<any[]>([]);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [demo, setDemo] = useState<any>(null);
+  const [demoOn, setDemoOn] = useState(false);
 
   function applyState(next: any, resume?: boolean) {
     setState(next);
     if (next && next.profile) setProfile(next.profile);
-    if (resume && next) setStep(clampStep(Number(next.currentStep || 1)));
+    // Resume at the first unfinished step, not a step already done/skipped.
+    if (resume && next) setStep(resumeStep(next));
+  }
+
+  function toggleDemo() {
+    if (demoOn) { setDemoOn(false); return; }
+    if (demo) { setDemoOn(true); return; }
+    run(async () => {
+      const next = await api("/api/onboarding/" + company + "/demo");
+      setDemo(next);
+      setDemoOn(true);
+    });
   }
 
   async function load(resume?: boolean) {
@@ -221,12 +336,73 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
   const stepNames = [c.s1, c.s2, c.s3, c.s4, c.s5, c.s6];
   const dayNames = [c.mon, c.tue, c.wed, c.thu, c.fri, c.sat, c.sun];
   const healthLabel = (code: string) =>
-    code === "testBot" ? c.testBotWarn : code === "teamConfirm" ? c.teamConfirmWarn : c[code] || code;
+    code === "testBot" ? c.testBotWarn : code === "teamConfirm" ? c.teamConfirmWarn
+      : code === "contacts" ? c.contacts : code === "calendar" ? c.calendar
+      : code === "channel" ? c.channel : code === "knowledge" ? c.knowledge
+      : code === "profile" ? c.profile : c[code] || code;
+  const checks: any[] = health.checks || [];
+  const nextAction = state.nextAction || health.nextAction || pickNextAction(checks, !!state.completed);
+  const percent = completionPercent(state);
+  function doNextAction() {
+    if (!nextAction) return;
+    if (nextAction.code === "goLive") { goto(6); return; }
+    if (nextAction.fixPage && nextAction.fixPage !== "onboarding") {
+      onNavigate(nextAction.fixPage);
+      return;
+    }
+    goto(clampStep(Number(nextAction.step || stepForHealthCode(nextAction.code))));
+  }
+  function fixCheck(check: any) {
+    if (check.fixPage && check.fixPage !== "onboarding") { onNavigate(check.fixPage); return; }
+    goto(clampStep(Number(check.step || stepForHealthCode(check.code))));
+  }
 
   return (
     <section className="mx-auto max-w-4xl">
       <h1 className="text-4xl leading-none text-[#f4eee2]">{c.title}</h1>
       <p className="mt-2 text-sm text-slate-400">{c.subtitle}</p>
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-[rgba(216,180,106,.6)] bg-[#0d1424]">
+          <span className="text-lg font-bold text-[#f1dba4]">{percent}%</span>
+        </div>
+        <div className="min-w-56 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-200">{c.completion} · {percent}%</p>
+          <p className="mt-0.5 font-semibold text-[#f4eee2]">{c.nextAction}: {healthLabel(nextAction.code)}</p>
+          <p className="mt-0.5 text-xs text-slate-400">{c.resumeNote}</p>
+        </div>
+        <button type="button" className={goldBtn} onClick={doNextAction}>{c.doNext} →</button>
+        <button type="button" className={ghostBtn} disabled={busy} onClick={toggleDemo}
+          aria-pressed={demoOn}>{demoOn ? c.demoOff : c.demoOn}</button>
+      </div>
+      {demoOn && demo && (
+        <div className="mt-4 rounded-[20px] border border-dashed border-[rgba(216,180,106,.55)] bg-[#0d1424] p-5">
+          <p className="font-semibold text-[#f1dba4]">{c.demoTitle} <span className="ml-1 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]">{c.sample}</span></p>
+          <p className="mt-1 text-sm text-slate-400">{c.demoNote}</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <h3 className="text-sm font-semibold text-amber-100">{c.demoConversation}</h3>
+              {(demo.conversation || []).map((row: any, i: number) => (
+                <p key={i} className="mt-2 rounded-lg border border-slate-700 bg-[#141b2e] p-3 text-sm text-slate-200">
+                  <span className="font-semibold text-amber-200">{row.from}: </span>{row.text}</p>
+              ))}
+              <h3 className="mt-4 text-sm font-semibold text-amber-100">{c.demoBooking}</h3>
+              <p className="mt-2 text-sm text-slate-300">{demo.booking?.status} — {demo.booking?.detail}</p>
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-amber-100">{c.demoContacts}</h3>
+              {(demo.contacts || []).map((row: any, i: number) => (
+                <p key={i} className="mt-1 text-sm text-slate-300">{row.name} · {row.detail}</p>
+              ))}
+              <h3 className="mt-4 text-sm font-semibold text-amber-100">{c.demoKnowledge}</h3>
+              {(demo.knowledge || []).map((row: any, i: number) => (
+                <p key={i} className="mt-1 text-sm text-slate-300">{row.title}</p>
+              ))}
+              <h3 className="mt-4 text-sm font-semibold text-amber-100">{c.demoPromo}</h3>
+              <p className="mt-1 text-sm text-slate-300">{demo.promo?.title} — {demo.promo?.detail}</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="mt-5 flex flex-wrap gap-2" role="list" aria-label={c.title}>
         {stepNames.map((name, index) => {
@@ -243,9 +419,11 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
           );
         })}
       </div>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800" aria-label={state.progressPercent + "%"}>
-        <div className="h-full bg-gold-grad transition-all" style={{ width: (state.progressPercent || 0) + "%" }} />
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800" role="progressbar"
+        aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={c.completion + " " + percent + "%"}>
+        <div className="h-full bg-gold-grad transition-all" style={{ width: percent + "%" }} />
       </div>
+      <p className="mt-1 text-xs text-slate-400">{c.completion} {percent}% · {doneSteps.length}/6 {c.done}</p>
 
       {state.completed && (
         <div className="mt-4 rounded-[16px] border border-emerald-500/40 bg-emerald-950/40 p-4 text-emerald-100">
@@ -304,6 +482,21 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                       {channel.connected ? "✓ " + c.connected : c.notConnected}
                       {channel.accountName ? " · " + channel.accountName : ""}
                     </p>
+                    {platform === "whatsapp" && channel.connected && !channel.wabaSet && (
+                      <p className="mt-1 text-sm text-amber-200">! {c.waMissingWaba}</p>
+                    )}
+                    {platform === "whatsapp" && channel.wabaSet && (
+                      <p className="mt-1 text-xs text-slate-400">WABA ····{channel.wabaIdLast4}</p>
+                    )}
+                    {platform === "facebook" && channel.loginOnly && (
+                      <p className="mt-1 text-sm text-amber-200">! {c.fbNoPage}</p>
+                    )}
+                    {channel.missingScopes && (
+                      <p className="mt-1 text-xs text-amber-200">{c.missingScopes}: {channel.missingScopes}</p>
+                    )}
+                    {channel.syncedAt && (
+                      <p className="mt-1 text-xs text-slate-500">{c.synced}: {String(channel.syncedAt).slice(0, 16).replace("T", " ")}</p>
+                    )}
                     {platform !== "whatsapp" && !channel.connected && (
                       <button type="button" className={goldBtn + " mt-3"} disabled={busy}
                         onClick={() => setMetaGuide(platform)}>{c.connect} {label}</button>
@@ -327,6 +520,24 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                   })}>{c.waConnect}</button>
               </div>
             )}
+            <div className="mt-5 grid gap-4 rounded-[16px] border border-[rgba(216,180,106,.3)] bg-[#0d1424] p-4 sm:grid-cols-2">
+              <div>
+                <h3 className="font-semibold text-amber-100">Facebook / Instagram — {c.metaStepsTitle}</h3>
+                <ol className="mt-2 space-y-1.5 text-sm text-slate-300">
+                  <li>{c.metaStep1}</li><li>{c.metaStep2}</li><li>{c.metaStep3}</li><li>{c.metaStep4}</li>
+                </ol>
+              </div>
+              <div>
+                <h3 className="font-semibold text-amber-100">WhatsApp — {c.metaStepsTitle}</h3>
+                <ol className="mt-2 space-y-1.5 text-sm text-slate-300">
+                  <li>{c.waStep1}</li><li>{c.waStep2}</li><li>{c.waStep3}</li><li>{c.waStep4}</li>
+                </ol>
+              </div>
+              <div className="flex flex-wrap gap-4 sm:col-span-2">
+                <a className={linkBtn} href="https://business.facebook.com/settings" target="_blank" rel="noreferrer">{c.openMetaSettings} ↗</a>
+                <a className={linkBtn} href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">{c.openMetaApps} ↗</a>
+              </div>
+            </div>
             <button type="button" className={linkBtn + " mt-4"} onClick={() => onNavigate("dashboard")}>
               {c.manageDashboard} →
             </button>
@@ -337,6 +548,12 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
           <div className="mt-4">
             <p className="text-sm text-slate-400">{c.knowledgeNote}</p>
             <p className="mt-2 text-sm text-amber-100">{state.knowledgeCount || 0} {c.knowledgeCount}</p>
+            {(state.templateKnowledgeCount || 0) > 0 && !(state.knowledgeCount > 0) && (
+              <p className="mt-1 text-sm text-amber-200">! {c.templateOnlyNote}</p>
+            )}
+            {(state.failedKnowledgeCount || 0) > 0 && (
+              <p className="mt-1 text-sm text-red-200">✕ {c.knowledgeFailed} ({state.failedKnowledgeCount})</p>
+            )}
             <label className="mt-3 block text-sm text-slate-300">{c.kTitle}
               <input className={input + " mt-1"} value={kTitle} onChange={(e) => setKTitle(e.target.value)} /></label>
             <label className="mt-3 block text-sm text-slate-300">{c.kText}
@@ -415,6 +632,13 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
         {step === 5 && (
           <div className="mt-4">
             <p className="text-sm text-slate-400">{c.calendarNote}</p>
+            <p className={`mt-2 text-sm ${state.googleConnected ? "text-emerald-300" : "text-slate-400"}`}>
+              {state.googleConnected ? "✓ " + c.googleConnectedLabel + (state.googleEmail ? " · " + state.googleEmail : "") : c.googleNotConnected}
+              {state.googleLastSyncAt ? " · " + c.synced + " " + String(state.googleLastSyncAt).slice(0, 16).replace("T", " ") : ""}
+            </p>
+            {state.googleSyncError && (
+              <p className="mt-1 text-sm text-red-200">✕ {c.googleCalendarError}{state.googleSyncErrorMessage ? ": " + state.googleSyncErrorMessage : ""}</p>
+            )}
             {!calendar ? <p className="mt-3 text-slate-400">{c.working}</p> : (
               <>
                 <label className="mt-3 flex items-center gap-2 text-sm text-slate-200">
@@ -520,25 +744,30 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 <p className="text-sm text-slate-400">{health.ready ? c.ready : c.blockers}</p>
               </div>
             </div>
-            {(health.blockers || []).length > 0 && (
-              <ul className="mt-4 space-y-2">
-                {health.blockers.map((code: string) => (
-                  <li key={code} className="flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-100">
-                    <span>✕ {healthLabel(code)}</span>
-                    <button type="button" className={ghostBtn} onClick={() => goto(stepForHealthCode(code))}>{c.fix}</button>
-                  </li>
-                ))}
-              </ul>
+            {state.billing && (
+              <p className="mt-4 text-sm text-slate-300">
+                {c.billingStatus}: {state.billing.colony} · {state.billing.status}
+                {state.billing.endsAt ? " · " + String(state.billing.endsAt).slice(0, 10) : ""}
+                {" · "}{state.billing.mockPayment ? c.stripeMock
+                  : state.billing.stripeConfigured && state.billing.stripeMyrConfigured ? c.stripeReady
+                  : c.stripeNotConfigured}
+                {" "}
+                <button type="button" className={linkBtn} onClick={() => onNavigate("billing")}>{c.fix} →</button>
+              </p>
             )}
-            {(health.warnings || []).length > 0 && (
+            {checks.length > 0 && (
               <>
-                <p className="mt-4 text-sm font-semibold text-amber-100">{c.warnings}</p>
+                <p className="mt-5 text-sm font-semibold text-amber-100">{c.checksTitle}</p>
                 <ul className="mt-2 space-y-2">
-                  {health.warnings.map((code: string) => (
-                    <li key={code} className="flex items-center justify-between gap-3 rounded-lg border border-[rgba(216,180,106,.35)] bg-[#141b2e] p-3 text-sm text-amber-100">
-                      <span>! {healthLabel(code)}</span>
-                      {code !== "testBot" && (
-                        <button type="button" className={ghostBtn} onClick={() => goto(stepForHealthCode(code))}>{c.fix}</button>
+                  {checks.map((check: any) => (
+                    <li key={check.code} className={`flex items-center justify-between gap-3 rounded-lg border p-3 text-sm ${
+                      check.status === "ok" ? "border-emerald-500/30 bg-emerald-950/20 text-emerald-100"
+                      : check.status === "blocker" ? "border-red-500/40 bg-red-950/30 text-red-100"
+                      : "border-[rgba(216,180,106,.35)] bg-[#141b2e] text-amber-100"}`}>
+                      <span>{check.status === "ok" ? "✓" : check.status === "blocker" ? "✕" : "!"} {healthLabel(check.code)}
+                        {check.detail ? <span className="text-xs opacity-75"> · {check.detail}</span> : null}</span>
+                      {check.status !== "ok" && (
+                        <button type="button" className={ghostBtn} onClick={() => fixCheck(check)}>{c.fix}</button>
                       )}
                     </li>
                   ))}

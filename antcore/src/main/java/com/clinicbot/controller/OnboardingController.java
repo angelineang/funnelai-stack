@@ -33,6 +33,14 @@ public class OnboardingController {
         return onboardingService.state(tenant);
     }
 
+    /** Sample/demo preview: in-memory only, never saved to the tenant. */
+    @GetMapping("/{tenantCode}/demo")
+    public Map<String, Object> demo(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return onboardingService.demoPreview(tenant);
+    }
+
     @PostMapping("/{tenantCode}/profile")
     public Map<String, Object> profile(@RequestHeader(value = "Authorization", required = false) String authorization,
                                        @PathVariable String tenantCode,
