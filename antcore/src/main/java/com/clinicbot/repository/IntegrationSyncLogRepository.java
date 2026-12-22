@@ -1,0 +1,9 @@
+package com.clinicbot.repository;
+import com.clinicbot.domain.IntegrationSyncLog;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List; import java.util.Optional;
+public interface IntegrationSyncLogRepository extends JpaRepository<IntegrationSyncLog, Long> {
+    List<IntegrationSyncLog> findByTenantIdOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
+    Optional<IntegrationSyncLog> findByIdAndTenantId(Long id, Long tenantId);
+}

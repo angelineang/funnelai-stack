@@ -30,6 +30,7 @@ import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
 import { WidgetPage } from "./pages/WidgetPage";
 import { SupportPage } from "./pages/SupportPage";
+import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
@@ -77,6 +78,7 @@ const copy: Record<Lang, Record<string, string>> = {
     paymentHistoryEmpty: "No payments for this customer yet.",
     paymentTotalPaid: "Total paid (net)",
     support: "Support & SLA",
+    integrations: "Integrations",
     billing: "Settings & Billing",
     users: "User config",
     routing: "Model Route",
@@ -1009,6 +1011,7 @@ const copy: Record<Lang, Record<string, string>> = {
     paymentHistoryEmpty: "Belum ada pembayaran untuk pelanggan ini.",
     paymentTotalPaid: "Jumlah dibayar (bersih)",
     support: "Sokongan & SLA",
+    integrations: "Integrasi",
     billing: "Tetapan & bil",
     users: "Konfig pengguna",
     routing: "Model Route",
@@ -1917,6 +1920,7 @@ const copy: Record<Lang, Record<string, string>> = {
     paymentHistoryEmpty: "此客户尚无付款记录。",
     paymentTotalPaid: "已付总额（净额）",
     support: "支持与 SLA",
+    integrations: "集成",
     billing: "设置与账单",
     users: "用户配置",
     routing: "模型路由",
@@ -2980,6 +2984,15 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M12 17.5h.01" />
         </svg>
       );
+    case "integrations":
+      return (
+        <svg {...common}>
+          <circle cx="6" cy="6" r="2.5" />
+          <circle cx="18" cy="6" r="2.5" />
+          <circle cx="12" cy="18" r="2.5" />
+          <path d="M8 7.5 10.5 16M16 7.5 13.5 16M8.5 6h7" />
+        </svg>
+      );
     case "telemetry":
       return (
         <svg {...common}>
@@ -3872,6 +3885,7 @@ export default function App() {
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}
         {screen === "support" && <SupportPage company={company} lang={lang} />}
+        {screen === "integrations" && <IntegrationsPage company={company} lang={lang} />}
         {screen === "billing" && (
           <Billing
             company={company}

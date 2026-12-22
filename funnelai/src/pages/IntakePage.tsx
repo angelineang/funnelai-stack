@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type PointerEvent as React
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
+import { isDirty } from "../lib/dirty";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate, hoverTeal, hoverTealChip, tealButtonClass } from "../lib/hover";
@@ -166,6 +167,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   const [rules, setRules] = useState<any[]>([]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [draftSaved, setDraftSaved] = useState<Draft | null>(null);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -258,30 +260,32 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   function openNew() {
     if (!readyRef.current || action.held()) return;
     setTried(false);
-    if (tab === "questions") {
-      setDraft({ kind: "question", index: null, id: "", field: "", label: "", required: false });
-    } else {
-      setDraft({ kind: "rule", index: null, id: "", label: "", phrases: "", required: true, medical: false });
-    }
+    const blank: Draft = tab === "questions"
+      ? { kind: "question", index: null, id: "", field: "", label: "", required: false }
+      : { kind: "rule", index: null, id: "", label: "", phrases: "", required: true, medical: false };
+    setDraft(blank);
+    setDraftSaved(JSON.parse(JSON.stringify(blank)));
   }
 
   function openQuestion(row: any, index: number) {
     if (action.held()) return;
     setTried(false);
-    setDraft({
+    const openedQ: Draft = {
       kind: "question",
       index,
       id: row.id || "",
       field: row.field || "",
       label: row.label || "",
       required: !!row.required
-    });
+    };
+    setDraft(openedQ);
+    setDraftSaved(JSON.parse(JSON.stringify(openedQ)));
   }
 
   function openRule(row: any, index: number) {
     if (action.held()) return;
     setTried(false);
-    setDraft({
+    const openedR: Draft = {
       kind: "rule",
       index,
       id: row.id || "",
@@ -289,7 +293,9 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
       phrases: row.phrases || "",
       required: row.required !== false,
       medical: !!row.medical
-    });
+    };
+    setDraft(openedR);
+    setDraftSaved(JSON.parse(JSON.stringify(openedR)));
   }
 
   function placeRow(rows: any[], index: number | null, id: string, row: any) {
@@ -360,7 +366,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   const rows = tab === "questions" ? questions : rules;
   const anyPicked = rows.some((row, index) => picked[pickKey(kind, row, index)]);
   const pickedCount = rows.filter((row, index) => picked[pickKey(kind, row, index)]).length;
-  const canSave = draft != null && mandatoryFilled(draft) && action.busy === "";
+  const canSave = draft != null && mandatoryFilled(draft) && action.busy === "" && isDirty(draftSaved, draft);
   const tabClass = (on: boolean) => "rounded-full px-3 py-1 text-sm " + (on ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
   const newClass = "inline-flex items-center gap-2 rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-4 py-2 text-sm font-bold text-[#1a1206] disabled:opacity-70 ";
   const fieldClass = "mt-1 w-full rounded border bg-slate-950 px-2 py-2 text-sm text-slate-100 ";

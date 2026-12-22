@@ -88,9 +88,11 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
     }
   }
 
+  const busyRef = useRef(false);
   async function check(value?: string) {
     const input = (value != null ? value : code).trim();
-    if (!input || busy) return;
+    if (!input || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setNote("");
@@ -105,12 +107,14 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
       setPreview(null);
       setError(String(err.message || err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function act(action: string) {
-    if (!preview || busy) return;
+    if (!preview || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -124,6 +128,7 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
     } catch (err: any) {
       setError(String(err.message || err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -181,7 +186,7 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
             className={field + " max-w-xs uppercase"}
             value={code}
             placeholder={s.manualPlaceholder}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => { setCode(e.target.value); setPreview(null); setNote(""); }}
             onKeyDown={(e) => { if (e.key === "Enter") check(); }}
           />
           <button type="button" className={ghostBtn} disabled={busy || !code.trim()} onClick={() => check()}>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import {
@@ -55,6 +56,7 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
   const [auditQuery, setAuditQuery] = useState("");
   const [incident, setIncident] = useState<any>({ title: "", body: "", component: "all", severity: "minor", status: "investigating" });
   const [, setTick] = useState(0);
+  const busyRef = useRef("");
 
   // SLA countdowns stay honest while the page is open.
   useEffect(() => {
@@ -71,6 +73,8 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
   useEffect(load, [company]);
 
   async function act(key: string, fn: () => Promise<any>, after?: (out: any) => void) {
+    if (busyRef.current) return;
+    busyRef.current = key;
     setBusy(key);
     setError("");
     try {
@@ -81,6 +85,7 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
     } catch (e: any) {
       setError(e.message || s.loadError);
     } finally {
+      busyRef.current = "";
       setBusy("");
     }
   }
@@ -97,6 +102,8 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
   }
 
   async function download(format: string) {
+    if (busyRef.current) return;
+    busyRef.current = "export";
     setBusy("export");
     setError("");
     try {
@@ -121,6 +128,7 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
     } catch (e: any) {
       setError(e.message || s.loadError);
     } finally {
+      busyRef.current = "";
       setBusy("");
     }
   }
@@ -204,7 +212,7 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
                 <textarea className={inputCls} rows={5} value={form.message}
                   onChange={(e) => setForm({ ...form, message: e.target.value })} />
               </div>
-              <button type="button" className={goldBtn} disabled={busy !== "" || !form.subject.trim() || !form.message.trim()}
+              <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ subject: "", category: "general", priority: "normal", message: "" }, form), valid: !!form.subject.trim() && !!form.message.trim() })}
                 onClick={() => act("create", () => api("/api/support/" + company + "/tickets", {
                   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form)
                 }), () => setForm({ subject: "", category: "general", priority: "normal", message: "" }))}>
@@ -259,7 +267,7 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
                       <textarea className={inputCls} rows={3} placeholder={s.replyPlaceholder}
                         value={replyText} onChange={(e) => setReplyText(e.target.value)} />
                       <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" className={goldBtn} disabled={busy !== "" || !replyText.trim()}
+                        <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: !!replyText, valid: !!replyText.trim() })}
                           onClick={() => act("reply", () => api("/api/support/" + company + "/tickets/" + t.id + "/reply", {
                             method: "POST", headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ message: replyText })
@@ -406,7 +414,7 @@ export function SupportPage({ company, lang }: { company: string; lang: Lang }) 
                   onChange={(e) => setIncident({ ...incident, severity: e.target.value })}>
                   {["minor", "major", "critical"].map((v) => <option key={v} value={v}>{v}</option>)}
                 </select>
-                <button type="button" className={goldBtn} disabled={busy !== "" || !incident.title.trim()}
+                <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ title: "", body: "", component: "all", severity: "minor", status: "investigating" }, incident), valid: !!incident.title.trim() })}
                   onClick={() => act("incident", () => api("/api/support/" + company + "/incidents", {
                     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(incident)
                   }), () => setIncident({ title: "", body: "", component: "all", severity: "minor", status: "investigating" }))}>

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -34,6 +35,13 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const [manual, setManual] = useState({ name: "", phone: "", treatment: "", startAt: "", serviceId: "", resourceId: "" });
   const [slotService, setSlotService] = useState("");
   const [slotResource, setSlotResource] = useState("");
+  const [hoursDraft, setHoursDraft] = useState<any[]>([]);
+  const [hoursSaved, setHoursSaved] = useState<any[]>([]);
+  const [settingsDraft, setSettingsDraft] = useState<any>(null);
+  const [settingsSaved, setSettingsSaved] = useState<any>(null);
+  const busyRef = useRef(false);
+  const draftCompanyRef = useRef("");
+  const forceDraftRef = useRef(true);
 
   const range = useMemo(() => {
     const start = new Date(anchor + "T00:00:00");
@@ -55,6 +63,20 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
     try {
       const overview = await api("/api/calendar/" + company);
       setData(overview);
+      const biz = (draftCompanyRef.current !== company || forceDraftRef.current)
+        ? (overview.hours || []) : null;
+      if (biz) {
+      const bizRows = biz.filter((h: any) => !h.resourceId)
+        .map((h: any) => ({ dayOfWeek: h.dayOfWeek, openTime: h.openTime, closeTime: h.closeTime, closed: !!h.closed }));
+      setHoursDraft(bizRows);
+      setHoursSaved(JSON.parse(JSON.stringify(bizRows)));
+      const settings = { slotMinutes: overview.slotMinutes, bufferMinutes: overview.bufferMinutes,
+        reminderHours: overview.reminderHours, holdHours: overview.holdHours };
+      setSettingsDraft(settings);
+      setSettingsSaved(JSON.parse(JSON.stringify(settings)));
+      draftCompanyRef.current = company;
+      forceDraftRef.current = false;
+      }
       const from = new Date(range[0] + "T00:00:00+08:00").toISOString();
       const toDate = new Date(range[range.length - 1] + "T00:00:00+08:00");
       toDate.setDate(toDate.getDate() + 1);
@@ -70,22 +92,25 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   useEffect(() => { load(); }, [company, anchor, view, slotService, slotResource]);
 
   async function run(fn: () => Promise<any>, okMsg: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setError("");
     try {
       await fn();
+      forceDraftRef.current = true;
       setNote(okMsg);
       setSelected(null);
       await load();
     } catch (e: any) {
       setError(e.message || "Failed");
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   if (!data) return <div className="p-6 text-slate-300">{error || "Loading calendar…"}</div>;
   const google = data.google || {};
-  const businessHours = (data.hours || []).filter((h: any) => !h.resourceId);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -157,32 +182,41 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           <div className="mt-4 grid grid-cols-2 gap-3 text-sm text-slate-300">
             {([["slotMinutes", "Slot step (min)"], ["bufferMinutes", "Default buffer (min)"], ["reminderHours", "Reminder before (hours)"], ["holdHours", "Hold slot for team (hours)"]] as const).map(([key, label]) => (
               <label key={key}>{label}
-                <input type="number" className={input + " mt-1 w-full"} defaultValue={data[key]}
-                  onBlur={(e) => run(() => api("/api/calendar/" + company + "/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [key]: Number(e.target.value) }) }), "Settings saved")} />
+                <input type="number" min={0} className={input + " mt-1 w-full"}
+                  value={settingsDraft ? settingsDraft[key] : ""}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, [key]: e.target.value === "" ? "" : Number(e.target.value) })} />
               </label>
             ))}
           </div>
+          <button className={goldBtn + " mt-3"} title={!isDirty(settingsSaved, settingsDraft) ? "No changes" : undefined}
+            disabled={submitDisabled({ busy, dirty: isDirty(settingsSaved, settingsDraft),
+              valid: !!settingsDraft && ["slotMinutes", "bufferMinutes", "reminderHours", "holdHours"]
+                .every((k) => settingsDraft[k] !== "" && Number(settingsDraft[k]) >= 0) })}
+            onClick={() => run(() => api("/api/calendar/" + company + "/settings", {
+              method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settingsDraft)
+            }), "Settings saved")}>Save settings</button>
           <h3 className="mt-5 font-semibold text-amber-100">Working hours</h3>
           <div className="mt-2 space-y-2">
-            {businessHours.map((h: any) => (
+            {hoursDraft.map((h: any, i: number) => (
               <div key={h.dayOfWeek} className="flex items-center gap-2 text-sm text-slate-200">
                 <span className="w-10">{DAYS[h.dayOfWeek - 1]}</span>
-                <input type="time" className={input} defaultValue={h.openTime} disabled={h.closed} id={"open-" + h.dayOfWeek} />
+                <input type="time" className={input} value={h.openTime || ""} disabled={h.closed}
+                  onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, openTime: e.target.value } : x))} />
                 <span>–</span>
-                <input type="time" className={input} defaultValue={h.closeTime} disabled={h.closed} id={"close-" + h.dayOfWeek} />
-                <label className="flex items-center gap-1"><input type="checkbox" defaultChecked={h.closed} id={"closed-" + h.dayOfWeek} /> Closed</label>
+                <input type="time" className={input} value={h.closeTime || ""} disabled={h.closed}
+                  onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, closeTime: e.target.value } : x))} />
+                <label className="flex items-center gap-1"><input type="checkbox" checked={!!h.closed}
+                  onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, closed: e.target.checked } : x))} /> Closed</label>
               </div>
             ))}
           </div>
-          <button className={goldBtn + " mt-3"} disabled={busy} onClick={() => run(() => api("/api/calendar/" + company + "/hours", {
-            method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ hours: businessHours.map((h: any) => ({
-              dayOfWeek: h.dayOfWeek,
-              openTime: (document.getElementById("open-" + h.dayOfWeek) as HTMLInputElement)?.value || h.openTime,
-              closeTime: (document.getElementById("close-" + h.dayOfWeek) as HTMLInputElement)?.value || h.closeTime,
-              closed: (document.getElementById("closed-" + h.dayOfWeek) as HTMLInputElement)?.checked || false
-            })) })
-          }), "Working hours saved")}>Save hours</button>
+          <button className={goldBtn + " mt-3"} title={!isDirty(hoursSaved, hoursDraft) ? "No changes" : undefined}
+            disabled={submitDisabled({ busy, dirty: isDirty(hoursSaved, hoursDraft),
+              valid: hoursDraft.length > 0 && hoursDraft.every((h: any) => h.closed || (h.openTime && h.closeTime && h.openTime < h.closeTime)) })}
+            onClick={() => run(() => api("/api/calendar/" + company + "/hours", {
+              method: "PUT", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ hours: hoursDraft })
+            }), "Working hours saved")}>Save hours</button>
         </div>
 
         <div className={card}>
@@ -222,7 +256,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
               {(data.resources || []).map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </div>
-          <button className={goldBtn + " mt-3"} disabled={busy || !manual.startAt} onClick={() => run(() => api("/api/calendar/" + company + "/bookings", {
+          <button className={goldBtn + " mt-3"} disabled={submitDisabled({ busy, dirty: isDirty({ name: "", phone: "", treatment: "", startAt: "", serviceId: "", resourceId: "" }, manual), valid: !!manual.startAt && (!!manual.name.trim() || !!manual.phone.trim()) })} onClick={() => run(() => api("/api/calendar/" + company + "/bookings", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...manual, startAt: new Date(manual.startAt + "+08:00").toISOString(),
               serviceId: manual.serviceId ? Number(manual.serviceId) : null,
@@ -242,7 +276,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             <input className={input} placeholder="Service name" value={svcForm.name} onChange={(e) => setSvcForm({ ...svcForm, name: e.target.value })} />
             <input type="number" className={input + " w-24"} title="Duration minutes" value={svcForm.durationMinutes} onChange={(e) => setSvcForm({ ...svcForm, durationMinutes: Number(e.target.value) })} />
             <input type="number" className={input + " w-24"} title="Buffer minutes" value={svcForm.bufferMinutes} onChange={(e) => setSvcForm({ ...svcForm, bufferMinutes: Number(e.target.value) })} />
-            <button className={goldBtn} disabled={busy || !svcForm.name.trim()} onClick={() => run(async () => {
+            <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ name: "", durationMinutes: 60, bufferMinutes: 0 }, svcForm), valid: !!svcForm.name.trim() && svcForm.durationMinutes > 0 && svcForm.bufferMinutes >= 0 })} onClick={() => run(async () => {
               await api("/api/calendar/" + company + "/services", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(svcForm) });
               setSvcForm({ name: "", durationMinutes: 60, bufferMinutes: 0 });
             }, "Service saved")}>Add</button>
@@ -259,7 +293,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             <select className={input} value={resForm.kind} onChange={(e) => setResForm({ ...resForm, kind: e.target.value })}>
               <option value="staff">Staff</option><option value="room">Room</option>
             </select>
-            <button className={goldBtn} disabled={busy || !resForm.name.trim()} onClick={() => run(async () => {
+            <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ name: "", kind: "staff" }, resForm), valid: !!resForm.name.trim() })} onClick={() => run(async () => {
               await api("/api/calendar/" + company + "/resources", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(resForm) });
               setResForm({ name: "", kind: "staff" });
             }, "Saved")}>Add</button>
@@ -279,7 +313,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             <input type="datetime-local" className={input} value={blackout.endAt} onChange={(e) => setBlackout({ ...blackout, endAt: e.target.value })} />
             <input className={input + " col-span-2"} placeholder="Reason (optional)" value={blackout.reason} onChange={(e) => setBlackout({ ...blackout, reason: e.target.value })} />
           </div>
-          <button className={goldBtn + " mt-3"} disabled={busy || !blackout.startAt || !blackout.endAt} onClick={() => run(() => api("/api/calendar/" + company + "/blackouts", {
+          <button className={goldBtn + " mt-3"} disabled={submitDisabled({ busy, dirty: isDirty({ startAt: "", endAt: "", reason: "" }, blackout), valid: !!blackout.startAt && !!blackout.endAt && blackout.endAt > blackout.startAt })} onClick={() => run(() => api("/api/calendar/" + company + "/blackouts", {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ startAt: new Date(blackout.startAt + "+08:00").toISOString(), endAt: new Date(blackout.endAt + "+08:00").toISOString(), reason: blackout.reason })
           }), "Blackout added")}>Add blackout</button>
@@ -308,7 +342,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             </div>
             <div className="mt-4 flex gap-2">
               <input type="datetime-local" className={input + " flex-1"} value={rescheduleAt} onChange={(e) => setRescheduleAt(e.target.value)} />
-              <button className={ghostBtn} disabled={busy || !rescheduleAt} onClick={() => run(() => api("/api/calendar/" + company + "/bookings/" + selected.id + "/reschedule", {
+              <button className={ghostBtn} disabled={submitDisabled({ busy, dirty: !!rescheduleAt, valid: !!rescheduleAt })} onClick={() => run(() => api("/api/calendar/" + company + "/bookings/" + selected.id + "/reschedule", {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ startAt: new Date(rescheduleAt + "+08:00").toISOString() })
               }), "Booking rescheduled")}>Reschedule</button>

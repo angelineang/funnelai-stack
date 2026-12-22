@@ -5,6 +5,7 @@ import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { industryLabel } from "../lib/industries";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import type { Lang } from "../lib/types";
 
 const stageKey: Record<string, string> = {
@@ -245,7 +246,7 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
                         <input className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
                         <textarea className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" rows={6} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
                         <div className="flex gap-2">
-                          <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={action.busy !== ""} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
+                          <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={submitDisabled({ busy: action.busy, dirty: isDirty({ title, text }, { title: editTitle, text: editBody }), valid: !!editTitle.trim() || !!editBody.trim() })} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
                           <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setEditingId("")}>{t.cancel || "Cancel"}</button>
                         </div>
                       </div>

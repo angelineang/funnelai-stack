@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BusySpinner } from "../components/Busy";
 import { api } from "../lib/api";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import type { Lang } from "../lib/types";
 
 const card = "rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]";
@@ -181,6 +182,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [form, setForm] = useState<RuleForm | null>(null);
+  const [formSaved, setFormSaved] = useState<RuleForm | null>(null);
   const [formError, setFormError] = useState("");
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [simChannel, setSimChannel] = useState("FACEBOOK");
@@ -213,11 +215,21 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
 
   function openCreate() {
     setForm({ ...emptyForm });
+    setFormSaved({ ...emptyForm });
     setFormError("");
   }
 
   function openEdit(rule: any) {
     setForm({
+      id: Number(rule.id), name: rule.name || "", channel: rule.channel || "BOTH",
+      keyword: rule.keyword || "", matchType: rule.matchType || "CONTAINS",
+      postScope: rule.postScope || "ALL", externalPostId: rule.externalPostId || "",
+      postLabel: rule.postLabel || "", publicReplyTemplate: rule.publicReplyTemplate || "",
+      dmMessage: rule.dmMessage || "", dmLink: rule.dmLink || "",
+      captureLead: rule.captureLead !== false, crmTag: rule.crmTag || "",
+      rateLimitPerHour: Number(rule.rateLimitPerHour || 30), enabled: rule.enabled !== false
+    });
+    setFormSaved({
       id: Number(rule.id), name: rule.name || "", channel: rule.channel || "BOTH",
       keyword: rule.keyword || "", matchType: rule.matchType || "CONTAINS",
       postScope: rule.postScope || "ALL", externalPostId: rule.externalPostId || "",
@@ -775,7 +787,10 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
               {formError && <p className="mt-3 text-sm text-red-300">{formError}</p>}
               <div className="mt-5 flex flex-wrap justify-end gap-2">
                 <button type="button" className={ghostBtn} onClick={() => setForm(null)}>{s.cancel}</button>
-                <button type="submit" className={goldBtn} disabled={busy !== ""}>
+                <button type="submit" className={goldBtn}
+                  disabled={submitDisabled({ busy, dirty: isDirty(formSaved, form),
+                    valid: !!form.name.trim() && !!form.keyword.trim() && !!form.dmMessage.trim()
+                      && (!form.dmLink.trim() || /^https:\/\//i.test(form.dmLink.trim())) })}>
                   {busy === "save" && <BusySpinner onDark />}
                   {busy === "save" ? s.saving : s.save}
                 </button>

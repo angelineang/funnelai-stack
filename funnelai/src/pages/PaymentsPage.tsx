@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { PAYMENT_METHODS, depositAmount, methodLabel, paymentsCopy, rm, statusLabel } from "../lib/payments";
@@ -41,6 +42,8 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   const [amountRm, setAmountRm] = useState("");
   const [title, setTitle] = useState("");
   const [refundAmounts, setRefundAmounts] = useState<Record<string, string>>({});
+  const [setupSaved, setSetupSaved] = useState<any>(null);
+  const busyRef = useRef("");
 
   const config = data?.config || {};
   const revenue = data?.revenue || {};
@@ -55,6 +58,9 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
     setData(out);
     if (Array.isArray(out.config?.methods)) setMethods(out.config.methods);
     if (out.config?.depositPercent) setDepositPercent(String(out.config.depositPercent));
+    setSetupSaved({ secretKey: "", webhookSecret: "",
+      methods: (Array.isArray(out.config?.methods) ? out.config.methods : ["card", "fpx", "grabpay"]).slice().sort(),
+      depositPercent: out.config?.depositPercent ? String(out.config.depositPercent) : "30" });
     return out;
   }
 
@@ -69,6 +75,8 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   }, [company]);
 
   async function run(label: string, action: () => Promise<any>, done?: string) {
+    if (busyRef.current) return;
+    busyRef.current = label;
     setBusy(label);
     setError("");
     setNote("");
@@ -79,6 +87,7 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
     } catch (e: any) {
       setError(e.message || s.loadError);
     } finally {
+      busyRef.current = "";
       setBusy("");
     }
   }
@@ -186,7 +195,11 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
         <p className="mt-2 text-xs text-slate-500">{s.methodsNote}</p>
         {canManage && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className={goldBtn} disabled={busy !== ""}
+            <button type="button" className={goldBtn}
+              disabled={submitDisabled({ busy, dirty: isDirty(setupSaved, { secretKey, webhookSecret, methods: methods.slice().sort(), depositPercent }),
+                valid: methods.indexOf("card") >= 0 && Number(depositPercent) >= 1 && Number(depositPercent) <= 100
+                  && (!secretKey.trim() || /^sk_(live|test)_/.test(secretKey.trim()))
+                  && (!webhookSecret.trim() || /^whsec_/.test(webhookSecret.trim())) })}
               onClick={() => run("setup", async () => {
                 await api("/api/payments/" + company + "/config", {
                   method: "POST",
@@ -258,7 +271,10 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
           </label>
         </div>
         <p className="mt-2 text-xs text-slate-500">{s.approveNote}</p>
-        <button type="button" className={goldBtn + " mt-3"} disabled={busy !== "" || !amountRm}
+        <button type="button" className={goldBtn + " mt-3"}
+          disabled={submitDisabled({ busy, dirty: isDirty({ leadId: "", linkKind: "general", linkId: "", kind: "DEPOSIT", totalRm: "", amountRm: "", title: "" },
+              { leadId, linkKind, linkId, kind, totalRm, amountRm, title }),
+            valid: Number(amountRm) >= 1 && (linkKind === "general" || !!linkId) })}
           onClick={() => run("create", async () => {
             const body: any = { kind, amountRm: Number(amountRm), title: title || undefined };
             if (totalRm) body.totalRm = Number(totalRm);
@@ -335,7 +351,9 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
                         className="w-56 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
                         value={refundAmounts[p.id] || ""}
                         onChange={(e) => setRefundAmounts({ ...refundAmounts, [p.id]: e.target.value })} />
-                      <button type="button" className={ghostBtn} disabled={busy !== ""}
+                      <button type="button" className={ghostBtn}
+                        disabled={submitDisabled({ busy, dirty: !!(refundAmounts[p.id] || "").trim(),
+                          valid: Number(refundAmounts[p.id]) > 0 })}
                         onClick={() => run("refund" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/refund", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },

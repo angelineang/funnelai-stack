@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { domainsToText, widgetCopy } from "../lib/widget";
@@ -18,10 +19,12 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState("");
   const [form, setForm] = useState<any>({});
+  const [savedForm, setSavedForm] = useState<any>({});
+  const busyRef = useRef("");
 
   function apply(out: any) {
     setData(out);
-    setForm({
+    const nextForm = {
       widgetEnabled: !!out.widgetEnabled,
       bookingPageEnabled: !!out.bookingPageEnabled,
       color: out.color || "#0b1426",
@@ -30,7 +33,9 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
       greeting: out.greeting || "",
       consentText: out.consentText || "",
       domains: domainsToText(out.domains)
-    });
+    };
+    setForm(nextForm);
+    setSavedForm(JSON.parse(JSON.stringify(nextForm)));
   }
 
   useEffect(() => {
@@ -40,6 +45,8 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
   }, [company]);
 
   async function save(patch?: any) {
+    if (busyRef.current) return;
+    busyRef.current = "save";
     setBusy("save");
     setError("");
     try {
@@ -53,11 +60,14 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
     } catch (e: any) {
       setError(e.message || s.loadError);
     } finally {
+      busyRef.current = "";
       setBusy("");
     }
   }
 
   async function rotate() {
+    if (busyRef.current) return;
+    busyRef.current = "rotate";
     setBusy("rotate");
     try {
       apply(await api("/api/widget/" + company + "/rotate-key", { method: "POST" }));
@@ -65,6 +75,7 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
     } catch (e: any) {
       setError(e.message || s.loadError);
     } finally {
+      busyRef.current = "";
       setBusy("");
     }
   }
@@ -158,7 +169,10 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
               <p className="mt-1 text-xs text-slate-400">{s.domainsHint}</p>
             </div>
           </div>
-          <button type="button" className={goldBtn + " mt-4"} disabled={busy !== ""} onClick={() => save()}>
+          <button type="button" className={goldBtn + " mt-4"}
+            disabled={submitDisabled({ busy, dirty: isDirty(savedForm, form),
+              valid: !(form.logoUrl || "").trim() || /^https:\/\//i.test((form.logoUrl || "").trim()) })}
+            onClick={() => save()}>
             {s.save}
           </button>
         </section>

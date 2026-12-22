@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
@@ -184,6 +185,8 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [contacts, setContacts] = useState<any[]>([]);
   const [audFilter, setAudFilter] = useState({ channel: "any", stage: "any", tag: "", optIn: "any", converted: "any" });
   const [attest, setAttest] = useState(false);
+  const [wabaSaved, setWabaSaved] = useState("");
+  const busyRef = useRef(false);
 
   const templates = data?.templates || [];
   const promos = data?.promos || [];
@@ -194,6 +197,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     const overview = await api("/api/campaigns/" + company);
     setData(overview);
     setWabaId(overview.wabaId || "");
+    setWabaSaved(overview.wabaId || "");
     return overview;
   }
   useEffect(() => {
@@ -258,6 +262,8 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   }, [template, variables, s]);
 
   async function run(fn: () => Promise<any>, okMsg: string) {
+    if (busyRef.current) return null;
+    busyRef.current = true;
     setBusy(true); setError("");
     try {
       const result = await fn();
@@ -268,6 +274,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
       setError(e.message || "Failed");
       return null;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -459,11 +466,14 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                 </div>
                 <p className="rounded-xl border border-slate-800 bg-[#0d1424] px-4 py-3 text-xs leading-relaxed text-slate-400">{s.compliance}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button className={goldBtn} disabled={busy || !template} onClick={() => mode === "draft" ? createCampaign("draft") : setConfirmOpen(true)}>
+                  <button className={goldBtn} disabled={submitDisabled({ busy, dirty: !!templateId,
+                    valid: !!template && (mode !== "schedule" || (!!scheduleAt && new Date(scheduleAt).getTime() > Date.now())) })}
+                    onClick={() => mode === "draft" ? createCampaign("draft") : setConfirmOpen(true)}>
                     {mode === "draft" ? s.saveDraft : s.previewConfirm}
                   </button>
                   {mode !== "draft" && (
-                    <button className={ghostBtn} disabled={busy || !template} onClick={() => createCampaign("draft")}>{s.saveDraft}</button>
+                    <button className={ghostBtn} disabled={submitDisabled({ busy, dirty: !!templateId, valid: !!template })}
+                      onClick={() => createCampaign("draft")}>{s.saveDraft}</button>
                   )}
                 </div>
               </div>
@@ -541,7 +551,8 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               <span className={label}>{s.waba}</span>
               <div className="flex gap-2">
                 <input className={input} value={wabaId} onChange={(e) => setWabaId(e.target.value)} placeholder="1234567890" />
-                <button className={ghostBtn} disabled={busy} onClick={() => run(() => api("/api/campaigns/" + company + "/settings", {
+                <button className={ghostBtn} disabled={submitDisabled({ busy, dirty: isDirty(wabaSaved, wabaId), valid: /^\d+$/.test(wabaId.trim()) })}
+                  onClick={() => run(() => api("/api/campaigns/" + company + "/settings", {
                   method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wabaId })
                 }), s.save)}>{s.save}</button>
               </div>
@@ -585,7 +596,10 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                   placeholder={"Hi {{1}}, our {{2}} is on now. Reply BOOK and our team will confirm your slot."} /></div>
               <div><span className={label}>{s.tplButtons}</span>
                 <textarea className={input} rows={2} value={tplForm.buttons} onChange={(e) => setTplForm({ ...tplForm, buttons: e.target.value })} placeholder={"Book now\nView treatments"} /></div>
-              <button className={goldBtn} disabled={busy} onClick={async () => {
+              <button className={goldBtn} disabled={submitDisabled({ busy,
+                  dirty: isDirty({ name: "", language: "en", category: "MARKETING", bodyText: "", buttons: "" }, tplForm),
+                  valid: /^[a-z0-9_]+$/.test(tplForm.name.trim()) && !!tplForm.bodyText.trim() })}
+                onClick={async () => {
                 const result = await run(() => api("/api/campaigns/" + company + "/templates", {
                   method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ ...tplForm, buttons: tplForm.buttons.split("\n").filter(Boolean) })
@@ -746,7 +760,10 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                 <span className={label}>{s.manualRevenue}</span>
                 <input className={input} type="number" min="0" step="0.01" value={manualRevenue} onChange={(e) => setManualRevenue(e.target.value)} />
               </div>
-              <button className={ghostBtn} disabled={busy} onClick={async () => {
+              <button className={ghostBtn} disabled={submitDisabled({ busy,
+                  dirty: isDirty(detail.manualRevenueRm != null ? String(detail.manualRevenueRm) : "", manualRevenue),
+                  valid: manualRevenue === "" || Number(manualRevenue) >= 0 })}
+                onClick={async () => {
                 const updated = await run(() => api("/api/campaigns/" + company + "/" + detail.id, {
                   method: "PATCH", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ manualRevenueRm: manualRevenue === "" ? null : Number(manualRevenue) })
@@ -820,7 +837,9 @@ function RecipientRow({ row, s, busy, onSave }: { row: any; s: Record<string, st
         <div className="flex gap-1">
           <input className="w-24 rounded-lg border border-slate-700 bg-[#0d1424] px-2 py-1 text-sm text-slate-100"
             type="number" min="0" step="0.01" value={revenue} onChange={(e) => setRevenue(e.target.value)} />
-          <button className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-200" disabled={busy}
+          <button className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-200 disabled:opacity-50"
+            disabled={submitDisabled({ busy, dirty: isDirty(row.revenueRm != null ? String(row.revenueRm) : "", revenue),
+              valid: revenue === "" || Number(revenue) >= 0 })}
             onClick={() => onSave(true, revenue)}>{s.save}</button>
         </div>
       </td>

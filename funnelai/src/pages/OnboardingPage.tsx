@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { industries, industryLabel } from "../lib/industries";
 import { clampStep, completionPercent, pickNextAction, resumeStep, stepForHealthCode, stepStatus } from "../lib/onboarding";
@@ -246,10 +247,13 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
   const [answer, setAnswer] = useState("");
   const [demo, setDemo] = useState<any>(null);
   const [demoOn, setDemoOn] = useState(false);
+  const [profileSaved, setProfileSaved] = useState<any>({});
+  const [hoursSaved, setHoursSaved] = useState<any[]>([]);
+  const busyRef = useRef(false);
 
   function applyState(next: any, resume?: boolean) {
     setState(next);
-    if (next && next.profile) setProfile(next.profile);
+    if (next && next.profile) { setProfile(next.profile); setProfileSaved(JSON.parse(JSON.stringify(next.profile))); }
     // Resume at the first unfinished step, not a step already done/skipped.
     if (resume && next) setStep(resumeStep(next));
   }
@@ -281,15 +285,18 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
     api("/api/calendar/" + company).then((data: any) => {
       setCalendar(data);
       const rows = (data.hours || []).filter((h: any) => h.resourceId == null);
-      setHours([1, 2, 3, 4, 5, 6, 7].map((dow) => {
+      const mapped = [1, 2, 3, 4, 5, 6, 7].map((dow) => {
         const found = rows.find((h: any) => h.dayOfWeek === dow);
         return found || { dayOfWeek: dow, openTime: "10:00", closeTime: "18:00", closed: dow === 7 };
-      }));
+      });
+      setHours(mapped);
+      setHoursSaved(JSON.parse(JSON.stringify(mapped)));
     }).catch((err) => setError(String(err.message || err)));
   }, [step, company]);
 
   async function run(action: () => Promise<any>, after?: (result: any) => void) {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setNote("");
@@ -300,6 +307,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -509,7 +517,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
               <div className="mt-4 flex flex-wrap items-end gap-2">
                 <label className="min-w-64 flex-1 text-sm text-slate-300">{c.waHint}
                   <input className={input + " mt-1"} value={waId} onChange={(e) => setWaId(e.target.value)} /></label>
-                <button type="button" className={goldBtn} disabled={busy || !waId.trim()}
+                <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: !!waId, valid: !!waId.trim() })}
                   onClick={() => run(async () => {
                     await api("/api/channels/" + company + "/whatsapp", {
                       method: "POST", headers: { "Content-Type": "application/json" },
@@ -560,7 +568,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
               <textarea className={input + " mt-1"} rows={5} value={kText}
                 onChange={(e) => setKText(e.target.value)} /></label>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button type="button" className={goldBtn} disabled={busy || !kText.trim()}
+              <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ kTitle: "", kText: "" }, { kTitle, kText }), valid: !!kText.trim() })}
                 onClick={() => run(async () => {
                   await api("/api/ingest", {
                     method: "POST", headers: { "Content-Type": "application/json" },
@@ -572,7 +580,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 })}>{c.addText}</button>
               <input type="file" aria-label={c.upload} className="text-sm text-slate-300"
                 onChange={(e) => setKFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
-              <button type="button" className={ghostBtn} disabled={busy || !kFile}
+              <button type="button" className={ghostBtn} disabled={submitDisabled({ busy, dirty: !!kFile, valid: !!kFile })}
                 onClick={() => run(async () => {
                   const form = new FormData();
                   form.set("tenantCode", company);
@@ -616,7 +624,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 {c.attest}
               </label>
             )}
-            <button type="button" className={goldBtn + " mt-4"} disabled={busy || !csv.trim() || (optIn && !attested)}
+            <button type="button" className={goldBtn + " mt-4"} disabled={submitDisabled({ busy, dirty: isDirty({ csv: "", optIn: false, attested: false }, { csv, optIn, attested }), valid: !!csv.trim() && (!optIn || attested) })}
               onClick={() => run(async () => {
                 const next = await api("/api/onboarding/" + company + "/contacts", {
                   method: "POST", headers: { "Content-Type": "application/json" },
@@ -680,7 +688,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                   <label className="text-sm text-slate-300">{c.minutes}
                     <input type="number" className={input + " mt-1 w-24"} value={svc.durationMinutes}
                       onChange={(e) => setSvc({ ...svc, durationMinutes: Number(e.target.value) || 60 })} /></label>
-                  <button type="button" className={goldBtn} disabled={busy || !svc.name.trim()}
+                  <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ name: "", durationMinutes: 60 }, svc), valid: !!svc.name.trim() && svc.durationMinutes > 0 })}
                     onClick={() => run(async () => {
                       await api("/api/calendar/" + company + "/services", {
                         method: "POST", headers: { "Content-Type": "application/json" },
@@ -713,7 +721,9 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                     </div>
                   ))}
                 </div>
-                <button type="button" className={goldBtn + " mt-3"} disabled={busy}
+                <button type="button" className={goldBtn + " mt-3"}
+                  disabled={submitDisabled({ busy, dirty: isDirty(hoursSaved, hours),
+                    valid: hours.length > 0 && hours.every((h: any) => h.closed || (h.openTime && h.closeTime && h.openTime < h.closeTime)) })}
                   onClick={() => run(async () => {
                     const next = await api("/api/calendar/" + company + "/hours", {
                       method: "PUT", headers: { "Content-Type": "application/json" },
@@ -780,7 +790,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
               <input className={input + " min-w-64 flex-1"} placeholder={c.testPlaceholder} value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-              <button type="button" className={goldBtn} disabled={busy || !question.trim()}
+              <button type="button" className={goldBtn} disabled={submitDisabled({ busy, dirty: !!question, valid: !!question.trim() })}
                 onClick={() => run(async () => {
                   const result = await api("/api/ask", {
                     method: "POST", headers: { "Content-Type": "application/json" },
@@ -809,7 +819,9 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
           )}
           <span className="flex-1" />
           {step === 1 && (
-            <button type="button" className={goldBtn} disabled={busy || !(profile.name || "").trim()}
+            <button type="button" className={goldBtn}
+              disabled={submitDisabled({ busy, dirty: isDirty(profileSaved, profile) || doneSteps.indexOf(1) < 0,
+                valid: !!(profile.name || "").trim() })}
               onClick={() => run(async () => {
                 const next = await api("/api/onboarding/" + company + "/profile", {
                   method: "POST", headers: { "Content-Type": "application/json" },

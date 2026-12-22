@@ -1,0 +1,332 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { isDirty, submitDisabled } from "../lib/dirty";
+import { integrationsCopy, statusLabel, statusTone } from "../lib/integrations";
+import type { Lang } from "../lib/types";
+
+const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed";
+const ghostBtn = "rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1.5 text-xs font-semibold text-amber-100 disabled:opacity-50 disabled:cursor-not-allowed";
+const inputCls = "w-full rounded-lg border border-slate-700 bg-[#0d1424] px-3 py-2 text-sm text-slate-100";
+const cardCls = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
+const labelCls = "mb-1 block text-xs font-semibold text-[#f1dba4]";
+
+function fmt(v: any, never: string) {
+  if (!v) return never;
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
+}
+
+function draftOf(conn: any, meta: any) {
+  const draft: any = { displayName: conn?.displayName || "", enabled: conn ? !!conn.enabled : true, config: {}, secrets: {} };
+  (meta?.configFields || []).forEach((f: string) => { draft.config[f] = conn?.config?.[f] || ""; });
+  (meta?.secretFields || []).forEach((f: string) => { draft.secrets[f] = ""; });
+  return draft;
+}
+
+function draftValid(provider: string, draft: any): boolean {
+  const cfg = draft.config || {};
+  if (cfg.webhookUrl && !/^https:\/\//i.test(cfg.webhookUrl.trim())) return false;
+  if (cfg.siteUrl && !/^https:\/\//i.test(cfg.siteUrl.trim())) return false;
+  if (provider === "shopify" && cfg.shopDomain && !/\.myshopify\.com$/i.test(cfg.shopDomain.trim())) return false;
+  return true;
+}
+
+export function IntegrationsPage({ company, lang }: { company: string; lang: Lang }) {
+  const s = integrationsCopy(lang);
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState("");
+  const busyRef = useRef("");
+  const [drafts, setDrafts] = useState<Record<string, any>>({});
+  const [snapshots, setSnapshots] = useState<Record<string, any>>({});
+  const [newProvider, setNewProvider] = useState("google_sheets");
+  const [onceSecret, setOnceSecret] = useState("");
+  const [keyForm, setKeyForm] = useState<any>({ name: "", scopes: ["leads:read"], rateLimitPerMin: 60 });
+  const keyInitial = { name: "", scopes: ["leads:read"], rateLimitPerMin: 60 };
+
+  function load() {
+    api("/api/integrations/" + company)
+      .then((d) => {
+        setData(d);
+        const nextDrafts: Record<string, any> = {};
+        const nextSnaps: Record<string, any> = {};
+        (d.connections || []).forEach((c: any) => {
+          const meta = (d.providers || []).filter((p: any) => p.id === c.provider)[0];
+          const draft = draftOf(c, meta);
+          nextDrafts[String(c.id)] = draft;
+          nextSnaps[String(c.id)] = JSON.parse(JSON.stringify(draft));
+        });
+        const newMeta = (d.providers || []).filter((p: any) => p.id === newProvider)[0];
+        nextDrafts["new"] = draftOf(null, newMeta);
+        nextSnaps["new"] = JSON.parse(JSON.stringify(nextDrafts["new"]));
+        setDrafts(nextDrafts);
+        setSnapshots(nextSnaps);
+      })
+      .catch((e: any) => setError(e.message || s.loadError));
+  }
+  useEffect(load, [company]);
+
+  async function act(key: string, fn: () => Promise<any>, okMsg?: string) {
+    if (busyRef.current) return;
+    busyRef.current = key;
+    setBusy(key);
+    setError("");
+    try {
+      const out = await fn();
+      if (out?.webhookSecretOnce) setOnceSecret(s.secretOnce + "\n" + out.webhookSecretOnce);
+      if (out?.apiKeyOnce) setOnceSecret(s.keyOnce + "\n" + out.apiKeyOnce);
+      setNote(out?.message || okMsg || s.saved);
+      load();
+      return out;
+    } catch (e: any) {
+      setError(e.message || "Failed");
+    } finally {
+      busyRef.current = "";
+      setBusy("");
+    }
+  }
+
+  if (!data) return <div className="p-6 text-slate-300">{error || "Loading…"}</div>;
+  const providers = data.providers || [];
+  const metaOf = (id: string) => providers.filter((p: any) => p.id === id)[0];
+
+  function connectionCard(conn: any) {
+    const meta = metaOf(conn.provider);
+    const key = String(conn.id);
+    const draft = drafts[key] || draftOf(conn, meta);
+    const dirty = isDirty(snapshots[key], draft);
+    const valid = draftValid(conn.provider, draft);
+    const setDraft = (patch: any) => setDrafts({ ...drafts, [key]: { ...draft, ...patch } });
+    return (
+      <div key={key} className={cardCls}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-display text-lg text-ivory">{meta?.name || conn.provider}</h3>
+          <span className={"rounded-full border px-2 py-0.5 text-[11px] font-semibold " + statusTone(conn.enabled ? conn.status : "DISABLED")}>
+            {statusLabel(conn.enabled ? conn.status : "DISABLED", lang)}
+          </span>
+          <span className="ml-auto text-xs text-slate-400">
+            {s.lastTest}: {fmt(conn.lastTestAt, s.never)} · {s.lastSync}: {fmt(conn.lastSyncAt, s.never)}
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-slate-400">{s.hints[conn.provider]}</p>
+        {conn.missing?.length > 0 && (
+          <p className="mt-2 text-xs text-amber-200">{s.missing}: {conn.missing.join(", ")}</p>
+        )}
+        {conn.lastError && <p className="mt-2 break-words text-xs text-rose-300">{conn.lastError}</p>}
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label><span className={labelCls}>{s.displayName}</span>
+            <input className={inputCls} value={draft.displayName}
+              onChange={(e) => setDraft({ displayName: e.target.value })} /></label>
+          <label className="flex items-end gap-2 pb-2 text-sm text-slate-200">
+            <input type="checkbox" checked={!!draft.enabled}
+              onChange={(e) => setDraft({ enabled: e.target.checked })} /> {s.enabled}
+          </label>
+          {(meta?.configFields || []).map((f: string) => (
+            <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
+              <input className={inputCls} value={draft.config[f] || ""}
+                onChange={(e) => setDraft({ config: { ...draft.config, [f]: e.target.value } })} /></label>
+          ))}
+          {(meta?.secretFields || []).map((f: string) => (
+            <label key={f}><span className={labelCls}>{s.fields[f] || f} · {conn.secretSet?.[f] ? s.secretSet : s.secretBlank}</span>
+              {f === "serviceAccountJson"
+                ? <textarea className={inputCls} rows={3} value={draft.secrets[f] || ""} autoComplete="off"
+                    onChange={(e) => setDraft({ secrets: { ...draft.secrets, [f]: e.target.value } })} />
+                : <input type="password" className={inputCls} value={draft.secrets[f] || ""} autoComplete="off"
+                    onChange={(e) => setDraft({ secrets: { ...draft.secrets, [f]: e.target.value } })} />}</label>
+          ))}
+        </div>
+        {(conn.provider === "zapier" || conn.provider === "webhook") && (
+          <p className="mt-3 break-all text-xs text-slate-400">{s.inbound}: {window.location.origin}{conn.inboundPath}</p>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" className={goldBtn} title={!dirty ? s.noChanges : undefined}
+            disabled={submitDisabled({ busy, dirty, valid })}
+            onClick={() => act("save-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id, {
+              method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft)
+            }), s.saved)}>{busy === "save-" + key ? "…" : s.save}</button>
+          <button type="button" className={ghostBtn} disabled={!!busy || dirty}
+            onClick={() => act("test-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id + "/test", { method: "POST" }))}>
+            {busy === "test-" + key ? s.testing : s.test}</button>
+          {(meta?.actions || []).filter((a: string) => a !== "send_test").map((a: string) => (
+            <button key={a} type="button" className={ghostBtn} disabled={!!busy || dirty}
+              onClick={() => act(a + "-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id + "/sync", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: a })
+              }))}>{busy === a + "-" + key ? "…" : (s.actions[a] || a)}</button>
+          ))}
+          {(conn.provider === "zapier" || conn.provider === "webhook") && (
+            <button type="button" className={ghostBtn} disabled={!!busy}
+              onClick={() => act("rotate-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id + "/rotate-secret", { method: "POST" }))}>
+              {s.rotate}</button>
+          )}
+          <button type="button" className="text-xs font-semibold text-rose-300 disabled:opacity-50" disabled={!!busy}
+            onClick={() => act("del-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id, { method: "DELETE" }))}>
+            {s.remove}</button>
+        </div>
+      </div>
+    );
+  }
+
+  const newMeta = metaOf(newProvider);
+  const newDraft = drafts["new"] || draftOf(null, newMeta);
+  const newDirty = isDirty(snapshots["new"], newDraft);
+  const newValid = draftValid(newProvider, newDraft)
+    && ((newMeta?.configFields || []).some((f: string) => (newDraft.config[f] || "").trim())
+      || (newMeta?.secretFields || []).some((f: string) => (newDraft.secrets[f] || "").trim())
+      || newProvider === "hubspot");
+  const keyDirty = isDirty(keyInitial, keyForm);
+  const keyValid = !!keyForm.name.trim() && keyForm.scopes.length > 0
+    && Number(keyForm.rateLimitPerMin) >= 1 && Number(keyForm.rateLimitPerMin) <= 600;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div>
+        <h1 className="font-display text-3xl text-ivory">{s.title}</h1>
+        <p className="mt-1 text-sm text-slate-400">{s.subtitle}</p>
+        <p className="mt-1 text-xs text-slate-500">
+          {s.envNote}: service account {data.env?.googleSheetsServiceAccount ? s.configured : s.notConfigured}
+          {" · "}spreadsheet {data.env?.googleSheetsSpreadsheet ? s.configured : s.notConfigured}
+        </p>
+      </div>
+      {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</div>}
+      {note && <div className="rounded-xl border border-[rgba(216,180,106,.4)] bg-[#171204] px-4 py-3 text-sm text-amber-100">{note}</div>}
+      {onceSecret && (
+        <div className="whitespace-pre-wrap break-all rounded-xl border border-[rgba(216,180,106,.5)] bg-[#171204] px-4 py-3 font-mono text-xs text-amber-100">
+          {onceSecret}
+          <button type="button" className={ghostBtn + " ml-3"} onClick={() => setOnceSecret("")}>×</button>
+        </div>
+      )}
+
+      {(data.connections || []).map(connectionCard)}
+
+      <div className={cardCls}>
+        <h3 className="font-display text-lg text-ivory">{s.add}</h3>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label><span className={labelCls}>Provider</span>
+            <select className={inputCls} value={newProvider} onChange={(e) => {
+              setNewProvider(e.target.value);
+              const meta = metaOf(e.target.value);
+              const draft = draftOf(null, meta);
+              setDrafts({ ...drafts, new: draft });
+              setSnapshots({ ...snapshots, new: JSON.parse(JSON.stringify(draft)) });
+            }}>
+              {providers.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>
+          <p className="self-end pb-2 text-xs text-slate-400">{s.hints[newProvider]}</p>
+          {(newMeta?.configFields || []).map((f: string) => (
+            <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
+              <input className={inputCls} value={newDraft.config[f] || ""}
+                onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, config: { ...newDraft.config, [f]: e.target.value } } })} /></label>
+          ))}
+          {(newMeta?.secretFields || []).map((f: string) => (
+            <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
+              {f === "serviceAccountJson"
+                ? <textarea className={inputCls} rows={3} value={newDraft.secrets[f] || ""} autoComplete="off"
+                    onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, secrets: { ...newDraft.secrets, [f]: e.target.value } } })} />
+                : <input type="password" className={inputCls} value={newDraft.secrets[f] || ""} autoComplete="off"
+                    onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, secrets: { ...newDraft.secrets, [f]: e.target.value } } })} />}</label>
+          ))}
+        </div>
+        <button type="button" className={goldBtn + " mt-4"} title={!newDirty ? s.noChanges : undefined}
+          disabled={submitDisabled({ busy, dirty: newDirty, valid: newValid })}
+          onClick={() => act("add", () => api("/api/integrations/" + company + "/connections", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ provider: newProvider, ...newDraft })
+          }), s.saved)}>{busy === "add" ? "…" : s.add}</button>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className={cardCls}>
+          <h3 className="font-display text-lg text-ivory">{s.apiKeys}</h3>
+          {(data.apiKeys || []).map((k: any) => (
+            <div key={k.id} className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-200">
+              <span><b>{k.name}</b> · <span className="font-mono text-xs">{k.prefix}</span>
+                <span className="block text-xs text-slate-400">{(k.scopes || []).join(", ")} · {k.rateLimitPerMin}/min
+                  {" · "}{s.lastUsed}: {fmt(k.lastUsedAt, s.never)}{k.revoked ? " · " + s.revoked : ""}</span></span>
+              {!k.revoked && (
+                <button type="button" className={ghostBtn + " ml-auto"} disabled={!!busy}
+                  onClick={() => act("revoke-" + k.id, () => api("/api/integrations/" + company + "/api-keys/" + k.id + "/revoke", { method: "POST" }))}>
+                  {s.revoke}</button>
+              )}
+            </div>
+          ))}
+          <div className="mt-4 grid gap-3">
+            <label><span className={labelCls}>{s.apiKeyName}</span>
+              <input className={inputCls} value={keyForm.name}
+                onChange={(e) => setKeyForm({ ...keyForm, name: e.target.value })} /></label>
+            <div>
+              <span className={labelCls}>{s.scopes}</span>
+              <div className="flex flex-wrap gap-3 text-sm text-slate-200">
+                {(data.scopes || []).map((scope: string) => (
+                  <label key={scope} className="flex items-center gap-1">
+                    <input type="checkbox" checked={keyForm.scopes.indexOf(scope) >= 0}
+                      onChange={(e) => setKeyForm({
+                        ...keyForm,
+                        scopes: e.target.checked
+                          ? [...keyForm.scopes, scope]
+                          : keyForm.scopes.filter((x: string) => x !== scope)
+                      })} /> {scope}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label><span className={labelCls}>{s.rate}</span>
+              <input type="number" min={1} max={600} className={inputCls} value={keyForm.rateLimitPerMin}
+                onChange={(e) => setKeyForm({ ...keyForm, rateLimitPerMin: Number(e.target.value) })} /></label>
+          </div>
+          <button type="button" className={goldBtn + " mt-4"} title={!keyDirty ? s.noChanges : undefined}
+            disabled={submitDisabled({ busy, dirty: keyDirty, valid: keyValid })}
+            onClick={() => act("key", async () => {
+              const out = await api("/api/integrations/" + company + "/api-keys", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(keyForm)
+              });
+              setKeyForm({ name: "", scopes: ["leads:read"], rateLimitPerMin: 60 });
+              return out;
+            })}>{busy === "key" ? "…" : s.createKey}</button>
+          <h4 className="mt-6 font-semibold text-amber-100">{s.docs}</h4>
+          <div className="mt-2 space-y-1 text-xs text-slate-300">
+            <p className="font-mono">{data.docs?.auth}</p>
+            <p>{data.docs?.rateLimit}</p>
+            {(data.docs?.endpoints || []).map((e: any, i: number) => (
+              <p key={i} className="font-mono">{e.method} {e.path}{e.scope ? "  [" + e.scope + "]" : ""} — {e.description}</p>
+            ))}
+            <p className="break-words">{data.docs?.webhooks}</p>
+          </div>
+        </div>
+
+        <div className={cardCls}>
+          <h3 className="font-display text-lg text-ivory">{s.records}</h3>
+          {Object.keys(data.recordCounts || {}).length > 0 && (
+            <p className="mt-1 text-xs text-amber-200">
+              {Object.keys(data.recordCounts).map((k) => k + ": " + data.recordCounts[k]).join(" · ")}
+            </p>
+          )}
+          {(data.records || []).length === 0
+            ? <p className="mt-2 text-sm text-slate-400">{s.noRecords}</p>
+            : (data.records || []).map((r: any, i: number) => (
+              <div key={i} className="mt-2 flex justify-between gap-2 text-sm text-slate-200">
+                <span>{r.title || r.externalId}<span className="block text-xs text-slate-500">{r.provider} · {r.kind}</span></span>
+                <span className="text-xs text-slate-400">{fmt(r.syncedAt, s.never)}</span>
+              </div>
+            ))}
+          <h3 className="mt-6 font-display text-lg text-ivory">{s.logs}</h3>
+          {(data.logs || []).length === 0
+            ? <p className="mt-2 text-sm text-slate-400">{s.noLogs}</p>
+            : (data.logs || []).map((l: any) => (
+              <div key={l.id} className="mt-2 text-sm text-slate-200">
+                <span className={"mr-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold "
+                  + (l.status === "SUCCESS" ? statusTone("CONNECTED") : statusTone("ERROR"))}>{l.status}</span>
+                <span className="text-xs text-slate-400">{l.provider} · {l.direction} · {l.action} · {fmt(l.createdAt, s.never)}</span>
+                <span className="block break-words text-xs text-slate-300">{l.message}</span>
+                {l.retryable && (
+                  <button type="button" className={ghostBtn + " mt-1"} disabled={!!busy}
+                    onClick={() => act("retry-" + l.id, () => api("/api/integrations/" + company + "/logs/" + l.id + "/retry", { method: "POST" }))}>
+                    {busy === "retry-" + l.id ? "…" : s.retry}</button>
+                )}
+              </div>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+}

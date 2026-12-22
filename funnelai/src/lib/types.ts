@@ -17,6 +17,7 @@ export type Page =
   | "payments"
   | "widget"
   | "support"
+  | "integrations"
   | "billing"
   | "users"
   | "routing"
