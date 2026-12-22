@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antcore AI — System Status</title>
+<meta name="description" content="Live component health, uptime and incidents for Antcore AI: API, database, Redis, Meta and Stripe.">
+<style>
+  :root{--navy:#060b16;--panel:#0b1426;--gold:#d8b46a;--gold2:#f1dba4;--ink:#f5eedd;--mute:#94a3b8;--line:rgba(216,180,106,.25)}
+  *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:linear-gradient(180deg,#0b1426,#060b16);color:var(--ink);min-height:100vh}
+  .wrap{max-width:860px;margin:0 auto;padding:32px 16px 64px}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  h1{font-size:28px;margin:8px 0 4px}.sub{color:var(--mute);margin:0 0 20px}
+  .langs button{background:transparent;border:1px solid var(--line);color:var(--gold2);border-radius:999px;padding:6px 14px;cursor:pointer;font-weight:600}
+  .langs button.on{background:linear-gradient(90deg,#e8c987,#d8b46a);color:#1a1206;border-color:transparent}
+  .overall{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:20px;font-size:20px;font-weight:700}
+  .overall small{display:block;font-size:13px;font-weight:400;color:var(--mute);margin-top:6px}
+  .card{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:18px;margin-top:16px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+  .name{font-weight:700}.meta{color:var(--mute);font-size:13px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#34d399}
+  .dot.down{background:#f87171}
+  .bars{display:flex;gap:2px;margin-top:12px}.bars span{flex:1;height:26px;border-radius:3px;background:#334155}
+  .bars .good{background:#10b981}.bars .warn{background:#fbbf24}.bars .bad{background:#ef4444}
+  h2{margin:28px 0 8px;font-size:20px}
+  .incident{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:14px;margin-top:10px}
+  .tag{color:var(--gold2);font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin-left:8px}
+  a{color:var(--gold2)}footer{margin-top:36px;color:var(--mute);font-size:14px;display:flex;gap:18px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1 id="title">Antcore AI — System Status</h1><p class="sub" id="sub"></p></div>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="en">EN</button>
+      <button type="button" data-lang="ms">BM</button>
+      <button type="button" data-lang="zh">中文</button>
+    </div>
+  </header>
+  <div class="overall" id="overall">…</div>
+  <div id="components"></div>
+  <h2 id="incidentsTitle"></h2>
+  <div id="incidents"></div>
+  <footer>
+    <a href="/" id="homeLink">Antcore AI</a>
+    <a href="/login?page=support" id="supportLink"></a>
+    <span id="checked"></span>
+  </footer>
+</div>
+<script>
+var COPY = {
+  en: {title:"Antcore AI — System Status",sub:"Live component health, 30-day uptime and incidents.",operational:"All systems operational",degraded:"Some systems degraded",outage:"Service outage",collecting:"Collecting data",uptime:"30-day uptime",checks:"checks",incidents:"Incidents",none:"No incidents reported.",support:"Support & SLA (sign in)",checked:"Last checked",comp:{api:"API",database:"Database",redis:"Redis queue",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Stripe payments",all:"All components"}},
+  ms: {title:"Antcore AI — Status Sistem",sub:"Kesihatan komponen langsung, uptime 30 hari dan insiden.",operational:"Semua sistem beroperasi",degraded:"Sebahagian sistem terganggu",outage:"Gangguan perkhidmatan",collecting:"Mengumpul data",uptime:"Uptime 30 hari",checks:"semakan",incidents:"Insiden",none:"Tiada insiden dilaporkan.",support:"Sokongan & SLA (log masuk)",checked:"Semakan terakhir",comp:{api:"API",database:"Pangkalan data",redis:"Barisan Redis",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Pembayaran Stripe",all:"Semua komponen"}},
+  zh: {title:"Antcore AI — 系统状态",sub:"实时组件健康、30 天可用率与事件。",operational:"所有系统正常",degraded:"部分系统降级",outage:"服务中断",collecting:"数据收集中",uptime:"30 天可用率",checks:"次检查",incidents:"事件",none:"暂无事件报告。",support:"支持与 SLA（登录）",checked:"上次检查",comp:{api:"API",database:"数据库",redis:"Redis 队列",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Stripe 支付",all:"所有组件"}}
+};
+var lang = (navigator.language || "en").slice(0,2);
+if (!COPY[lang]) lang = "en";
+var data = null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function render(){
+  var t = COPY[lang];
+  document.documentElement.lang = lang === "ms" ? "ms" : lang;
+  document.title = t.title;
+  document.getElementById("title").textContent = t.title;
+  document.getElementById("sub").textContent = t.sub;
+  document.getElementById("incidentsTitle").textContent = t.incidents;
+  document.getElementById("supportLink").textContent = t.support;
+  document.querySelectorAll(".langs button").forEach(function(b){ b.className = b.dataset.lang === lang ? "on" : ""; });
+  if (!data) return;
+  var overall = document.getElementById("overall");
+  overall.innerHTML = esc(t[data.overall] || data.overall) +
+    "<small>" + esc(t.checked) + ": " + esc(new Date(data.checkedAt).toLocaleString()) + "</small>";
+  document.getElementById("components").innerHTML = (data.components || []).map(function(c){
+    var bars = (c.days || []).map(function(d){
+      var cls = d.uptimePct == null ? "" : d.uptimePct >= 99 ? "good" : d.uptimePct >= 90 ? "warn" : "bad";
+      return '<span class="' + cls + '" title="' + esc(d.date) + (d.uptimePct == null ? "" : " · " + d.uptimePct + "%") + '"></span>';
+    }).join("");
+    return '<section class="card"><div class="row"><span class="name"><span class="dot' +
+      (c.status === "operational" ? "" : " down") + '"></span>' + esc(t.comp[c.id] || c.id) + '</span>' +
+      '<span class="meta">' + esc(t.uptime) + ": " + (c.uptime30dPct == null ? esc(t.collecting) : c.uptime30dPct + "%") +
+      " · " + (c.checks30d || 0) + " " + esc(t.checks) + " · " + c.latencyMs + "ms</span></div>" +
+      '<div class="bars">' + bars + '</div><p class="meta">' + esc(c.detail) + "</p></section>";
+  }).join("");
+  var incidents = data.incidents || [];
+  document.getElementById("incidents").innerHTML = incidents.length ? incidents.map(function(i){
+    return '<article class="incident"><strong>' + esc(i.title) + '</strong><span class="tag">' +
+      esc(i.status) + " · " + esc(i.severity) + " · " + esc(t.comp[i.component] || i.component) + "</span>" +
+      (i.body ? "<p>" + esc(i.body) + "</p>" : "") +
+      '<p class="meta">' + esc(new Date(i.startedAt).toLocaleString()) +
+      (i.resolvedAt ? " → " + esc(new Date(i.resolvedAt).toLocaleString()) : "") + "</p></article>";
+  }).join("") : '<p class="meta">' + esc(t.none) + "</p>";
+}
+document.querySelectorAll(".langs button").forEach(function(b){
+  b.addEventListener("click", function(){ lang = b.dataset.lang; render(); });
+});
+function load(){
+  fetch("/api/public/status").then(function(r){ return r.json(); }).then(function(body){
+    data = body; render();
+  }).catch(function(){ document.getElementById("overall").textContent = "—"; });
+}
+render(); load(); setInterval(load, 60000);
+</script>
+</body>
+</html>

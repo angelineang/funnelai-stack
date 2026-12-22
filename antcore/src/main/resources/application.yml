@@ -243,12 +243,21 @@ app:
     google:
       issuer-id: ${GOOGLE_WALLET_ISSUER_ID:}
       service-account-json-base64: ${GOOGLE_WALLET_SERVICE_ACCOUNT_JSON_BASE64:}
-  # Web Push for the installable PWA. Generate once: npx web-push generate-vapid-keys
-  # Blank = push off gracefully (PWA still installs); settings show missing names.
+  # Web Push for the installable PWA. Env VAPID keys are OPTIONAL: when blank,
+  # the server auto-generates a pair once and stores the private key encrypted
+  # in platform_setting (needs MODEL_KEY_ENCRYPTION_KEY or META_APP_SECRET).
+  # Env pair, when set, always wins. Rotating keys invalidates subscriptions.
   push:
     vapid-public-key: ${WEB_PUSH_VAPID_PUBLIC_KEY:}
     vapid-private-key: ${WEB_PUSH_VAPID_PRIVATE_KEY:}
     vapid-subject: ${WEB_PUSH_VAPID_SUBJECT:mailto:admin@antcore.ai}
+  # Support/SLA + backup truth. Set from the ECS backup job; blank = portal
+  # honestly says automated backup is not confirmed (never faked).
+  support:
+    backup-schedule: ${BACKUP_SCHEDULE:}
+    backup-last-success-at: ${BACKUP_LAST_SUCCESS_AT:}
+    backup-location: ${BACKUP_LOCATION:}
+    support-email: ${SUPPORT_EMAIL:admin@antcore.ai}
   default-locale: en
   supported-locales: en,ms,zh
   mail:

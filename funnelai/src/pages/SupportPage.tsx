@@ -1,0 +1,548 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { hoverSlate } from "../lib/hover";
+import {
+  SUPPORT_CATEGORIES,
+  SUPPORT_DATASETS,
+  SUPPORT_PRIORITIES,
+  SUPPORT_STATUSES,
+  formatMinutes,
+  slaText,
+  supportCopy,
+  supportGuides
+} from "../lib/support";
+import type { Lang } from "../lib/types";
+
+const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60";
+const ghostBtn = "rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-100 disabled:opacity-60 " + hoverSlate;
+const inputCls = "w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100";
+const cardCls = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift";
+const labelCls = "mb-1 block text-xs font-semibold text-[#f1dba4]";
+
+type Tab = "tickets" | "help" | "status" | "export" | "audit" | "sla";
+
+function fmtDate(value: any): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? String(value) : d.toLocaleString();
+}
+
+function slaChip(sla: any, s: any) {
+  const state = sla && sla.state;
+  const cls = state === "breached"
+    ? "border-red-500/50 bg-red-950/40 text-red-200"
+    : state === "at_risk"
+      ? "border-amber-500/50 bg-amber-950/30 text-amber-200"
+      : "border-emerald-500/40 bg-emerald-950/30 text-emerald-200";
+  return <span className={"rounded-full border px-2 py-0.5 text-[11px] font-semibold " + cls}>{slaText(sla, s)}</span>;
+}
+
+export function SupportPage({ company, lang }: { company: string; lang: Lang }) {
+  const s = supportCopy(lang);
+  const [tab, setTab] = useState<Tab>("tickets");
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState("");
+  const [form, setForm] = useState<any>({ subject: "", category: "general", priority: "normal", message: "" });
+  const [statusFilter, setStatusFilter] = useState("");
+  const [openId, setOpenId] = useState<number>(0);
+  const [detail, setDetail] = useState<any>(null);
+  const [replyText, setReplyText] = useState("");
+  const [helpQuery, setHelpQuery] = useState("");
+  const [dataset, setDataset] = useState("all");
+  const [auditRows, setAuditRows] = useState<any[] | null>(null);
+  const [auditQuery, setAuditQuery] = useState("");
+  const [incident, setIncident] = useState<any>({ title: "", body: "", component: "all", severity: "minor", status: "investigating" });
+  const [, setTick] = useState(0);
+
+  // SLA countdowns stay honest while the page is open.
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((n) => n + 1), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function load() {
+    setError("");
+    api("/api/support/" + company)
+      .then(setData)
+      .catch((e: any) => setError(e.message || s.loadError));
+  }
+  useEffect(load, [company]);
+
+  async function act(key: string, fn: () => Promise<any>, after?: (out: any) => void) {
+    setBusy(key);
+    setError("");
+    try {
+      const out = await fn();
+      if (after) after(out);
+      setNote(s.saved);
+      load();
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function openTicket(id: number) {
+    if (openId === id) { setOpenId(0); setDetail(null); return; }
+    setOpenId(id);
+    setDetail(null);
+    try {
+      setDetail(await api("/api/support/" + company + "/tickets/" + id));
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    }
+  }
+
+  async function download(format: string) {
+    setBusy("export");
+    setError("");
+    try {
+      const token = sessionStorage.getItem("token");
+      const res = await fetch(
+        "/api/support/" + company + "/export?dataset=" + encodeURIComponent(dataset) + "&format=" + format,
+        { headers: token ? { Authorization: "Bearer " + token } : {} }
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || s.loadError);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "antcore-" + company + "-" + dataset + "." + format;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNote(s.saved);
+      load();
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function loadAudit() {
+    setBusy("audit");
+    try {
+      const out = await api("/api/support/" + company + "/audit?limit=200&q=" + encodeURIComponent(auditQuery));
+      setAuditRows(out.rows || []);
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    } finally {
+      setBusy("");
+    }
+  }
+  useEffect(() => {
+    if (tab === "audit" && auditRows === null && data && data.canManage) loadAudit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, data]);
+
+  if (!data && !error) return <div className="p-6 text-slate-300">…</div>;
+  const isAdmin = !!(data && data.isAdmin);
+  const canManage = !!(data && data.canManage);
+  const tickets: any[] = (data && data.tickets) || [];
+  const shownTickets = statusFilter ? tickets.filter((t) => t.status === statusFilter) : tickets;
+  const status = (data && data.status) || {};
+  const tabs: Array<[Tab, string]> = [
+    ["tickets", s.tabTickets], ["help", s.tabHelp], ["status", s.tabStatus],
+    ["export", s.tabExport], ["audit", s.tabAudit], ["sla", s.tabSla]
+  ];
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#f5eedd]">{s.title}</h1>
+          <p className="mt-1 text-sm text-slate-400">{s.sub}</p>
+        </div>
+        <button type="button" className={ghostBtn} onClick={load}>{s.refresh}</button>
+      </div>
+      {error && <div className="rounded-xl border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+      {note && <div className="rounded-xl border border-[rgba(216,180,106,.4)] bg-[#14213c] p-3 text-sm text-[#f1dba4]">{note}</div>}
+
+      <div className="flex flex-wrap gap-2" role="tablist">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id}
+            className={tab === id ? goldBtn : ghostBtn} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "tickets" && (
+        <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
+          <section className={cardCls}>
+            <h2 className="text-base font-bold text-[#f5eedd]">{s.newTicket}</h2>
+            <div className="mt-3 space-y-3">
+              <div>
+                <label className={labelCls}>{s.subject}</label>
+                <input className={inputCls} value={form.subject}
+                  onChange={(e) => setForm({ ...form, subject: e.target.value })} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>{s.category}</label>
+                  <select className={inputCls} value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                    {SUPPORT_CATEGORIES.map((c) => <option key={c} value={c}>{(s as any)["cat_" + c]}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>{s.priority}</label>
+                  <select className={inputCls} value={form.priority}
+                    onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+                    {SUPPORT_PRIORITIES.map((p) => <option key={p} value={p}>{(s as any)["prio_" + p]}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>{s.message}</label>
+                <textarea className={inputCls} rows={5} value={form.message}
+                  onChange={(e) => setForm({ ...form, message: e.target.value })} />
+              </div>
+              <button type="button" className={goldBtn} disabled={busy !== "" || !form.subject.trim() || !form.message.trim()}
+                onClick={() => act("create", () => api("/api/support/" + company + "/tickets", {
+                  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form)
+                }), () => setForm({ subject: "", category: "general", priority: "normal", message: "" }))}>
+                {busy === "create" ? s.sending : s.send}
+              </button>
+            </div>
+          </section>
+
+          <section className={cardCls}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#f5eedd]">{isAdmin ? s.adminQueue : s.myTickets}</h2>
+              <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100"
+                value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={s.status}>
+                <option value="">{s.filterAll}</option>
+                {SUPPORT_STATUSES.map((st) => <option key={st} value={st}>{(s as any)["st_" + st]}</option>)}
+              </select>
+            </div>
+            {shownTickets.length === 0 && <p className="mt-3 text-sm text-slate-400">{s.noTickets}</p>}
+            <div className="mt-3 space-y-3">
+              {shownTickets.map((t) => (
+                <div key={t.id} className="rounded-xl border border-slate-700/70 bg-[#0b1426] p-3">
+                  <button type="button" className="w-full text-left" onClick={() => openTicket(t.id)}>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-100">#{t.id} {t.subject}</span>
+                      <span className="rounded-full border border-[rgba(216,180,106,.4)] px-2 py-0.5 text-[11px] text-[#f1dba4]">
+                        {(s as any)["st_" + t.status] || t.status}
+                      </span>
+                      <span className="text-[11px] uppercase tracking-wide text-slate-400">
+                        {(s as any)["prio_" + t.priority] || t.priority}
+                        {isAdmin && t.tenantCode ? " · " + t.tenantCode : ""}
+                      </span>
+                    </span>
+                    <span className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-400">
+                      <span>{s.firstResponse}: {slaChip(t.responseSla, s)}</span>
+                      <span>{s.resolution}: {slaChip(t.resolutionSla, s)}</span>
+                      <span>{s.created} {fmtDate(t.createdAt)}</span>
+                    </span>
+                  </button>
+                  {openId === t.id && detail && detail.id === t.id && (
+                    <div className="mt-3 space-y-3 border-t border-slate-800 pt-3">
+                      {(detail.messages || []).map((m: any) => (
+                        <div key={m.id} className={m.authorRole === "support"
+                          ? "rounded-lg border border-[rgba(216,180,106,.35)] bg-[#14213c] p-3"
+                          : "rounded-lg border border-slate-700 bg-slate-900 p-3"}>
+                          <div className="text-[11px] font-semibold text-[#f1dba4]">
+                            {m.authorRole === "support" ? s.supportTeam : s.you}
+                            {m.author ? " · " + m.author : ""} · {fmtDate(m.createdAt)}
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-200">{m.body}</p>
+                        </div>
+                      ))}
+                      <textarea className={inputCls} rows={3} placeholder={s.replyPlaceholder}
+                        value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" className={goldBtn} disabled={busy !== "" || !replyText.trim()}
+                          onClick={() => act("reply", () => api("/api/support/" + company + "/tickets/" + t.id + "/reply", {
+                            method: "POST", headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ message: replyText })
+                          }), (out) => { setDetail(out); setReplyText(""); })}>
+                          {s.reply}
+                        </button>
+                        {isAdmin ? (
+                          <>
+                            <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                              value={detail.status} aria-label={s.status}
+                              onChange={(e) => act("upd", () => api("/api/support/" + company + "/tickets/" + t.id, {
+                                method: "PUT", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ status: e.target.value })
+                              }), setDetail)}>
+                              {SUPPORT_STATUSES.map((st) => <option key={st} value={st}>{(s as any)["st_" + st]}</option>)}
+                            </select>
+                            <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                              value={detail.priority} aria-label={s.priority}
+                              onChange={(e) => act("upd", () => api("/api/support/" + company + "/tickets/" + t.id, {
+                                method: "PUT", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ priority: e.target.value })
+                              }), setDetail)}>
+                              {SUPPORT_PRIORITIES.map((p) => <option key={p} value={p}>{(s as any)["prio_" + p]}</option>)}
+                            </select>
+                            <input className="w-36 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                              placeholder={s.assignee} defaultValue={detail.assignee || ""}
+                              onBlur={(e) => act("upd", () => api("/api/support/" + company + "/tickets/" + t.id, {
+                                method: "PUT", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ assignee: e.target.value })
+                              }), setDetail)} />
+                          </>
+                        ) : (
+                          detail.status === "CLOSED" || detail.status === "RESOLVED" ? (
+                            <button type="button" className={ghostBtn} disabled={busy !== ""}
+                              onClick={() => act("upd", () => api("/api/support/" + company + "/tickets/" + t.id, {
+                                method: "PUT", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ status: "OPEN" })
+                              }), setDetail)}>{s.reopen}</button>
+                          ) : (
+                            <button type="button" className={ghostBtn} disabled={busy !== ""}
+                              onClick={() => act("upd", () => api("/api/support/" + company + "/tickets/" + t.id, {
+                                method: "PUT", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ status: "CLOSED" })
+                              }), setDetail)}>{s.close}</button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === "help" && (
+        <section className={cardCls}>
+          <input className={inputCls} placeholder={s.helpSearch} value={helpQuery}
+            onChange={(e) => setHelpQuery(e.target.value)} />
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {supportGuides(lang, helpQuery).map((g) => (
+              <article key={g.id} className="rounded-xl border border-slate-700/70 bg-[#0b1426] p-4">
+                <h3 className="font-semibold text-[#f1dba4]">{g.title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-slate-300">{g.body}</p>
+              </article>
+            ))}
+          </div>
+          {supportGuides(lang, helpQuery).length === 0 && <p className="mt-3 text-sm text-slate-400">{s.noGuides}</p>}
+        </section>
+      )}
+
+      {tab === "status" && (
+        <section className={cardCls}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[#f5eedd]">
+              {status.overall === "operational" ? "● " + s.operational
+                : status.overall === "outage" ? "● " + s.outage : "● " + s.degraded}
+            </h2>
+            <a className="text-sm font-semibold text-[#f1dba4] underline" href="/status" target="_blank" rel="noreferrer">
+              {s.publicStatus} ↗
+            </a>
+          </div>
+          <div className="mt-4 space-y-3">
+            {(status.components || []).map((c: any) => (
+              <div key={c.id} className="rounded-xl border border-slate-700/70 bg-[#0b1426] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-100">
+                    <span className={c.status === "operational" ? "text-emerald-300" : "text-red-300"}>●</span>{" "}
+                    {(s as any)["comp_" + c.id] || c.id}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {s.uptime30}: {c.uptime30dPct == null ? s.collecting : c.uptime30dPct + "%"}
+                    {" · "}{c.checks30d || 0} {s.checks} · {c.latencyMs}ms
+                  </span>
+                </div>
+                <div className="mt-2 flex gap-[2px]" aria-hidden="true">
+                  {(c.days || []).map((d: any) => (
+                    <span key={d.date} title={d.date}
+                      className={"h-6 flex-1 rounded-sm " + (d.uptimePct == null ? "bg-slate-700"
+                        : d.uptimePct >= 99 ? "bg-emerald-500" : d.uptimePct >= 90 ? "bg-amber-400" : "bg-red-500")} />
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">{c.detail}</p>
+              </div>
+            ))}
+          </div>
+          <h3 className="mt-6 font-bold text-[#f5eedd]">{s.incidents}</h3>
+          {(status.incidents || []).length === 0 && <p className="mt-2 text-sm text-slate-400">{s.noIncidents}</p>}
+          <div className="mt-2 space-y-2">
+            {(status.incidents || []).map((i: any) => (
+              <div key={i.id} className="rounded-xl border border-slate-700/70 bg-[#0b1426] p-3 text-sm">
+                <span className="font-semibold text-slate-100">{i.title}</span>
+                <span className="ml-2 text-xs uppercase tracking-wide text-amber-200">{i.status} · {i.severity}</span>
+                {i.body && <p className="mt-1 text-slate-300">{i.body}</p>}
+                <p className="mt-1 text-xs text-slate-500">{fmtDate(i.startedAt)}{i.resolvedAt ? " → " + fmtDate(i.resolvedAt) : ""}</p>
+                {isAdmin && i.status !== "resolved" && (
+                  <button type="button" className={ghostBtn + " mt-2"} disabled={busy !== ""}
+                    onClick={() => act("incident", () => api("/api/support/" + company + "/incidents/" + i.id, {
+                      method: "PUT", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ status: "resolved" })
+                    }))}>{s.resolveIncident}</button>
+                )}
+              </div>
+            ))}
+          </div>
+          {isAdmin && (
+            <div className="mt-5 space-y-3 border-t border-slate-800 pt-4">
+              <h3 className="font-bold text-[#f5eedd]">{s.newIncident}</h3>
+              <input className={inputCls} placeholder={s.incidentTitle} value={incident.title}
+                onChange={(e) => setIncident({ ...incident, title: e.target.value })} />
+              <textarea className={inputCls} rows={2} placeholder={s.incidentBody} value={incident.body}
+                onChange={(e) => setIncident({ ...incident, body: e.target.value })} />
+              <div className="flex flex-wrap gap-2">
+                <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                  value={incident.component} aria-label={s.component}
+                  onChange={(e) => setIncident({ ...incident, component: e.target.value })}>
+                  {["all", "api", "database", "redis", "meta", "stripe"].map((c) => (
+                    <option key={c} value={c}>{(s as any)["comp_" + c]}</option>
+                  ))}
+                </select>
+                <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                  value={incident.severity} aria-label={s.severity}
+                  onChange={(e) => setIncident({ ...incident, severity: e.target.value })}>
+                  {["minor", "major", "critical"].map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+                <button type="button" className={goldBtn} disabled={busy !== "" || !incident.title.trim()}
+                  onClick={() => act("incident", () => api("/api/support/" + company + "/incidents", {
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(incident)
+                  }), () => setIncident({ title: "", body: "", component: "all", severity: "minor", status: "investigating" }))}>
+                  {s.publish}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === "export" && (
+        !canManage ? <section className={cardCls}><p className="text-sm text-slate-300">{s.ownerOnly}</p></section> : (
+          <div className="grid gap-5 lg:grid-cols-2">
+            <section className={cardCls}>
+              <h2 className="text-base font-bold text-[#f5eedd]">{s.exportTitle}</h2>
+              <p className="mt-1 text-sm text-slate-400">{s.exportHint}</p>
+              <div className="mt-3 space-y-2 text-sm text-slate-300">
+                {SUPPORT_DATASETS.map((d) => (
+                  <div key={d} className="flex justify-between border-b border-slate-800 pb-1">
+                    <span>{(s as any)["ds_" + d]}</span>
+                    <span className="text-slate-400">{((data.export || {}).counts || {})[d] ?? 0} {s.rows}</span>
+                  </div>
+                ))}
+              </div>
+              <label className={labelCls + " mt-4"}>{s.dataset}</label>
+              <select className={inputCls} value={dataset} onChange={(e) => setDataset(e.target.value)}>
+                <option value="all">{s.allData}</option>
+                {SUPPORT_DATASETS.map((d) => <option key={d} value={d}>{(s as any)["ds_" + d]}</option>)}
+              </select>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className={goldBtn} disabled={busy !== ""} onClick={() => download("json")}>
+                  {s.downloadJson}
+                </button>
+                <button type="button" className={ghostBtn} disabled={busy !== "" || dataset === "all"}
+                  onClick={() => download("csv")}>{s.downloadCsv}</button>
+              </div>
+            </section>
+            <section className={cardCls}>
+              <h2 className="text-base font-bold text-[#f5eedd]">{s.backupTitle}</h2>
+              {data.backup && (
+                <>
+                  <p className={"mt-2 rounded-lg border p-3 text-sm " + (data.backup.automatedConfigured
+                    ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-200"
+                    : "border-amber-500/40 bg-amber-950/30 text-amber-200")}>
+                    {data.backup.automatedConfigured ? s.backupConfigured : s.backupNotConfigured}
+                  </p>
+                  <dl className="mt-3 space-y-1 text-sm text-slate-300">
+                    <div className="flex justify-between gap-3"><dt className="text-slate-400">{s.schedule}</dt><dd>{data.backup.schedule || "—"}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-slate-400">{s.lastSuccess}</dt><dd>{data.backup.lastSuccessAt ? fmtDate(data.backup.lastSuccessAt) : s.never}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-slate-400">{s.location}</dt><dd>{data.backup.location || "—"}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-slate-400">{s.lastExport}</dt><dd>{data.backup.lastDataExportAt ? fmtDate(data.backup.lastDataExportAt) : s.never}</dd></div>
+                  </dl>
+                  <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-slate-300">
+                    {(data.backup.instructions || []).map((line: string, i: number) => (
+                      <li key={i} className="break-words">{line}</li>
+                    ))}
+                  </ol>
+                </>
+              )}
+            </section>
+          </div>
+        )
+      )}
+
+      {tab === "audit" && (
+        !canManage ? <section className={cardCls}><p className="text-sm text-slate-300">{s.ownerOnly}</p></section> : (
+          <section className={cardCls}>
+            <h2 className="text-base font-bold text-[#f5eedd]">{s.auditTitle}</h2>
+            <p className="mt-1 text-sm text-slate-400">{s.auditHint}</p>
+            <div className="mt-3 flex gap-2">
+              <input className={inputCls} placeholder={s.auditSearch} value={auditQuery}
+                onChange={(e) => setAuditQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") loadAudit(); }} />
+              <button type="button" className={goldBtn} disabled={busy !== ""} onClick={loadAudit}>{s.refresh}</button>
+            </div>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-xs text-slate-300">
+                <thead>
+                  <tr className="border-b border-slate-700 text-[#f1dba4]">
+                    <th className="py-2 pr-3">{s.when}</th><th className="py-2 pr-3">{s.actor}</th>
+                    <th className="py-2 pr-3">{s.action}</th><th className="py-2 pr-3">{s.target}</th>
+                    <th className="py-2 pr-3">{s.source}</th><th className="py-2">{s.detail}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(auditRows || []).map((r: any, i: number) => (
+                    <tr key={i} className="border-b border-slate-800 align-top">
+                      <td className="whitespace-nowrap py-2 pr-3">{fmtDate(r.createdAt)}</td>
+                      <td className="py-2 pr-3">{r.actor}</td>
+                      <td className="py-2 pr-3 font-semibold text-slate-100">{r.action}</td>
+                      <td className="py-2 pr-3">{r.target}</td>
+                      <td className="py-2 pr-3">{r.source}</td>
+                      <td className="py-2">{r.detail}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )
+      )}
+
+      {tab === "sla" && data.sla && (
+        <section className={cardCls}>
+          <p className="text-sm text-slate-400">{s.currentPlan}: <span className="font-bold text-[#f1dba4]">{data.plan}</span></p>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {(data.sla.plans || []).map((plan: any) => (
+              <article key={plan.id}
+                className={"rounded-xl border p-4 " + (plan.id === data.plan
+                  ? "border-[rgba(216,180,106,.6)] bg-[#14213c]" : "border-slate-700/70 bg-[#0b1426]")}>
+                <h3 className="font-bold text-[#f5eedd]">{plan.name}</h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  {s.supportHours}: {plan.supportHours} · {s.uptimeTarget}: {plan.uptimeTargetPct}% · {plan.channel}
+                </p>
+                <table className="mt-3 w-full text-left text-xs text-slate-300">
+                  <thead>
+                    <tr className="text-[#f1dba4]">
+                      <th className="py-1">{s.priority}</th><th className="py-1">{s.response}</th><th className="py-1">{s.resolve}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SUPPORT_PRIORITIES.map((p) => (
+                      <tr key={p} className="border-t border-slate-800">
+                        <td className="py-1">{(s as any)["prio_" + p]}</td>
+                        <td className="py-1">{formatMinutes(plan.targets[p].responseHours * 60, s)}</td>
+                        <td className="py-1">{formatMinutes(plan.targets[p].resolutionHours * 60, s)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

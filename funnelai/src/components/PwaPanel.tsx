@@ -11,6 +11,7 @@ import {
   promptInstall,
   pushSupported,
   pwaCopy,
+  subscriptionKeyMatches,
   subscribePush,
   type PushType
 } from "../lib/pwa";
@@ -28,6 +29,7 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
   const c = pwaCopy(lang);
   const [status, setStatus] = useState<any>(null);
   const [deviceOn, setDeviceOn] = useState<boolean | null>(null);
+  const [keyChanged, setKeyChanged] = useState(false);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -36,15 +38,19 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
   const supported = pushSupported();
 
   const refresh = useCallback(async () => {
+    let body: any = null;
     try {
-      const body = await api("/api/pwa/" + company);
+      body = await api("/api/pwa/" + company);
       setStatus(body);
     } catch {
       setStatus(null);
     }
     try {
       const sub = await currentPushSubscription();
-      setDeviceOn(!!sub);
+      const key = body && body.vapidPublicKey;
+      const matches = !!sub && (!key || subscriptionKeyMatches(sub, key));
+      setDeviceOn(matches);
+      setKeyChanged(!!sub && !!key && !matches);
     } catch {
       setDeviceOn(false);
     }
@@ -81,7 +87,11 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
       if (!supported) throw new Error(c.unsupported);
       const permission = await Notification.requestPermission();
       if (permission !== "granted") throw new Error(c.permissionDenied);
-      const key = status && status.vapidPublicKey;
+      let key = status && status.vapidPublicKey;
+      if (!key) {
+        const pub = await api("/api/pwa/vapid-public-key").catch(() => null);
+        key = pub && pub.vapidPublicKey;
+      }
       if (!key) throw new Error(c.notConfigured);
       const sub = await subscribePush(key);
       const body = await api("/api/pwa/" + company + "/subscribe", {
@@ -102,6 +112,7 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
       }).catch(() => null);
       setStatus((current: any) => ({ ...(current || {}), ...body }));
       setDeviceOn(true);
+      setKeyChanged(false);
       setMessage(c.pushOn);
     } catch (err) {
       setError(err instanceof Error ? err.message : c.loadError);
@@ -126,6 +137,24 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
       setDeviceOn(false);
       setMessage(c.pushOff);
       void refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : c.loadError);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function rotateKey() {
+    if (!window.confirm(c.rotateConfirm)) return;
+    setBusy("rotate");
+    setError("");
+    setMessage("");
+    try {
+      const body = await api("/api/pwa/" + company + "/vapid/rotate", { method: "POST" });
+      setStatus((current: any) => ({ ...(current || {}), ...body, deviceCount: 0 }));
+      setDeviceOn(false);
+      setKeyChanged(true);
+      setMessage(c.keyRotated);
     } catch (err) {
       setError(err instanceof Error ? err.message : c.loadError);
     } finally {
@@ -197,6 +226,16 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
           <span className="font-mono text-xs">{(status.missing || []).join(", ")}</span>
         </div>
       )}
+      {status && status.configured === true && (
+        <p className="mt-3 text-xs text-slate-400">
+          {status.vapidSource === "env" ? c.vapidEnv : c.vapidAuto}
+        </p>
+      )}
+      {keyChanged && (
+        <div className="mt-3 rounded-2xl border border-amber-700/50 bg-[rgba(216,180,106,.06)] p-3 text-sm text-amber-100">
+          {c.reEnableNeeded}
+        </div>
+      )}
       {!supported && (
         <div className="mt-3 rounded-2xl border border-slate-700 bg-[#0b1426]/60 p-3 text-sm text-slate-300">
           {c.unsupported}
@@ -229,7 +268,16 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
           onClick={() => { void sendTest(); }}>
           {c.testPush}
         </button>
+        {status && status.canRotate === true && status.vapidSource !== "env" && (
+          <button type="button" className={ghostBtn} disabled={busy !== ""}
+            onClick={() => { void rotateKey(); }}>
+            {c.rotateKey}
+          </button>
+        )}
       </div>
+      {status && status.canRotate === true && (
+        <p className="mt-2 text-xs text-amber-200/80">{c.rotationWarning}</p>
+      )}
 
       <div className="mt-4 divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-[#0b1426]/60">
         {typeRows.map((row) => (

@@ -5,6 +5,7 @@ import {
   isAndroidDevice,
   isIosDevice,
   pwaCopy,
+  subscriptionKeyMatches,
   urlBase64ToUint8Array
 } from "./lib/pwa";
 
@@ -36,3 +37,15 @@ for (const lang of ["en", "ms", "zh"] as const) {
   assert(copy.sub.length > 20, lang + " no-native sub");
 }
 console.log("pwa.test ok");
+
+// VAPID rotation: a subscription bound to the old key must not match the new one.
+const fakeSub = (keyBytes: Uint8Array) => ({ options: { applicationServerKey: keyBytes.buffer } }) as any;
+const keyA = new Uint8Array(65); keyA[0] = 4; keyA[1] = 1;
+const keyB = new Uint8Array(65); keyB[0] = 4; keyB[1] = 2;
+assert(subscriptionKeyMatches(fakeSub(keyA), arrayBufferToBase64Url(keyA.buffer)), "same vapid key matches");
+assert(!subscriptionKeyMatches(fakeSub(keyA), arrayBufferToBase64Url(keyB.buffer)), "rotated vapid key mismatches");
+assert(!subscriptionKeyMatches(null, arrayBufferToBase64Url(keyA.buffer)), "no subscription no match");
+for (const lang of ["en", "ms", "zh"] as const) {
+  const copy = pwaCopy(lang) as any;
+  assert(copy.vapidAuto && copy.rotationWarning && copy.rotateKey && copy.reEnableNeeded, lang + " vapid copy");
+}

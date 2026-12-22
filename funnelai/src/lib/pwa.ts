@@ -38,7 +38,14 @@ export function pwaCopy(lang: Lang) {
       devices: "peranti dihidupkan untuk akaun anda",
       testPush: "Hantar ujian",
       testSent: "Ujian dihantar — semak notifikasi anda.",
-      notConfigured: "Push belum dikonfigurasi di pelayan. Pentadbir perlu menetapkan:",
+      notConfigured: "Push belum dapat dihidupkan di pelayan:",
+      vapidAuto: "Kunci VAPID dijana automatik dan disimpan terenkripsi di pelayan — tiada rahsia perlu ditampal.",
+      vapidEnv: "Kunci VAPID dari persekitaran pelayan.",
+      rotationWarning: "Amaran: menukar kunci VAPID membatalkan semua langganan push sedia ada — semua peranti mesti hidupkan semula notifikasi.",
+      rotateKey: "Tukar kunci VAPID",
+      rotateConfirm: "Tukar kunci VAPID sekarang? Semua langganan push sedia ada akan dibatalkan dan semua peranti mesti hidupkan semula notifikasi.",
+      keyRotated: "Kunci VAPID ditukar. Hidupkan semula push pada peranti ini.",
+      reEnableNeeded: "Kunci push telah berubah — hidupkan semula push pada peranti ini.",
       permissionDenied: "Notifikasi disekat oleh pelayar. Benarkan notifikasi untuk antcore.ai dalam tetapan tapak, kemudian cuba lagi.",
       unsupported: "Pelayar ini tidak menyokong Web Push. Di iPhone, pasang aplikasi ke skrin utama dahulu (iOS 16.4+), kemudian buka dari sana.",
       handover: "Serahan manusia",
@@ -103,7 +110,14 @@ export function pwaCopy(lang: Lang) {
       devices: "台设备已为您的账号开启",
       testPush: "发送测试",
       testSent: "测试已发送 — 请查看通知。",
-      notConfigured: "服务器尚未配置推送。管理员需要设置：",
+      notConfigured: "服务器尚无法启用推送：",
+      vapidAuto: "VAPID 密钥已自动生成并加密保存在服务器 — 无需粘贴任何密钥。",
+      vapidEnv: "VAPID 密钥来自服务器环境变量。",
+      rotationWarning: "警告：轮换 VAPID 密钥会使所有现有推送订阅失效 — 所有设备必须重新开启通知。",
+      rotateKey: "轮换 VAPID 密钥",
+      rotateConfirm: "现在轮换 VAPID 密钥？所有现有推送订阅将失效，所有设备必须重新开启通知。",
+      keyRotated: "VAPID 密钥已轮换。请在此设备重新开启推送。",
+      reEnableNeeded: "推送密钥已变更 — 请在此设备重新开启推送。",
       permissionDenied: "浏览器已阻止通知。请在站点设置中允许 antcore.ai 的通知，然后重试。",
       unsupported: "此浏览器不支持 Web Push。iPhone 请先把应用添加到主屏幕 (iOS 16.4+)，再从主屏幕打开。",
       handover: "转人工",
@@ -167,7 +181,14 @@ export function pwaCopy(lang: Lang) {
     devices: "device(s) enabled for your account",
     testPush: "Send test",
     testSent: "Test sent — check your notifications.",
-    notConfigured: "Push is not configured on the server yet. An admin needs to set:",
+    notConfigured: "Push cannot be enabled on the server yet:",
+      vapidAuto: "VAPID keys are auto-generated and stored encrypted on the server — no secret to paste.",
+      vapidEnv: "VAPID keys come from the server environment.",
+      rotationWarning: "Warning: rotating the VAPID key invalidates every existing push subscription — all devices must re-enable notifications.",
+      rotateKey: "Rotate VAPID key",
+      rotateConfirm: "Rotate the VAPID key now? Every existing push subscription will be invalidated and all devices must re-enable notifications.",
+      keyRotated: "VAPID key rotated. Re-enable push on this device.",
+      reEnableNeeded: "The push key changed — re-enable push on this device.",
     permissionDenied: "Notifications are blocked by the browser. Allow notifications for antcore.ai in site settings, then try again.",
     unsupported: "This browser does not support Web Push. On iPhone, add the app to the home screen first (iOS 16.4+), then open it from there.",
     handover: "Human handover",
@@ -318,10 +339,27 @@ export async function currentPushSubscription(): Promise<PushSubscription | null
   return registration.pushManager.getSubscription();
 }
 
+/** True when this subscription was created with the server's current VAPID key. */
+export function subscriptionKeyMatches(sub: PushSubscription | null, vapidPublicKey: string): boolean {
+  if (!sub || !vapidPublicKey) return false;
+  try {
+    const key = (sub.options && sub.options.applicationServerKey) as ArrayBuffer | null;
+    if (!key) return true; // browser does not expose it; assume current
+    return arrayBufferToBase64Url(key) === vapidPublicKey.replace(/=+$/, "");
+  } catch {
+    return true;
+  }
+}
+
 export async function subscribePush(vapidPublicKey: string): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready;
   const existing = await registration.pushManager.getSubscription();
-  if (existing) return existing;
+  if (existing && subscriptionKeyMatches(existing, vapidPublicKey)) return existing;
+  if (existing) {
+    // Key rotated since this device subscribed: the old subscription can
+    // never receive again, so drop it and subscribe with the current key.
+    await existing.unsubscribe().catch(() => false);
+  }
   return registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource

@@ -76,6 +76,24 @@ public class PlatformSetting implements Persistable<Long> {
     @Column(name = "stripe_myr_prices", columnDefinition = "TEXT")
     private String stripeMyrPrices;
 
+    /**
+     * Auto-generated VAPID public key (base64url P-256 point). Public by
+     * design — browsers need it to subscribe. Null when env keys are used
+     * or push has never been initialised.
+     */
+    @Column(name = "vapid_public_key", length = 128)
+    private String vapidPublicKey;
+
+    /**
+     * Auto-generated VAPID private scalar, AES-256-GCM encrypted via
+     * ModelKeyCrypto (enc:v0/v1:...). Never stored or returned in plaintext.
+     */
+    @Column(name = "vapid_private_key_enc", columnDefinition = "TEXT")
+    private String vapidPrivateKeyEnc;
+
+    @Column(name = "vapid_created_at")
+    private java.time.Instant vapidCreatedAt;
+
     @Override
     public boolean isNew() {
         return isNew;

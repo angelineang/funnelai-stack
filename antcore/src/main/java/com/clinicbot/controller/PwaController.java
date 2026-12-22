@@ -3,7 +3,10 @@ package com.clinicbot.controller;
 import com.clinicbot.domain.PortalUser;
 import com.clinicbot.domain.PushPreference;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PortalForbiddenException;
+import com.clinicbot.service.VapidKeyService;
 import com.clinicbot.service.PushNotificationService;
 import com.clinicbot.service.WebPushService;
 import org.springframework.http.CacheControl;
@@ -35,23 +38,60 @@ import java.util.concurrent.TimeUnit;
 /**
  * PWA / mobile endpoints: push subscription + per-user switches, badge
  * counts, mobile quick-reply inbox and bookings-today, plus generated
- * install icons. Push degrades gracefully when VAPID env vars are blank:
- * status says configured=false with the missing names, nothing is faked.
+ * install icons. VAPID keys auto-generate (encrypted in DB) when env keys
+ * are blank, so enabling push needs no manual secret pasting.
  */
 @RestController
 @RequestMapping("/api/pwa")
 public class PwaController {
 
     private final PortalAuthService portalAuthService;
+    private final PortalAccessService portalAccessService;
     private final PushNotificationService push;
     private final WebPushService webPush;
+    private final VapidKeyService vapid;
 
     public PwaController(PortalAuthService portalAuthService,
+                         PortalAccessService portalAccessService,
                          PushNotificationService push,
-                         WebPushService webPush) {
+                         WebPushService webPush,
+                         VapidKeyService vapid) {
         this.portalAuthService = portalAuthService;
+        this.portalAccessService = portalAccessService;
         this.push = push;
         this.webPush = webPush;
+        this.vapid = vapid;
+    }
+
+    /**
+     * Public VAPID public key for pushManager.subscribe. Public by design
+     * (browsers need it before/without a tenant session); the private key
+     * never leaves the server. Also triggers one-time auto-generation.
+     */
+    @GetMapping("/vapid-public-key")
+    public Map<String, Object> vapidPublicKey() {
+        Map<String, Object> out = vapid.status();
+        out.remove("subscriptionCount");
+        return out;
+    }
+
+    /**
+     * Rotate the auto-generated VAPID pair (superuser only). WARNING:
+     * existing subscriptions are bound to the old key and are deleted;
+     * every device must re-enable push afterwards.
+     */
+    @PostMapping("/{tenantCode}/vapid/rotate")
+    public Map<String, Object> rotateVapid(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode) {
+        portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = requireUser(auth);
+        if (!portalAccessService.isSuperuser(user)) {
+            throw new PortalForbiddenException("Only the Antcore superuser can rotate VAPID keys.");
+        }
+        Map<String, Object> out = vapid.rotate();
+        out.put("canRotate", Boolean.TRUE);
+        return out;
     }
 
     @GetMapping("/{tenantCode}")
@@ -184,9 +224,8 @@ public class PwaController {
 
     private Map<String, Object> status(Tenant tenant, PortalUser user) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("configured", webPush.configured());
-        out.put("missing", webPush.missing());
-        out.put("vapidPublicKey", webPush.publicKey());
+        out.putAll(vapid.status());
+        out.put("canRotate", Boolean.valueOf(user != null && portalAccessService.isSuperuser(user)));
         if (user != null) {
             PushPreference pref = push.preferenceFor(tenant.getId(), user.getId());
             Map<String, Object> prefs = new LinkedHashMap<String, Object>();

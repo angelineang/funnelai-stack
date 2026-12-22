@@ -9,14 +9,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Web Push (PWA) configuration (app.push.*). VAPID keys come from the server
- * environment only:
+ * Web Push (PWA) configuration (app.push.*). Env VAPID keys are optional:
  *   WEB_PUSH_VAPID_PUBLIC_KEY    base64url uncompressed P-256 point (65 bytes)
  *   WEB_PUSH_VAPID_PRIVATE_KEY   base64url raw P-256 private scalar (32 bytes)
  *   WEB_PUSH_VAPID_SUBJECT       mailto:admin@antcore.ai or https://antcore.ai
- * Generate once with: npx web-push generate-vapid-keys
- * When blank, push endpoints answer gracefully (configured=false + missing
- * env names) and the PWA still installs; no fake notifications are sent.
+ * When the env pair is blank, VapidKeyService auto-generates a pair once and
+ * stores the private key AES-256-GCM encrypted in platform_setting, so push
+ * works with no manual secret pasting. Env pair, when set, always wins.
  */
 @Component
 @ConfigurationProperties(prefix = "app.push")
@@ -28,7 +27,7 @@ public class PushProperties {
     private String vapidPrivateKey = "";
     private String vapidSubject = "";
 
-    static boolean present(String value) {
+    public static boolean present(String value) {
         return value != null && !value.trim().isEmpty() && !"changeme".equalsIgnoreCase(value.trim());
     }
 

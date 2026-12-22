@@ -29,6 +29,7 @@ import { Marketplace } from "./pages/MarketplacePage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
 import { WidgetPage } from "./pages/WidgetPage";
+import { SupportPage } from "./pages/SupportPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
@@ -75,6 +76,7 @@ const copy: Record<Lang, Record<string, string>> = {
     paymentHistory: "Payment history",
     paymentHistoryEmpty: "No payments for this customer yet.",
     paymentTotalPaid: "Total paid (net)",
+    support: "Support & SLA",
     billing: "Settings & Billing",
     users: "User config",
     routing: "Model Route",
@@ -1006,6 +1008,7 @@ const copy: Record<Lang, Record<string, string>> = {
     paymentHistory: "Sejarah pembayaran",
     paymentHistoryEmpty: "Belum ada pembayaran untuk pelanggan ini.",
     paymentTotalPaid: "Jumlah dibayar (bersih)",
+    support: "Sokongan & SLA",
     billing: "Tetapan & bil",
     users: "Konfig pengguna",
     routing: "Model Route",
@@ -1913,6 +1916,7 @@ const copy: Record<Lang, Record<string, string>> = {
     paymentHistory: "付款记录",
     paymentHistoryEmpty: "此客户尚无付款记录。",
     paymentTotalPaid: "已付总额（净额）",
+    support: "支持与 SLA",
     billing: "设置与账单",
     users: "用户配置",
     routing: "模型路由",
@@ -2968,6 +2972,14 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M8 9h8M8 12h8M8 15h5" />
         </svg>
       );
+    case "support":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.5V14" />
+          <path d="M12 17.5h.01" />
+        </svg>
+      );
     case "telemetry":
       return (
         <svg {...common}>
@@ -3338,14 +3350,14 @@ export default function App() {
 
   useEffect(() => {
     if (siteSuperuser) {
-      if (page !== "users" && page !== "routing" && page !== "models" && page !== "telemetry") setPage("users");
+      if (page !== "users" && page !== "routing" && page !== "models" && page !== "telemetry" && page !== "support") setPage("users");
       return;
     }
     if (page === "telemetry" || page === "models") {
       setPage(pages.length > 0 ? pages[0] : "dashboard");
       return;
     }
-    if (page !== "onboarding" && page !== "mobile" && pages.length > 0 && pages.indexOf(page) < 0) {
+    if (page !== "onboarding" && page !== "mobile" && page !== "support" && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
   }, [pages, page, siteSuperuser]);
@@ -3386,12 +3398,12 @@ export default function App() {
   }
 
   const visibleNav = siteSuperuser
-    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry")
+    ? nav.filter((item) => item.id === "users" || item.id === "routing" || item.id === "models" || item.id === "telemetry" || item.id === "support")
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models"
-        && (item.id === "mobile" || pages.indexOf(item.id) >= 0)
+        && (item.id === "mobile" || item.id === "support" || pages.indexOf(item.id) >= 0)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
-    ? (page === "routing" || page === "models" || page === "telemetry" ? page : "users")
+    ? (page === "routing" || page === "models" || page === "telemetry" || page === "support" ? page : "users")
     : page;
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
@@ -3859,6 +3871,7 @@ export default function App() {
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}
+        {screen === "support" && <SupportPage company={company} lang={lang} />}
         {screen === "billing" && (
           <Billing
             company={company}

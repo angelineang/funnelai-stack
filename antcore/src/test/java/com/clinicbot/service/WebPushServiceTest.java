@@ -153,7 +153,7 @@ class WebPushServiceTest {
     void unconfiguredIsGraceful() {
         WebPushService service = new WebPushService(new PushProperties());
         assertFalse(service.configured());
-        assertEquals(3, service.missing().size()); // both keys + subject (yml defaults subject)
+        assertEquals(1, service.missing().size()); // no DB/encryption in env-only mode
         assertEquals(-1, service.send("https://example.com/push", "x", "y", "{}", "t"));
     }
 

@@ -3,6 +3,7 @@ package com.clinicbot.service;
 import com.clinicbot.config.PushProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
@@ -36,8 +37,8 @@ import java.util.List;
 /**
  * Web Push sender: VAPID (RFC 8292, ES256 JWT) + aes128gcm payload
  * encryption (RFC 8291), implemented with plain JCE so no extra dependency
- * is needed. When the VAPID env vars are blank the service reports
- * configured=false and sends nothing — the PWA still installs and works.
+ * is needed. Keys come from VapidKeyService: env pair when set, otherwise an
+ * auto-generated pair persisted encrypted in the DB — no manual pasting.
  */
 @Service
 public class WebPushService {
@@ -46,31 +47,28 @@ public class WebPushService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int RECORD_SIZE = 4096;
 
-    private final PushProperties properties;
+    private final VapidKeyService vapid;
 
+    @Autowired
+    public WebPushService(VapidKeyService vapid) {
+        this.vapid = vapid;
+    }
+
+    /** Env-only constructor for unit tests. */
     public WebPushService(PushProperties properties) {
-        this.properties = properties;
+        this.vapid = new VapidKeyService(properties);
     }
 
     public boolean configured() {
-        return properties.configured() && validKeyPair();
+        return vapid.configured();
     }
 
     public List<String> missing() {
-        return properties.missing();
+        return vapid.missing();
     }
 
     public String publicKey() {
-        return properties.getVapidPublicKey() == null ? "" : properties.getVapidPublicKey().trim();
-    }
-
-    private boolean validKeyPair() {
-        try {
-            return base64UrlDecode(publicKey()).length == 65
-                    && base64UrlDecode(properties.getVapidPrivateKey().trim()).length == 32;
-        } catch (RuntimeException ex) {
-            return false;
-        }
+        return vapid.publicKey();
     }
 
     /**
@@ -127,7 +125,7 @@ public class WebPushService {
         long exp = System.currentTimeMillis() / 1000L + 12L * 3600L;
         String header = "{\"typ\":\"JWT\",\"alg\":\"ES256\"}";
         String claims = "{\"aud\":\"" + aud + "\",\"exp\":" + exp
-                + ",\"sub\":\"" + properties.getVapidSubject().trim().replace("\"", "") + "\"}";
+                + ",\"sub\":\"" + vapid.keys().subject.replace("\"", "") + "\"}";
         String signingInput = base64UrlEncode(header.getBytes(StandardCharsets.UTF_8))
                 + "." + base64UrlEncode(claims.getBytes(StandardCharsets.UTF_8));
         Signature signer = Signature.getInstance("SHA256withECDSA");
@@ -137,7 +135,7 @@ public class WebPushService {
     }
 
     private PrivateKey vapidPrivateKey() throws Exception {
-        byte[] scalar = base64UrlDecode(properties.getVapidPrivateKey().trim());
+        byte[] scalar = base64UrlDecode(vapid.keys().privateKey.trim());
         ECPrivateKeySpec spec = new ECPrivateKeySpec(new BigInteger(1, scalar), p256Params());
         return KeyFactory.getInstance("EC").generatePrivate(spec);
     }
