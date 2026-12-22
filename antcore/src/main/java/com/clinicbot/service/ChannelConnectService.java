@@ -57,6 +57,13 @@ public class ChannelConnectService {
     public void setFacebookLeadSyncService(FacebookLeadSyncService facebookLeadSyncService) {
         this.facebookLeadSyncService = facebookLeadSyncService;
     }
+
+    private InstagramSyncService instagramSyncService;
+
+    @Autowired(required = false)
+    public void setInstagramSyncService(InstagramSyncService instagramSyncService) {
+        this.instagramSyncService = instagramSyncService;
+    }
     private final RestTemplate http;
     private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
     /** Multi-Page Meta logins waiting for the owner to pick a Page. Tokens stay server-side, 10 min TTL. */
@@ -425,7 +432,8 @@ public class ChannelConnectService {
         saved.setPageId(page.id);
         if (!page.pageToken.isEmpty()) {
             saved.setPageAccessToken(page.pageToken);
-            if ("facebook".equals(platform)) {
+            if ("facebook".equals(platform) || "instagram".equals(platform)) {
+                // Page subscription also delivers Instagram DM webhooks for the linked IG account.
                 subscribeMessenger(page.id, page.pageToken);
             }
         }
@@ -434,6 +442,10 @@ public class ChannelConnectService {
         if ("facebook".equals(platform) && facebookLeadSyncService != null) {
             // Existing Messenger conversations/comments become CRM leads without waiting for a manual sync.
             facebookLeadSyncService.syncAsync(tenant.getId());
+        }
+        if ("instagram".equals(platform) && instagramSyncService != null) {
+            // Existing IG comments/DMs become CRM leads without waiting for a manual sync.
+            instagramSyncService.syncAsync(tenant.getId());
         }
         return saved;
     }

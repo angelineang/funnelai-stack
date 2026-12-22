@@ -36,6 +36,7 @@ public class InboundQueue {
     private final WhatsAppInboundService whatsAppInboundService;
     private final FacebookMessengerInboundService facebookMessengerInboundService;
     private final FacebookLeadSyncService facebookLeadSyncService;
+    private final InstagramSyncService instagramSyncService;
     private final Consumer consumer = Consumer.from(GROUP, WORKER);
     private volatile boolean running;
     private volatile boolean groupReady;
@@ -45,11 +46,13 @@ public class InboundQueue {
     public InboundQueue(StringRedisTemplate redis,
                         WhatsAppInboundService whatsAppInboundService,
                         FacebookMessengerInboundService facebookMessengerInboundService,
-                        FacebookLeadSyncService facebookLeadSyncService) {
+                        FacebookLeadSyncService facebookLeadSyncService,
+                        InstagramSyncService instagramSyncService) {
         this.redis = redis;
         this.whatsAppInboundService = whatsAppInboundService;
         this.facebookMessengerInboundService = facebookMessengerInboundService;
         this.facebookLeadSyncService = facebookLeadSyncService;
+        this.instagramSyncService = instagramSyncService;
     }
 
     /** Puts the raw webhook on the stream. False means Redis did not take it. */
@@ -194,7 +197,9 @@ public class InboundQueue {
     }
 
     private void dispatch(String payload) {
-        if (FacebookLeadSyncService.isLeadgen(payload)) {
+        if (InstagramSyncService.isInstagram(payload)) {
+            instagramSyncService.handleWebhookPayload(payload);
+        } else if (FacebookLeadSyncService.isLeadgen(payload)) {
             facebookLeadSyncService.handleLeadgenWebhook(payload);
         } else if (FacebookMessengerPayload.isMessenger(payload)) {
             facebookMessengerInboundService.handleWebhookPayload(payload);

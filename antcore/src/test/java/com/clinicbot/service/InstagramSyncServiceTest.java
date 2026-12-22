@@ -1,0 +1,117 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.CompanyChannel;
+import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.SocialComment;
+import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.CompanyChannelRepository;
+import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.repository.SocialCommentRepository;
+import com.clinicbot.repository.TenantRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class InstagramSyncServiceTest {
+
+    private LeadRepository leads;
+    private ChatLogRepository chatLogs;
+    private SocialCommentRepository comments;
+    private InstagramSyncService service;
+    private Tenant tenant;
+    private CompanyChannel channel;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    @BeforeEach
+    void setUp() {
+        leads = mock(LeadRepository.class);
+        chatLogs = mock(ChatLogRepository.class);
+        comments = mock(SocialCommentRepository.class);
+        service = new InstagramSyncService(
+                mock(CompanyChannelRepository.class), leads, chatLogs, comments,
+                mock(TenantRepository.class), mock(CustomerMessageService.class),
+                new AppProperties(), new RestTemplate());
+        tenant = new Tenant();
+        tenant.setId(7L);
+        tenant.setCode("nuvo");
+        channel = new CompanyChannel();
+        channel.setAccountId("ig-9");
+        channel.setAccountName("@nuvo.clinic");
+        channel.setPageId("page-9");
+        when(leads.save(any(Lead.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatLogs.save(any(ChatLog.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(comments.save(any(SocialComment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(comments.findByExternalCommentId(any(String.class))).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void mediaCommentsCreateInstagramCommentLeadAndSkipOwn() throws Exception {
+        AtomicReference<Lead> stored = new AtomicReference<Lead>();
+        AtomicReference<SocialComment> storedComment = new AtomicReference<SocialComment>();
+        when(leads.findByTenantIdAndWaUser(eq(7L), eq("ig-comment:vivy_zahra")))
+                .thenAnswer(inv -> Optional.ofNullable(stored.get()));
+        when(leads.save(any(Lead.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        when(comments.save(any(SocialComment.class))).thenAnswer(inv -> {
+            storedComment.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String json = "[{\"id\":\"c1\",\"text\":\"Dm\",\"username\":\"vivy_zahra\",\"timestamp\":\"2026-12-21T01:00:00+0000\"},"
+                + "{\"id\":\"c2\",\"text\":\"Thanks!\",\"username\":\"nuvo.clinic\",\"timestamp\":\"2026-12-21T02:00:00+0000\"}]";
+        int[] r = service.importMediaComments(tenant, channel, "media-1", mapper.readTree(json));
+        assertEquals(2, r[0]);
+        assertEquals(1, r[1]);
+        assertEquals("instagram", stored.get().getChannel());
+        assertEquals("@vivy_zahra", stored.get().getName());
+        assertEquals("Instagram comment", stored.get().getReferralSource());
+        assertEquals(SocialPlatform.INSTAGRAM, storedComment.get().getPlatform());
+    }
+
+    @Test
+    void importConversationCreatesInstagramLeadAndDedupesMessages() throws Exception {
+        AtomicReference<Lead> stored = new AtomicReference<Lead>();
+        when(leads.findByTenantIdAndWaUser(eq(7L), eq("igsid-1")))
+                .thenAnswer(inv -> Optional.ofNullable(stored.get()));
+        when(leads.save(any(Lead.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        when(chatLogs.existsByTenantIdAndExternalId(7L, "m1")).thenReturn(false, true);
+        String json = "{\"id\":\"c1\",\"updated_time\":\"2026-12-22T01:00:00+0000\","
+                + "\"participants\":{\"data\":[{\"id\":\"ig-9\",\"name\":\"Nuvo\"},{\"id\":\"igsid-1\",\"name\":\"Mei\"}]},"
+                + "\"messages\":{\"data\":[{\"id\":\"m1\",\"message\":\"Hi price?\",\"created_time\":\"2026-12-22T01:00:00+0000\",\"from\":{\"id\":\"igsid-1\"}}]}}";
+        int[] first = service.importConversation(tenant, "ig-9", "page-9", mapper.readTree(json));
+        int[] second = service.importConversation(tenant, "ig-9", "page-9", mapper.readTree(json));
+        assertEquals(1, first[0]);
+        assertEquals(1, first[1]);
+        assertEquals(0, second[1]);
+        assertEquals("instagram", stored.get().getChannel());
+        assertEquals("Instagram DM", stored.get().getReferralSource());
+    }
+
+    @Test
+    void instagramWebhookDetection() {
+        assertTrue(InstagramSyncService.isInstagram(
+                "{\"object\":\"instagram\",\"entry\":[{\"id\":\"ig-9\",\"messaging\":[]}]}"));
+        assertFalse(InstagramSyncService.isInstagram(
+                "{\"object\":\"page\",\"entry\":[{\"id\":\"page-9\",\"messaging\":[]}]}"));
+    }
+}

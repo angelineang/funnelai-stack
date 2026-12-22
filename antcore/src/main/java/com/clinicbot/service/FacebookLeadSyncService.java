@@ -428,7 +428,8 @@ public class FacebookLeadSyncService {
         List<SocialComment> rows = comments.findByTenantIdOrderByCommentedAtDesc(
                 tenant.getId(), PageRequest.of(0, MAX_COMMENT_LEADS));
         for (SocialComment c : rows) {
-            if (c.isFromPage() || blank(c.getAuthorId()) || pageId.equals(c.getAuthorId())) {
+            if (c.getPlatform() != com.clinicbot.domain.SocialPlatform.FACEBOOK
+                    || c.isFromPage() || blank(c.getAuthorId()) || pageId.equals(c.getAuthorId())) {
                 continue;
             }
             String key = "fb-comment:" + c.getAuthorId();

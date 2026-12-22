@@ -8,6 +8,7 @@ import com.clinicbot.service.RagService;
 import com.clinicbot.service.SocialAutoPostService;
 import com.clinicbot.service.SocialAutoPosterService;
 import com.clinicbot.service.FacebookLeadSyncService;
+import com.clinicbot.service.InstagramSyncService;
 import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.WeekdayPlanService;
@@ -30,6 +31,7 @@ public class SocialController {
     private final SocialAutoPosterService socialAutoPosterService;
     private final SocialCommentService socialCommentService;
     private final FacebookLeadSyncService facebookLeadSyncService;
+    private final InstagramSyncService instagramSyncService;
     private final SocialAutoPostService socialAutoPostService;
     private final SubscriptionBillingService subscriptionBillingService;
     private final RagService ragService;
@@ -39,6 +41,7 @@ public class SocialController {
                             SocialAutoPosterService socialAutoPosterService,
                             SocialCommentService socialCommentService,
                             FacebookLeadSyncService facebookLeadSyncService,
+                            InstagramSyncService instagramSyncService,
                             SocialAutoPostService socialAutoPostService,
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService,
@@ -47,6 +50,7 @@ public class SocialController {
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
         this.facebookLeadSyncService = facebookLeadSyncService;
+        this.instagramSyncService = instagramSyncService;
         this.socialAutoPostService = socialAutoPostService;
         this.subscriptionBillingService = subscriptionBillingService;
         this.ragService = ragService;
@@ -134,6 +138,7 @@ public class SocialController {
         out.putAll(socialAutoPosterService.listForTenant(tenant.getId()));
         out.putAll(socialCommentService.statusFor(tenant));
         out.putAll(socialAutoPostService.statusFor(tenant));
+        out.putAll(instagramSyncService.statusFor(tenant));
         out.put("comments", socialCommentService.listComments(tenant, 50));
         return out;
     }
@@ -236,6 +241,27 @@ public class SocialController {
                                              @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         return facebookLeadSyncService.statusFor(tenant);
+    }
+
+    /** Sync Instagram media comments + DMs into CRM leads/inbox. */
+    @PostMapping("/{tenantCode}/instagram-leads/sync")
+    public ResponseEntity<?> syncInstagramLeads(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @PathVariable String tenantCode) {
+        try {
+            Tenant tenant = portalAuthService.requireChannelEditor(authorization, tenantCode);
+            return ResponseEntity.accepted().body(instagramSyncService.startSync(tenant));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(error(ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/{tenantCode}/instagram-leads")
+    public Map<String, Object> instagramLeads(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                              @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return instagramSyncService.statusFor(tenant);
     }
 
     @PutMapping("/{tenantCode}/auto-reply")

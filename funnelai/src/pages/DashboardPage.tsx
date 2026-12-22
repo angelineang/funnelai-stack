@@ -43,6 +43,8 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   const [openMenu, setOpenMenu] = useState("");
   const [metaGuide, setMetaGuide] = useState("");
   const [leadSyncBusy, setLeadSyncBusy] = useState(false);
+  const [igSyncBusy, setIgSyncBusy] = useState(false);
+  const [igSyncNote, setIgSyncNote] = useState("");
   const [leadSyncNote, setLeadSyncNote] = useState("");
   const [leadSyncElapsed, setLeadSyncElapsed] = useState(0);
   const leadSyncStopRef = useRef(false);
@@ -211,6 +213,33 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     } finally {
       setLeadSyncBusy(false);
       setLeadSyncElapsed(0);
+    }
+  }
+
+  async function syncInstagramLeads() {
+    if (igSyncBusy) return;
+    setIgSyncBusy(true);
+    setIgSyncNote("");
+    setChannelError("");
+    try {
+      await api("/api/social/" + company + "/instagram-leads/sync", { method: "POST" });
+      for (let i = 0; i < 45; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const status = await api("/api/social/" + company + "/instagram-leads");
+        const job = status.instagramSyncJob;
+        if (job && job.status === "failed") throw new Error(job.error || "Instagram sync failed");
+        if (job && job.status === "done") {
+          const next = await api("/api/dashboard/" + company);
+          setData(next);
+          setIgSyncNote((t.instagramLeadsSynced || "Instagram leads synced") + ": " + String(status.instagramLeadCount ?? next.instagramLeadCount ?? 0));
+          return;
+        }
+      }
+      setIgSyncNote(t.facebookLeadsSyncBackground || "Sync continues in the background — refresh in a minute.");
+    } catch (err) {
+      setChannelError(err instanceof Error ? err.message : "Instagram sync failed");
+    } finally {
+      setIgSyncBusy(false);
     }
   }
 
@@ -494,6 +523,18 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                     )}
                     <p className="text-[11px] text-amber-200/80">{t.facebookLeadAdsGated || ""}</p>
                     {leadSyncNote && <p className="text-[11px] text-slate-300">{leadSyncNote}</p>}
+                  </div>
+                )}
+                {row.id === "instagram" && (
+                  <div className="mt-2 space-y-1">
+                    <p className="text-xs font-medium text-gold-200">{String(data.instagramLeadCount ?? 0)} {t.instagramLeads || "Instagram leads"}</p>
+                    {allowConnect && (
+                      <button type="button" disabled={igSyncBusy} onClick={syncInstagramLeads}
+                        className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 disabled:opacity-60">
+                        {igSyncBusy ? t.actionWorking : (t.syncInstagramLeads || "Sync Instagram leads")}
+                      </button>
+                    )}
+                    {igSyncNote && <p className="text-[11px] text-slate-300">{igSyncNote}</p>}
                   </div>
                 )}
               </div>

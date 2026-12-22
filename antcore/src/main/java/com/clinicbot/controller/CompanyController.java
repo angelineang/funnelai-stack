@@ -168,6 +168,8 @@ public class CompanyController {
         out.put("bookingWaitingCount", Long.valueOf(bookingRequests.size()));
         long facebookLeadCount = leadRepository.countByTenantIdAndChannel(tenant.getId(), "facebook");
         out.put("facebookLeadCount", Long.valueOf(facebookLeadCount));
+        out.put("instagramLeadCount", Long.valueOf(
+                leadRepository.countByTenantIdAndChannel(tenant.getId(), "instagram")));
         out.put("funnelPeople", funnelPeople(tenant, leads, bookingRequests));
         long dashboardMs = System.currentTimeMillis() - dashboardStarted;
         if (dashboardMs > 2000L) {

@@ -497,7 +497,7 @@ export function Crm({ company, t, initialTab, initialSource }: { company: string
         <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
           <h2 className="text-sm text-slate-300">{t.leads}</h2>
           <div className="mt-2 flex flex-wrap gap-1">
-            {[["", t.leadSourceAll || "All"], ["facebook", t.leadSourceFacebook || "Facebook"], ["whatsapp", t.leadSourceWhatsapp || "WhatsApp"]].map(([value, label]) => (
+            {[["", t.leadSourceAll || "All"], ["facebook", t.leadSourceFacebook || "Facebook"], ["instagram", t.leadSourceInstagram || "Instagram"], ["whatsapp", t.leadSourceWhatsapp || "WhatsApp"]].map(([value, label]) => (
               <button key={value || "all"} type="button" onClick={() => setSourceFilter(value)}
                 className={"rounded-full px-2.5 py-1 text-xs " + (sourceFilter === value ? "bg-gold-grad font-semibold text-[#1a1206]" : "bg-slate-800 text-slate-300")}>
                 {label} ({value ? leads.filter((l) => (l.channel || "whatsapp") === value).length : leads.length})

@@ -235,7 +235,8 @@ public class SocialCommentService {
     }
 
     private void postReply(Tenant tenant, SocialComment comment, String answer) {
-        PageCreds creds = requirePage(tenant);
+        boolean instagram = comment.getPlatform() == SocialPlatform.INSTAGRAM;
+        PageCreds creds = instagram ? requireInstagram(tenant) : requirePage(tenant);
         String resource = comment.getExternalCommentId();
         String detail = "{\"preview\":\"" + clip(TelemetryService.preview(answer, 160), 200)
                 .replace("\"", "'") + "\"}";
@@ -254,7 +255,8 @@ public class SocialCommentService {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
         form.add("message", answer);
         form.add("access_token", creds.token);
-        String url = GRAPH + "/" + comment.getExternalCommentId() + "/comments";
+        // IG comment replies go to /{ig-comment-id}/replies; FB to /{comment-id}/comments.
+        String url = GRAPH + "/" + comment.getExternalCommentId() + (instagram ? "/replies" : "/comments");
         try {
             ResponseEntity<String> resp = restTemplate.postForEntity(url, form, String.class);
             String replyId = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("id").asText("");
@@ -380,6 +382,21 @@ public class SocialCommentService {
         } catch (RuntimeException ex) {
             return false;
         }
+    }
+
+    private PageCreds requireInstagram(Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) {
+            throw new IllegalStateException("Company is required.");
+        }
+        CompanyChannel channel = companyChannelRepository
+                .findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
+        String igId = channel == null ? null : channel.getAccountId();
+        String token = firstPresent(channel == null ? null : channel.getPageAccessToken(),
+                channel == null ? null : channel.getAccessToken(), null);
+        if (blank(igId) || blank(token)) {
+            throw new IllegalStateException("Instagram is not connected for this company.");
+        }
+        return new PageCreds(igId.trim(), token.trim());
     }
 
     private PageCreds requirePage(Tenant tenant) {
