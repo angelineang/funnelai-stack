@@ -2,7 +2,6 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
-import { LearningDigestCard } from "../components/LearningDigest";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 
@@ -280,7 +279,6 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   return (
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
-      <LearningDigestCard company={company} t={t} />
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label={t.totalLeads} value={data.leadCount} />
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} />
