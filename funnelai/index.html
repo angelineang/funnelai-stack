@@ -22,6 +22,7 @@
           if (sessionStorage.getItem("token")) return;
           var path = location.pathname || "/";
           if (path === "/" || path === "/landing.html") return;
+          if (path === "/expert" || path.indexOf("/expert/") === 0) return;
           var q = location.search || "";
           if (q.indexOf("google=") >= 0 || q.indexOf("google_error=") >= 0 || q.indexOf("reset=") >= 0) return;
           var next = path + location.search;
