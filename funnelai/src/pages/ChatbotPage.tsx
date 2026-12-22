@@ -6,6 +6,7 @@ import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
+import { LearningReviewButton } from "../components/LearningDigest";
 
 function fill(template: string, values: Record<string, string | number>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -1131,6 +1132,7 @@ export function Child({
       <div className="flex shrink-0 flex-wrap gap-2 border-b border-[rgba(216,180,106,.18)] pb-3" role="tablist">
         <button type="button" role="tab" aria-selected={panel === "conversation"} className={tabClass(panel === "conversation")} onClick={() => setPanel("conversation")}>{conversationTabLabel(t)}</button>
         <button type="button" role="tab" aria-selected={panel === "chatbot"} className={tabClass(panel === "chatbot")} onClick={() => setPanel("chatbot")}>{pageName}</button>
+        <LearningReviewButton company={company} t={t} />
       </div>
       {panel === "chatbot" && (
       <div role="tabpanel" className="space-y-6">

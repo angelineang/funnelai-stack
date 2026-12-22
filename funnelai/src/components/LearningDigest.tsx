@@ -113,6 +113,75 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
   );
 }
 
+/**
+ * Compact Review entry for the Chatbot page tab row. Same digest count and
+ * review modal as the Dashboard card; approve/reject in the modal dispatch
+ * "learning-digest-changed", which this button, the Dashboard card and the
+ * sidebar badge all listen to, so every count stays in sync.
+ */
+export function LearningReviewButton({ company, t }: { company: string; t: Record<string, string> }) {
+  const [pending, setPending] = useState<number | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+
+  const load = useCallback(() => {
+    if (!company) {
+      setPending(null);
+      return;
+    }
+    api("/api/bot/" + company + "/learning-digest")
+      .then((d) => setPending(Number(d.pendingCount || 0)))
+      .catch(() => setPending(null));
+  }, [company]);
+
+  useEffect(() => {
+    load();
+    const onChanged = () => load();
+    window.addEventListener("learning-digest-changed", onChanged);
+    return () => window.removeEventListener("learning-digest-changed", onChanged);
+  }, [load]);
+
+  if (pending === null) return null;
+  const active = pending > 0;
+
+  return (
+    <>
+      <button
+        type="button"
+        title={t.digestReviewTitle || "Review bot learning"}
+        aria-label={(t.digestReviewTitle || "Review bot learning") + " (" + pending + ")"}
+        className={
+          "ml-auto inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold " +
+          (active
+            ? "bg-gold-grad text-[#1a1206] shadow-gold hover:brightness-105"
+            : "border border-[rgba(216,180,106,.22)] text-slate-300 hover:border-[#d8b46a] hover:text-[#f1dba4]")
+        }
+        onClick={() => setReviewOpen(true)}
+      >
+        {t.digestReview || "Review"}
+        <span
+          className={
+            "rounded-full px-2 py-0.5 text-xs font-bold " +
+            (active ? "bg-[#1a1206] text-[#f6e2ad]" : "border border-[rgba(216,180,106,.35)] text-[#f1dba4]")
+          }
+        >
+          {pending}
+        </span>
+      </button>
+      {reviewOpen && (
+        <LearningReviewModal
+          company={company}
+          t={t}
+          onClose={() => {
+            setReviewOpen(false);
+            load();
+            window.dispatchEvent(new Event("learning-digest-changed"));
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function LearningReviewModal({ company, t, onClose }: { company: string; t: Record<string, string>; onClose: () => void }) {
   const [items, setItems] = useState<any[] | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
