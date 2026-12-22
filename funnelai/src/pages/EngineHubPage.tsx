@@ -154,22 +154,6 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     }
   }
 
-  async function saveRoutingPref(stage: string, provider: string) {
-    if (!action.start("pref:" + stage)) return;
-    setError("");
-    try {
-      const next = await api("/api/engines/" + company + "/routing-pref", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stage, provider })
-      });
-      setData(next);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Cannot save routing preference");
-    } finally {
-      action.finish();
-    }
-  }
 
   function requestAssign(roleId: string, roleName: string, engine: any) {
     setPickingRole(null);
@@ -415,45 +399,6 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
         </div>
       </div>
 
-      {/* ── Per-task routing table ── */}
-      <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950 p-4">
-        <h2 className="text-sm text-slate-300">Per-task routing {byokActive ? "(BYOK — your keys)" : "(Smart Routing — Antcore managed)"}</h2>
-        <ul className="mt-3 space-y-2">
-          {(data.routingTable || []).map((row: any) => (
-            <li key={row.stage} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
-              <span className="w-36 shrink-0 text-slate-300">{row.label}</span>
-              {row.locked || !data.canEditKeys ? (
-                <span className="flex items-center gap-1.5 text-slate-200">
-                  {row.primary ? <LlmMark id={row.primary} /> : null}
-                  {providerLabel(row.primary) || "—"}
-                  {row.locked && <span className="text-xs text-slate-500">· Antcore managed</span>}
-                </span>
-              ) : (
-                <>
-                  <select
-                    className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-200"
-                    value={row.preference || ""}
-                    disabled={action.busy !== ""}
-                    onChange={(e) => saveRoutingPref(row.stage, e.target.value)}
-                    aria-label={"Primary provider for " + row.label}
-                  >
-                    <option value="">Auto ({providerLabel(row.primary) || "none"})</option>
-                    {(row.options || []).map((id: string) => (
-                      <option key={id} value={id}>{providerLabel(id)}</option>
-                    ))}
-                  </select>
-                  {(row.options || []).length === 0 && (
-                    <span className="text-xs text-amber-300">Add a valid key above to route this task.</span>
-                  )}
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-        {byokActive && (
-          <p className="mt-2 text-xs text-slate-500">Only providers with a valid saved key can be chosen. Add a key above to unlock more providers (e.g. Qwen for Chinese, Gemini for photos).</p>
-        )}
-      </div>
 
       {/* ── AI stack roles (always visible) ── */}
       <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950 p-4">
@@ -544,13 +489,6 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
   );
 }
 
-function providerLabel(id?: string) {
-  const labels: Record<string, string> = {
-    openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
-    deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama"
-  };
-  return id ? (labels[id] || id) : "";
-}
 
 function KeyStatusChip({ status }: { status?: string }) {
   const value = (status || "UNTESTED").toUpperCase();
