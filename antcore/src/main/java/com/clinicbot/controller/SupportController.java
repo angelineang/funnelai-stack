@@ -139,7 +139,8 @@ public class SupportController {
                                      @PathVariable String tenantCode,
                                      @RequestParam(required = false) String q,
                                      @RequestParam(required = false) Integer limit) {
-        Tenant tenant = requireManager(auth, tenantCode);
+        // Audit log is superuser-only; company users do not see the tab or API.
+        Tenant tenant = requireAdmin(auth, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("rows", support.auditLog(tenant, q, limit == null ? 200 : limit.intValue()));
         return out;

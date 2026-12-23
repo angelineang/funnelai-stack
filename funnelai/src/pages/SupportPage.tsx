@@ -240,7 +240,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
     }
   }
   useEffect(() => {
-    if (tab === "audit" && auditRows === null && data && data.canManage) loadAudit();
+    if (tab === "audit" && auditRows === null && data && data.isAdmin) loadAudit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, data]);
 
@@ -255,12 +255,13 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
   const queueBadge = Number(queueCounts.escalated || 0) + Number(queueCounts.breached || 0);
   const nowMs = Date.now();
   const status = (data && data.status) || {};
+  // Audit log is superuser-only; SLA plans tab is internal, shown to nobody.
   const tabs: Array<[Tab, string]> = isAdmin
     ? [["tickets", s.tabTickets], ["queue", s.tabQueue + (queueBadge > 0 ? " (" + queueBadge + ")" : "")],
        ["help", s.tabHelp], ["status", s.tabStatus],
-       ["export", s.tabExport], ["audit", s.tabAudit], ["sla", s.tabSla]]
+       ["export", s.tabExport], ["audit", s.tabAudit]]
     : [["tickets", s.tabTickets], ["help", s.tabHelp], ["status", s.tabStatus],
-       ["export", s.tabExport], ["audit", s.tabAudit], ["sla", s.tabSla]];
+       ["export", s.tabExport]];
 
   function renderTicket(t: any, showTenant: boolean) {
     return (
@@ -729,8 +730,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         )
       )}
 
-      {tab === "audit" && (
-        !canManage ? <section className={cardCls}><p className="text-sm text-slate-300">{s.ownerOnly}</p></section> : (
+      {tab === "audit" && isAdmin && (
           <section className={cardCls}>
             <h2 className="text-base font-bold text-[#f5eedd]">{s.auditTitle}</h2>
             <p className="mt-1 text-sm text-slate-400">{s.auditHint}</p>
@@ -764,41 +764,6 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
               </table>
             </div>
           </section>
-        )
-      )}
-
-      {tab === "sla" && data.sla && (
-        <section className={cardCls}>
-          <p className="text-sm text-slate-400">{s.currentPlan}: <span className="font-bold text-[#f1dba4]">{data.plan}</span></p>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {(data.sla.plans || []).map((plan: any) => (
-              <article key={plan.id}
-                className={"rounded-xl border p-4 " + (plan.id === data.plan
-                  ? "border-[rgba(216,180,106,.6)] bg-[#14213c]" : "border-slate-700/70 bg-[#0b1426]")}>
-                <h3 className="font-bold text-[#f5eedd]">{plan.name}</h3>
-                <p className="mt-1 text-xs text-slate-400">
-                  {s.supportHours}: {plan.supportHours} · {s.uptimeTarget}: {plan.uptimeTargetPct}% · {plan.channel}
-                </p>
-                <table className="mt-3 w-full text-left text-xs text-slate-300">
-                  <thead>
-                    <tr className="text-[#f1dba4]">
-                      <th className="py-1">{s.priority}</th><th className="py-1">{s.response}</th><th className="py-1">{s.resolve}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {SUPPORT_PRIORITIES.map((p) => (
-                      <tr key={p} className="border-t border-slate-800">
-                        <td className="py-1">{(s as any)["prio_" + p]}</td>
-                        <td className="py-1">{formatMinutes(plan.targets[p].responseHours * 60, s)}</td>
-                        <td className="py-1">{formatMinutes(plan.targets[p].resolutionHours * 60, s)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </article>
-            ))}
-          </div>
-        </section>
       )}
     </div>
   );
