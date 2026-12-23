@@ -819,7 +819,14 @@ public class ConversationService {
             return facebookMessengerService.sendToCompany(tenant, waUser, text);
         }
         if (ChannelRouting.WHATSAPP.equals(channel)) {
-            return metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), waUser, text);
+            String target = waUser;
+            if (!com.clinicbot.util.WhatsAppIdentity.isBsuid(target)
+                    && com.clinicbot.util.PhoneNumbers.canonical(target) == null
+                    && lead != null && lead.getWaBsuid() != null
+                    && !lead.getWaBsuid().trim().isEmpty()) {
+                target = lead.getWaBsuid().trim();
+            }
+            return metaWhatsAppService.sendText(clinicPhoneNumberId(tenant), target, text);
         }
         if (ChannelRouting.WEBSITE.equals(channel)) {
             // No external provider: the staff line is stored as a ChatLog and the

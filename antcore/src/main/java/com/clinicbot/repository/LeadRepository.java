@@ -14,6 +14,8 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
     @Query("select l.id, l.waUser, l.phone, l.channel from Lead l where l.tenantId = :tenantId")
     List<Object[]> findContactsByTenantId(@Param("tenantId") Long tenantId);
     Optional<Lead> findByTenantIdAndWaUser(Long tenantId, String waUser);
+    Optional<Lead> findByTenantIdAndWaBsuid(Long tenantId, String waBsuid);
+    Optional<Lead> findByTenantIdAndWaUsernameIgnoreCase(Long tenantId, String waUsername);
     List<Lead> findByWaUser(String waUser);
     List<Lead> findByTenantIdAndStatus(Long tenantId, LeadStatus status);
     List<Lead> findByTenantIdOrderByLastMessageAtDesc(Long tenantId);

@@ -86,7 +86,7 @@ public class MetaWhatsAppService {
 
             ObjectNode body = objectMapper.createObjectNode();
             body.put("messaging_product", "whatsapp");
-            body.put("to", toWaUser);
+            putRecipient(body, toWaUser);
             body.put("type", "text");
             ObjectNode textNode = body.putObject("text");
             textNode.put("body", text);
@@ -125,8 +125,23 @@ public class MetaWhatsAppService {
     }
 
 
+    /**
+     * Phone numbers go in {@code to}; a BSUID (username customer, no number
+     * shared) must go in {@code recipient} with {@code to} omitted.
+     */
+    static void putRecipient(ObjectNode body, String toWaUser) {
+        if (com.clinicbot.util.WhatsAppIdentity.isBsuid(toWaUser)) {
+            body.put("recipient", toWaUser.trim());
+        } else {
+            body.put("to", toWaUser);
+        }
+    }
+
     /** Digits-with-country-code form Meta expects; unchanged when unparseable. */
     static String canonicalRecipient(String raw) {
+        if (com.clinicbot.util.WhatsAppIdentity.isBsuid(raw)) {
+            return raw.trim();
+        }
         String canonical = PhoneNumbers.canonical(raw);
         return canonical == null ? (raw == null ? "" : raw.trim()) : canonical;
     }
@@ -175,7 +190,7 @@ public class MetaWhatsAppService {
                     + "/" + phoneNumberId.trim() + "/messages";
             ObjectNode body = objectMapper.createObjectNode();
             body.put("messaging_product", "whatsapp");
-            body.put("to", toWaUser);
+            putRecipient(body, toWaUser);
             body.put("type", "template");
             ObjectNode template = body.putObject("template");
             template.put("name", templateName);

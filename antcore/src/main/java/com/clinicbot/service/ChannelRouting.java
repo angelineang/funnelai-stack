@@ -39,6 +39,12 @@ public final class ChannelRouting {
         if (id.startsWith("web:")) {
             return WEBSITE;
         }
+        if (com.clinicbot.util.WhatsAppIdentity.isBsuid(id)
+                || (lead != null && lead.getWaBsuid() != null
+                    && !lead.getWaBsuid().trim().isEmpty()
+                    && "whatsapp".equals(normalize(lead.getChannel())))) {
+            return WHATSAPP;
+        }
         String channel = normalize(lead == null ? null : lead.getChannel());
         if (channel != null) {
             return channel;

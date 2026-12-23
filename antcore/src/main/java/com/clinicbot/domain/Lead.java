@@ -21,7 +21,7 @@ public class Lead {
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
 
-    @Column(name = "wa_user", nullable = false, length = 64)
+    @Column(name = "wa_user", nullable = false, length = 191)
     private String waUser;
 
     @Column(length = 128)
@@ -110,6 +110,14 @@ public class Lead {
     /** whatsapp, facebook, instagram or website. Empty means WhatsApp. */
     @Column(length = 16)
     private String channel;
+
+    /** WhatsApp business-scoped user ID (username customers may hide their number). */
+    @Column(name = "wa_bsuid", length = 191)
+    private String waBsuid;
+
+    /** WhatsApp username, e.g. darryldrazen, when the customer adopted one. */
+    @Column(name = "wa_username", length = 128)
+    private String waUsername;
 
     @Column(name = "handover_at")
     private Instant handoverAt;

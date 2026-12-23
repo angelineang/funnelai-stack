@@ -42,7 +42,9 @@ public class LeadConversionService {
             lead = new Lead();
             lead.setTenantId(tenant.getId());
             lead.setWaUser(waUser);
-            lead.setPhone(waUser);
+            if (com.clinicbot.util.PhoneNumbers.canonical(waUser) != null) {
+                lead.setPhone(waUser);
+            }
             lead.setStatus(LeadStatus.NEW);
             lead.setLeadType(LeadType.COLD);
             funnelTrackingService.trackEngage(tenant, waUser, null, null, tenant.getLocale());

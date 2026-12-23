@@ -37,6 +37,7 @@ final class LeadViews {
         row.put("channelIdLabel", channelIdLabel(lead));
         row.put("source", lead.getReferralSource());
         row.put("name", lead.getName());
+        row.put("username", lead.getWaUsername());
         row.put("phone", lead.getPhone());
         row.put("ic", SensitiveIds.maskIc(lead.getIc()));
         row.put("status", lead.getStatus() == null ? null : lead.getStatus().name());
@@ -182,7 +183,13 @@ final class LeadViews {
 
     /** Real phone/email only — a Messenger PSID / Instagram IGSID is a channel ID, never a contact. */
     static String displayContact(Lead lead, String waUser) {
-        return realContact(lead == null ? null : lead.getPhone(), "whatsapp".equals(channelOf(lead)) ? waUser : null);
+        String contact = realContact(lead == null ? null : lead.getPhone(),
+                "whatsapp".equals(channelOf(lead)) ? waUser : null);
+        if (contact == null && lead != null && lead.getWaUsername() != null
+                && !lead.getWaUsername().trim().isEmpty()) {
+            return "@" + lead.getWaUsername().trim();
+        }
+        return contact;
     }
 
     static String realContact(String phone, String waUser) {
@@ -225,6 +232,11 @@ final class LeadViews {
         if (waUser == null || waUser.trim().isEmpty()) return null;
         String id = waUser.trim();
         if ("whatsapp".equals(channelOf(lead)) && PhoneNumbers.valid(id)) return null;
+        if (com.clinicbot.util.WhatsAppIdentity.isBsuid(id)) {
+            return lead != null && lead.getWaUsername() != null
+                    && !lead.getWaUsername().trim().isEmpty()
+                    ? "@" + lead.getWaUsername().trim() : "WhatsApp username";
+        }
         String tail = id.length() <= 4 ? id : id.substring(id.length() - 4);
         return "\u2022\u2022\u2022\u2022" + tail;
     }

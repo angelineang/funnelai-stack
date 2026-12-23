@@ -110,33 +110,34 @@ public class WhatsAppInboundService {
                     }
                     for (JsonNode message : messages) {
                         String type = message.path("type").asText();
-                        String from = message.path("from").asText("").trim();
-                        if (from.isEmpty()) {
-                            // No sender identity: storing it would orphan the
-                            // chat (wa_user null) where no inbox can find it.
-                            log.warn("WhatsApp webhook message without sender id skipped type={}", type);
+                        // Username customers may omit from/wa_id entirely;
+                        // identity is then the BSUID in from_user_id /
+                        // from_logical_id / contacts[].user_id.
+                        Identity identity = identityFor(message, value.path("contacts"));
+                        if (identity == null) {
+                            log.warn("WhatsApp webhook message without sender identity skipped type={}", type);
                             continue;
                         }
-                        String profileName = profileNameFor(value.path("contacts"), from);
                         try {
                             if ("text".equals(type)) {
-                                processIncoming(phoneNumberId, from, message.path("text").path("body").asText(""), profileName);
+                                processIncoming(phoneNumberId, identity,
+                                        message.path("text").path("body").asText(""));
                             } else if ("image".equals(type)) {
                                 String caption = message.path("image").path("caption").asText("");
                                 String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
-                                processIncoming(phoneNumberId, from, text, profileName);
+                                processIncoming(phoneNumberId, identity, text);
                             } else if ("audio".equals(type)) {
                                 String heard = whatsAppVoiceService.transcript(message.path("audio").path("id").asText(""));
                                 if (heard.isEmpty()) {
-                                    noteUnheard(phoneNumberId, from, profileName);
+                                    noteUnheard(phoneNumberId, identity);
                                 } else {
-                                    processIncoming(phoneNumberId, from, heard, profileName);
+                                    processIncoming(phoneNumberId, identity, heard);
                                 }
                             }
                         } catch (RuntimeException ex) {
                             // Reply may already be in Conversation UI (openTurn/closeTurn commit first).
                             log.error("WhatsApp inbound handled but outbound/reply failed phoneNumberId={} from={}: {}",
-                                    phoneNumberId, from, ex.getMessage(), ex);
+                                    phoneNumberId, identity.describe(), ex.getMessage(), ex);
                         }
                     }
                 }
@@ -154,14 +155,163 @@ public class WhatsAppInboundService {
         return processIncoming(phoneNumberIdOrTo, fromWaUser, text, null);
     }
 
+    /** Parsed WhatsApp sender identity: phone and/or BSUID + username. */
+    static final class Identity {
+        final String phone;
+        final String bsuid;
+        final String username;
+        final String profileName;
+
+        Identity(String phone, String bsuid, String username, String profileName) {
+            this.phone = phone;
+            this.bsuid = bsuid;
+            this.username = username;
+            this.profileName = profileName;
+        }
+
+        String describe() {
+            return phone != null ? phone : (username != null ? "@" + username : bsuid);
+        }
+    }
+
+    static Identity identityFor(JsonNode message, JsonNode contacts) {
+        JsonNode contact = null;
+        if (contacts != null && contacts.isArray() && contacts.size() > 0) {
+            contact = contacts.get(0);
+            String from = message.path("from").asText("");
+            String fromUserId = com.clinicbot.util.WhatsAppIdentity.first(
+                    message.path("from_user_id").asText(null),
+                    message.path("from_logical_id").asText(null));
+            for (JsonNode candidate : contacts) {
+                if ((!from.isEmpty() && from.equals(candidate.path("wa_id").asText("")))
+                        || (fromUserId != null && (fromUserId.equals(candidate.path("user_id").asText(""))
+                                || fromUserId.equals(candidate.path("logical_id").asText(""))))) {
+                    contact = candidate;
+                    break;
+                }
+            }
+        }
+        String phone = com.clinicbot.util.WhatsAppIdentity.first(
+                message.path("from").asText(null),
+                contact == null ? null : contact.path("wa_id").asText(null));
+        String bsuid = com.clinicbot.util.WhatsAppIdentity.first(
+                message.path("from_user_id").asText(null),
+                message.path("from_logical_id").asText(null),
+                message.path("from_parent_user_id").asText(null),
+                contact == null ? null : contact.path("user_id").asText(null),
+                contact == null ? null : contact.path("logical_id").asText(null),
+                contact == null ? null : contact.path("parent_user_id").asText(null));
+        String username = contact == null ? null
+                : com.clinicbot.util.WhatsAppIdentity.first(
+                        contact.path("profile").path("username").asText(null),
+                        contact.path("username").asText(null));
+        String profileName = contact == null ? null
+                : com.clinicbot.util.WhatsAppIdentity.first(
+                        contact.path("profile").path("name").asText(null), username);
+        if (phone == null && bsuid == null) {
+            return null;
+        }
+        return new Identity(phone, bsuid, username, profileName);
+    }
+
+    public AskResult processIncoming(String phoneNumberIdOrTo, Identity identity, String text) {
+        Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
+        String sessionKey = resolveSessionKey(tenant, identity);
+        // Reply target: phone when Meta shared it, else BSUID recipient.
+        String replyTarget = identity.phone != null ? identity.phone : identity.bsuid;
+        AskResult result = processIncoming(phoneNumberIdOrTo, sessionKey, text,
+                identity.profileName, replyTarget);
+        linkIdentity(tenant, sessionKey, identity);
+        return result;
+    }
+
+    /**
+     * Existing conversation wins: a lead already linked to this BSUID or
+     * username keeps its session key, so username-only messages continue
+     * the same CRM/Chatbot thread instead of starting a duplicate.
+     */
+    String resolveSessionKey(Tenant tenant, Identity identity) {
+        if (leadRepository != null && identity.bsuid != null) {
+            java.util.Optional<Lead> byBsuid =
+                    leadRepository.findByTenantIdAndWaBsuid(tenant.getId(), identity.bsuid);
+            if (byBsuid.isPresent()) {
+                return byBsuid.get().getWaUser();
+            }
+        }
+        if (leadRepository != null && identity.username != null) {
+            java.util.Optional<Lead> byUsername = leadRepository
+                    .findByTenantIdAndWaUsernameIgnoreCase(tenant.getId(), identity.username);
+            if (byUsername.isPresent()) {
+                return byUsername.get().getWaUser();
+            }
+            // Backfill link: recovered/orphan-era lead (e.g. Darryl) whose
+            // name prefixes the username, unique in the tenant, no BSUID yet.
+            Lead match = null;
+            int matches = 0;
+            String username = identity.username.toLowerCase(java.util.Locale.ROOT);
+            for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
+                if (lead.getName() == null || lead.getWaBsuid() != null) {
+                    continue;
+                }
+                String first = lead.getName().trim().toLowerCase(java.util.Locale.ROOT)
+                        .split("\\s+")[0];
+                if (first.length() >= 3 && username.startsWith(first)
+                        && "whatsapp".equalsIgnoreCase(
+                                lead.getChannel() == null ? "whatsapp" : lead.getChannel())) {
+                    match = lead;
+                    matches++;
+                }
+            }
+            if (matches == 1 && match != null) {
+                return match.getWaUser();
+            }
+        }
+        return identity.phone != null ? identity.phone : identity.bsuid;
+    }
+
+    private void linkIdentity(Tenant tenant, String sessionKey, Identity identity) {
+        if (leadRepository == null || (identity.bsuid == null && identity.username == null)) {
+            return;
+        }
+        try {
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), sessionKey)
+                    .orElse(null);
+            if (lead == null) {
+                return;
+            }
+            boolean changed = false;
+            if (identity.bsuid != null && !identity.bsuid.equals(lead.getWaBsuid())) {
+                lead.setWaBsuid(identity.bsuid);
+                changed = true;
+            }
+            if (identity.username != null && !identity.username.equals(lead.getWaUsername())) {
+                lead.setWaUsername(identity.username);
+                changed = true;
+            }
+            if (changed) {
+                if (lead.getChannel() == null || lead.getChannel().trim().isEmpty()) {
+                    lead.setChannel("whatsapp");
+                }
+                leadRepository.save(lead);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("WhatsApp identity link failed for {}: {}", sessionKey, ex.getMessage());
+        }
+    }
+
     public AskResult processIncoming(String phoneNumberIdOrTo, String fromWaUser, String text, String profileName) {
+        return processIncoming(phoneNumberIdOrTo, fromWaUser, text, profileName, fromWaUser);
+    }
+
+    AskResult processIncoming(String phoneNumberIdOrTo, String fromWaUser, String text,
+                              String profileName, String replyTarget) {
         if (fromWaUser == null || fromWaUser.trim().isEmpty()) {
             throw new IllegalArgumentException("WhatsApp sender identity (from) is required");
         }
         fromWaUser = fromWaUser.trim();
         Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
         final String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
-        final String waUser = fromWaUser;
+        final String waUser = replyTarget == null ? fromWaUser : replyTarget;
         telemetryService.recordInbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.inbound",
                 phoneNumberId,
                 "{\"from\":\"" + safe(fromWaUser) + "\",\"preview\":\""
@@ -190,10 +340,12 @@ public class WhatsAppInboundService {
     }
 
     /** The voice note arrived, but no words could be heard. Ask them to type it. */
-    private void noteUnheard(String phoneNumberIdOrTo, String fromWaUser, String profileName) {
+    private void noteUnheard(String phoneNumberIdOrTo, Identity identity) {
         Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
         final String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
-        final String waUser = fromWaUser;
+        final String fromWaUser = resolveSessionKey(tenant, identity);
+        final String waUser = identity.phone != null ? identity.phone : identity.bsuid;
+        String profileName = identity.profileName;
         telemetryService.recordInbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.inbound",
                 phoneNumberId,
                 "{\"from\":\"" + safe(fromWaUser) + "\",\"preview\":\"(voice message)\"}",
@@ -204,6 +356,7 @@ public class WhatsAppInboundService {
                 return metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
         }, "whatsapp", profileName);
+        linkIdentity(tenant, fromWaUser, identity);
     }
 
     /**
@@ -220,7 +373,11 @@ public class WhatsAppInboundService {
         for (JsonNode status : statuses) {
             String state = status.path("status").asText("");
             String wamid = status.path("id").asText("");
-            String recipient = status.path("recipient_id").asText("");
+            String recipient = com.clinicbot.util.WhatsAppIdentity.first(
+                    status.path("recipient_id").asText(null),
+                    status.path("recipient_user_id").asText(null),
+                    status.path("recipient_logical_id").asText(null));
+            if (recipient == null) recipient = "";
             if (campaignService != null) {
                 try {
                     campaignService.noteStatus(wamid, state,
