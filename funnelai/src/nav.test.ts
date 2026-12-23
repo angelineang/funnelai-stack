@@ -59,8 +59,12 @@ assert(initialMarketingOpen(null, "social") === true, "active social auto-expand
 
 console.log("nav tests passed");
 
-// Superuser: Settings & Billing reachable (Wallet setup), Marketplace hidden.
+// Superuser: Settings & Billing reachable (Wallet setup), Marketplace hidden,
+// Expert approvals is the separate superuser-only approval queue.
 assert(isSuperuserPage("billing"), "superuser can open Settings & Billing");
+assert(isSuperuserPage("expertApprovals"), "superuser can open Expert approvals");
 assert(!isSuperuserPage("market"), "superuser sidebar hides Human Marketplace");
 assert(!isSuperuserPage("dashboard") && !isSuperuserPage("crm"), "superuser tenant pages hidden");
-assert(SUPERUSER_PAGE_IDS.join(",") === "users,routing,models,telemetry,support,billing", "superuser pages");
+assert(SUPERUSER_PAGE_IDS.join(",") === "users,routing,models,telemetry,support,billing,expertApprovals", "superuser pages");
+assert(nav.some((item) => item.id === "expertApprovals" && item.key === "expertApprovals"),
+  "expert approvals nav item with i18n key");

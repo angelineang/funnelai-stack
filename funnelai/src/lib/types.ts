@@ -22,7 +22,8 @@ export type Page =
   | "users"
   | "routing"
   | "models"
-  | "telemetry";
+  | "telemetry"
+  | "expertApprovals";
 
 export type Lang = "en" | "ms" | "zh";
 

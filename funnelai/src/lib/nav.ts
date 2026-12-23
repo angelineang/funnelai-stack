@@ -26,18 +26,21 @@ export const nav: NavItem[] = [
   { id: "users", key: "users", r1: true },
   { id: "routing", key: "routing", r1: true },
   { id: "models", key: "models", r1: true },
-  { id: "telemetry", key: "telemetry", r1: true }
+  { id: "telemetry", key: "telemetry", r1: true },
+  { id: "expertApprovals", key: "expertApprovals", r1: true }
 ];
 
 /**
  * Pages a platform superuser (angelineang/darryllim) may open. Billing is
  * included so the superuser can reach Settings & Billing > Wallet setup.
  * Human Marketplace is company-admin only and deliberately absent here:
- * superuser sidebar/page hide it (backend approval APIs stay superuser-gated).
+ * superuser sidebar/page hide it. Expert approvals is the separate
+ * superuser-only approval queue (approve/reject/request info, commission,
+ * payouts, disputes) — not the tenant Marketplace.
  * (platform-global, superuser-only); tenant billing data shown there is the
  * superuser's own home company, enforced server-side by requireTenant.
  */
-export const SUPERUSER_PAGE_IDS: Page[] = ["users", "routing", "models", "telemetry", "support", "billing"];
+export const SUPERUSER_PAGE_IDS: Page[] = ["users", "routing", "models", "telemetry", "support", "billing", "expertApprovals"];
 
 export function isSuperuserPage(id: Page): boolean {
   return SUPERUSER_PAGE_IDS.indexOf(id) >= 0;

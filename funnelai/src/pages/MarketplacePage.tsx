@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import {
   MARKET_CATEGORIES, MARKET_LANGUAGES, availabilityLabel, categoryLabel,
-  expertStatusLabel, languageLabel, marketCopy, payoutLabel, rateText, rm,
+  languageLabel, marketCopy, payoutLabel, rateText, rm,
   statusLabel, type MarketCopy
 } from "../lib/marketplace";
 import type { Lang } from "../lib/types";
@@ -61,15 +61,19 @@ export function MessageThread({ copy, messages }: { copy: MarketCopy; messages: 
   );
 }
 
-type Tab = "browse" | "jobs" | "admin";
+type Tab = "browse" | "jobs";
 
-export function Marketplace({ company, lang, siteSuperuser }:
-  { company: string; lang: Lang; siteSuperuser: boolean }) {
+/**
+ * Tenant Human Marketplace — company-admin browse/hire only. Expert
+ * approval, commission, payouts and disputes live on the separate
+ * superuser Expert approvals page, never here.
+ */
+export function Marketplace({ company, lang }:
+  { company: string; lang: Lang }) {
   const copy = marketCopy(lang);
   const [tab, setTab] = useState<Tab>("browse");
   const [data, setData] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
-  const [admin, setAdmin] = useState<any>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
@@ -85,11 +89,6 @@ export function Marketplace({ company, lang, siteSuperuser }:
   const [msgText, setMsgText] = useState("");
   const [reviewForm, setReviewForm] = useState<any>({ rating: 5, text: "" });
   const [disputeText, setDisputeText] = useState("");
-  const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
-  const [configForm, setConfigForm] = useState<any>({ commissionPercent: 15, depositPercent: 50 });
-  const [payoutRefs, setPayoutRefs] = useState<Record<string, string>>({});
-  const [revealed, setRevealed] = useState<Record<string, any>>({});
-  const [disputeForms, setDisputeForms] = useState<Record<string, any>>({});
 
   function run(key: string, fn: () => Promise<void>) {
     if (busyRef.current) return;
@@ -113,20 +112,9 @@ export function Marketplace({ company, lang, siteSuperuser }:
     const res = await api("/api/marketplace/" + company + "/jobs");
     setJobs(res.jobs || []);
   }
-  async function loadAdmin() {
-    const res = await api("/api/marketplace/admin/overview");
-    setAdmin(res);
-    if (res.config) {
-      setConfigForm({
-        commissionPercent: res.config.commissionPercent,
-        depositPercent: res.config.depositPercent
-      });
-    }
-  }
   async function refresh() {
     await loadBrowse();
     await loadJobs();
-    if (siteSuperuser) await loadAdmin();
   }
 
   useEffect(() => {
@@ -208,12 +196,12 @@ export function Marketplace({ company, lang, siteSuperuser }:
       </p>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {(["browse", "jobs"] as Tab[]).concat(siteSuperuser ? ["admin" as Tab] : []).map((id) => (
+        {(["browse", "jobs"] as Tab[]).map((id) => (
           <button key={id} type="button" onClick={() => setTab(id)}
             className={"rounded-full px-4 py-2 text-sm font-semibold " + (tab === id
               ? "bg-gold-grad text-[#1a1206] shadow-gold"
               : "border border-slate-600 text-slate-200 " + hoverSlate)}>
-            {id === "browse" ? copy.tabBrowse : id === "jobs" ? copy.tabJobs + " (" + jobs.length + ")" : copy.tabAdmin}
+            {id === "browse" ? copy.tabBrowse : copy.tabJobs + " (" + jobs.length + ")"}
           </button>
         ))}
       </div>
@@ -337,165 +325,6 @@ export function Marketplace({ company, lang, siteSuperuser }:
                     onClick={() => jobAction(job, "cancel", {})}>{copy.cancelJob}</button>
                 )}
               </div>
-            </article>
-          ))}
-        </div>
-      )}
-
-      {tab === "admin" && siteSuperuser && admin && (
-        <div className="mt-4 space-y-4">
-          <div className={cardCls}>
-            <div className="flex flex-wrap gap-4 text-sm text-slate-200">
-              <span><b className="text-[#f1dba4]">{admin.pendingExperts}</b> {copy.pendingExperts}</span>
-              <span><b className="text-[#f1dba4]">{admin.approvedExperts}</b> {copy.approvedExperts}</span>
-              <span>{copy.payoutDueTotal}: <b className="text-[#f1dba4]">{rm(admin.payoutDueSen)}</b></span>
-            </div>
-            <div className="mt-3 grid gap-2 md:grid-cols-3">
-              <label className="text-xs text-slate-400">{copy.commissionPercent}
-                <input type="number" min={0} max={50} className={inputCls}
-                  value={configForm.commissionPercent}
-                  onChange={(e) => setConfigForm({ ...configForm, commissionPercent: e.target.value })} />
-              </label>
-              <label className="text-xs text-slate-400">{copy.depositPercent}
-                <input type="number" min={1} max={100} className={inputCls}
-                  value={configForm.depositPercent}
-                  onChange={(e) => setConfigForm({ ...configForm, depositPercent: e.target.value })} />
-              </label>
-              <div className="flex items-end">
-                <button type="button" className={goldBtn} disabled={busy !== ""}
-                  onClick={() => run("config", async () => {
-                    await api("/api/marketplace/admin/config", {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        commissionPercent: Number(configForm.commissionPercent),
-                        depositPercent: Number(configForm.depositPercent)
-                      })
-                    });
-                    setNote(copy.configSaved);
-                    await refresh();
-                  })}>{copy.saveConfig}</button>
-              </div>
-            </div>
-          </div>
-
-          <h2 className="text-xl text-[#f4eee2]">{copy.adminQueue}</h2>
-          {(admin.experts || []).map((expert: any) => (
-            <article key={expert.id} className={cardCls}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-lg text-[#f4eee2]">{expert.name} · {expert.headline}</div>
-                  <div className="text-xs text-slate-400">
-                    {expert.email} · {expert.emailVerified ? copy.emailVerified : copy.emailNotVerified}
-                    {" · "}{copy.kyc}: {expert.kycStatus}
-                    {expert.kycDocType ? " (" + expert.kycDocType + ")" : ""}
-                    {expert.kycDocRef ? " · " + expert.kycDocRef : ""}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {(expert.categories || []).map((c: string) => categoryLabel(copy, c)).join(" · ")}
-                    {" · "}{(expert.skills || []).join(", ")}
-                    {" · "}{rateText(copy, expert)}
-                  </div>
-                  {expert.bio && <p className="mt-1 text-sm text-slate-300">{expert.bio}</p>}
-                  <div className="text-xs text-slate-500">
-                    {(expert.portfolioUrls || []).map((u: string) => (
-                      <a key={u} className="mr-2 text-[#f1dba4] underline" href={u} target="_blank" rel="noreferrer">{u}</a>
-                    ))}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {expert.payoutBank || "—"} · {expert.payoutName || "—"} · {expert.payoutAccountMasked || "—"}
-                    {revealed[expert.id] ? " · " + revealed[expert.id].payoutAccount : ""}
-                  </div>
-                  {expert.adminNote && <div className="text-xs text-amber-200">{expert.adminNote}</div>}
-                </div>
-                <Chip>{expertStatusLabel(copy, expert.status)}</Chip>
-              </div>
-              <input className={inputCls + " mt-3"} placeholder={copy.adminNote}
-                value={adminNotes[expert.id] || ""}
-                onChange={(e) => setAdminNotes({ ...adminNotes, [expert.id]: e.target.value })} />
-              <div className="mt-2 flex flex-wrap gap-2">
-                {["approve", "request-info", "reject", "suspend", "reinstate"].map((action) => (
-                  <button key={action} type="button"
-                    className={action === "approve" ? goldBtn : ghostBtn}
-                    disabled={busy !== ""}
-                    onClick={() => run("admin:" + action + ":" + expert.id, async () => {
-                      await post("/api/marketplace/admin/experts/" + expert.id + "/" + action,
-                        { note: adminNotes[expert.id] || "" });
-                      await refresh();
-                    })}>
-                    {action === "approve" ? copy.approve
-                      : action === "reject" ? copy.reject
-                      : action === "request-info" ? copy.requestInfo
-                      : action === "suspend" ? copy.suspend : copy.reinstate}
-                  </button>
-                ))}
-                <button type="button" className={ghostBtn} disabled={busy !== ""}
-                  onClick={() => run("reveal:" + expert.id, async () => {
-                    const res = await post("/api/marketplace/admin/experts/" + expert.id + "/reveal-payout", {});
-                    setRevealed({ ...revealed, [expert.id]: res });
-                  })}>{copy.revealPayout}</button>
-              </div>
-            </article>
-          ))}
-
-          <h2 className="text-xl text-[#f4eee2]">{copy.adminJobs}</h2>
-          {(admin.jobs || []).map((job: any) => (
-            <article key={job.id} className={cardCls}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-lg text-[#f4eee2]">{job.title}</div>
-                  <div className="text-sm text-slate-400">{job.tenantCode} → {job.expertName}</div>
-                </div>
-                <Chip>{statusLabel(copy, job.status)}</Chip>
-              </div>
-              <JobMoney copy={copy} job={job} />
-              {job.disputeReason && (
-                <p className="mt-2 text-sm text-amber-200">{copy.dispute}: {job.disputeReason}</p>
-              )}
-              <div className="mt-3 flex flex-wrap items-end gap-2">
-                {job.payoutStatus === "DUE" && (
-                  <>
-                    <input className={inputCls + " max-w-xs"} placeholder={copy.payoutRef}
-                      value={payoutRefs[job.id] || ""}
-                      onChange={(e) => setPayoutRefs({ ...payoutRefs, [job.id]: e.target.value })} />
-                    <button type="button" className={goldBtn} disabled={busy !== ""}
-                      onClick={() => run("payout:" + job.id, async () => {
-                        await post("/api/marketplace/admin/jobs/" + job.id + "/payout",
-                          { reference: payoutRefs[job.id] || "" });
-                        await refresh();
-                      })}>{copy.markPayout} {rm(job.expertNetSen)}</button>
-                  </>
-                )}
-              </div>
-              {job.status === "DISPUTED" && (
-                <div className="mt-3 grid gap-2 md:grid-cols-3">
-                  <select className={inputCls}
-                    value={(disputeForms[job.id] || {}).outcome || "resume"}
-                    onChange={(e) => setDisputeForms({
-                      ...disputeForms,
-                      [job.id]: { ...(disputeForms[job.id] || {}), outcome: e.target.value }
-                    })}>
-                    <option value="resume">{copy.outcomeResume}</option>
-                    <option value="release">{copy.outcomeRelease}</option>
-                    <option value="refund">{copy.outcomeRefund}</option>
-                  </select>
-                  <input className={inputCls} placeholder={copy.disputeDecision}
-                    value={(disputeForms[job.id] || {}).decision || ""}
-                    onChange={(e) => setDisputeForms({
-                      ...disputeForms,
-                      [job.id]: { ...(disputeForms[job.id] || {}), decision: e.target.value }
-                    })} />
-                  <button type="button" className={goldBtn} disabled={busy !== ""}
-                    onClick={() => run("dispute:" + job.id, async () => {
-                      const form = disputeForms[job.id] || {};
-                      await post("/api/marketplace/admin/jobs/" + job.id + "/resolve-dispute", {
-                        outcome: form.outcome || "resume",
-                        decision: form.decision || ""
-                      });
-                      await refresh();
-                    })}>{copy.resolveDispute}</button>
-                </div>
-              )}
             </article>
           ))}
         </div>

@@ -27,6 +27,7 @@ import { Login } from "./pages/LoginPage";
 import { MobilePage } from "./pages/MobilePage";
 import { badgeLabel, setAppBadge } from "./lib/pwa";
 import { Marketplace } from "./pages/MarketplacePage";
+import { ExpertApprovals } from "./pages/ExpertApprovalsPage";
 import { ExpertPortal } from "./pages/ExpertPortalPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
@@ -73,6 +74,7 @@ const copy: Record<Lang, Record<string, string>> = {
     intake: "WhatsApp questions",
     knowledge: "Train the bot",
     market: "Human Marketplace",
+    expertApprovals: "Expert approvals",
     analytics: "Analytics & Reports",
     payments: "Payments",
     widget: "Website widget",
@@ -1021,6 +1023,7 @@ const copy: Record<Lang, Record<string, string>> = {
     intake: "Soalan WhatsApp",
     knowledge: "Pengetahuan",
     market: "Pasaran manusia",
+    expertApprovals: "Kelulusan pakar",
     analytics: "Analitik & laporan",
     payments: "Pembayaran",
     widget: "Widget laman web",
@@ -1945,6 +1948,7 @@ const copy: Record<Lang, Record<string, string>> = {
     intake: "WhatsApp 问题",
     knowledge: "知识库",
     market: "人才市场",
+    expertApprovals: "专家批准",
     analytics: "分析与报表",
     payments: "付款",
     widget: "网站 Widget",
@@ -2968,6 +2972,13 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M4 18c.6-2.5 2.5-4 5-4s4.4 1.5 5 4M14 14c1.6 0 3 .8 3.6 2.5" />
         </svg>
       );
+    case "expertApprovals":
+      return (
+        <svg {...common}>
+          <circle cx="10" cy="8" r="3" />
+          <path d="M4 19c.8-3 3.2-4.5 6-4.5 1.2 0 2.3.3 3.3.9M15.5 17.5l2 2 3.5-4" />
+        </svg>
+      );
     case "analytics":
       return (
         <svg {...common}>
@@ -3463,13 +3474,13 @@ export default function App() {
   const companyAdmin = canChangePhoto(roles);
   const visibleNav = siteSuperuser
     ? nav.filter((item) => isSuperuserPage(item.id))
-    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models"
+    : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
         && (item.id === "mobile" || item.id === "support" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (isSuperuserPage(page) ? page : "users")
-    : (page === "market" && !companyAdmin ? "dashboard" : page);
+    : ((page === "market" && !companyAdmin) || page === "expertApprovals" ? "dashboard" : page);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.
@@ -3935,7 +3946,8 @@ export default function App() {
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
-        {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} siteSuperuser={false} />}
+        {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}
+        {(screen === "expertApprovals" && siteSuperuser) && <ExpertApprovals lang={lang} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}
