@@ -4,6 +4,7 @@ import { PERSONALITIES } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
+import { conversationSessions, mergeLeadSessions } from "../lib/sessionSync";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
@@ -53,35 +54,6 @@ function activityTime(value: unknown) {
     + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
-function conversationSessions(rows: any[]) {
-  const order: string[] = [];
-  const grouped = new Map<string, any>();
-  rows.forEach((row) => {
-    const key = String(row.waUser || row.contact || row.name || "");
-    if (!key) return;
-    // Comment-only leads (fb-comment:/ig-comment:) belong in Social Publisher, not the Chatbot inbox.
-    if (key.startsWith("fb-comment:") || key.startsWith("ig-comment:")) return;
-    if (!grouped.has(key)) {
-      order.push(key);
-      grouped.set(key, {
-        key,
-        name: row.name,
-        contact: row.contact,
-        status: row.status,
-        handover: row.handover,
-        time: row.time,
-        facts: row,
-        messages: []
-      });
-    }
-    grouped.get(key).messages.push(row);
-  });
-  return order.map((key) => {
-    const session = grouped.get(key);
-    session.messages = session.messages.slice().reverse();
-    return session;
-  });
-}
 
 function sessionStatus(session: any, t: Record<string, string>) {
   if (session.handover) return t.handedToHuman;
@@ -593,6 +565,7 @@ export function Child({
   const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
   const [channelFilter, setChannelFilter] = useState("All");
   const [socialCounts, setSocialCounts] = useState<any>(null);
+  const [crmLeads, setCrmLeads] = useState<any[]>([]);
   const [messengerStatus, setMessengerStatus] = useState<any>(null);
   const [sessionSearch, setSessionSearch] = useState("");
   const [replyText, setReplyText] = useState("");
@@ -758,6 +731,15 @@ export function Child({
 
   useEffect(() => {
     let stopped = false;
+    // Same lead list as CRM prospects: merged into sessions so a prospect
+    // conversation can never be missing from Chatbot.
+    const loadLeads = () => {
+      api("/api/leads/" + company)
+        .then((body: any) => { if (!stopped) setCrmLeads(body && Array.isArray(body.leads) ? body.leads : []); })
+        .catch(() => {});
+    };
+    loadLeads();
+    const leadsTimer = window.setInterval(loadLeads, 30000);
     api("/api/social/" + company)
       .then((body: any) => { if (!stopped) setSocialCounts(body); })
       .catch(() => { if (!stopped) setSocialCounts(null); });
@@ -768,18 +750,18 @@ export function Child({
     };
     loadMessengerStatus();
     const timer = window.setInterval(loadMessengerStatus, 30000);
-    return () => { stopped = true; window.clearInterval(timer); };
+    return () => { stopped = true; window.clearInterval(timer); window.clearInterval(leadsTimer); };
   }, [company]);
 
   useEffect(() => {
-    const sessions = conversationSessions((activity && activity.activity) || []);
+    const sessions = mergeLeadSessions(conversationSessions((activity && activity.activity) || []), crmLeads);
     if (sessions.length === 0 || sessions.some((row) => row.key === sessionKey)) return;
     setSessionKey(sessions[0].key);
-  }, [activity, sessionKey]);
+  }, [activity, sessionKey, crmLeads]);
 
   useEffect(() => {
     if (!activity) return;
-    const sessions = conversationSessions(activity.activity || []);
+    const sessions = mergeLeadSessions(conversationSessions(activity.activity || []), crmLeads);
     const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
     if (!selected) return;
     const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
@@ -897,7 +879,7 @@ export function Child({
 
   useEffect(() => {
     if (floorId != null || !activity) return;
-    const sessions = conversationSessions(activity.activity || []);
+    const sessions = mergeLeadSessions(conversationSessions(activity.activity || []), crmLeads);
     const current = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
     if (!current) return;
     const all = current.messages || [];
@@ -913,7 +895,7 @@ export function Child({
     if (all.length < HISTORY_PAGE) setHistoryDone(true);
   }, [activity, sessionKey, company, floorId]);
 
-  const sessions = conversationSessions((activity && activity.activity) || []);
+  const sessions = mergeLeadSessions(conversationSessions((activity && activity.activity) || []), crmLeads);
   const visibleSessions = sessions
     .filter((row) => sessionMatches(row, channelFilter, sessionSearch))
     .sort((a, b) => {

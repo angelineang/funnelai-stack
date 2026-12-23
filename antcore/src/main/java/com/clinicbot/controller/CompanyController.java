@@ -112,7 +112,15 @@ public class CompanyController {
                                      @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        // One prospect per conversation: duplicate lead rows for the same
+        // waUser made CRM count a chat Chatbot grouped into one session
+        // (CRM WhatsApp 6 vs Chatbot 5). Newest lead per waUser wins.
+        java.util.Set<String> seenWa = new java.util.HashSet<String>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
+            String wa = lead.getWaUser();
+            if (wa != null && !wa.trim().isEmpty() && !seenWa.add(wa)) {
+                continue;
+            }
             Map<String, Object> row = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
             BookingRequest booking = conversationService.latestBooking(tenant, lead.getWaUser());
             if (booking != null) {
@@ -781,8 +789,10 @@ public class CompanyController {
             }
         }
         List<ChatLog> recent = new ArrayList<ChatLog>();
+        java.util.Set<String> fetchedWa = new java.util.HashSet<String>();
         for (Lead lead : leads) {
-            if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) {
+            if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()
+                    || !fetchedWa.add(lead.getWaUser())) {
                 continue;
             }
             List<ChatLog> page = chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
