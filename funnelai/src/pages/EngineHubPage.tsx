@@ -362,7 +362,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                 const clearing = action.busy === "clear:" + engine.id;
                 return (
                   <li key={engine.id} className="flex flex-wrap items-center gap-2 text-sm">
-                    <div className="flex w-24 shrink-0 items-center gap-1.5 text-slate-200">
+                    <div className="flex w-32 shrink-0 items-center gap-1.5 text-slate-200">
                       <LlmMark id={engine.id} name={engine.name} />
                       <span className="truncate">{engine.name}</span>
                     </div>
@@ -412,7 +412,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                         />
                         <button
                           type="submit"
-                          className={"shrink-0 rounded-full bg-gold-grad font-bold text-[#1a1206] shadow-gold hover:brightness-105 px-2 py-1 text-xs disabled:opacity-60 "}
+                          className={"min-w-[3.75rem] shrink-0 rounded-full bg-gold-grad px-2 py-1 text-center text-xs font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60"}
                           disabled={!draft.trim() || action.busy !== ""}
                         >
                           {saving ? "Saving…" : "Save"}
@@ -533,7 +533,7 @@ function KeyStatusChip({ status }: { status?: string }) {
 }
 
 function llmMarkKind(id?: string, name?: string) {
-  const key = `${id || ""}`.trim().toLowerCase();
+  const key = `${id || ""}`.trim().toLowerCase().replace(/_/g, "-");
   if (key === "openai" || key === "chatgpt") return "openai";
   if (key === "claude") return "claude";
   if (key === "gemini") return "gemini";
@@ -541,7 +541,7 @@ function llmMarkKind(id?: string, name?: string) {
   if (key === "qwen") return "qwen";
   if (key === "llama") return "llama";
   if (key === "grok") return "grok";
-  if (key === "muse-spark" || key === "muse-ember") return "muse";
+  if (key === "muse-spark" || key === "muse-ember" || key === "spark" || key === "ember" || key.includes("muse")) return "muse";
   const label = `${name || ""}`.toLowerCase();
   if (label.includes("chatgpt") || label.includes("gpt-4") || label.includes("openai")) return "openai";
   if (label.includes("claude")) return "claude";
@@ -556,7 +556,7 @@ function llmMarkKind(id?: string, name?: string) {
 
 function LlmMark({ id, name }: { id?: string; name?: string }) {
   const kind = llmMarkKind(id, name);
-  if (!kind) return null;
+  if (!kind) return <span className="h-5 w-5 shrink-0" aria-hidden="true" />;
   const box = "h-5 w-5 shrink-0";
   if (kind === "openai") {
     return (
@@ -642,10 +642,11 @@ const TOKEN_PRICES: Record<string, string> = {
 };
 
 function TokenPriceTip({ engineId }: { engineId?: string }) {
-  const text = engineId ? TOKEN_PRICES[engineId] : "";
-  if (!text) return null;
+  const key = `${engineId || ""}`.trim().toLowerCase().replace(/_/g, "-");
+  const text = TOKEN_PRICES[key] || (key === "spark" ? TOKEN_PRICES["muse-spark"] : key === "ember" ? TOKEN_PRICES["muse-ember"] : "");
+  if (!text) return <span className="inline-flex h-4 w-4 shrink-0" aria-hidden="true" />;
   return (
-    <span className="relative inline-flex shrink-0">
+    <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
       <button
         type="button"
         className="peer inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-600 text-[10px] leading-none text-slate-400 hover:border-teal-300 hover:text-teal-200 focus:border-teal-300 focus:text-teal-200"
