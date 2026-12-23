@@ -31,3 +31,15 @@ assert(!sessions.some((row: any) => String(row.key).startsWith("fb-comment:")), 
 assert(!sessions.some((row: any) => String(row.key).startsWith("fb-lead:")), "form leads stay out");
 
 console.log("sessionSync tests pass");
+
+// Orphan/hasChat: a CRM prospect whose chat rows were orphaned (wa_user
+// null) or live under a comment/form key still gets a Chatbot session.
+const orphanSessions = mergeLeadSessions([], [
+  { id: 9, waUser: "fb-lead:7", chatKey: "fb-lead:7", hasChat: true, name: "Darryl", channel: "whatsapp", status: "INTERESTED" },
+  { id: 10, waUser: "", chatKey: "", hasChat: true, name: "No Identity", channel: "whatsapp", status: "NEW" },
+  { id: 11, waUser: "fb-comment:3", chatKey: "fb-comment:3", hasChat: false, name: null, channel: "facebook", status: "NEW" }
+]);
+assert(orphanSessions.some((row: any) => row.name === "Darryl"), "hasChat form-key lead shows in Chatbot");
+assert(orphanSessions.some((row: any) => row.key === "lead:10" && row.facts.waUser === "orphan:unknown"), "empty-identity lead shows via orphan bucket");
+assert(!orphanSessions.some((row: any) => row.key === "fb-comment:3"), "comment lead without chat stays out");
+console.log("sessionSync orphan tests pass");

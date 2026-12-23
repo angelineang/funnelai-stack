@@ -98,11 +98,20 @@ public class CustomerMessageService {
         }
     }
 
+    /** Sender identity is mandatory: a blank id orphans the chat (wa_user null). */
+    public static String requireUserId(String userId) {
+        if (userId == null || userId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Sender identity is required");
+        }
+        return userId.trim();
+    }
+
     /**
      * Stores the inbound text on this company's conversation and does not send a reply.
      * Used when Facebook delivered a message but this company has no page token.
      */
     public void storeWithoutReply(Tenant tenant, String userId, String text, String channel) {
+        userId = requireUserId(userId);
         Lead lead = leadConversionService.touchLead(tenant, userId, text);
         markChannel(lead, userId, channel);
         String emotion = ragService.emotionOf(tenant, text);
@@ -136,6 +145,7 @@ public class CustomerMessageService {
     /** Stores the customer line and sends this exact reply. No knowledge search. */
     public void replyWith(Tenant tenant, String userId, String question, String answer, ReplySender sender,
                           String channel, String whatsAppProfileName) {
+        userId = requireUserId(userId);
         if (!subscriptionBillingService.canUseBot(tenant)) {
             String msg = localeService.msg("billing.past_due", tenant.getLocale());
             sender.send(msg);
@@ -166,6 +176,7 @@ public class CustomerMessageService {
 
     public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel,
                             String whatsAppProfileName, String externalMessageId) {
+        userId = requireUserId(userId);
         String replyLocale = localeService.replyLocale(text, tenant.getLocale());
 
         if (!subscriptionBillingService.canUseBot(tenant)) {

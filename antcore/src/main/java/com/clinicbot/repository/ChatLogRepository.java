@@ -29,6 +29,17 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     long countIdenticalAnswerInWindow(Long tenantId, String waUser, java.util.Collection<String> answers,
                                       Instant from, Instant to);
     long countByTenantIdAndWaUser(Long tenantId, String waUser);
+    boolean existsByTenantIdAndWaUser(Long tenantId, String waUser);
+
+    /** Orphan rows written before identity capture was enforced (wa_user null/blank). */
+    @Query("select c from ChatLog c where c.waUser is null or trim(c.waUser) = '' order by c.id asc")
+    List<ChatLog> findOrphanIdentityRows();
+
+    @Query("select c from ChatLog c where c.tenantId = ?1 and (c.waUser is null or trim(c.waUser) = '') order by c.id desc")
+    List<ChatLog> findOrphansByTenantId(Long tenantId, Pageable pageable);
+
+    @Query("select c from ChatLog c where c.tenantId = ?1 and c.id < ?2 and (c.waUser is null or trim(c.waUser) = '') order by c.id desc")
+    List<ChatLog> findOrphansByTenantIdAndIdLessThan(Long tenantId, Long id, Pageable pageable);
     /** Newest bot replies that recorded a model, for route-score auto wins/losses. */
     List<ChatLog> findByTenantIdAndWaUserAndReplyModelIsNotNullAndCacheHitFalseOrderByIdDesc(
             Long tenantId, String waUser, Pageable pageable);

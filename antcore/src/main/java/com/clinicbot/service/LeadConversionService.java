@@ -33,6 +33,10 @@ public class LeadConversionService {
 
     @Transactional
     public Lead touchLead(Tenant tenant, String waUser, String question) {
+        if (waUser == null || waUser.trim().isEmpty()) {
+            throw new IllegalArgumentException("Sender identity is required");
+        }
+        waUser = waUser.trim();
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
         if (lead == null) {
             lead = new Lead();

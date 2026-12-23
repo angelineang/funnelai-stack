@@ -653,8 +653,10 @@ public class ConversationService {
     /** Latest page only — earlier history is fetched with {@link #olderInbox}. */
     public OlderInbox recentInbox(Tenant tenant, String waUser, int limit) {
         int size = limit < 1 || limit > 100 ? INBOX_PAGE : limit;
-        List<ChatLog> found = chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
-                tenant.getId(), waUser, PageRequest.of(0, size + 1));
+        List<ChatLog> found = "orphan:unknown".equals(waUser)
+                ? chatLogRepository.findOrphansByTenantId(tenant.getId(), PageRequest.of(0, size + 1))
+                : chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
+                        tenant.getId(), waUser, PageRequest.of(0, size + 1));
         boolean hasMore = found.size() > size;
         if (hasMore) {
             found = new ArrayList<ChatLog>(found.subList(0, size));
@@ -668,8 +670,11 @@ public class ConversationService {
     /** Older chat rows for one company conversation, newest of that page first in the query then reversed to chronological order. */
     public OlderInbox olderInbox(Tenant tenant, String waUser, long beforeId, int limit) {
         int size = limit < 1 || limit > 100 ? INBOX_PAGE : limit;
-        List<ChatLog> found = chatLogRepository.findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(
-                tenant.getId(), waUser, Long.valueOf(beforeId), PageRequest.of(0, size + 1));
+        List<ChatLog> found = "orphan:unknown".equals(waUser)
+                ? chatLogRepository.findOrphansByTenantIdAndIdLessThan(
+                        tenant.getId(), Long.valueOf(beforeId), PageRequest.of(0, size + 1))
+                : chatLogRepository.findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(
+                        tenant.getId(), waUser, Long.valueOf(beforeId), PageRequest.of(0, size + 1));
         boolean hasMore = found.size() > size;
         if (hasMore) {
             found = new ArrayList<ChatLog>(found.subList(0, size));

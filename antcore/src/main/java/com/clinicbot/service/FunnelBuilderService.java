@@ -520,6 +520,7 @@ public class FunnelBuilderService {
         }
         ChatLog log = new ChatLog();
         log.setTenantId(tenant.getId());
+        log.setWaUser("system:funnel-strategy");
         log.setQuestion("Funnel Builder strategy " + stage + (direction.isEmpty() ? "" : ": " + direction));
         log.setAnswer(result.getContent().trim());
         log.setTokensUsed(result.getTokens());

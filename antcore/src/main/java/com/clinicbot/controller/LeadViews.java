@@ -201,6 +201,9 @@ final class LeadViews {
     }
 
     static String channelOf(Lead lead) {
+        String key = lead == null || lead.getWaUser() == null ? "" : lead.getWaUser();
+        if (key.startsWith("fb-comment:") || key.startsWith("fb-lead:")) return "facebook";
+        if (key.startsWith("ig-comment:")) return "instagram";
         String ch = lead == null || lead.getChannel() == null ? "" : lead.getChannel().trim().toLowerCase();
         if ("facebook".equals(ch) || "messenger".equals(ch)) return "facebook";
         if ("instagram".equals(ch)) return "instagram";

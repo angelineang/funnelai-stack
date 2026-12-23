@@ -20,7 +20,7 @@ public class ChatLog {
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
 
-    @Column(name = "wa_user", length = 64)
+    @Column(name = "wa_user", nullable = false, length = 64)
     private String waUser;
 
     @Type(type = "text")

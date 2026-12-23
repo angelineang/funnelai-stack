@@ -122,6 +122,16 @@ public class CompanyController {
                 continue;
             }
             Map<String, Object> row = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
+            // Chatbot merges this list into sessions: hasChat lets a prospect
+            // with a real conversation show even when its key is a comment/
+            // form key, and chatKey is the identity its chat rows live under.
+            String chatKey = wa != null && !wa.trim().isEmpty() ? wa
+                    : (lead.getPhone() != null && !lead.getPhone().trim().isEmpty()
+                            ? lead.getPhone().trim() : "");
+            boolean hasChat = !chatKey.isEmpty()
+                    && chatLogRepository.existsByTenantIdAndWaUser(tenant.getId(), chatKey);
+            row.put("chatKey", chatKey);
+            row.put("hasChat", Boolean.valueOf(hasChat));
             BookingRequest booking = conversationService.latestBooking(tenant, lead.getWaUser());
             if (booking != null) {
                 Map<String, Object> bookingRow = LeadViews.booking(booking);
@@ -801,6 +811,10 @@ public class CompanyController {
                     PageRequest.of(0, ConversationService.INBOX_PAGE));
             recent.addAll(page);
         }
+        // Orphan rows (wa_user null/blank, pre-identity-capture) still belong
+        // to a conversation the team must see; surface them as one session.
+        recent.addAll(chatLogRepository.findOrphansByTenantId(
+                tenant.getId(), PageRequest.of(0, ConversationService.INBOX_PAGE)));
         // Bot owns the chat again but an empty/[held] turn was left after handover — answer it now.
         resumeStuckBotTurns(tenant, recent, byWa);
         Collections.sort(recent, new Comparator<ChatLog>() {
@@ -823,6 +837,13 @@ public class CompanyController {
         Map<String, BookingRequest> latestBooking = new HashMap<String, BookingRequest>();
         for (ChatLog chat : recent) {
             Map<String, Object> row = LeadViews.chatActivity(chat, byWa.get(chat.getWaUser()));
+            if (chat.getWaUser() == null || chat.getWaUser().trim().isEmpty()) {
+                row.put("waUser", "orphan:unknown");
+                if (row.get("name") == null) {
+                    row.put("name", "Unknown customer");
+                }
+                row.put("channel", "whatsapp");
+            }
             String waUser = chat.getWaUser();
             if (waUser != null && !latestBooking.containsKey(waUser)) {
                 latestBooking.put(waUser, conversationService.latestBooking(tenant, waUser));

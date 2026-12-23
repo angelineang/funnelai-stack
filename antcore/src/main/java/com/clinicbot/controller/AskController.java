@@ -46,9 +46,10 @@ public class AskController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         String question = body.get("question");
         String waUser = body.get("waUser");
-        if (waUser == null) {
+        if (waUser == null || waUser.trim().isEmpty()) {
             waUser = "demo-user";
         }
+        waUser = waUser.trim();
         RagService.AskResult result = ragService.ask(tenant, waUser, question);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("answer", result.getAnswer());

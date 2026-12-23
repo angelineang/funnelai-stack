@@ -187,7 +187,7 @@ public class RagServiceImpl implements RagService {
     public ChatLog openTurn(Tenant tenant, String waUser, String question, String emotion) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenant.getId());
-        log.setWaUser(waUser);
+        log.setWaUser(identityOrUnknown(waUser));
         log.setQuestion(question == null ? "" : question);
         log.setAnswer("");
         log.setEmotion(emotion == null ? "neutral" : emotion);
@@ -1417,7 +1417,7 @@ public class RagServiceImpl implements RagService {
                          String intent, boolean deterministic, String outcome, String keySource) {
         ChatLog log = new ChatLog();
         log.setTenantId(tenantId);
-        log.setWaUser(waUser);
+        log.setWaUser(identityOrUnknown(waUser));
         log.setQuestion(q);
         log.setAnswer(a);
         log.setEmotion(emotion);
@@ -1442,6 +1442,11 @@ public class RagServiceImpl implements RagService {
             }
         }
         chatLogRepository.save(log);
+    }
+
+    /** Chat rows must always carry an identity; blank becomes a visible unknown bucket. */
+    static String identityOrUnknown(String waUser) {
+        return waUser == null || waUser.trim().isEmpty() ? "unknown:chat" : waUser.trim();
     }
 
     private void saveUnanswered(Long tenantId, String question) {

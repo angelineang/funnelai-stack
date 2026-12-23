@@ -110,7 +110,13 @@ public class WhatsAppInboundService {
                     }
                     for (JsonNode message : messages) {
                         String type = message.path("type").asText();
-                        String from = message.path("from").asText();
+                        String from = message.path("from").asText("").trim();
+                        if (from.isEmpty()) {
+                            // No sender identity: storing it would orphan the
+                            // chat (wa_user null) where no inbox can find it.
+                            log.warn("WhatsApp webhook message without sender id skipped type={}", type);
+                            continue;
+                        }
                         String profileName = profileNameFor(value.path("contacts"), from);
                         try {
                             if ("text".equals(type)) {
@@ -149,6 +155,10 @@ public class WhatsAppInboundService {
     }
 
     public AskResult processIncoming(String phoneNumberIdOrTo, String fromWaUser, String text, String profileName) {
+        if (fromWaUser == null || fromWaUser.trim().isEmpty()) {
+            throw new IllegalArgumentException("WhatsApp sender identity (from) is required");
+        }
+        fromWaUser = fromWaUser.trim();
         Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberIdOrTo);
         final String phoneNumberId = resolvePhoneNumberId(tenant, phoneNumberIdOrTo);
         final String waUser = fromWaUser;

@@ -137,7 +137,11 @@ function listTime(value: unknown) {
 
 function sessionWaUser(session: any) {
   const fromFacts = session && session.facts ? session.facts.waUser : "";
-  return String(fromFacts || (session && session.key) || "").trim();
+  if (fromFacts != null && String(fromFacts).trim() !== "") return String(fromFacts).trim();
+  const key = String((session && session.key) || "").trim();
+  // Synthetic lead:{id} keys are list identity only; their chat rows are
+  // the orphan bucket the inbox endpoint serves as orphan:unknown.
+  return key.startsWith("lead:") ? "orphan:unknown" : key;
 }
 
 /** Handover thread still waiting on staff — keep it bold until a staff reply lands. */

@@ -53,14 +53,22 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
   const out = (sessions || []).slice();
   const seen = new Set<string>();
   (leads || []).forEach((lead) => {
-    const key = String((lead && lead.waUser) || "");
-    if (!isChatLeadKey(key) || seen.has(key)) return;
-    seen.add(key);
+    // chatKey is the identity the lead's chat rows live under (backend);
+    // a prospect with a real conversation (hasChat) shows even when its
+    // key is a comment/form key or was recovered from orphan rows.
+    const rawKey = String((lead && (lead.chatKey || lead.waUser)) || "").trim();
+    const hasChat = !!(lead && lead.hasChat);
+    if ((!isChatLeadKey(rawKey) && !hasChat) || seen.has(rawKey)) return;
+    seen.add(rawKey);
+    const key = rawKey || ("lead:" + String((lead && lead.id) || lead.name || "unknown"));
     const existing = byKey.get(key);
     if (existing) {
       if (lead.name && String(lead.name).trim()) {
         existing.name = lead.name;
         if (existing.facts) existing.facts = { ...existing.facts, name: lead.name };
+      }
+      if (lead.channel && existing.facts) {
+        existing.facts = { ...existing.facts, channel: lead.channel };
       }
       return;
     }
@@ -71,7 +79,7 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
       status: lead.status,
       handover: lead.handover,
       time: lead.lastMessageAt || "",
-      facts: lead,
+      facts: { ...lead, waUser: rawKey || "orphan:unknown" },
       messages: []
     };
     byKey.set(key, session);
