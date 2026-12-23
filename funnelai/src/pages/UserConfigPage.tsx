@@ -6,7 +6,6 @@ import { useActionLock } from "../lib/actionLock";
 import { refusesUserDelete, sessionSuperuser, websiteOwnerLogin } from "../lib/access";
 import { api } from "../lib/api";
 import { colonyCode, colonyPlan } from "../lib/colony";
-import { hoverSlate, hoverTeal, hoverTealChip, tealButtonClass } from "../lib/hover";
 import { industries, industryLabel } from "../lib/industries";
 import {
   SUPERUSER_PERMISSION_KEPT,
@@ -35,8 +34,8 @@ function FloatPanel({ title, onClose, children }: { title: string; onClose: () =
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={onClose}>
       <div className="mt-12 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{title}</h2>
-          <button type="button" className={"rounded bg-slate-800 px-2 py-1 " + hoverSlate} aria-label="Close" onClick={onClose}>×</button>
+          <h2 className="text-lg text-[#f4eee2]">{title}</h2>
+          <button type="button" className="flex h-8 w-8 items-center justify-center rounded-full border border-[rgba(216,180,106,.4)] text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]" aria-label="Close" onClick={onClose}>×</button>
         </div>
         {children}
       </div>
@@ -105,12 +104,12 @@ function sortFilter(rows: any[], table: DirTable, valueOf: (row: any, key: strin
 function ColumnHead({ label, column, table, placeholder }: { label: string; column: string; table: DirTable; placeholder: string }) {
   const mark = table.sortKey === column ? (table.sortDir === "asc" ? " ↑" : " ↓") : "";
   return (
-    <th className="px-2 py-2 text-left align-top font-medium">
-      <button type="button" className="text-xs uppercase tracking-wide text-slate-400 transition-colors hover:text-slate-200" onClick={() => table.toggle(column)}>
+    <th className="px-3 py-3 text-left align-top font-medium">
+      <button type="button" className="text-xs font-semibold uppercase tracking-wide text-[#f1dba4] transition-colors hover:text-[#f4eee2]" onClick={() => table.toggle(column)}>
         {label}{mark}
       </button>
       <input
-        className="mt-1 w-full min-w-[6rem] rounded bg-slate-900 px-2 py-1 text-xs font-normal normal-case tracking-normal text-slate-200"
+        className="mt-2 w-full min-w-[6rem] rounded-full border border-[rgba(216,180,106,.25)] bg-[#0b1426] px-3 py-1.5 text-xs font-normal normal-case tracking-normal text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none"
         placeholder={placeholder}
         autoComplete="off"
         value={table.filters[column] || ""}
@@ -162,7 +161,7 @@ function shownRoles(row: any, t: Record<string, string>) {
 }
 
 function lineClass(on: boolean) {
-  return "border-t border-slate-800 " + (on ? "" : "bg-slate-950/70 text-slate-500");
+  return "border-t border-[rgba(216,180,106,.12)] transition-colors hover:bg-[rgba(216,180,106,.06)] " + (on ? "text-slate-100" : "bg-slate-950/70 text-slate-500");
 }
 
 const ROLE_HAS_USERS = "This role has users assigned, so it cannot be edited.";
@@ -518,15 +517,15 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   const permPick = permRows.map((row: any) => String(row.id));
   const userPick = userRows.map((row: any) => String(row.login));
 
-  const tabClass = (id: string) => "rounded-full px-3 py-1 text-sm " + (tab === id ? "bg-teal-800 text-white " + hoverTealChip : "text-slate-300 " + hoverSlate);
-  const newClass = tealButtonClass;
+  const tabClass = (id: string) => "rounded-full px-4 py-1.5 text-sm font-semibold transition " + (tab === id ? "bg-gold-grad text-[#1a1206] shadow-gold hover:brightness-105" : "border border-[rgba(216,180,106,.35)] text-amber-100 hover:bg-[rgba(216,180,106,.1)]");
+  const newClass = "inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60";
 
 
   const createLabel = t.usersCreateAction || "Create";
 
   function pickBox(name: string, id: string, disabled: boolean) {
     return (
-      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+      <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
         <input
           type="checkbox"
           checked={pickedIds(name).indexOf(id) >= 0}
@@ -545,7 +544,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   function pickHead(name: string, ids: string[]) {
     const checked = ids.length > 0 && ids.every((id) => pickedIds(name).indexOf(id) >= 0);
     return (
-      <th className="w-8 px-2 py-2 align-top">
+      <th className="w-10 px-3 py-3 align-top">
         <input type="checkbox" checked={checked} disabled={!ids.length || action.busy !== ""} aria-label={t.usersDeleteSelected} onClick={(event) => event.stopPropagation()} onChange={() => toggleAll(name, ids)} />
       </th>
     );
@@ -554,10 +553,10 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   function statusCell(row: any, field = "active") {
     const expired = !!row && String(row.subscriptionStatus || "") === "EXPIRED";
     const on = isOn(row, field);
-    const chip = expired ? "bg-amber-900 text-amber-100" : on ? "bg-teal-900 text-teal-100" : "bg-slate-800 text-slate-400";
+    const chip = expired ? "bg-amber-900 text-amber-100" : on ? "bg-emerald-900/70 text-emerald-100" : "bg-slate-800 text-slate-400";
     return (
-      <td className="px-2 py-2">
-        <span className={"rounded px-1.5 py-0.5 text-[10px] font-medium " + chip}>
+      <td className="px-3 py-2.5">
+        <span className={"rounded-full px-2 py-0.5 text-[10px] font-semibold " + chip}>
           {statusLabel(row, t, field)}
         </span>
       </td>
@@ -569,7 +568,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
     return (
       <button
         type="button"
-        className="mr-2 rounded px-2 py-1 text-xs text-teal-200 transition-colors hover:bg-slate-800 disabled:opacity-40"
+        className="mr-2 rounded-full border border-[rgba(216,180,106,.4)] px-2.5 py-1 text-xs font-semibold text-[#f1dba4] transition-colors hover:bg-[rgba(216,180,106,.12)] disabled:opacity-40"
         disabled={action.busy !== ""}
         onClick={onClick}
       >
@@ -700,8 +699,8 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
     || companyPeople.find((row: any) => row.login === userDetailLogin)
     || null;
   const roleDetail = roles.find((row: any) => row.id === roleDetailId) || null;
-  const fieldLabel = "block text-sm text-slate-300";
-  const fieldInput = "mt-1 w-full rounded bg-slate-900 p-2";
+  const fieldLabel = "block text-sm font-medium text-[#f1dba4]";
+  const fieldInput = "mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none";
 
   return (
     <section className="space-y-6">
@@ -724,14 +723,14 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
           </div>
         )}
       </div>
-      <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-[rgba(216,180,106,.2)] pb-3">
         {superuser && <button type="button" className={tabClass("company")} onClick={() => selectTab("company")}>{t.usersCompany}</button>}
         <button type="button" className={tabClass("user")} onClick={() => selectTab("user")}>{t.usersCreate}</button>
         <button type="button" className={tabClass("role")} onClick={() => selectTab("role")}>{t.usersRole}</button>
         <button type="button" className={tabClass("permission")} onClick={() => selectTab("permission")}>{t.usersPermission}</button>
       </div>
-      {error && <p className="text-sm text-red-300">{error}</p>}
-      {note && <p className="text-sm text-teal-300">{note}</p>}
+      {error && <p className="rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}
+      {note && <p className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{note}</p>}
 
       {superuser && tab === "company" && (
         <div>
@@ -759,23 +758,23 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   {action.busy === "company" ? t.knowledgeSaving : createLabel}
                   {action.busy === "company" && <SavingDots />}
                 </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setCompanyOpen(false)}>{t.usersCancel}</button>
+                <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={() => setCompanyOpen(false)}>{t.usersCancel}</button>
               </div>
             </form>
             </FloatPanel>
           )}
           {action.busy === "company" && <BusyLine label={t.knowledgeSaving} />}
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
+            <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
               <thead>
-                <tr>
+                <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
                   {pickHead("company", companyPick)}
                   <ColumnHead label={t.usersName} column="name" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersColony} column="colony" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersIndustry || "Industry"} column="industry" table={companyTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={companyTable} placeholder={t.usersFilter} />
-                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -784,24 +783,24 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   return (
                     <tr key={row.code} className={lineClass(on) + " cursor-pointer"} onClick={() => openCompany(row)}>
                       {pickBox("company", String(row.code), false)}
-                      <td className="px-2 py-2">{row.name}</td>
-                      <td className="px-2 py-2">{row.code}</td>
-                      <td className="px-2 py-2">
-                        <button type="button" className={"rounded bg-teal-900 px-1.5 py-0.5 text-[10px] font-medium text-teal-100 " + hoverTealChip} onClick={(event) => { event.stopPropagation(); onColony(colonyCode(row.colony, row.code)); }}>
+                      <td className="px-3 py-2.5">{row.name}</td>
+                      <td className="px-3 py-2.5">{row.code}</td>
+                      <td className="px-3 py-2.5">
+                        <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] bg-[rgba(216,180,106,.12)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.22)]" onClick={(event) => { event.stopPropagation(); onColony(colonyCode(row.colony, row.code)); }}>
                           {colonyPlan(t, colonyCode(row.colony, row.code)).title}
                         </button>
                       </td>
-                      <td className="px-2 py-2">{industryLabel(String(row.industry || ""), lang)}</td>
+                      <td className="px-3 py-2.5">{industryLabel(String(row.industry || ""), lang)}</td>
                       {statusCell(row)}
-                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                      <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
                         {superuser && activateControl(on, () => turnOn("company-active", "/api/admin/companies/" + encodeURIComponent(row.code) + "/active", { active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openCompany(row)}>{t.usersEdit}</button>
-                        {superuser && <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>}
+                        <button type="button" className="mr-2 rounded-full border border-[rgba(216,180,106,.4)] px-2.5 py-1 text-xs font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]" onClick={() => openCompany(row)}>{t.usersEdit}</button>
+                        {superuser && <button type="button" className="rounded-full border border-rose-400/50 px-2.5 py-1 text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-500/15" disabled={action.busy !== ""} onClick={() => remove("company-delete", "/api/admin/companies/" + encodeURIComponent(row.code))}>{t.usersDelete}</button>}
                       </td>
                     </tr>
                   );
                 })}
-                {companyRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={7}>{t.usersEmpty}</td></tr>}
+                {companyRows.length === 0 && <tr><td className="px-3 py-4 text-slate-500" colSpan={7}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -846,18 +845,18 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                     {action.busy === "company-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "company-edit" && <SavingDots />}
                   </button>
-                  <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
+                  <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={() => setEditCompany(null)}>{t.usersCancel}</button>
                 </div>
               </form>
               <div className="mt-6">
                 <p className="mb-2 text-sm tabular-nums text-slate-300">{companyReady ? recordCountText(companyPeople.length, companyPeople.length) : ""}</p>
-                <div className="max-h-48 overflow-y-auto overflow-x-auto">
-                  <table className="w-full text-sm">
+                <div className="max-h-48 overflow-y-auto overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
+                  <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
                     <thead>
-                      <tr>
-                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersName}</th>
-                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersLogin}</th>
-                        <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersStatus || "Status"}</th>
+                      <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
+                        <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersName}</th>
+                        <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersLogin}</th>
+                        <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersStatus || "Status"}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -865,13 +864,13 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                         const on = isOn(row);
                         return (
                           <tr key={row.login} className={lineClass(on) + " cursor-pointer"} onClick={() => setUserDetailLogin(row.login)}>
-                            <td className="px-2 py-2">{row.name}</td>
-                            <td className="px-2 py-2">{row.login}</td>
+                            <td className="px-3 py-2.5">{row.name}</td>
+                            <td className="px-3 py-2.5">{row.login}</td>
                             {statusCell(row)}
                           </tr>
                         );
                       })}
-                      {companyReady && companyPeople.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
+                      {companyReady && companyPeople.length === 0 && <tr><td className="px-3 py-4 text-slate-500" colSpan={4}>{t.usersEmpty}</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -887,34 +886,34 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
           {roleOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setRoleOpen(false)}>
             <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!roleDirty) return; save("role", "/api/admin/roles", "POST", { company: createRoleCompany, code: roleCode, name: roleName }, () => { setRoleCompany(""); setRoleCode(""); setRoleName(""); setRoleOpen(false); }); }}>
-              {superuser && <select className="rounded bg-slate-900 p-2" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
+              {superuser && <select className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none" value={roleCompany} onChange={(e) => setRoleCompany(e.target.value)}>
                 <option value="">{t.usersCompany}</option>
                 {liveCompanies.map((row: any) => <option key={row.code} value={row.code}>{row.name}</option>)}
               </select>}
-              <input className="rounded bg-slate-900 p-2" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
-              <input className="rounded bg-slate-900 p-2" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
+              <input className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none" placeholder={t.usersCode} value={roleCode} onChange={(e) => setRoleCode(e.target.value)} />
+              <input className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none" placeholder={t.usersName} value={roleName} onChange={(e) => setRoleName(e.target.value)} />
               <div className="flex gap-2">
                 <button className={newClass} type="submit" disabled={!roleDirty || action.busy !== ""}>
                   {action.busy === "role" && <BusySpinner onDark />}
                   {action.busy === "role" ? t.knowledgeSaving : createLabel}
                   {action.busy === "role" && <SavingDots />}
                 </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setRoleOpen(false)}>{t.usersCancel}</button>
+                <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={() => setRoleOpen(false)}>{t.usersCancel}</button>
               </div>
             </form>
             </FloatPanel>
           )}
           {action.busy === "role" && <BusyLine label={t.knowledgeSaving} />}
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
+            <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
               <thead>
-                <tr>
+                <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
                   {pickHead("role", rolePick)}
                   <ColumnHead label={t.usersName} column="name" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCompany} column="companyName" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersCode} column="code" table={roleTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={roleTable} placeholder={t.usersFilter} />
-                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -924,19 +923,19 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   return (
                     <tr key={row.id} className={lineClass(on) + " cursor-pointer"} onClick={() => setRoleDetailId(row.id)}>
                       {pickBox("role", String(row.id), locked)}
-                      <td className="px-2 py-2">{row.name}</td>
-                      <td className="px-2 py-2">{row.companyName}</td>
-                      <td className="px-2 py-2">{row.code}</td>
+                      <td className="px-3 py-2.5">{row.name}</td>
+                      <td className="px-3 py-2.5">{row.companyName}</td>
+                      <td className="px-3 py-2.5">{row.code}</td>
                       {statusCell(row)}
-                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                      <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("role-active", "/api/admin/roles/" + row.id + "/active", { active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
-                        {superuser && <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" disabled={locked || action.busy !== ""} onClick={() => { if (locked) return; remove("role-delete", "/api/admin/roles/" + row.id); }}>{t.usersDelete}</button>}
+                        <button type="button" className="mr-2 rounded-full border border-[rgba(216,180,106,.4)] px-2.5 py-1 text-xs font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]" onClick={() => setEditRole({ id: row.id, name: row.name || "", base: row.name || "" })}>{t.usersEdit}</button>
+                        {superuser && <button type="button" className="rounded-full border border-rose-400/50 px-2.5 py-1 text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-500/15 disabled:opacity-40" disabled={locked || action.busy !== ""} onClick={() => { if (locked) return; remove("role-delete", "/api/admin/roles/" + row.id); }}>{t.usersDelete}</button>}
                       </td>
                     </tr>
                   );
                 })}
-                {roleRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
+                {roleRows.length === 0 && <tr><td className="px-3 py-4 text-slate-500" colSpan={6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -958,7 +957,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                     {action.busy === "role-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "role-edit" && <SavingDots />}
                   </button>
-                  <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => setEditRole(null)}>{t.usersCancel}</button>
+                  <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={() => setEditRole(null)}>{t.usersCancel}</button>
                 </div>
               </form>
             </FloatPanel>
@@ -977,7 +976,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t.usersPermission}</p>
                   {permMode !== "edit" && (
-                    <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => openPerm(roleDetail, "edit")}>{t.usersEdit}</button>
+                    <button type="button" className="rounded-full border border-[rgba(216,180,106,.4)] px-2.5 py-1 text-xs font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]" onClick={() => openPerm(roleDetail, "edit")}>{t.usersEdit}</button>
                   )}
                 </div>
                 {permMode === "edit" && selectedRole === Number(roleDetail.id) ? (
@@ -1000,14 +999,14 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                         {action.busy === "permissions" ? t.knowledgeSaving : t.usersSave}
                         {action.busy === "permissions" && <SavingDots />}
                       </button>
-                      <button type="button" className={"rounded bg-slate-800 px-3 py-1.5 text-sm " + hoverSlate} onClick={closePerm}>{t.usersCancel}</button>
+                      <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-1.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={closePerm}>{t.usersCancel}</button>
                     </div>
                     {action.busy === "permissions" && <BusyLine label={t.knowledgeSaving} />}
                   </div>
                 ) : (
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-700">
+                      <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
                         <th className="pb-1 text-left text-xs font-medium text-slate-400">{t.usersPermission}</th>
                       </tr>
                     </thead>
@@ -1015,7 +1014,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                       {permissions
                         .filter((item: any) => (roleDetail.permissions || []).indexOf(item.code) >= 0)
                         .map((item: any) => (
-                          <tr key={item.code} className="border-t border-slate-800">
+                          <tr key={item.code} className="border-t border-[rgba(216,180,106,.12)] transition-colors hover:bg-[rgba(216,180,106,.06)]">
                             <td className="py-1.5 text-slate-200">{permissionLabel(item.code)}</td>
                           </tr>
                         ))}
@@ -1032,23 +1031,23 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
       )}
 
       {tab === "permission" && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
+          <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
             <thead>
-              <tr>
-                <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">#</th>
-                <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersPermission}</th>
+              <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
+                <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">#</th>
+                <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersPermission}</th>
               </tr>
             </thead>
             <tbody>
               {permissions.map((item: any, idx: number) => (
-                <tr key={item.code} className="border-t border-slate-800">
+                <tr key={item.code} className="border-t border-[rgba(216,180,106,.12)] transition-colors hover:bg-[rgba(216,180,106,.06)]">
                   <td className="px-2 py-2 text-slate-500 tabular-nums">{idx + 1}</td>
                   <td className="px-2 py-2 text-slate-100">{permissionLabel(item.code)}</td>
                 </tr>
               ))}
               {permissions.length === 0 && (
-                <tr><td className="px-2 py-3 text-slate-500" colSpan={2}>{t.usersEmpty}</td></tr>
+                <tr><td className="px-3 py-4 text-slate-500" colSpan={2}>{t.usersEmpty}</td></tr>
               )}
             </tbody>
           </table>
@@ -1078,7 +1077,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
               <div>
                 <label className={fieldLabel} htmlFor="new-user-password">{t.usersPassword}</label>
                 <div className="relative mt-1">
-                  <input id="new-user-password" className="w-full rounded bg-slate-900 p-2 pr-10" type={showPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <input id="new-user-password" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 pr-10 text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none" type={showPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
                   <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-200" onClick={() => setShowPassword((current) => !current)}>
                     {showPassword ? (
                       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" /><circle cx="12" cy="12" r="3" /></svg>
@@ -1108,23 +1107,23 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   {action.busy === "user" ? t.knowledgeSaving : createLabel}
                   {action.busy === "user" && <SavingDots />}
                 </button>
-                <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => { setShowPassword(false); setUserOpen(false); }}>{t.usersCancel}</button>
+                <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={() => { setShowPassword(false); setUserOpen(false); }}>{t.usersCancel}</button>
               </div>
             </form>
             </FloatPanel>
           )}
           {action.busy === "user" && <BusyLine label={t.knowledgeSaving} />}
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
+            <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
               <thead>
-                <tr>
+                <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
                   {pickHead("user", userPick)}
                   <ColumnHead label={t.usersName} column="name" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersLogin} column="login" table={userTable} placeholder={t.usersFilter} />
                   <ColumnHead label={t.usersEmail || "Email"} column="email" table={userTable} placeholder={t.usersFilter} />
                   {superuser && <ColumnHead label={t.usersCompany} column="companyName" table={userTable} placeholder={t.usersFilter} />}
                   <ColumnHead label={t.usersStatus || "Status"} column="status" table={userTable} placeholder={t.usersFilter} />
-                  <th className="px-2 py-2 text-left align-top text-xs uppercase tracking-wide text-slate-400">{t.usersActions}</th>
+                  <th className="px-3 py-3 text-left align-top text-xs font-semibold uppercase tracking-wide text-[#f1dba4]">{t.usersActions}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1133,20 +1132,20 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                   return (
                     <tr key={row.login} className={lineClass(on) + " cursor-pointer"} onClick={() => setUserDetailLogin(row.login)}>
                       {pickBox("user", String(row.login), false)}
-                      <td className="px-2 py-2">{row.name}</td>
-                      <td className="px-2 py-2">{row.login}</td>
+                      <td className="px-3 py-2.5">{row.name}</td>
+                      <td className="px-3 py-2.5">{row.login}</td>
                       <td className="px-2 py-2 text-slate-400">{row.email || ""}</td>
-                      {superuser && <td className="px-2 py-2">{row.companyName}</td>}
+                      {superuser && <td className="px-3 py-2.5">{row.companyName}</td>}
                       {statusCell(row)}
-                      <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}>
+                      <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
                         {activateControl(on, () => turnOn("user-active", "/api/admin/users/active", { login: row.login, active: true }))}
-                        <button type="button" className={"mr-2 rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser({ login: row.login, email: row.email || "", baseEmail: row.email || "", name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner }); }}>{t.usersEdit}</button>
-                        {superuser && <button type="button" className="rounded px-2 py-1 text-xs text-red-300 transition-colors hover:bg-slate-800 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>}
+                        <button type="button" className="mr-2 rounded-full border border-[rgba(216,180,106,.4)] px-2.5 py-1 text-xs font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]" onClick={() => { setShowEditPassword(false); setEditUser({ login: row.login, email: row.email || "", baseEmail: row.email || "", name: row.name || "", baseName: row.name || "", password: "", company: row.company || "", baseCompany: row.company || "", role: row.role || (row.roles || [])[0] || "", baseRole: row.role || (row.roles || [])[0] || "", lastOwner: !!row.lastOwner }); }}>{t.usersEdit}</button>
+                        {superuser && <button type="button" className="rounded-full border border-rose-400/50 px-2.5 py-1 text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-500/15 disabled:opacity-40" title={row.lastOwner ? t.usersKeepOwner : undefined} disabled={userDeleteRefused(row, superuser) || action.busy !== ""} onClick={() => { if (userDeleteRefused(row, superuser)) return; remove("user-delete", "/api/admin/users?login=" + encodeURIComponent(row.login)); }}>{t.usersDelete}</button>}
                       </td>
                     </tr>
                   );
                 })}
-                {userRows.length === 0 && <tr><td className="px-2 py-3 text-slate-500" colSpan={superuser ? 7 : 6}>{t.usersEmpty}</td></tr>}
+                {userRows.length === 0 && <tr><td className="px-3 py-4 text-slate-500" colSpan={superuser ? 7 : 6}>{t.usersEmpty}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -1174,7 +1173,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                 <div>
                   <label className={fieldLabel} htmlFor="edit-user-password">{t.usersPassword}</label>
                   <div className="relative mt-1">
-                    <input id="edit-user-password" className="w-full rounded bg-slate-900 p-2 pr-10" type={showEditPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" autoComplete="new-password" value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
+                    <input id="edit-user-password" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 pr-10 text-slate-100 placeholder:text-slate-500 focus:border-[rgba(216,180,106,.6)] focus:outline-none" type={showEditPassword ? "text" : "password"} placeholder="e.g. at least 8 characters" autoComplete="new-password" value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} />
                     <button type="button" aria-label={showEditPassword ? "Hide password" : "Show password"} className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-200" onClick={() => setShowEditPassword((current) => !current)}>
                       {showEditPassword ? (
                         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" /><circle cx="12" cy="12" r="3" /></svg>
@@ -1205,7 +1204,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                     {action.busy === "user-edit" ? t.knowledgeSaving : t.usersSave}
                     {action.busy === "user-edit" && <SavingDots />}
                   </button>
-                  <button type="button" className={"rounded bg-slate-800 px-3 py-2 " + hoverSlate} onClick={() => { setShowEditPassword(false); setEditUser(null); }}>{t.usersCancel}</button>
+                  <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]" onClick={() => { setShowEditPassword(false); setEditUser(null); }}>{t.usersCancel}</button>
                 </div>
               </form>
             </FloatPanel>
@@ -1232,15 +1231,15 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
                 return <p className="text-sm text-slate-500">{t.usersEmpty}</p>;
               }
               return (
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-slate-700">
+                    <tr className="border-b border-[rgba(216,180,106,.25)] bg-[rgba(11,20,38,.65)]">
                       <th className="pb-1 text-left text-xs font-medium text-slate-400">{t.usersRole}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {roleCodes.map((code: string) => (
-                      <tr key={code} className="border-t border-slate-800">
+                      <tr key={code} className="border-t border-[rgba(216,180,106,.12)] transition-colors hover:bg-[rgba(216,180,106,.06)]">
                         <td className="py-1.5 text-slate-200">{accountRoleLabel(code, t)}</td>
                       </tr>
                     ))}
