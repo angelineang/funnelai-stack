@@ -3,6 +3,7 @@ package com.clinicbot.repository;
 import com.clinicbot.domain.SocialComment;
 import com.clinicbot.domain.SocialCommentStatus;
 import com.clinicbot.domain.SocialPlatform;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +18,20 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
     Optional<SocialComment> findByExternalCommentId(String externalCommentId);
 
     List<SocialComment> findByTenantIdOrderByCommentedAtDesc(Long tenantId, Pageable pageable);
+
+    /** Infinite-scroll page: pending/failed first, then replied/skipped, newest first.
+     *  Truly-empty legacy rows excluded in SQL so page sizes stay exact. */
+    @Query("select c from SocialComment c where c.tenantId = :tenantId "
+            + "and (:platform is null or c.platform = :platform) "
+            + "and not ((c.authorId is null or trim(c.authorId) = '') "
+            + "and (c.authorName is null or trim(c.authorName) = '') "
+            + "and (c.message is null or trim(c.message) = '') "
+            + "and (c.attachmentUrl is null or trim(c.attachmentUrl) = '')) "
+            + "order by case when c.fromPage = false and c.replyStatus in "
+            + "(com.clinicbot.domain.SocialCommentStatus.PENDING, com.clinicbot.domain.SocialCommentStatus.FAILED) "
+            + "then 0 when c.fromPage = false then 1 else 2 end, c.commentedAt desc, c.id desc")
+    Page<SocialComment> pageForTenant(@Param("tenantId") Long tenantId,
+                                      @Param("platform") SocialPlatform platform, Pageable pageable);
 
     List<SocialComment> findByTenantIdAndReplyStatusOrderByCommentedAtAsc(Long tenantId, SocialCommentStatus replyStatus,
                                                                          Pageable pageable);

@@ -75,6 +75,17 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [replyText, setReplyText] = useState("");
   const [reply, setReply] = useState("");
   const [comments, setComments] = useState<any[]>([]);
+  // Infinite scroll: backend pages of 20 for posts and comments.
+  const [postsPage, setPostsPage] = useState(0);
+  const [postsHasMore, setPostsHasMore] = useState(false);
+  const [postsTotal, setPostsTotal] = useState(0);
+  const [commentsPage, setCommentsPage] = useState(0);
+  const [commentsHasMore, setCommentsHasMore] = useState(false);
+  const [commentsTotal, setCommentsTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState("");
+  const loadingMoreRef = useRef("");
+  const postsSentinelRef = useRef<HTMLDivElement | null>(null);
+  const commentsSentinelRef = useRef<HTMLDivElement | null>(null);
   const [authorDiagnostic, setAuthorDiagnostic] = useState<any>(null);
   const [autoReply, setAutoReply] = useState("not-connected");
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
@@ -147,6 +158,46 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       ? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
       : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+  function mergeRows(fresh: any[], old: any[]) {
+    const seen = new Set(fresh.map((row) => String(row.id)));
+    return [...fresh, ...old.filter((row) => !seen.has(String(row.id)))];
+  }
+
+  async function loadMorePosts() {
+    if (loadingMoreRef.current || !postsHasMore) return;
+    loadingMoreRef.current = "posts";
+    setLoadingMore("posts");
+    try {
+      const next = postsPage + 1;
+      const body = await api("/api/social/" + company + "/posts?page=" + next + "&size=20");
+      setPosts((old) => mergeRows(old, Array.isArray(body?.posts) ? body.posts : []));
+      setPostsPage(next);
+      setPostsHasMore(body?.hasMore === true);
+      if (typeof body?.total === "number") setPostsTotal(body.total);
+    } catch { /* sentinel retries on next scroll */ } finally {
+      loadingMoreRef.current = "";
+      setLoadingMore("");
+    }
+  }
+
+  async function loadMoreComments() {
+    if (loadingMoreRef.current || !commentsHasMore) return;
+    loadingMoreRef.current = "comments";
+    setLoadingMore("comments");
+    try {
+      const next = commentsPage + 1;
+      const platform = commentTab === "All" ? "" : "&platform=" + commentTab;
+      const body = await api("/api/social/" + company + "/comments?page=" + next + "&size=20" + platform);
+      setComments((old) => mergeRows(old, Array.isArray(body?.comments) ? body.comments : []));
+      setCommentsPage(next);
+      setCommentsHasMore(body?.hasMore === true);
+      if (typeof body?.total === "number") setCommentsTotal(body.total);
+    } catch { /* sentinel retries on next scroll */ } finally {
+      loadingMoreRef.current = "";
+      setLoadingMore("");
+    }
+  }
+
   async function load() {
     let social: any = null;
     let dash: any = null;
@@ -163,7 +214,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
     if (social) {
       setPosts(social.posts || []);
+      setPostsPage(0);
+      setPostsHasMore(social.postsHasMore === true);
+      setPostsTotal(typeof social.postsTotal === "number" ? social.postsTotal : (social.posts || []).length);
       setComments(Array.isArray(social.comments) ? social.comments : []);
+      setCommentsPage(0);
+      setCommentsHasMore(social.commentsHasMore === true);
+      setCommentsTotal(typeof social.commentsTotal === "number" ? social.commentsTotal : (social.comments || []).length);
       setAuthorDiagnostic(social.authorDiagnostic || null);
       setAutoReply(String(social.autoReply || "not-connected"));
       setAutoReplyEnabled(social.autoReplyEnabled === true);
@@ -211,10 +268,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       try {
         const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
         if (stopped) return;
-        setComments(Array.isArray(body?.comments) ? body.comments : []);
+        setComments((old) => mergeRows(Array.isArray(body?.comments) ? body.comments : [], old));
       if (body?.authorDiagnostic) setAuthorDiagnostic(body.authorDiagnostic);
         if (body?.authorDiagnostic) setAuthorDiagnostic(body.authorDiagnostic);
-        if (Array.isArray(body?.posts)) setPosts(body.posts);
+        if (Array.isArray(body?.posts)) setPosts((old) => mergeRows(body.posts, old));
         if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
         if (typeof body?.pendingFacebookComments === "number") setPendingFbComments(body.pendingFacebookComments);
         if (typeof body?.pendingInstagramComments === "number") setPendingIgComments(body.pendingInstagramComments);
@@ -233,6 +290,28 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       window.clearInterval(timer);
     };
   }, [company, tab, facebookConnected, instagramConnected]);
+
+  useEffect(() => {
+    const node = postsSentinelRef.current;
+    if (!node || tab !== "posts" || !postsHasMore) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMorePosts();
+    }, { rootMargin: "400px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, postsHasMore, postsPage, company]);
+
+  useEffect(() => {
+    const node = commentsSentinelRef.current;
+    if (!node || tab !== "comments" || !commentsHasMore) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreComments();
+    }, { rootMargin: "400px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, commentsHasMore, commentsPage, commentTab, company]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -424,9 +503,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setError("");
     try {
       const body = await api("/api/social/" + company + "/comments/sync", { method: "POST" });
-      setComments(Array.isArray(body?.comments) ? body.comments : []);
+      setComments((old) => mergeRows(Array.isArray(body?.comments) ? body.comments : [], old));
       if (body?.authorDiagnostic) setAuthorDiagnostic(body.authorDiagnostic);
-      if (Array.isArray(body?.posts)) setPosts(body.posts);
+      if (Array.isArray(body?.posts)) setPosts((old) => mergeRows(body.posts, old));
       if (typeof body?.pendingComments === "number") setPendingComments(body.pendingComments);
         if (typeof body?.pendingFacebookComments === "number") setPendingFbComments(body.pendingFacebookComments);
         if (typeof body?.pendingInstagramComments === "number") setPendingIgComments(body.pendingInstagramComments);
@@ -742,7 +821,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}</span>
+          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}{postsTotal > posts.length ? " / " + postsTotal : ""}</span>
         </div>
         <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
           {[...posts]
@@ -802,6 +881,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           })}
           {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
+        <div ref={postsSentinelRef} className="py-3 text-center text-xs text-slate-500">
+          {loadingMore === "posts" ? (t.loadingMore || "Loading more…") : postsHasMore ? (t.scrollForMore || "Scroll for more") : ""}
+        </div>
       </section>
       </div>
       <div className="space-y-6">
@@ -929,7 +1011,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 {pendingComments > 10 ? "10+" : pendingComments} {t.pendingReply || "Pending reply"}
               </span>
             )}
-            <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}</span>
+            <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}{commentsTotal > comments.length ? " / " + commentsTotal : ""}</span>
             <button
               type="button"
               className={"inline-flex items-center gap-2 rounded-full border border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-200 disabled:opacity-60 " + hoverSlateMid}
@@ -976,7 +1058,17 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             { id: "FACEBOOK", label: t.facebookComments || "Facebook comments", pending: pendingFbComments },
             { id: "INSTAGRAM", label: t.instagramComments || "Instagram comments", pending: pendingIgComments }
           ].map((chip) => (
-            <button key={chip.id} type="button" onClick={() => setCommentTab(chip.id)}
+            <button key={chip.id} type="button" onClick={() => {
+                  setCommentTab(chip.id);
+                  const platform = chip.id === "All" ? "" : "&platform=" + chip.id;
+                  api("/api/social/" + company + "/comments?page=0&size=20" + platform)
+                    .then((body: any) => {
+                      setComments(Array.isArray(body?.comments) ? body.comments : []);
+                      setCommentsPage(0);
+                      setCommentsHasMore(body?.hasMore === true);
+                      if (typeof body?.total === "number") setCommentsTotal(body.total);
+                    }).catch(() => {});
+                }}
               className={"inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold " + (commentTab === chip.id ? "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold" : "border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]")}>
               {chip.label}
               {chip.pending > 0 && <span className="rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">{chip.pending > 9 ? "9+" : chip.pending}</span>}
@@ -1089,6 +1181,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             </>
           );
         })()}
+        <div ref={commentsSentinelRef} className="py-3 text-center text-xs text-slate-500">
+          {loadingMore === "comments" ? (t.loadingMore || "Loading more…") : commentsHasMore ? (t.scrollForMore || "Scroll for more") : ""}
+        </div>
       </section>
       </div>
       )}

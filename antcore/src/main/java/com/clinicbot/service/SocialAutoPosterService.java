@@ -266,6 +266,22 @@ public class SocialAutoPosterService {
         return value == null || value.trim().isEmpty() || "changeme".equalsIgnoreCase(value.trim());
     }
 
+    /** One infinite-scroll page of posts (default 20), newest first. */
+    public Map<String, Object> postsPage(Long tenantId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 50);
+        org.springframework.data.domain.Page<SocialPost> result = socialPostRepository
+                .findByTenantIdOrderByCreatedAtDesc(tenantId,
+                        org.springframework.data.domain.PageRequest.of(safePage, safeSize));
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("posts", result.getContent());
+        out.put("page", Integer.valueOf(safePage));
+        out.put("size", Integer.valueOf(safeSize));
+        out.put("total", Long.valueOf(result.getTotalElements()));
+        out.put("hasMore", Boolean.valueOf(result.hasNext()));
+        return out;
+    }
+
     public Map<String, Object> listForTenant(Long tenantId) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("posts", socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));

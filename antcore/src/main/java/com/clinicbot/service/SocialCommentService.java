@@ -160,6 +160,35 @@ public class SocialCommentService {
         return out;
     }
 
+    /** One infinite-scroll page of comments (default 20), pending first, optional platform. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> commentsPage(Tenant tenant, int page, int size, String platform) {
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 50);
+        SocialPlatform filter = null;
+        if (platform != null && !platform.trim().isEmpty()
+                && !"All".equalsIgnoreCase(platform.trim())) {
+            try {
+                filter = SocialPlatform.valueOf(platform.trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Unknown comment platform: " + platform);
+            }
+        }
+        org.springframework.data.domain.Page<SocialComment> result = socialCommentRepository
+                .pageForTenant(tenant.getId(), filter, PageRequest.of(safePage, safeSize));
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (SocialComment row : result.getContent()) {
+            rows.add(toMap(row));
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("comments", rows);
+        out.put("page", Integer.valueOf(safePage));
+        out.put("size", Integer.valueOf(safeSize));
+        out.put("total", Long.valueOf(result.getTotalElements()));
+        out.put("hasMore", Boolean.valueOf(result.hasNext()));
+        return out;
+    }
+
     @Transactional
     public Map<String, Object> setAutoReply(Tenant tenant, boolean enabled) {
         if (enabled && !facebookConnected(tenant)) {

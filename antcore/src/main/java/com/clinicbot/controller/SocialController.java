@@ -144,14 +144,42 @@ public class SocialController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.putAll(socialAutoPosterService.listForTenant(tenant.getId()));
+        Map<String, Object> firstPosts = socialAutoPosterService.postsPage(tenant.getId(), 0, 20);
+        out.put("posts", firstPosts.get("posts"));
+        out.put("postsTotal", firstPosts.get("total"));
+        out.put("postsHasMore", firstPosts.get("hasMore"));
         out.putAll(socialCommentService.statusFor(tenant));
         out.putAll(socialAutoPostService.statusFor(tenant));
         out.putAll(instagramSyncService.statusFor(tenant));
-        out.put("comments", socialCommentService.listComments(tenant, 100));
+        Map<String, Object> firstComments = socialCommentService.commentsPage(tenant, 0, 20, null);
+        out.put("comments", firstComments.get("comments"));
+        out.put("commentsTotal", firstComments.get("total"));
+        out.put("commentsHasMore", firstComments.get("hasMore"));
         out.put("automationStats", commentDmService.statsFor(tenant, null));
         out.put("automationPendingMatched",
                 Integer.valueOf(commentDmService.pendingMatched(tenant).size()));
         return out;
+    }
+
+    /** Infinite scroll: next page of posts, 20 per page. */
+    @GetMapping("/{tenantCode}/posts")
+    public Map<String, Object> postsPage(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode,
+                                         @RequestParam(value = "page", defaultValue = "0") int page,
+                                         @RequestParam(value = "size", defaultValue = "20") int size) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return socialAutoPosterService.postsPage(tenant.getId(), page, size);
+    }
+
+    /** Infinite scroll: next page of comments, 20 per page, optional platform=FACEBOOK|INSTAGRAM. */
+    @GetMapping("/{tenantCode}/comments")
+    public Map<String, Object> commentsPage(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                            @PathVariable String tenantCode,
+                                            @RequestParam(value = "page", defaultValue = "0") int page,
+                                            @RequestParam(value = "size", defaultValue = "20") int size,
+                                            @RequestParam(value = "platform", required = false) String platform) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return socialCommentService.commentsPage(tenant, page, size, platform);
     }
 
     @PutMapping("/{tenantCode}/auto-post")

@@ -2,6 +2,8 @@ package com.clinicbot.repository;
 
 import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.SocialPostStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +14,8 @@ import java.util.Optional;
 
 public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     List<SocialPost> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
+    Page<SocialPost> findByTenantIdOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
+    long countByTenantId(Long tenantId);
     Optional<SocialPost> findByTenantIdAndExternalPostId(Long tenantId, String externalPostId);
     List<SocialPost> findByStatusAndScheduledAtLessThanEqual(SocialPostStatus status, Instant when);
 
