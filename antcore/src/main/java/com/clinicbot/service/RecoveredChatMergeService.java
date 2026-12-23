@@ -63,7 +63,7 @@ public class RecoveredChatMergeService {
         return name.isEmpty() ? null : name;
     }
 
-    static boolean isRecoveredKey(String waUser) {
+    public static boolean isRecoveredKey(String waUser) {
         return waUser != null && waUser.startsWith("orphan:");
     }
 
@@ -200,37 +200,61 @@ public class RecoveredChatMergeService {
     }
 
     private void merge(Lead orphan, Lead target) {
+        mergeThreadInto(orphan, target);
+    }
+
+    /**
+     * Merge a duplicate lead/thread (recovered orphan, "Unknown customer",
+     * or an empty duplicate session) into the canonical lead: chat rows move
+     * to the canonical session key, identity/profile fields fill blanks, and
+     * the duplicate lead row is deleted so no empty/duplicate thread remains.
+     */
+    @Transactional
+    public boolean mergeThreadInto(Lead source, Lead target) {
+        if (source == null || target == null
+                || (source.getId() != null && source.getId().equals(target.getId()))) {
+            return false;
+        }
         String targetKey = target.getWaUser() != null && !target.getWaUser().trim().isEmpty()
-                ? target.getWaUser().trim() : orphan.getWaUser();
+                ? target.getWaUser().trim() : source.getWaUser();
         target.setWaUser(targetKey);
         Instant latest = target.getLastMessageAt();
-        for (ChatLog row : chatLogRepository
-                .findByTenantIdAndWaUserOrderByCreatedAtAsc(orphan.getTenantId(), orphan.getWaUser())) {
-            row.setWaUser(targetKey);
-            chatLogRepository.save(row);
-            if (row.getCreatedAt() != null
-                    && (latest == null || row.getCreatedAt().isAfter(latest))) {
-                latest = row.getCreatedAt();
+        if (source.getWaUser() != null && !source.getWaUser().equals(targetKey)) {
+            for (ChatLog row : chatLogRepository
+                    .findByTenantIdAndWaUserOrderByCreatedAtAsc(source.getTenantId(), source.getWaUser())) {
+                row.setWaUser(targetKey);
+                chatLogRepository.save(row);
+                if (row.getCreatedAt() != null
+                        && (latest == null || row.getCreatedAt().isAfter(latest))) {
+                    latest = row.getCreatedAt();
+                }
             }
         }
-        if (blank(target.getWaBsuid())) target.setWaBsuid(orphan.getWaBsuid());
-        if (blank(target.getWaUsername())) target.setWaUsername(orphan.getWaUsername());
-        if (blank(target.getPhone())) target.setPhone(orphan.getPhone());
-        if (blank(target.getChannel())) target.setChannel(orphan.getChannel());
-        if (blank(target.getInterestTreatment())) target.setInterestTreatment(orphan.getInterestTreatment());
-        if (blank(target.getMainConcern())) target.setMainConcern(orphan.getMainConcern());
-        if (orphan.isHandover() && !target.isHandover()) {
+        if (blank(target.getName()) || "Unknown customer".equalsIgnoreCase(target.getName().trim())) {
+            if (!blank(source.getName())
+                    && !"Unknown customer".equalsIgnoreCase(source.getName().trim())) {
+                target.setName(source.getName());
+            }
+        }
+        if (blank(target.getWaBsuid())) target.setWaBsuid(source.getWaBsuid());
+        if (blank(target.getWaUsername())) target.setWaUsername(source.getWaUsername());
+        if (blank(target.getPhone())) target.setPhone(source.getPhone());
+        if (blank(target.getChannel())) target.setChannel(source.getChannel());
+        if (blank(target.getInterestTreatment())) target.setInterestTreatment(source.getInterestTreatment());
+        if (blank(target.getMainConcern())) target.setMainConcern(source.getMainConcern());
+        if (source.isHandover() && !target.isHandover()) {
             target.setHandover(Boolean.TRUE);
-            target.setHandoverReason(orphan.getHandoverReason());
-            target.setHandoverAt(orphan.getHandoverAt());
+            target.setHandoverReason(source.getHandoverReason());
+            target.setHandoverAt(source.getHandoverAt());
         }
         if (latest != null) {
             target.setLastMessageAt(latest);
         }
         leadRepository.save(target);
-        leadRepository.delete(orphan);
-        log.info("Merged recovered chat {} into lead {} (@{})",
-                orphan.getWaUser(), targetKey, target.getWaUsername());
+        leadRepository.delete(source);
+        log.info("Merged duplicate chat {} into lead {} (@{})",
+                source.getWaUser(), targetKey, target.getWaUsername());
+        return true;
     }
 
     private static boolean blank(String value) {
