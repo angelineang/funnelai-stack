@@ -6,6 +6,8 @@ services:
     ports:
       - "5432:5432"
     environment:
+      TZ: Asia/Kuala_Lumpur
+      PGTZ: Asia/Kuala_Lumpur
       POSTGRES_DB: ${POSTGRES_DB:-clinicbot}
       POSTGRES_USER: ${POSTGRES_USER:-clinicbot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -23,6 +25,9 @@ services:
   antcore:
     build: ./antcore
     environment:
+      # Business timezone for LocalDate.now()/schedulers/logs. Instant storage
+      # stays UTC via hibernate.jdbc.time_zone=UTC, so no double shift.
+      TZ: Asia/Kuala_Lumpur
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-clinicbot}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-clinicbot}

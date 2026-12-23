@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: clinic-whatsapp-bot
+  jackson:
+    # Display/business timezone. Instant values still serialize with Z;
+    # the portal formats them in Asia/Kuala_Lumpur.
+    time-zone: Asia/Kuala_Lumpur
   datasource:
     # Local Postgres (clinicbot-pg). Prod: Neon / Supabase (see application-prod.yml)
     url: jdbc:postgresql://localhost:5432/clinicbot
@@ -18,6 +22,11 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQL10Dialect
+        # Storage stays UTC instant. Explicit UTC here prevents double-shift
+        # when the JVM/container timezone is Asia/Kuala_Lumpur: existing rows
+        # (written as UTC wall time) read back as the same instant.
+        jdbc:
+          time_zone: UTC
   h2:
     console:
       enabled: false

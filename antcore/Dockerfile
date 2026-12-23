@@ -9,4 +9,5 @@ WORKDIR /app
 RUN mkdir -p /data/knowledge-files
 COPY --from=build /tmp/app.jar app.jar
 EXPOSE 8080
-ENTRYPOINT ["java","-jar","/app/app.jar"]
+ENV TZ=Asia/Kuala_Lumpur
+ENTRYPOINT ["java","-Duser.timezone=Asia/Kuala_Lumpur","-jar","/app/app.jar"]

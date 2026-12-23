@@ -288,8 +288,10 @@ function messageInstant(row: any): Date | null {
   return storedInstant(row.at);
 }
 
+const KL_TZ = "Asia/Kuala_Lumpur";
+
 function shortClock(date: Date) {
-  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: KL_TZ });
 }
 
 function hoverStamp(date: Date) {
@@ -297,18 +299,19 @@ function hoverStamp(date: Date) {
     weekday: "long",
     month: "long",
     day: "numeric",
-    year: "numeric"
+    year: "numeric",
+    timeZone: KL_TZ
   });
-  const clock = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const clock = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: KL_TZ });
   return day + " at " + clock;
 }
 
 function dayKey(date: Date) {
-  return date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate();
+  return new Intl.DateTimeFormat("en-CA", { timeZone: KL_TZ }).format(date);
 }
 
 function dayLabel(date: Date) {
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: KL_TZ });
 }
 
 type ThreadBubble = {

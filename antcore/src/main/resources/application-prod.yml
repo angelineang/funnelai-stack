@@ -18,6 +18,11 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQL10Dialect
+        # Storage stays UTC instant. Explicit UTC here prevents double-shift
+        # when the JVM/container timezone is Asia/Kuala_Lumpur: existing rows
+        # (written as UTC wall time) read back as the same instant.
+        jdbc:
+          time_zone: UTC
   h2:
     console:
       enabled: false
