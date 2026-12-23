@@ -25,7 +25,7 @@ import { Intake } from "./pages/IntakePage";
 import { Knowledge } from "./pages/KnowledgePage";
 import { Login } from "./pages/LoginPage";
 import { MobilePage } from "./pages/MobilePage";
-import { badgeLabel, setAppBadge } from "./lib/pwa";
+import { badgeLabel, currentMobileViewport, setAppBadge } from "./lib/pwa";
 import { Marketplace } from "./pages/MarketplacePage";
 import { ExpertApprovals } from "./pages/ExpertApprovalsPage";
 import { ExpertPortal } from "./pages/ExpertPortalPage";
@@ -3357,6 +3357,18 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
+  const [mobileViewport, setMobileViewport] = useState(() => currentMobileViewport());
+  useEffect(() => {
+    const sync = () => setMobileViewport(currentMobileViewport());
+    window.addEventListener("resize", sync);
+    const mq = window.matchMedia("(display-mode: standalone)");
+    if (mq.addEventListener) mq.addEventListener("change", sync);
+    sync();
+    return () => {
+      window.removeEventListener("resize", sync);
+      if (mq.removeEventListener) mq.removeEventListener("change", sync);
+    };
+  }, []);
   const [marketingOpen, setMarketingOpen] = useState<boolean>(() => {
     try {
       return initialMarketingOpen(localStorage.getItem(MARKETING_OPEN_STORAGE_KEY), storedPage());
@@ -3382,6 +3394,7 @@ export default function App() {
   const t = copy[lang];
 
   function choosePage(id: Page) {
+    if (id === "mobile" && !currentMobileViewport()) id = "dashboard";
     setAccountOpen(false);
     setCrmInitialTab("prospects");
     setCrmInitialSource("");
@@ -3431,10 +3444,14 @@ export default function App() {
       setPage(pages.length > 0 ? pages[0] : "dashboard");
       return;
     }
+    if (page === "mobile" && !mobileViewport) {
+      setPage("dashboard");
+      return;
+    }
     if (page !== "onboarding" && page !== "mobile" && page !== "support" && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
-  }, [pages, page, siteSuperuser]);
+  }, [pages, page, siteSuperuser, mobileViewport]);
 
   function leave() {
     sessionStorage.removeItem("company");
@@ -3475,12 +3492,14 @@ export default function App() {
   const visibleNav = siteSuperuser
     ? nav.filter((item) => isSuperuserPage(item.id))
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
+        && (item.id !== "mobile" || mobileViewport)
         && (item.id === "mobile" || item.id === "support" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (isSuperuserPage(page) ? page : "users")
-    : ((page === "market" && !companyAdmin) || page === "expertApprovals" ? "dashboard" : page);
+    : ((page === "market" && !companyAdmin) || page === "expertApprovals"
+        || (page === "mobile" && !mobileViewport) ? "dashboard" : page);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.

@@ -6,6 +6,9 @@ import type { Lang } from "../lib/types";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50";
 const ghostBtn = "rounded-full border border-[rgba(216,180,106,.55)] px-3 py-1.5 text-xs font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)] disabled:opacity-50";
+const rejectBtn = "rounded-full border border-rose-400/60 px-4 py-2 text-sm font-bold text-rose-200 transition hover:bg-rose-500/15 disabled:opacity-50";
+
+type BookingAction = { row: any; kind: "approve" | "reject" };
 
 function timeLabel(value: unknown): string {
   if (!value) return "";
@@ -43,6 +46,8 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
+  const [action, setAction] = useState<BookingAction | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<number[]>([]);
 
   const refresh = useCallback(async () => {
     try {
@@ -66,8 +71,8 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
   const inbox: any[] = Array.isArray(data && data.inbox) ? data.inbox : [];
   const today: any[] = data && data.bookings && Array.isArray(data.bookings.today)
     ? data.bookings.today : [];
-  const pending: any[] = data && data.bookings && Array.isArray(data.bookings.pending)
-    ? data.bookings.pending : [];
+  const pending: any[] = (data && data.bookings && Array.isArray(data.bookings.pending)
+    ? data.bookings.pending : []).filter((row: any) => !hiddenIds.includes(Number(row.id)));
   const selectedRow = inbox.find((row) => row.waUser === selected) || null;
 
   async function sendReply() {
@@ -92,17 +97,27 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
     }
   }
 
-  async function confirmBooking(id: number) {
-    if (busy) return;
+  async function actBooking() {
+    if (!action || busy) return;
+    const id = Number(action.row.id);
+    const kind = action.kind;
     setBusy("booking-" + id);
     setError("");
     setMessage("");
     try {
-      await api("/api/calendar/" + company + "/bookings/" + id + "/confirm", { method: "POST" });
-      setMessage(c.confirmed);
+      // Same endpoints as CRM: confirm/reject updates the booking (CRM +
+      // calendar/Google sync in confirmByTeam) and messages the customer
+      // in their own channel. Calendar-only confirm does not notify.
+      await api("/api/bookings/" + company + "/" + id + "/" + (kind === "approve" ? "confirm" : "reject"),
+        { method: "POST" });
+      setHiddenIds((ids) => ids.includes(id) ? ids : [...ids, id]);
+      setAction(null);
+      setMessage(kind === "approve" ? c.confirmed : c.rejected);
       void refresh();
     } catch (err) {
+      setAction(null);
       setError(err instanceof Error ? err.message : c.loadError);
+      void refresh();
     } finally {
       setBusy("");
     }
@@ -247,7 +262,7 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
               )}
               {today.map((row) => (
                 <BookingRow key={"today-" + row.id} row={row} c={c} busy={busy}
-                  onConfirm={confirmBooking} />
+                  onAction={(kind) => setAction({ row, kind })} />
               ))}
             </div>
           </div>
@@ -261,8 +276,44 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
               )}
               {pending.map((row) => (
                 <BookingRow key={"pending-" + row.id} row={row} c={c} busy={busy}
-                  onConfirm={confirmBooking} />
+                  onAction={(kind) => setAction({ row, kind })} />
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {action && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
+          role="dialog" aria-modal="true"
+          aria-label={action.kind === "approve" ? c.approveTitle : c.rejectTitle}
+          onClick={() => { if (!busy) setAction(null); }}>
+          <div className="w-full max-w-md rounded-[24px] border border-[rgba(216,180,106,.45)] bg-[#0b1426] p-5 shadow-card"
+            onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="font-display text-2xl text-[#f4eee2]">
+                {action.kind === "approve" ? c.approveTitle : c.rejectTitle}
+              </h2>
+              <button type="button" aria-label={c.cancel} disabled={busy !== ""}
+                className="rounded-full border border-[rgba(216,180,106,.55)] px-2.5 py-1 text-sm font-bold text-[#f1dba4] disabled:opacity-50"
+                onClick={() => setAction(null)}>×</button>
+            </div>
+            <p className="mt-3 text-sm font-bold text-slate-100">
+              {action.row.name || action.row.phone || action.row.waUser}
+              {action.row.treatment ? <span className="font-semibold text-slate-300"> · {action.row.treatment}</span> : null}
+            </p>
+            <p className="mt-1 text-sm text-[#f1dba4]">{slotLabel(action.row)}</p>
+            <p className="mt-3 text-sm text-slate-400">
+              {action.kind === "approve" ? c.approveNote : c.rejectNote}
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} disabled={busy !== ""}
+                onClick={() => setAction(null)}>{c.cancel}</button>
+              <button type="button" disabled={busy !== ""}
+                className={action.kind === "approve" ? goldBtn : rejectBtn}
+                onClick={() => { void actBooking(); }}>
+                {busy ? c.working : action.kind === "approve" ? c.approve : c.reject}
+              </button>
             </div>
           </div>
         </div>
@@ -275,11 +326,11 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
   );
 }
 
-function BookingRow({ row, c, busy, onConfirm }: {
+function BookingRow({ row, c, busy, onAction }: {
   row: any;
   c: ReturnType<typeof pwaCopy>;
   busy: string;
-  onConfirm: (id: number) => Promise<void>;
+  onAction: (kind: "approve" | "reject") => void;
 }) {
   const pending = row.status === "SENT_TO_RECEPTIONIST";
   return (
@@ -296,11 +347,17 @@ function BookingRow({ row, c, busy, onConfirm }: {
           {row.phone ? " · " + row.phone : ""}
         </p>
       </div>
-      {pending && row.slotStart && (
-        <button type="button" className={goldBtn} disabled={busy !== ""}
-          onClick={() => { void onConfirm(Number(row.id)); }}>
-          {c.confirm}
-        </button>
+      {pending && (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button type="button" className={goldBtn} disabled={busy !== ""}
+            onClick={() => onAction("approve")}>
+            {c.approve}
+          </button>
+          <button type="button" className={rejectBtn} disabled={busy !== ""}
+            onClick={() => onAction("reject")}>
+            {c.reject}
+          </button>
+        </div>
       )}
     </div>
   );

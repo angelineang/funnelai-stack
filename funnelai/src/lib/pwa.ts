@@ -68,6 +68,15 @@ export function pwaCopy(lang: Lang) {
       sent: "Balasan dihantar ✓",
       confirm: "Sahkan",
       confirmed: "Disahkan ✓",
+      approve: "Luluskan",
+      reject: "Tolak",
+      rejected: "Ditolak ✓",
+      approveTitle: "Luluskan tempahan ini?",
+      rejectTitle: "Tolak tempahan ini?",
+      approveNote: "Pelanggan akan dimaklumkan tempahan disahkan. CRM dan kalendar dikemas kini.",
+      rejectNote: "Pelanggan akan dimaklumkan masa ini tidak tersedia. Permintaan dikeluarkan dari senarai menunggu.",
+      cancel: "Batal",
+      working: "Memproses…",
       refresh: "Muat semula",
       loading: "Memuatkan…",
       loadError: "Tidak dapat memuatkan data mudah alih.",
@@ -140,6 +149,15 @@ export function pwaCopy(lang: Lang) {
       sent: "回复已发送 ✓",
       confirm: "确认",
       confirmed: "已确认 ✓",
+      approve: "批准",
+      reject: "拒绝",
+      rejected: "已拒绝 ✓",
+      approveTitle: "批准这个预约？",
+      rejectTitle: "拒绝这个预约？",
+      approveNote: "客户会收到预约已确认的通知，CRM 和日历会同步更新。",
+      rejectNote: "客户会收到此时间无法安排的通知，请求会从等待列表移除。",
+      cancel: "取消",
+      working: "处理中…",
       refresh: "刷新",
       loading: "加载中…",
       loadError: "无法加载手机版数据。",
@@ -211,6 +229,15 @@ export function pwaCopy(lang: Lang) {
     sent: "Reply sent ✓",
     confirm: "Confirm",
     confirmed: "Confirmed ✓",
+    approve: "Approve",
+    reject: "Reject",
+    rejected: "Rejected ✓",
+    approveTitle: "Approve this booking?",
+    rejectTitle: "Reject this booking?",
+    approveNote: "The customer will be notified the booking is confirmed. CRM and calendar update together.",
+    rejectNote: "The customer will be notified this time is not available. The request leaves the waiting list.",
+    cancel: "Cancel",
+    working: "Working…",
     refresh: "Refresh",
     loading: "Loading…",
     loadError: "Could not load mobile data.",
@@ -222,6 +249,16 @@ export function pwaCopy(lang: Lang) {
       "Is there anything else we can help with?"
     ]
   };
+}
+
+/** Mobile page is phone/PWA-only: narrow viewport or installed app. */
+export function isMobileViewport(width: number, standalone: boolean): boolean {
+  return standalone || width < 768;
+}
+
+export function currentMobileViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  return isMobileViewport(window.innerWidth, isStandalone());
 }
 
 export function isStandalone(): boolean {
