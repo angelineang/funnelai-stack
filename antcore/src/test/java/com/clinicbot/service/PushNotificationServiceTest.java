@@ -2,6 +2,7 @@ package com.clinicbot.service;
 
 import com.clinicbot.controller.PwaController;
 import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.PushNotificationLog;
 import com.clinicbot.domain.PushPreference;
@@ -11,6 +12,8 @@ import org.mockito.Mockito;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -113,5 +116,88 @@ class PushNotificationServiceTest {
         assertEquals((byte) 'P', png[1]);
         assertEquals((byte) 'N', png[2]);
         assertEquals((byte) 'G', png[3]);
+    }
+
+    private static Lead handoverLead(String reason, String handoverAt) {
+        Lead lead = new Lead();
+        lead.setTenantId(1L);
+        lead.setWaUser("60123456789");
+        lead.setHandover(Boolean.TRUE);
+        lead.setHandoverReason(reason);
+        lead.setHandoverAt(Instant.parse(handoverAt));
+        return lead;
+    }
+
+    private static ChatLog turn(String question, String answer, String outcome, String at) {
+        ChatLog log = new ChatLog();
+        log.setQuestion(question);
+        log.setAnswer(answer);
+        log.setOutcome(outcome);
+        log.setCreatedAt(Instant.parse(at));
+        return log;
+    }
+
+    @Test
+    void mobileInboxOnlyUnresolvedHandover() {
+        Lead lead = handoverLead("complaint", "2026-12-23T10:00:00Z");
+        // Bot only sent the handover notice -> still waiting on a human.
+        assertTrue(PushNotificationService.needsHuman(lead, Collections.singletonList(
+                turn("I want a refund", "Our team will confirm shortly.", "handover",
+                        "2026-12-23T09:59:00Z"))));
+        // Customer wrote again while handed over -> held turn.
+        assertTrue(PushNotificationService.needsHuman(lead, Arrays.asList(
+                turn("Hello?", "[held]", "handover", "2026-12-23T10:05:00Z"),
+                turn("I want a refund", "Our team will confirm shortly.", "handover",
+                        "2026-12-23T09:59:00Z"))));
+        // Staff already replied -> resolved, even with the flag still on.
+        assertFalse(PushNotificationService.needsHuman(lead, Arrays.asList(
+                turn("[staff]", "[staff] We will refund you today.", null,
+                        "2026-12-23T10:10:00Z"),
+                turn("I want a refund", "Our team will confirm shortly.", "handover",
+                        "2026-12-23T09:59:00Z"))));
+        // Customer replied after staff -> waiting again.
+        assertTrue(PushNotificationService.needsHuman(lead, Arrays.asList(
+                turn("When exactly?", "[held]", "handover", "2026-12-23T10:20:00Z"),
+                turn("[staff]", "[staff] We will refund you today.", null,
+                        "2026-12-23T10:10:00Z"))));
+        // Bot answered normally after handover started -> stale flag, exclude.
+        assertFalse(PushNotificationService.needsHuman(lead, Collections.singletonList(
+                turn("How much is Rejuran?", "We have four types of Rejuran.", "answered",
+                        "2026-12-23T10:05:00Z"))));
+        // Bot answered, then staff manually took over -> still needs human.
+        assertTrue(PushNotificationService.needsHuman(lead, Collections.singletonList(
+                turn("How much is Rejuran?", "We have four types of Rejuran.", "answered",
+                        "2026-12-23T09:50:00Z"))));
+        // Booking handover is the Bookings tab's job, not this inbox.
+        Lead booking = handoverLead("booking", "2026-12-23T10:00:00Z");
+        assertFalse(PushNotificationService.needsHuman(booking, Collections.singletonList(
+                turn("Book facial tomorrow 2pm", "Booking request received.", "deterministic",
+                        "2026-12-23T09:59:00Z"))));
+        // ...unless the customer wrote again and is held waiting.
+        assertTrue(PushNotificationService.needsHuman(booking, Arrays.asList(
+                turn("Can change to 3pm?", "[held]", "handover", "2026-12-23T10:05:00Z"),
+                turn("Book facial tomorrow 2pm", "Booking request received.", "deterministic",
+                        "2026-12-23T09:59:00Z"))));
+        // Promo/reminder outbound copies never decide; website handover, no turns.
+        assertTrue(PushNotificationService.needsHuman(lead, Collections.singletonList(
+                turn("[promo]", "Christmas Glow Deal RM188", null, "2026-12-23T10:30:00Z"))));
+        assertTrue(PushNotificationService.needsHuman(
+                handoverLead("website_handover", "2026-12-23T10:00:00Z"),
+                Collections.<ChatLog>emptyList()));
+        // Not handed over at all -> never in the handover inbox.
+        Lead normal = handoverLead("complaint", "2026-12-23T10:00:00Z");
+        normal.setHandover(Boolean.FALSE);
+        assertFalse(PushNotificationService.needsHuman(normal, Collections.singletonList(
+                turn("Halo", "Hi! How can I help?", "greeting", "2026-12-23T10:05:00Z"))));
+    }
+
+    @Test
+    void snippetIsCustomerLineNotBotReply() {
+        assertEquals("I want a refund", PushNotificationService.customerSnippet(Arrays.asList(
+                turn("[promo]", "Christmas Glow Deal RM188", null, "2026-12-23T10:30:00Z"),
+                turn("I want a refund", "Our team will confirm shortly.", "handover",
+                        "2026-12-23T09:59:00Z"))));
+        assertEquals("", PushNotificationService.customerSnippet(
+                Collections.<ChatLog>emptyList()));
     }
 }

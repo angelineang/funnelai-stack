@@ -28,7 +28,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * PWA push notifications + mobile home data.
@@ -162,7 +164,9 @@ public class PushNotificationService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> badges(Long tenantId) {
-        long handover = leadRepo.countByTenantIdAndHandoverTrue(tenantId);
+        // Same unresolved-handover filter as the Mobile list, so the badge
+        // count always matches the rows staff actually see.
+        long handover = unresolvedHandoverLeads(tenantId).size();
         long pendingBookings = bookingRepo.countByTenantIdAndStatus(
                 tenantId, BookingRequest.SENT_TO_RECEPTIONIST);
         LocalDate today = LocalDate.now(ZONE);
@@ -182,44 +186,108 @@ public class PushNotificationService {
         return out;
     }
 
-    /** Mobile quick-reply inbox: latest conversations, handover first. */
+    /**
+     * Mobile handover inbox: ONLY conversations still waiting on a human.
+     * Bot-answered chats, chats staff already replied to, and booking
+     * requests (they live in the Bookings tab) never appear here.
+     * One row per customer (waUser), newest first.
+     */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> inbox(Tenant tenant, int limit) {
-        List<Lead> leads = leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
-        List<Map<String, Object>> handoverRows = new ArrayList<Map<String, Object>>();
-        List<Map<String, Object>> otherRows = new ArrayList<Map<String, Object>>();
-        for (Lead lead : leads) {
-            if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) continue;
-            if (handoverRows.size() + otherRows.size() >= limit * 2) break;
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (Lead lead : unresolvedHandoverLeads(tenant.getId())) {
+            if (out.size() >= limit) break;
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("waUser", lead.getWaUser());
             row.put("name", displayName(lead));
             row.put("channel", lead.getChannel() == null || lead.getChannel().isEmpty()
                     ? "whatsapp" : lead.getChannel());
-            row.put("handover", lead.isHandover());
+            row.put("handover", Boolean.TRUE);
+            row.put("handoverReason", lead.getHandoverReason());
             row.put("status", lead.getStatus() == null ? null : lead.getStatus().name());
             row.put("lastMessageAt", lead.getLastMessageAt());
-            row.put("snippet", snippet(tenant.getId(), lead.getWaUser()));
-            if (lead.isHandover()) handoverRows.add(row);
-            else otherRows.add(row);
+            row.put("snippet", customerSnippet(recentTurns(tenant.getId(), lead.getWaUser())));
+            out.add(row);
         }
-        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>(handoverRows);
-        out.addAll(otherRows);
-        return out.size() > limit ? out.subList(0, limit) : out;
+        return out;
     }
 
-    private String snippet(Long tenantId, String waUser) {
-        List<ChatLog> page = chatLogRepo.findByTenantIdAndWaUserOrderByIdDesc(
-                tenantId, waUser, PageRequest.of(0, 1));
-        if (page.isEmpty()) return "";
-        ChatLog last = page.get(0);
-        String text = last.getQuestion() == null ? "" : last.getQuestion().trim();
-        if (text.isEmpty() || "[staff]".equals(text) || "[promo]".equals(text)
-                || "[reminder]".equals(text)) {
-            text = last.getAnswer() == null ? "" : last.getAnswer().replace("[staff]", "").trim();
+    /** Deduped leads whose handover is still unresolved (see needsHuman). */
+    private List<Lead> unresolvedHandoverLeads(Long tenantId) {
+        List<Lead> out = new ArrayList<Lead>();
+        Set<String> seen = new HashSet<String>();
+        for (Lead lead : leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenantId)) {
+            if (!lead.isHandover()) continue;
+            if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) continue;
+            if (!seen.add(lead.getWaUser())) continue;
+            if (needsHuman(lead, recentTurns(tenantId, lead.getWaUser()))) {
+                out.add(lead);
+            }
         }
-        if ("[held]".equals(text)) text = "";
-        return clip(text, 140);
+        return out;
+    }
+
+    private List<ChatLog> recentTurns(Long tenantId, String waUser) {
+        return chatLogRepo.findByTenantIdAndWaUserOrderByIdDesc(
+                tenantId, waUser, PageRequest.of(0, 20));
+    }
+
+    /**
+     * True when a human still owes this customer a reply. Scans turns
+     * newest-first for the decisive one, skipping promo/reminder/imported
+     * outbound copies:
+     * - staff spoke last -> resolved, false (even if the flag is still on)
+     * - customer turn held/empty, or bot only sent the handover notice
+     *   (outcome=handover) -> true
+     * - bot gave a normal answer after the handover started -> false
+     *   (stale flag; booking-reason handovers are the Bookings tab's job)
+     * - bot answered before a manual/website takeover -> true
+     * - no turns at all (website handover) -> true
+     */
+    static boolean needsHuman(Lead lead, List<ChatLog> turnsDesc) {
+        if (lead == null || !lead.isHandover()) return false;
+        if (turnsDesc != null) {
+            for (ChatLog turn : turnsDesc) {
+                String question = turn.getQuestion() == null ? "" : turn.getQuestion().trim();
+                String answer = turn.getAnswer() == null ? "" : turn.getAnswer().trim();
+                if (isStaffTurn(turn, question, answer)) return false;
+                if (question.isEmpty() || "[promo]".equals(question)
+                        || "[reminder]".equals(question)) {
+                    continue; // outbound-only copy, not a customer turn
+                }
+                if (answer.isEmpty() || CustomerMessageService.HELD_ANSWER.equals(answer)) {
+                    return true;
+                }
+                if ("handover".equals(turn.getOutcome())) return true;
+                // Bot answered normally. Booking handovers belong to the
+                // Bookings waiting list, not this inbox.
+                if ("booking".equals(lead.getHandoverReason())) return false;
+                Instant handoverAt = lead.getHandoverAt();
+                Instant turnAt = turn.getCreatedAt();
+                return handoverAt == null || turnAt == null || turnAt.isBefore(handoverAt);
+            }
+        }
+        return !"booking".equals(lead.getHandoverReason());
+    }
+
+    private static boolean isStaffTurn(ChatLog turn, String question, String answer) {
+        return "[staff]".equals(question) || answer.startsWith("[staff]")
+                || "staff".equals(turn.getEmotion());
+    }
+
+    /** Latest customer line (never the bot's reply) for the row snippet. */
+    static String customerSnippet(List<ChatLog> turnsDesc) {
+        if (turnsDesc != null) {
+            for (ChatLog turn : turnsDesc) {
+                String question = turn.getQuestion() == null ? "" : turn.getQuestion().trim();
+                if (question.isEmpty() || "[staff]".equals(question)
+                        || "[promo]".equals(question) || "[reminder]".equals(question)) {
+                    continue;
+                }
+                return clip(question, 140);
+            }
+        }
+        return "";
     }
 
     /** Today's bookings (KL day) plus pending team-confirm requests. */
