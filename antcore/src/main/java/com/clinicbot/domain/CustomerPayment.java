@@ -49,6 +49,8 @@ public class CustomerPayment {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
 
     @Column(name = "lead_id")
     private Long leadId;

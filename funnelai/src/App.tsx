@@ -40,6 +40,7 @@ import { SupportPage } from "./pages/SupportPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
+import { BranchesPage } from "./pages/BranchesPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
 import { Social } from "./pages/SocialPage";
 import { LlmModels } from "./pages/LlmModelsPage";
@@ -553,6 +554,7 @@ const copy: Record<Lang, Record<string, string>> = {
     campaignsShort: "Campaigns",
     createCampaign: "Create campaign",
     calendar: "Booking calendar",
+    branches: "Branches",
     promoScheduleIntro: "Send a verified promotion on the clinic WhatsApp number. Choose a monthly day, a custom period, one date, or an interest match.",
     promoSchedulePick: "Promo event",
     promoScheduleMode: "When to send",
@@ -1485,6 +1487,7 @@ const copy: Record<Lang, Record<string, string>> = {
     campaignsShort: "Kempen",
     createCampaign: "Cipta kempen",
     calendar: "Kalendar tempahan",
+    branches: "Cawangan",
     promoScheduleIntro: "Hantar promosi yang disahkan pada nombor WhatsApp klinik. Pilih hari setiap bulan, tempoh tersuai, satu tarikh, atau padanan minat.",
     promoSchedulePick: "Acara promosi",
     promoScheduleMode: "Bila hendak hantar",
@@ -2430,6 +2433,7 @@ const copy: Record<Lang, Record<string, string>> = {
     campaignsShort: "活动",
     createCampaign: "创建活动",
     calendar: "预约日历",
+    branches: "分店",
     promoScheduleIntro: "通过诊所 WhatsApp 号码发送已核实的促销。可选每月某一天、自定义间隔、指定日期，或按兴趣匹配。",
     promoSchedulePick: "促销活动",
     promoScheduleMode: "发送时间",
@@ -2952,6 +2956,13 @@ function NavGlyph({ id }: { id: Page }) {
         <svg {...common}>
           <rect x="3" y="5" width="18" height="16" rx="2" />
           <path d="M3 10h18M8 3v4M16 3v4" />
+        </svg>
+      );
+    case "branches":
+      return (
+        <svg {...common}>
+          <path d="M4 21V8l8-5 8 5v13" />
+          <path d="M9 21v-6h6v6M12 8v.01" />
         </svg>
       );
     case "crm":
@@ -3525,7 +3536,7 @@ export default function App() {
     ? nav.filter((item) => isSuperuserPage(item.id))
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
         && (mobileViewport ? isMobilePage(item.id) : item.id !== "mobile")
-        && (item.id === "mobile" || item.id === "support" || item.id === "wallet" || item.id === "waba" || pages.indexOf(item.id) >= 0)
+        && (item.id === "mobile" || item.id === "support" || item.id === "wallet" || item.id === "waba" || item.id === "branches" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
         && !(item.id === "wallet" && !companyAdmin)
         && !(item.id === "waba" && !companyAdmin)
@@ -4010,6 +4021,7 @@ export default function App() {
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
+        {screen === "branches" && <BranchesPage company={company} lang={lang} />}
         {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}
         {(screen === "expertApprovals" && siteSuperuser) && <ExpertApprovals lang={lang} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}

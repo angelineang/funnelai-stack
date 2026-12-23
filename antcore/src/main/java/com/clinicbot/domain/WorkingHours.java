@@ -7,6 +7,8 @@ import javax.persistence.*;
 public class WorkingHours {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(name="tenant_id", nullable=false) private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
  @Column(name="resource_id") private Long resourceId;
  @Column(name="day_of_week", nullable=false) private int dayOfWeek; // 1 Mon .. 7 Sun
  @Column(name="open_time", length=5) private String openTime="10:00";

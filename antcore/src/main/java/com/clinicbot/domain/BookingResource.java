@@ -7,6 +7,8 @@ import javax.persistence.*;
 public class BookingResource {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(name="tenant_id", nullable=false) private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
  @Column(nullable=false, length=160) private String name;
  @Column(length=32) private String kind="staff";
  @Column(nullable=false) private boolean active=true;

@@ -12,6 +12,7 @@ export type Page =
   | "promoSchedule"
   | "campaigns"
   | "calendar"
+  | "branches"
   | "market"
   | "analytics"
   | "payments"

@@ -136,6 +136,7 @@ public class AgentActionService {
             booking = new BookingRequest();
             booking.setTenantId(tenant.getId());
             booking.setWaUser(lead.getWaUser());
+            booking.setBranchId(lead.getBranchId());
         }
         booking.setName(lead.getName());
         booking.setPhone(lead.getPhone());

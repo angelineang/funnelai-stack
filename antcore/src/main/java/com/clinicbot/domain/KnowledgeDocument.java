@@ -29,6 +29,8 @@ public class KnowledgeDocument {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
 
     @Column(name = "document_key", nullable = false, length = 64)
     private String documentKey;

@@ -7,6 +7,8 @@ import javax.persistence.*;
 public class BookingServiceItem {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(name="tenant_id", nullable=false) private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
  @Column(nullable=false, length=160) private String name;
  @Column(name="duration_minutes", nullable=false) private int durationMinutes=60;
  @Column(name="buffer_minutes", nullable=false) private int bufferMinutes=0;

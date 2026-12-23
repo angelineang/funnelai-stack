@@ -55,6 +55,7 @@ public class PortalAccessService {
             "promoSchedule",
             "campaigns",
             "calendar",
+            "branches",
             "market",
             "analytics",
             "payments",

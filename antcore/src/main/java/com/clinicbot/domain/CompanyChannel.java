@@ -21,6 +21,9 @@ public class CompanyChannel {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
+    @Column(nullable=false) private boolean active = true;
 
     @Column(nullable = false, length = 16)
     private String platform;

@@ -28,6 +28,8 @@ public class KnowledgeChunk {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
 
     @Column(length = 255)
     private String title;

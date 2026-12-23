@@ -1393,6 +1393,7 @@ public class ConversationService {
             booking = new BookingRequest();
             booking.setTenantId(tenant.getId());
             booking.setWaUser(lead.getWaUser());
+            booking.setBranchId(lead.getBranchId());
             booking.setStatus(BookingRequest.COLLECTING);
         }
         String beforeTreatment = booking.getTreatment();

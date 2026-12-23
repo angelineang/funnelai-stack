@@ -475,6 +475,7 @@ public class WidgetController {
         booking.setTenantId(tenant.getId());
         booking.setWaUser(webUser);
         booking.setLeadId(lead.getId());
+        booking.setBranchId(lead.getBranchId());
         booking.setName(name.trim());
         booking.setPhone(phone.trim());
         booking.setTreatment(service != null ? service.getName() : clip(str(body.get("serviceName")), 255));

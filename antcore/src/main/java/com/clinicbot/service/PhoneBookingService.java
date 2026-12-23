@@ -68,6 +68,7 @@ public class PhoneBookingService {
             booking.setWaUser(clip(waUser, 64));
             booking.setPhone(digits.isEmpty() ? null : clip(digits, 64));
             booking.setName(lead == null ? null : lead.getName());
+            booking.setBranchId(lead == null ? null : lead.getBranchId());
             booking.setPreferredDate(said.length() > 64 ? said.substring(0, 64) : said);
             booking.setStatus(BookingRequest.CONFIRMED);
             booking.setSlotStart(slot);

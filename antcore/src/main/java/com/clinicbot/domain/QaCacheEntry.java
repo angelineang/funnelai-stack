@@ -26,6 +26,8 @@ public class QaCacheEntry {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
 
     @Type(type = "text")
     @Column(nullable = false)

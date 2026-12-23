@@ -7,6 +7,8 @@ import javax.persistence.*; import java.time.Instant;
 public class CalendarBlackout {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
  @Column(name="tenant_id", nullable=false) private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
  @Column(name="resource_id") private Long resourceId;
  @Column(name="start_at", nullable=false) private Instant startAt;
  @Column(name="end_at", nullable=false) private Instant endAt;

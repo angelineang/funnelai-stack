@@ -20,6 +20,8 @@ public class Lead {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+    @Column(name = "branch_id")
+    private Long branchId;
 
     @Column(name = "wa_user", nullable = false, length = 191)
     private String waUser;
