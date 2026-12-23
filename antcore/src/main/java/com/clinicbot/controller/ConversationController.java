@@ -68,6 +68,12 @@ public class ConversationController {
     private final TelemetryService telemetryService;
     private final FacebookMessengerService facebookMessengerService;
     private BookingReminderService bookingReminderService;
+    private com.clinicbot.service.CustomerPaymentService customerPayments;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerPayments(com.clinicbot.service.CustomerPaymentService customerPayments) {
+        this.customerPayments = customerPayments;
+    }
     private ChatLogRepository chatLogRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -362,6 +368,17 @@ public class ConversationController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         BookingRequest booking = conversationService.confirmByTeam(tenant, bookingId);
         String text = conversationService.bookingTeamConfirmedMessage(tenant, tenant.getLocale(), booking);
+        // Deposit rule: link goes out only now, after team confirm (mock flow).
+        if (customerPayments != null) {
+            try {
+                String depositText = customerPayments.onBookingConfirmed(tenant, booking);
+                if (depositText != null && !depositText.trim().isEmpty()) {
+                    text = text + "\n\n" + depositText;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Deposit on confirm failed for booking {}: {}", bookingId, ex.getMessage());
+            }
+        }
         try {
             conversationService.staffReply(tenant, booking.getWaUser(), text, false);
         } catch (RuntimeException ex) {

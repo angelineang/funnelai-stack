@@ -17,6 +17,20 @@ function when(value: unknown) {
   return date.toLocaleString("en-GB", { timeZone: "Asia/Kuala_Lumpur", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+function statusChip(status: string) {
+  if (status === "PAID") return "bg-emerald-500/20 text-emerald-300";
+  if (status === "PENDING") return "bg-amber-500/20 text-amber-300";
+  if (status === "REFUNDED" || status === "PARTIALLY_REFUNDED") return "bg-sky-500/20 text-sky-300";
+  if (status === "FORFEITED") return "bg-rose-500/20 text-rose-300";
+  return "bg-slate-700 text-slate-300";
+}
+
+type Rule = {
+  type: string; fixedRm: string; percent: string;
+  sendAfterConfirm: boolean; autoRefund24h: boolean;
+  releaseUnpaid: boolean; releaseHours: string;
+};
+
 export function PaymentsPage({ company, lang }: { company: string; lang: Lang }) {
   const s = paymentsCopy(lang);
   const [data, setData] = useState<any>(null);
@@ -28,11 +42,20 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState("");
+  const [openRow, setOpenRow] = useState<any>(null);
+  const createRef = useRef<HTMLDivElement>(null);
   // setup form (write-only secrets)
   const [secretKey, setSecretKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [methods, setMethods] = useState<string[]>(["card", "fpx", "grabpay"]);
   const [depositPercent, setDepositPercent] = useState("30");
+  const [setupSaved, setSetupSaved] = useState<any>(null);
+  // deposit rule form
+  const [rule, setRule] = useState<Rule>({
+    type: "NONE", fixedRm: "50", percent: "30",
+    sendAfterConfirm: true, autoRefund24h: false, releaseUnpaid: false, releaseHours: "3"
+  });
+  const [ruleSaved, setRuleSaved] = useState<Rule | null>(null);
   // create form
   const [leadId, setLeadId] = useState("");
   const [linkKind, setLinkKind] = useState("general");
@@ -42,7 +65,6 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   const [amountRm, setAmountRm] = useState("");
   const [title, setTitle] = useState("");
   const [refundAmounts, setRefundAmounts] = useState<Record<string, string>>({});
-  const [setupSaved, setSetupSaved] = useState<any>(null);
   const busyRef = useRef("");
 
   const config = data?.config || {};
@@ -61,6 +83,20 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
     setSetupSaved({ secretKey: "", webhookSecret: "",
       methods: (Array.isArray(out.config?.methods) ? out.config.methods : ["card", "fpx", "grabpay"]).slice().sort(),
       depositPercent: out.config?.depositPercent ? String(out.config.depositPercent) : "30" });
+    const r = out.config?.depositRule;
+    if (r) {
+      const next: Rule = {
+        type: r.type || "NONE",
+        fixedRm: String(r.fixedRm ?? 50),
+        percent: String(r.percent ?? 30),
+        sendAfterConfirm: r.sendAfterConfirm !== false,
+        autoRefund24h: r.autoRefund24h === true,
+        releaseUnpaid: r.releaseUnpaid === true,
+        releaseHours: String(r.releaseHours ?? 3)
+      };
+      setRule(next);
+      setRuleSaved(next);
+    }
     return out;
   }
 
@@ -108,13 +144,73 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
     }
   }
 
+  function exportCsv() {
+    const esc = (v: unknown) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    const lines = [["id", "customer", "title", "kind", "purpose", "status", "amount_rm", "refunded_rm", "net_rm", "method", "created_at", "paid_at", "expires_at"].join(",")];
+    for (const p of payments) {
+      lines.push([p.id, p.customerName, p.title, p.kind, p.purpose, p.status, p.amountRm, p.refundedRm, p.netRm,
+        p.paymentMethodType, p.createdAt, p.paidAt, p.expiresAt].map(esc).join(","));
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "antcore-payments-" + company + ".csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const linkOptions = linkKind === "booking" ? bookings : linkKind === "promo" ? promos : linkKind === "campaign" ? campaigns : [];
+  const vsPct = revenue.collectedVsYesterdayPct;
+  const gatewayLabel = config.gateway?.stripeConnected
+    ? "Stripe connected" : (config.gateway?.label || s.notConfigured);
+
+  const kpis = [
+    {
+      label: s.collectedToday, value: rm(revenue.collectedTodayRm ?? revenue.todayRm),
+      sub: vsPct === null || vsPct === undefined
+        ? s.noYesterday
+        : (Number(vsPct) >= 0 ? "▲ " : "▼ ") + Math.abs(Number(vsPct)) + "% " + s.vsYesterday,
+      subCls: Number(vsPct) >= 0 ? "text-emerald-300" : "text-rose-300"
+    },
+    {
+      label: s.depositsHeld, value: rm(revenue.depositsHeldRm),
+      sub: (revenue.depositsHeldBookings ?? 0) + " " + s.upcomingBookings, subCls: "text-slate-400"
+    },
+    {
+      label: s.awaitingPayment, value: rm(revenue.awaitingRm ?? revenue.pendingRm),
+      sub: (revenue.awaitingCount ?? 0) + " " + s.linksUnpaid, subCls: "text-slate-400"
+    },
+    {
+      label: s.noShowMonth, value: String(revenue.noShowMonth ?? 0),
+      sub: s.lastMonth + " " + (revenue.noShowLastMonth ?? 0), subCls: "text-slate-400"
+    }
+  ];
+
+  function toggleRow(label: string, sub: string, checked: boolean, onChange: (v: boolean) => void) {
+    return (
+      <div className="flex items-center justify-between gap-3 border-t border-slate-700/60 py-3">
+        <div>
+          <div className="text-sm font-medium text-slate-100">{label}</div>
+          <div className="text-xs text-slate-400">{sub}</div>
+        </div>
+        <button type="button" role="switch" aria-checked={checked} disabled={!canManage}
+          onClick={() => onChange(!checked)}
+          className={"relative h-6 w-11 shrink-0 rounded-full transition " + (checked ? "bg-gold-grad" : "bg-slate-700") + (!canManage ? " opacity-50" : "")}>
+          <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (checked ? "left-[22px]" : "left-0.5")} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div>
         <h1 className="text-2xl font-semibold text-[#f4e4b8]">{s.title}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-400">{s.subtitle}</p>
+        <p className="mt-1 text-sm text-slate-400">
+          {(config.tenantName || company) + " · Asia/Kuala_Lumpur · " + s.gateway + ": " + gatewayLabel
+            + " · " + s.billplzNot}
+        </p>
       </div>
       {paidBanner && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{s.paidBanner}</p>}
       {cancelledBanner && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{s.cancelledBanner}</p>}
@@ -123,19 +219,214 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
       {note && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{note}</p>}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {[
-          [s.revenueMonth, revenue.monthRm],
-          [s.revenueToday, revenue.todayRm],
-          [s.revenueTotal, revenue.totalRm],
-          [s.pending, revenue.pendingRm]
-        ].map(([label, value]) => (
-          <div key={String(label)} className={cardCls}>
-            <div className="text-xs uppercase tracking-wide text-slate-400">{label}</div>
-            <div className="mt-1 text-2xl font-semibold text-[#f4e4b8]">{rm(value)}</div>
+        {kpis.map((kpi) => (
+          <div key={kpi.label} className={cardCls}>
+            <div className="text-xs uppercase tracking-wide text-slate-400">{kpi.label}</div>
+            <div className="mt-1 text-2xl font-semibold text-[#f4e4b8]">{kpi.value}</div>
+            <div className={"mt-1 text-xs " + kpi.subCls}>{kpi.sub}</div>
           </div>
         ))}
       </div>
       <p className="-mt-2 text-xs text-slate-500">{s.netNote}</p>
+
+      <div className="grid gap-5 lg:grid-cols-5">
+        <section className={cardCls + " lg:col-span-3"}>
+          <h2 className="text-lg text-slate-100">{s.transactions}</h2>
+          <p className="mt-1 text-xs text-slate-400">{s.transactionsSub}</p>
+          {payments.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">{s.empty}</p>
+          ) : (
+            <div className="mt-2 divide-y divide-slate-700/60">
+              {payments.map((p: any) => {
+                const refunded = Number(p.refundedRm) > 0;
+                const signed = (p.status === "REFUNDED" || refunded) && Number(p.netRm) === 0
+                  ? "-" + rm(p.refundedRm) : rm(p.amountRm);
+                const sub = [
+                  p.paidAt ? when(p.paidAt) : p.status === "PENDING" && p.expiresAt
+                    ? s.linkSent + " " + when(p.createdAt) + " · " + s.expiresIn + " " + when(p.expiresAt)
+                    : when(p.createdAt),
+                  p.paymentMethodType ? methodLabel(p.paymentMethodType) : "",
+                  "#PAY-" + p.id,
+                  p.mock ? s.mockTag : ""
+                ].filter(Boolean).join(" · ");
+                const open = openRow === p.id;
+                return (
+                  <div key={p.id}>
+                    <button type="button" className="flex w-full items-center gap-3 py-3 text-left"
+                      onClick={() => setOpenRow(open ? null : p.id)}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-slate-100">
+                          {(p.customerName ? p.customerName + " — " : "") + p.title}
+                        </span>
+                        <span className="block truncate text-xs text-slate-400">{sub}</span>
+                      </span>
+                      <span className={"shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold " + statusChip(p.status)}>
+                        {statusLabel(p.status, lang)}
+                      </span>
+                      <span className="shrink-0 font-semibold text-slate-100">{signed}</span>
+                    </button>
+                    {open && (
+                      <div className="pb-4">
+                        <div className="text-xs text-slate-400">
+                          {[(p.kind === "DEPOSIT" ? s.deposit : s.full) + " · " + p.purpose,
+                            p.approvedBy ? s.approvedBy + " " + p.approvedBy : "",
+                            p.totalRm ? s.total + " " + rm(p.totalRm) : "",
+                            refunded ? s.refunded + " " + rm(p.refundedRm) : ""]
+                            .filter(Boolean).join(" · ")}
+                        </div>
+                        {p.methodFallbackNote && <p className="mt-1 text-xs text-amber-300">{p.methodFallbackNote}</p>}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {p.checkoutUrl && p.status === "PENDING" && (
+                            <>
+                              <button type="button" className={ghostBtn} onClick={() => copyText(p.checkoutUrl, "pay" + p.id)}>
+                                {copied === "pay" + p.id ? s.copied : s.copyLink}
+                              </button>
+                              <a className={ghostBtn} href={p.checkoutUrl} target="_blank" rel="noreferrer">{s.openLink}</a>
+                            </>
+                          )}
+                          {p.invoiceUrl && <a className={ghostBtn} href={p.invoiceUrl} target="_blank" rel="noreferrer">{s.invoice}</a>}
+                          {p.invoicePdfUrl && <a className={ghostBtn} href={p.invoicePdfUrl} target="_blank" rel="noreferrer">{s.invoice} PDF</a>}
+                          {p.receiptUrl && <a className={ghostBtn} href={p.receiptUrl} target="_blank" rel="noreferrer">{s.receipt}</a>}
+                          {p.status === "PENDING" && (
+                            <button type="button" className={ghostBtn} disabled={busy !== ""}
+                              onClick={() => run("cancel" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/cancel", { method: "POST" }))}>
+                              {s.cancelLink}
+                            </button>
+                          )}
+                          {p.mock && p.status === "PENDING" && (
+                            <button type="button" className={ghostBtn} disabled={busy !== ""}
+                              onClick={() => run("mock" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/mock-complete", { method: "POST" }))}>
+                              {s.mockComplete}
+                            </button>
+                          )}
+                          {(p.status === "PAID" || p.status === "PARTIALLY_REFUNDED") && canManage && p.kind === "DEPOSIT" && (
+                            <button type="button" className={ghostBtn} disabled={busy !== ""}
+                              onClick={() => run("noshow" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/no-show", { method: "POST" }))}>
+                              {s.markNoShow}
+                            </button>
+                          )}
+                          {(p.status === "PAID" || p.status === "PARTIALLY_REFUNDED") && canManage && (
+                            <>
+                              <input type="number" min={0} step="0.01" placeholder={s.refundAmount}
+                                className="w-56 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                                value={refundAmounts[p.id] || ""}
+                                onChange={(e) => setRefundAmounts({ ...refundAmounts, [p.id]: e.target.value })} />
+                              <button type="button" className={ghostBtn}
+                                disabled={submitDisabled({ busy, dirty: !!(refundAmounts[p.id] || "").trim(),
+                                  valid: Number(refundAmounts[p.id]) > 0 })}
+                                onClick={() => run("refund" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/refund", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ amountRm: refundAmounts[p.id] ? Number(refundAmounts[p.id]) : undefined })
+                                }))}>
+                                {s.refund}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className={goldBtn}
+              onClick={() => createRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              {s.newPaymentLink}
+            </button>
+            <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} disabled={payments.length === 0} onClick={exportCsv}>
+              {s.exportCsv}
+            </button>
+          </div>
+        </section>
+
+        <section className={cardCls + " lg:col-span-2"}>
+          <h2 className="text-lg text-slate-100">{s.depositRule}</h2>
+          <p className="mt-1 text-xs text-slate-400">{s.depositRuleSub}</p>
+          <div className="mt-4 text-xs uppercase tracking-wide text-slate-400">{s.kind}</div>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {[["FIXED", s.fixedRm], ["PERCENT", s.percentPrice], ["NONE", s.noDeposit]].map(([value, label]) => (
+              <button key={value} type="button" disabled={!canManage}
+                onClick={() => setRule({ ...rule, type: value })}
+                className={"rounded-xl border px-2 py-2 text-sm font-medium " + (rule.type === value
+                  ? "border-[rgba(216,180,106,.7)] bg-[rgba(216,180,106,.15)] text-[#f4e4b8]"
+                  : "border-slate-700 text-slate-300") + (!canManage ? " opacity-50" : "")}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {rule.type !== "NONE" && (
+            <div className="mt-4">
+              <div className="flex items-center justify-between text-xs uppercase tracking-wide text-slate-400">
+                <span>{s.amountLabel}</span>
+                <span className="text-sm font-semibold normal-case text-[#f4e4b8]">
+                  {rule.type === "FIXED" ? rm(Number(rule.fixedRm) || 0) : (Number(rule.percent) || 0) + "%"}
+                </span>
+              </div>
+              <input type="range" className="mt-2 w-full accent-[#d8b46a]" disabled={!canManage}
+                min={rule.type === "FIXED" ? 1 : 1} max={rule.type === "FIXED" ? 500 : 100}
+                step={rule.type === "FIXED" ? 5 : 1}
+                value={rule.type === "FIXED" ? Number(rule.fixedRm) || 0 : Number(rule.percent) || 0}
+                onChange={(e) => setRule(rule.type === "FIXED"
+                  ? { ...rule, fixedRm: e.target.value } : { ...rule, percent: e.target.value })} />
+              <input type="number" min={1} step="0.01" className={inputCls + " mt-2"} disabled={!canManage}
+                value={rule.type === "FIXED" ? rule.fixedRm : rule.percent}
+                onChange={(e) => setRule(rule.type === "FIXED"
+                  ? { ...rule, fixedRm: e.target.value } : { ...rule, percent: e.target.value })} />
+              {rule.type === "PERCENT" && <p className="mt-2 text-xs text-slate-500">{s.percentNote}</p>}
+            </div>
+          )}
+          <div className="mt-2">
+            {toggleRow(s.sendAfterConfirm, s.sendAfterConfirmSub, rule.sendAfterConfirm,
+              (v) => setRule({ ...rule, sendAfterConfirm: v }))}
+            {toggleRow(s.autoRefund, s.autoRefundSub, rule.autoRefund24h,
+              (v) => setRule({ ...rule, autoRefund24h: v }))}
+            <div className="flex items-center justify-between gap-3 border-t border-slate-700/60 py-3">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium text-slate-100">
+                  {s.releaseUnpaid}
+                  <input type="number" min={1} max={72} disabled={!canManage}
+                    className="w-16 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-100"
+                    value={rule.releaseHours}
+                    onChange={(e) => setRule({ ...rule, releaseHours: e.target.value })} />
+                  {s.hours}
+                </div>
+                <div className="text-xs text-slate-400">{s.releaseSub}</div>
+              </div>
+              <button type="button" role="switch" aria-checked={rule.releaseUnpaid} disabled={!canManage}
+                onClick={() => setRule({ ...rule, releaseUnpaid: !rule.releaseUnpaid })}
+                className={"relative h-6 w-11 shrink-0 rounded-full transition " + (rule.releaseUnpaid ? "bg-gold-grad" : "bg-slate-700") + (!canManage ? " opacity-50" : "")}>
+                <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (rule.releaseUnpaid ? "left-[22px]" : "left-0.5")} />
+              </button>
+            </div>
+          </div>
+          {!canManage && <p className="mt-2 text-xs text-slate-400">{s.ownerOnly}</p>}
+          {canManage && (
+            <button type="button" className={goldBtn + " mt-4"}
+              disabled={submitDisabled({ busy, dirty: isDirty(ruleSaved, rule),
+                valid: (rule.type !== "FIXED" || Number(rule.fixedRm) >= 1)
+                  && (rule.type !== "PERCENT" || (Number(rule.percent) >= 1 && Number(rule.percent) <= 100))
+                  && Number(rule.releaseHours) >= 1 && Number(rule.releaseHours) <= 72 })}
+              onClick={() => run("rule", () => api("/api/payments/" + company + "/deposit-rule", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  type: rule.type,
+                  fixedRm: Number(rule.fixedRm) || undefined,
+                  percent: Number(rule.percent) || undefined,
+                  sendAfterConfirm: rule.sendAfterConfirm,
+                  autoRefund24h: rule.autoRefund24h,
+                  releaseUnpaid: rule.releaseUnpaid,
+                  releaseHours: Number(rule.releaseHours)
+                })
+              }), s.saveRule)}>
+              {s.saveRule}
+            </button>
+          )}
+        </section>
+      </div>
 
       <section className={cardCls}>
         <div className="flex flex-wrap items-center gap-3">
@@ -187,17 +478,13 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
               ))}
             </div>
           </div>
-          <label className="text-sm text-slate-300">{s.depositPercent}
-            <input type="number" min={1} max={100} className={inputCls + " mt-1 w-24"} value={depositPercent}
-              onChange={(e) => setDepositPercent(e.target.value)} disabled={!canManage} />
-          </label>
         </div>
         <p className="mt-2 text-xs text-slate-500">{s.methodsNote}</p>
         {canManage && (
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className={goldBtn}
               disabled={submitDisabled({ busy, dirty: isDirty(setupSaved, { secretKey, webhookSecret, methods: methods.slice().sort(), depositPercent }),
-                valid: methods.indexOf("card") >= 0 && Number(depositPercent) >= 1 && Number(depositPercent) <= 100
+                valid: methods.indexOf("card") >= 0
                   && (!secretKey.trim() || /^sk_(live|test)_/.test(secretKey.trim()))
                   && (!webhookSecret.trim() || /^whsec_/.test(webhookSecret.trim())) })}
               onClick={() => run("setup", async () => {
@@ -221,7 +508,7 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
         )}
       </section>
 
-      <section className={cardCls}>
+      <section className={cardCls} ref={createRef}>
         <h2 className="text-lg text-slate-100">{s.createTitle}</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           <label className="text-sm text-slate-300">{s.customer}
@@ -291,83 +578,6 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
           }, s.copied)}>
           {busy === "create" ? s.creating : s.create}
         </button>
-      </section>
-
-      <section className={cardCls}>
-        <h2 className="text-lg text-slate-100">{s.listTitle}</h2>
-        {payments.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-400">{s.empty}</p>
-        ) : (
-          <div className="mt-3 space-y-3">
-            {payments.map((p: any) => (
-              <div key={p.id} className="rounded-xl border border-slate-700/70 bg-slate-950/40 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-slate-100">{p.title}</span>
-                  <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                    {p.kind === "DEPOSIT" ? s.deposit : s.full} · {p.purpose}
-                  </span>
-                  <span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (p.status === "PAID" ? "bg-emerald-500/20 text-emerald-300" : p.status === "PENDING" ? "bg-amber-500/20 text-amber-300" : "bg-slate-700 text-slate-300")}>
-                    {statusLabel(p.status, lang)}
-                  </span>
-                  {p.mock && <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{s.mockTag}</span>}
-                  <span className="ml-auto text-lg font-semibold text-[#f4e4b8]">{rm(p.amountRm)}</span>
-                </div>
-                <div className="mt-1 text-xs text-slate-400">
-                  {[p.customerName, p.approvedBy ? s.approvedBy + " " + p.approvedBy : "",
-                    p.totalRm ? s.total + " " + rm(p.totalRm) : "",
-                    Number(p.refundedRm) > 0 ? s.refunded + " " + rm(p.refundedRm) : "",
-                    p.paymentMethodType ? s.method + " " + methodLabel(p.paymentMethodType) : "",
-                    p.paidAt ? s.paidAt + " " + when(p.paidAt) : p.expiresAt ? s.expires + " " + when(p.expiresAt) : ""]
-                    .filter(Boolean).join(" · ")}
-                </div>
-                {p.methodFallbackNote && <p className="mt-1 text-xs text-amber-300">{p.methodFallbackNote}</p>}
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {p.checkoutUrl && p.status === "PENDING" && (
-                    <>
-                      <button type="button" className={ghostBtn} onClick={() => copyText(p.checkoutUrl, "pay" + p.id)}>
-                        {copied === "pay" + p.id ? s.copied : s.copyLink}
-                      </button>
-                      <a className={ghostBtn} href={p.checkoutUrl} target="_blank" rel="noreferrer">{s.openLink}</a>
-                    </>
-                  )}
-                  {p.invoiceUrl && <a className={ghostBtn} href={p.invoiceUrl} target="_blank" rel="noreferrer">{s.invoice}</a>}
-                  {p.invoicePdfUrl && <a className={ghostBtn} href={p.invoicePdfUrl} target="_blank" rel="noreferrer">{s.invoice} PDF</a>}
-                  {p.receiptUrl && <a className={ghostBtn} href={p.receiptUrl} target="_blank" rel="noreferrer">{s.receipt}</a>}
-                  {p.status === "PENDING" && (
-                    <button type="button" className={ghostBtn} disabled={busy !== ""}
-                      onClick={() => run("cancel" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/cancel", { method: "POST" }))}>
-                      {s.cancelLink}
-                    </button>
-                  )}
-                  {p.mock && p.status === "PENDING" && (
-                    <button type="button" className={ghostBtn} disabled={busy !== ""}
-                      onClick={() => run("mock" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/mock-complete", { method: "POST" }))}>
-                      {s.mockComplete}
-                    </button>
-                  )}
-                  {(p.status === "PAID" || p.status === "PARTIALLY_REFUNDED") && canManage && (
-                    <>
-                      <input type="number" min={0} step="0.01" placeholder={s.refundAmount}
-                        className="w-56 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
-                        value={refundAmounts[p.id] || ""}
-                        onChange={(e) => setRefundAmounts({ ...refundAmounts, [p.id]: e.target.value })} />
-                      <button type="button" className={ghostBtn}
-                        disabled={submitDisabled({ busy, dirty: !!(refundAmounts[p.id] || "").trim(),
-                          valid: Number(refundAmounts[p.id]) > 0 })}
-                        onClick={() => run("refund" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/refund", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ amountRm: refundAmounts[p.id] ? Number(refundAmounts[p.id]) : undefined })
-                        }))}>
-                        {s.refund}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </section>
     </div>
   );

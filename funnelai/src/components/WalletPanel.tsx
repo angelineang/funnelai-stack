@@ -161,18 +161,9 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
       </div>
 
       {status && missing.length > 0 && (
-        <details className="mt-4 rounded-2xl border border-[rgba(216,180,106,.25)] bg-[rgba(6,11,22,.45)] p-4" open={!status.anyConfigured}>
-          <summary className="cursor-pointer text-sm font-semibold text-[#f1dba4]">{s.setupTitle}</summary>
-          <div className="mt-3 space-y-2 text-sm text-slate-300">
-            <p>{s.setupApple}</p>
-            <p>{s.setupGoogle}</p>
-            <p>{s.setupEnv}</p>
-            <pre className="overflow-x-auto rounded-xl bg-black/40 p-3 text-xs leading-relaxed text-slate-200">
-              {(status.envPlaceholders || []).map((row: any) => row.name + "=" + row.example).join("\n")}
-            </pre>
-            <p className="text-xs text-rose-300">{s.missing}: {missing.join(", ")}</p>
-          </div>
-        </details>
+        <p className="mt-4 rounded-2xl border border-[rgba(216,180,106,.25)] bg-[rgba(6,11,22,.45)] p-4 text-sm text-slate-300">
+          {(s as any).setupByAdmin || s.walletSetupNote}
+        </p>
       )}
 
       <div className="mt-5 border-t border-[rgba(216,180,106,.18)] pt-4">

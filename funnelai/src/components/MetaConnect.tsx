@@ -59,6 +59,7 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-300">
           <li>{t.metaGuideProfile || "Meta connects through the personal Facebook profile that admins your Page and business portfolio — not the Page profile itself."}</li>
           <li>{t.metaGuideSwitch || "If Facebook asks you to switch accounts, switch to that personal admin profile, then choose your business portfolio and Page in the next Meta screens. That is the correct route; your Page is selected after the switch."}</li>
+          <li>{t.metaGuide2fa || "If Meta opens a 2FA / identity checkpoint, finish it in that same window and wait for Meta to return here — do not close the window or press Back, or the connect session is lost. It stays valid for 60 minutes. For Instagram, if the Facebook Page is already connected you can skip this login: use Enable Instagram from Facebook Page in Social Publisher."}</li>
           <li>{t.metaGuideGrant || "Grant every permission Meta shows. Missing permissions (e.g. pages_messaging) mean messages/comments cannot sync — reconnect and grant them."}</li>
           <li>{t.metaGuidePick || "If you manage several Pages, Antcore will ask you to pick which Page to connect here."}</li>
           <li>{t.metaGuideVerify || "After connecting, check the channel shows Connected with your Page/account name. A login without a selected Page is not connected yet."}</li>

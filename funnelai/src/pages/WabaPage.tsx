@@ -1,0 +1,265 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { hoverSlate } from "../lib/hover";
+import type { Lang } from "../lib/types";
+import { wabaText } from "../lib/waba";
+
+declare global {
+  interface Window {
+    FB?: any;
+    fbAsyncInit?: () => void;
+  }
+}
+
+const inputCls = "w-full rounded-xl border border-slate-700 bg-[#0c1220] px-3 py-2 text-sm text-slate-100";
+const labelCls = "block text-xs font-semibold text-slate-300";
+const cardCls = "rounded-2xl border border-slate-800 bg-[#101624] p-4";
+const goldBtn = "rounded-full bg-gold-grad px-4 py-1.5 text-sm font-bold text-[#1a1206] shadow-gold disabled:opacity-60";
+const slateBtn = "rounded-full bg-slate-800 px-3 py-1.5 text-sm text-slate-200 disabled:opacity-60 " + hoverSlate;
+
+function when(value: any): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
+  const s = wabaText(lang);
+  const [status, setStatus] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  const [form, setForm] = useState({ wabaId: "", phoneNumberId: "", displayPhone: "", accessToken: "" });
+  const [test, setTest] = useState({ to: "", templateName: "" });
+
+  async function load() {
+    try {
+      const body = await api("/api/whatsapp/" + company + "/setup");
+      setStatus(body);
+      setForm((prev) => ({
+        ...prev,
+        wabaId: body.wabaId || "",
+        phoneNumberId: body.phoneNumberId || "",
+        displayPhone: body.displayPhone || "",
+        accessToken: "",
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : s.notConnected);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
+
+  async function run(key: string, path: string, body?: any) {
+    if (busy) return null;
+    setBusy(key);
+    setError("");
+    setNotice("");
+    try {
+      const out = await api("/api/whatsapp/" + company + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      });
+      setStatus(out);
+      setForm((prev) => ({ ...prev, accessToken: "" }));
+      setNotice(s.done);
+      return out;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : s.notConnected);
+      return null;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function startEmbedded() {
+    const embedded = status?.embeddedSignup || {};
+    if (!embedded.ready || busy) return;
+    setBusy("embedded");
+    setError("");
+    setNotice("");
+    let session: any = {};
+    const listener = (event: MessageEvent) => {
+      if (!String(event.origin).endsWith("facebook.com")) return;
+      try {
+        const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (data?.type === "WA_EMBEDDED_SIGNUP") {
+          session = data.data || {};
+        }
+      } catch {
+        // not our message
+      }
+    };
+    window.addEventListener("message", listener);
+    const launch = () => {
+      window.FB.init({ appId: embedded.appId, autoLogAppEvents: true, xfbml: true, version: "v21.0" });
+      window.FB.login(
+        (response: any) => {
+          window.removeEventListener("message", listener);
+          const code = response?.authResponse?.code;
+          if (!code) {
+            setBusy("");
+            setError(s.embeddedNotReady);
+            return;
+          }
+          setBusy("");
+          void run("embedded", "/setup/embedded", {
+            code,
+            wabaId: session.waba_id || "",
+            phoneNumberId: session.phone_number_id || "",
+          });
+        },
+        {
+          config_id: embedded.configId,
+          response_type: "code",
+          override_default_response_type: true,
+          extras: { setup: {}, featureType: "", sessionInfoVersion: "3" },
+        }
+      );
+    };
+    if (window.FB) {
+      launch();
+    } else {
+      window.fbAsyncInit = launch;
+      const script = document.createElement("script");
+      script.src = "https://connect.facebook.net/en_US/sdk.js";
+      script.async = true;
+      script.defer = true;
+      script.crossOrigin = "anonymous";
+      script.onerror = () => {
+        window.removeEventListener("message", listener);
+        setBusy("");
+        setError(s.embeddedNotReady);
+      };
+      document.body.appendChild(script);
+    }
+  }
+
+  const dirty = status && (
+    form.wabaId !== (status.wabaId || "")
+    || form.phoneNumberId !== (status.phoneNumberId || "")
+    || form.displayPhone !== (status.displayPhone || "")
+    || form.accessToken.trim() !== ""
+  );
+  const valid = /^[0-9]{5,32}$/.test(form.wabaId.trim()) && /^[0-9]{5,32}$/.test(form.phoneNumberId.trim());
+  const embeddedReady = status?.embeddedSignup?.ready === true;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-4 p-4">
+      <div>
+        <h2 className="text-xl font-bold text-slate-100">{s.title}</h2>
+        <p className="mt-1 text-sm text-slate-400">{s.sub}</p>
+        {status?.mockMeta && <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100">{s.mock}</p>}
+        {error && <p className="mt-2 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-200">{error}</p>}
+        {notice && !error && <p className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">{notice}</p>}
+      </div>
+
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-100">{s.status}</h3>
+          <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (status?.connected ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200")}>
+            {status?.connected ? s.connected : s.notConnected}
+          </span>
+        </div>
+        <dl className="mt-3 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+          <div><dt className="text-xs text-slate-500">{s.wabaId}</dt><dd>{status?.wabaId || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.phoneNumberId}</dt><dd>{status?.phoneNumberId || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.displayPhone}</dt><dd>{status?.displayPhone || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.verifiedName}</dt><dd>{status?.verifiedName || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.accessToken}</dt><dd>{status?.tokenSet ? s.companyToken : status?.usingPlatformToken ? s.platformToken : s.noToken}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.source}</dt><dd>{status?.source || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.webhook}</dt><dd>{status?.webhookSubscribedAt ? s.webhookDone + " · " + when(status.webhookSubscribedAt) : s.webhookPending}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.webhookUrl}</dt><dd className="break-all">{status?.webhookUrl || "—"}</dd></div>
+        </dl>
+        {status?.lastError && <p className="mt-3 text-xs text-red-300">{s.lastError}: {status.lastError}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className={slateBtn} disabled={busy !== "" || !status?.wabaId}
+            onClick={() => void run("webhook", "/setup/webhook-subscribe")}>
+            {busy === "webhook" ? s.saving : s.webhookSubscribe}
+          </button>
+          <button type="button" className={slateBtn} disabled={busy !== "" || !status?.wabaId}
+            onClick={() => void run("templates", "/setup/templates-sync")}>
+            {busy === "templates" ? s.saving : s.templatesSync}
+          </button>
+        </div>
+      </section>
+
+      <section className={cardCls}>
+        <h3 className="font-semibold text-slate-100">{s.embedded}</h3>
+        <p className="mt-1 text-sm text-slate-400">{embeddedReady ? s.embeddedHint : s.embeddedNotReady}</p>
+        <button type="button" className={goldBtn + " mt-3"} disabled={!embeddedReady || busy !== ""} onClick={startEmbedded}>
+          {busy === "embedded" ? s.saving : s.embeddedStart}
+        </button>
+      </section>
+
+      <section className={cardCls}>
+        <h3 className="font-semibold text-slate-100">{s.manual}</h3>
+        <p className="mt-1 text-sm text-slate-400">{s.manualHint}</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={labelCls}>{s.wabaId}
+            <input className={inputCls + " mt-1"} value={form.wabaId} inputMode="numeric"
+              onChange={(e) => setForm({ ...form, wabaId: e.target.value })} />
+          </label>
+          <label className={labelCls}>{s.phoneNumberId}
+            <input className={inputCls + " mt-1"} value={form.phoneNumberId} inputMode="numeric"
+              onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value })} />
+          </label>
+          <label className={labelCls}>{s.displayPhone}
+            <input className={inputCls + " mt-1"} value={form.displayPhone}
+              onChange={(e) => setForm({ ...form, displayPhone: e.target.value })} />
+          </label>
+          <label className={labelCls}>{s.accessToken}
+            <input className={inputCls + " mt-1"} type="password" autoComplete="off" value={form.accessToken}
+              placeholder={status?.tokenSet ? s.tokenKeep : ""}
+              onChange={(e) => setForm({ ...form, accessToken: e.target.value })} />
+          </label>
+        </div>
+        <button type="button" className={goldBtn + " mt-4"} disabled={!dirty || !valid || busy !== ""}
+          onClick={() => void run("manual", "/setup/manual", form)}>
+          {busy === "manual" ? s.saving : s.save}
+        </button>
+      </section>
+
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-100">{s.templates}</h3>
+          <span className="text-xs text-slate-500">{s.lastSync}: {when(status?.templatesSyncedAt)}{status?.templatesCount != null ? " · " + status.templatesCount : ""}</span>
+        </div>
+        {(!status?.templates || status.templates.length === 0) && (
+          <p className="mt-2 text-sm text-slate-400">{s.templatesEmpty}</p>
+        )}
+        <ul className="mt-2 divide-y divide-slate-800">
+          {(status?.templates || []).map((row: any) => (
+            <li key={row.name + row.language} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span className="text-slate-200">{row.name} <span className="text-slate-500">· {row.language} · {row.category}</span></span>
+              <span className={"rounded-full px-2 py-0.5 text-xs font-bold " + (row.status === "APPROVED" ? "bg-emerald-500/15 text-emerald-300" : row.status === "REJECTED" ? "bg-red-500/15 text-red-300" : "bg-amber-500/15 text-amber-200")}>{row.status}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={cardCls}>
+        <h3 className="font-semibold text-slate-100">{s.test}</h3>
+        <p className="mt-1 text-sm text-slate-400">{s.testHint}</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={labelCls}>{s.testTo}
+            <input className={inputCls + " mt-1"} value={test.to} inputMode="tel"
+              onChange={(e) => setTest({ ...test, to: e.target.value })} />
+          </label>
+          <label className={labelCls}>{s.testTemplate}
+            <input className={inputCls + " mt-1"} value={test.templateName}
+              onChange={(e) => setTest({ ...test, templateName: e.target.value })} />
+          </label>
+        </div>
+        <button type="button" className={goldBtn + " mt-4"} disabled={busy !== "" || !test.to.trim() || !status?.phoneNumberId}
+          onClick={() => void run("test", "/setup/test-send", test)}>
+          {busy === "test" ? s.saving : s.testSend}
+        </button>
+      </section>
+    </div>
+  );
+}

@@ -27,6 +27,9 @@ const en = {
   rotate: "Rotate signing secret", inbound: "Inbound URL (POST leads here, signed)",
   docs: "API documentation", loadError: "Could not load integrations. Owner/admin access is required.",
   envNote: "Platform Google Sheets fallback", configured: "configured", notConfigured: "not configured",
+  filterAll: "All", filterConnected: "Connected", filterNotConnected: "Not connected",
+  connect: "Connect", manage: "Manage", detail: "Connection detail",
+  searchProviders: "Search integrations…", noMatch: "No integrations match this filter.",
   actions: {
     export_leads: "Export leads", export_bookings: "Export bookings", import_leads: "Import leads",
     sync_orders: "Sync orders", sync_products: "Sync products", sync_customers: "Sync customers",
@@ -68,7 +71,10 @@ const ms: typeof en = {
   secretOnce: "Salin rahsia tandatangan ini sekarang — sekali sahaja. Guna untuk sahkan X-Antcore-Signature dan tandatangan panggilan masuk.",
   rotate: "Tukar rahsia tandatangan", inbound: "URL masuk (POST lead ke sini, bertandatangan)",
   docs: "Dokumentasi API", loadError: "Tidak dapat muat integrasi. Akses pemilik/admin diperlukan.",
-  envNote: "Fallback Google Sheets platform", configured: "dikonfigurasi", notConfigured: "belum dikonfigurasi"
+  envNote: "Fallback Google Sheets platform", configured: "dikonfigurasi", notConfigured: "belum dikonfigurasi",
+  filterAll: "Semua", filterConnected: "Connected", filterNotConnected: "Belum sambung",
+  connect: "Sambung", manage: "Urus", detail: "Butiran sambungan",
+  searchProviders: "Cari integrasi…", noMatch: "Tiada integrasi sepadan penapis ini."
 };
 
 const zh: typeof en = {
@@ -89,7 +95,10 @@ const zh: typeof en = {
   secretOnce: "立即复制此签名密钥 — 只显示一次。用于验证 X-Antcore-Signature 及签名入站请求。",
   rotate: "轮换签名密钥", inbound: "入站 URL（POST 线索到这里，需签名）",
   docs: "API 文档", loadError: "无法加载集成。需要所有者/管理员权限。",
-  envNote: "平台 Google Sheets 备用配置", configured: "已配置", notConfigured: "未配置"
+  envNote: "平台 Google Sheets 备用配置", configured: "已配置", notConfigured: "未配置",
+  filterAll: "全部", filterConnected: "已连接", filterNotConnected: "未连接",
+  connect: "连接", manage: "管理", detail: "连接详情",
+  searchProviders: "搜索集成…", noMatch: "没有符合此筛选的集成。"
 };
 
 export function integrationsCopy(lang: Lang) {

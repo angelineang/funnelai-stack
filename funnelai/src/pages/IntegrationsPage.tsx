@@ -41,6 +41,9 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
   const [drafts, setDrafts] = useState<Record<string, any>>({});
   const [snapshots, setSnapshots] = useState<Record<string, any>>({});
   const [newProvider, setNewProvider] = useState("google_sheets");
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const detailRef = useRef<HTMLDivElement>(null);
   const [onceSecret, setOnceSecret] = useState("");
   const [keyForm, setKeyForm] = useState<any>({ name: "", scopes: ["leads:read"], rateLimitPerMin: 60 });
   const keyInitial = { name: "", scopes: ["leads:read"], rateLimitPerMin: 60 };
@@ -197,42 +200,100 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
         </div>
       )}
 
-      {(data.connections || []).map(connectionCard)}
+      <div className="flex flex-wrap items-center gap-2">
+        {[["all", s.filterAll], ["connected", s.filterConnected], ["not", s.filterNotConnected]].map(([value, label]) => (
+          <button key={value} type="button" onClick={() => setFilter(value)}
+            className={"rounded-full border px-3.5 py-1.5 text-sm font-medium "
+              + (filter === value
+                ? "border-[rgba(216,180,106,.7)] bg-[rgba(216,180,106,.15)] text-[#f4e4b8]"
+                : "border-slate-700 text-slate-300")}>
+            {label}
+          </button>
+        ))}
+        <input className={inputCls + " ml-auto max-w-xs"} placeholder={s.searchProviders}
+          value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
 
-      <div className={cardCls}>
-        <h3 className="font-display text-lg text-ivory">{s.add}</h3>
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <label><span className={labelCls}>Provider</span>
-            <select className={inputCls} value={newProvider} onChange={(e) => {
-              setNewProvider(e.target.value);
-              const meta = metaOf(e.target.value);
-              const draft = draftOf(null, meta);
-              setDrafts({ ...drafts, new: draft });
-              setSnapshots({ ...snapshots, new: JSON.parse(JSON.stringify(draft)) });
-            }}>
-              {providers.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></label>
-          <p className="self-end pb-2 text-xs text-slate-400">{s.hints[newProvider]}</p>
-          {(newMeta?.configFields || []).map((f: string) => (
-            <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
-              <input className={inputCls} value={newDraft.config[f] || ""}
-                onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, config: { ...newDraft.config, [f]: e.target.value } } })} /></label>
-          ))}
-          {(newMeta?.secretFields || []).map((f: string) => (
-            <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
-              {f === "serviceAccountJson"
-                ? <textarea className={inputCls} rows={3} value={newDraft.secrets[f] || ""} autoComplete="off"
-                    onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, secrets: { ...newDraft.secrets, [f]: e.target.value } } })} />
-                : <input type="password" className={inputCls} value={newDraft.secrets[f] || ""} autoComplete="off"
-                    onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, secrets: { ...newDraft.secrets, [f]: e.target.value } } })} />}</label>
-          ))}
+      {(() => {
+        const connsOf = (pid: string) => (data.connections || []).filter((c: any) => c.provider === pid);
+        const isConnected = (pid: string) => connsOf(pid).some((c: any) => c.enabled && c.status === "CONNECTED");
+        const visible = providers.filter((p: any) => {
+          if (filter === "connected" && !isConnected(p.id)) return false;
+          if (filter === "not" && isConnected(p.id)) return false;
+          if (search && (p.name + " " + (s.hints[p.id] || "")).toLowerCase().indexOf(search.toLowerCase()) < 0) return false;
+          return true;
+        });
+        if (visible.length === 0) return <p className="text-sm text-slate-400">{s.noMatch}</p>;
+        return (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {visible.map((p: any) => {
+              const conns = connsOf(p.id);
+              const connected = isConnected(p.id);
+              const hasError = conns.some((c: any) => c.enabled && c.status === "ERROR");
+              const lastSync = conns.map((c: any) => c.lastSyncAt).filter(Boolean).sort().pop();
+              const selected = newProvider === p.id;
+              return (
+                <div key={p.id} className={cardCls + (selected ? " border-[rgba(216,180,106,.7)]" : "")}>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-display text-lg text-ivory">{p.name}</h3>
+                    <span className={"shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold "
+                      + statusTone(connected ? "CONNECTED" : hasError ? "ERROR" : "NOT_CONNECTED")}>
+                      {connected ? s.connected : hasError ? s.error : s.notConnected}
+                    </span>
+                  </div>
+                  <p className="mt-1 min-h-[2.5rem] text-xs text-slate-400">{s.hints[p.id]}</p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    {s.lastSync}: {fmt(lastSync, s.never)}
+                    {conns.length > 1 ? " · " + conns.length + "×" : ""}
+                  </p>
+                  <button type="button" className={(connected ? ghostBtn : goldBtn) + " mt-3"}
+                    onClick={() => {
+                      setNewProvider(p.id);
+                      const meta = metaOf(p.id);
+                      const draft = draftOf(null, meta);
+                      setDrafts({ ...drafts, new: draft });
+                      setSnapshots({ ...snapshots, new: JSON.parse(JSON.stringify(draft)) });
+                      window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                    }}>
+                    {connected || conns.length > 0 ? s.manage : s.connect}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
+      <div ref={detailRef} className="space-y-5">
+        <h2 className="font-display text-xl text-ivory">
+          {s.detail}: {newMeta?.name || newProvider}
+        </h2>
+        {(data.connections || []).filter((c: any) => c.provider === newProvider).map(connectionCard)}
+        <div className={cardCls}>
+          <h3 className="font-display text-lg text-ivory">{s.add} — {newMeta?.name || newProvider}</h3>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <p className="text-xs text-slate-400 md:col-span-2">{s.hints[newProvider]}</p>
+            {(newMeta?.configFields || []).map((f: string) => (
+              <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
+                <input className={inputCls} value={newDraft.config[f] || ""}
+                  onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, config: { ...newDraft.config, [f]: e.target.value } } })} /></label>
+            ))}
+            {(newMeta?.secretFields || []).map((f: string) => (
+              <label key={f}><span className={labelCls}>{s.fields[f] || f}</span>
+                {f === "serviceAccountJson"
+                  ? <textarea className={inputCls} rows={3} value={newDraft.secrets[f] || ""} autoComplete="off"
+                      onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, secrets: { ...newDraft.secrets, [f]: e.target.value } } })} />
+                  : <input type="password" className={inputCls} value={newDraft.secrets[f] || ""} autoComplete="off"
+                      onChange={(e) => setDrafts({ ...drafts, new: { ...newDraft, secrets: { ...newDraft.secrets, [f]: e.target.value } } })} />}</label>
+            ))}
+          </div>
+          <button type="button" className={goldBtn + " mt-4"} title={!newDirty ? s.noChanges : undefined}
+            disabled={submitDisabled({ busy, dirty: newDirty, valid: newValid })}
+            onClick={() => act("add", () => api("/api/integrations/" + company + "/connections", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ provider: newProvider, ...newDraft })
+            }), s.saved)}>{busy === "add" ? "…" : s.connect}</button>
         </div>
-        <button type="button" className={goldBtn + " mt-4"} title={!newDirty ? s.noChanges : undefined}
-          disabled={submitDisabled({ busy, dirty: newDirty, valid: newValid })}
-          onClick={() => act("add", () => api("/api/integrations/" + company + "/connections", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ provider: newProvider, ...newDraft })
-          }), s.saved)}>{busy === "add" ? "…" : s.add}</button>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">

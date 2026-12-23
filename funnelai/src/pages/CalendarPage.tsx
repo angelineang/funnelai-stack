@@ -29,7 +29,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<any>(null);
   const [rescheduleAt, setRescheduleAt] = useState("");
-  const [svcForm, setSvcForm] = useState({ name: "", durationMinutes: 60, bufferMinutes: 0 });
+  const [svcForm, setSvcForm] = useState({ name: "", durationMinutes: 60, bufferMinutes: 0, priceRm: "" });
   const [resForm, setResForm] = useState({ name: "", kind: "staff" });
   const [blackout, setBlackout] = useState({ startAt: "", endAt: "", reason: "" });
   const [manual, setManual] = useState({ name: "", phone: "", treatment: "", startAt: "", serviceId: "", resourceId: "" });
@@ -268,7 +268,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           <h2 className="font-display text-xl text-ivory">Services</h2>
           {(data.services || []).map((s: any) => (
             <div key={s.id} className="mt-2 flex items-center justify-between text-sm text-slate-200">
-              <span>{s.name} · {s.durationMinutes}m{s.bufferMinutes ? " + " + s.bufferMinutes + "m buffer" : ""}</span>
+              <span>{s.name} · {s.durationMinutes}m{s.bufferMinutes ? " + " + s.bufferMinutes + "m buffer" : ""}{s.priceRm ? " · RM" + Number(s.priceRm).toFixed(2) : ""}</span>
               <button className="text-rose-300" onClick={() => run(() => api("/api/calendar/" + company + "/services/" + s.id, { method: "DELETE" }), "Service removed")}>Remove</button>
             </div>
           ))}
@@ -276,9 +276,10 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             <input className={input} placeholder="Service name" value={svcForm.name} onChange={(e) => setSvcForm({ ...svcForm, name: e.target.value })} />
             <input type="number" className={input + " w-24"} title="Duration minutes" value={svcForm.durationMinutes} onChange={(e) => setSvcForm({ ...svcForm, durationMinutes: Number(e.target.value) })} />
             <input type="number" className={input + " w-24"} title="Buffer minutes" value={svcForm.bufferMinutes} onChange={(e) => setSvcForm({ ...svcForm, bufferMinutes: Number(e.target.value) })} />
-            <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ name: "", durationMinutes: 60, bufferMinutes: 0 }, svcForm), valid: !!svcForm.name.trim() && svcForm.durationMinutes > 0 && svcForm.bufferMinutes >= 0 })} onClick={() => run(async () => {
+            <input type="number" min={0} step="0.01" className={input + " w-28"} placeholder="Price RM" title="Service price RM (for % deposit)" value={svcForm.priceRm} onChange={(e) => setSvcForm({ ...svcForm, priceRm: e.target.value })} />
+            <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty({ name: "", durationMinutes: 60, bufferMinutes: 0, priceRm: "" }, svcForm), valid: !!svcForm.name.trim() && svcForm.durationMinutes > 0 && svcForm.bufferMinutes >= 0 })} onClick={() => run(async () => {
               await api("/api/calendar/" + company + "/services", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(svcForm) });
-              setSvcForm({ name: "", durationMinutes: 60, bufferMinutes: 0 });
+              setSvcForm({ name: "", durationMinutes: 60, bufferMinutes: 0, priceRm: "" });
             }, "Service saved")}>Add</button>
           </div>
           <h2 className="mt-6 font-display text-xl text-ivory">Staff / rooms</h2>

@@ -134,6 +134,7 @@ channels:
   facebook-app-secret: ${META_APP_SECRET:}
   facebook-login-config-id: ${META_FACEBOOK_LOGIN_CONFIG_ID:}
   instagram-login-config-id: ${META_INSTAGRAM_LOGIN_CONFIG_ID:}
+  whatsapp-embedded-signup-config-id: ${META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID:}
   tiktok-app-id: ${TIKTOK_APP_ID:}
   tiktok-app-secret: ${TIKTOK_APP_SECRET:}
   xhs-app-id: ${XHS_APP_ID:}

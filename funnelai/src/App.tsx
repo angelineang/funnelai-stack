@@ -32,6 +32,8 @@ import { ExpertApprovals } from "./pages/ExpertApprovalsPage";
 import { ExpertPortal } from "./pages/ExpertPortalPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { PaymentsPage } from "./pages/PaymentsPage";
+import { WalletPage } from "./pages/WalletPage";
+import { WabaPage } from "./pages/WabaPage";
 import { WidgetPage } from "./pages/WidgetPage";
 import { SupportPage } from "./pages/SupportPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
@@ -78,6 +80,8 @@ const copy: Record<Lang, Record<string, string>> = {
     expertApprovals: "Expert approvals",
     analytics: "Analytics & Reports",
     payments: "Payments",
+    wallet: "Wallet",
+    waba: "WhatsApp setup",
     widget: "Website widget",
     paymentHistory: "Payment history",
     paymentHistoryEmpty: "No payments for this customer yet.",
@@ -1029,6 +1033,8 @@ const copy: Record<Lang, Record<string, string>> = {
     expertApprovals: "Kelulusan pakar",
     analytics: "Analitik & laporan",
     payments: "Pembayaran",
+    wallet: "Wallet",
+    waba: "WhatsApp setup",
     widget: "Widget laman web",
     paymentHistory: "Sejarah pembayaran",
     paymentHistoryEmpty: "Belum ada pembayaran untuk pelanggan ini.",
@@ -1956,6 +1962,8 @@ const copy: Record<Lang, Record<string, string>> = {
     expertApprovals: "专家批准",
     analytics: "分析与报表",
     payments: "付款",
+    wallet: "钱包",
+    waba: "WhatsApp 设置",
     widget: "网站 Widget",
     paymentHistory: "付款记录",
     paymentHistoryEmpty: "此客户尚无付款记录。",
@@ -2993,6 +3001,20 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M8 16v-4M12 16V8M16 16v-6" />
         </svg>
       );
+    case "waba":
+      return (
+        <svg {...common}>
+          <path d="M21 12a9 9 0 1 1-16.6 4.6L3 21l4.5-1.3A9 9 0 0 1 21 12Z" />
+          <path d="M8.5 10.5c.5 2.5 2.5 4.5 5 5l1.5-1.5 2.5 1c-.3 1.5-1.5 2.5-3 2.5-4.5 0-8.5-4-8.5-8.5 0-1.5 1-2.7 2.5-3l1 2.5-1.5 1.5Z" />
+        </svg>
+      );
+    case "wallet":
+      return (
+        <svg {...common}>
+          <rect x="3" y="6" width="18" height="13" rx="2" />
+          <path d="M3 10h18M16 15h.01" />
+        </svg>
+      );
     case "payments":
       return (
         <svg {...common}>
@@ -3493,12 +3515,14 @@ export default function App() {
     ? nav.filter((item) => isSuperuserPage(item.id))
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
         && (mobileViewport ? isMobilePage(item.id) : item.id !== "mobile")
-        && (item.id === "mobile" || item.id === "support" || pages.indexOf(item.id) >= 0)
+        && (item.id === "mobile" || item.id === "support" || item.id === "wallet" || item.id === "waba" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
+        && !(item.id === "wallet" && !companyAdmin)
+        && !(item.id === "waba" && !companyAdmin)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (isSuperuserPage(page) ? page : "users")
-    : ((page === "market" && !companyAdmin) || page === "expertApprovals"
+    : ((page === "market" && !companyAdmin) || (page === "wallet" && !companyAdmin) || (page === "waba" && !companyAdmin) || page === "expertApprovals"
         || (page === "mobile" && !mobileViewport)
         || (mobileViewport && !isMobilePage(page)) ? "dashboard" : page);
   const mark = logo || "";
@@ -3980,6 +4004,8 @@ export default function App() {
         {(screen === "expertApprovals" && siteSuperuser) && <ExpertApprovals lang={lang} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
+        {(screen === "wallet" && companyAdmin && !siteSuperuser) && <WalletPage company={company} lang={lang} />}
+        {(screen === "waba" && companyAdmin && !siteSuperuser) && <WabaPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}
         {screen === "support" && <SupportPage company={company} lang={lang} />}
         {screen === "integrations" && <IntegrationsPage company={company} lang={lang} />}

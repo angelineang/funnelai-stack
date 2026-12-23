@@ -51,6 +51,12 @@ public class CalendarController {
     private final CalendarBlackoutRepository blackoutRepo;
     private final BookingRequestRepository bookingRepo;
     private com.clinicbot.service.BookingExpiryService bookingExpiryService;
+    private com.clinicbot.service.CustomerPaymentService customerPayments;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerPayments(com.clinicbot.service.CustomerPaymentService customerPayments) {
+        this.customerPayments = customerPayments;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBookingExpiryService(com.clinicbot.service.BookingExpiryService bookingExpiryService) {
@@ -129,6 +135,15 @@ public class CalendarController {
         s.setDurationMinutes(clamp(intVal(body.get("durationMinutes"), 60), 5, 720));
         s.setBufferMinutes(clamp(intVal(body.get("bufferMinutes"), 0), 0, 240));
         s.setActive(body.get("active") == null || bool(body.get("active")));
+        if (body.containsKey("priceRm")) {
+            Object raw = body.get("priceRm");
+            if (raw == null || String.valueOf(raw).trim().isEmpty()) s.setPriceSen(null);
+            else {
+                double rmVal = Double.parseDouble(String.valueOf(raw).trim());
+                if (rmVal < 0) throw new IllegalArgumentException("Service price cannot be negative.");
+                s.setPriceSen(rmVal == 0 ? null : Long.valueOf(Math.round(rmVal * 100.0d)));
+            }
+        }
         return serviceView(serviceRepo.save(s));
     }
 
@@ -287,6 +302,18 @@ public class CalendarController {
                                        @PathVariable String tenantCode, @PathVariable Long id) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
         BookingRequest b = conversationService.confirmByTeam(tenant, id);
+        // Deposit rule: send the deposit link in the customer's chat after confirm.
+        if (customerPayments != null) {
+            try {
+                String depositText = customerPayments.onBookingConfirmed(tenant, b);
+                if (depositText != null && !depositText.trim().isEmpty()) {
+                    conversationService.staffReply(tenant, b.getWaUser(), depositText, false);
+                }
+            } catch (RuntimeException ex) {
+                org.slf4j.LoggerFactory.getLogger(CalendarController.class)
+                        .warn("Deposit on calendar confirm failed booking {}: {}", id, ex.getMessage());
+            }
+        }
         return eventView(b, null, null);
     }
 
@@ -299,7 +326,17 @@ public class CalendarController {
         b.setStatus(BookingRequest.CANCELLED);
         b.setCancelledAt(Instant.now());
         b.setHoldExpiresAt(null);
-        return eventView(bookingRepo.save(b), null, null);
+        BookingRequest saved = bookingRepo.save(b);
+        // Deposit policy: >24h auto-refund (rule on), inside 24h forfeit.
+        if (customerPayments != null) {
+            try {
+                customerPayments.onBookingCancelled(tenant, saved);
+            } catch (RuntimeException ex) {
+                org.slf4j.LoggerFactory.getLogger(CalendarController.class)
+                        .warn("Deposit on cancel failed booking {}: {}", id, ex.getMessage());
+            }
+        }
+        return eventView(saved, null, null);
     }
 
     @PostMapping("/{tenantCode}/bookings/{id}/reschedule")
@@ -391,6 +428,7 @@ public class CalendarController {
         m.put("id", s.getId()); m.put("name", s.getName());
         m.put("durationMinutes", s.getDurationMinutes()); m.put("bufferMinutes", s.getBufferMinutes());
         m.put("active", s.isActive());
+        m.put("priceRm", s.getPriceSen() == null ? null : Double.valueOf(s.getPriceSen().longValue() / 100.0d));
         return m;
     }
 

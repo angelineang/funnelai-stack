@@ -335,7 +335,7 @@ public class CampaignService {
     /** Pulls templates + approval status from Meta. Throws with Meta's reason. */
     @Transactional
     public int syncTemplates(Tenant tenant) {
-        JsonNode data = meta.listTemplates(wabaId(tenant));
+        JsonNode data = meta.listTemplates(tenant, wabaId(tenant));
         int count = 0;
         if (data != null && data.isArray()) {
             for (JsonNode node : data) {
@@ -441,7 +441,7 @@ public class CampaignService {
 
         String note = null;
         try {
-            String metaId = meta.createTemplate(wabaId(tenant), name, language, category, bodyText, buttons);
+            String metaId = meta.createTemplate(tenant, wabaId(tenant), name, language, category, bodyText, buttons);
             template.setMetaTemplateId(emptyToNull(metaId));
             template.setStatus(WaTemplate.PENDING);
             template.setSyncedAt(Instant.now());

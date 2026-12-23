@@ -29,6 +29,35 @@ final class WalletPassPayloads {
         int goal = 10;
         String status = "active";
         String month = "";
+        String color = "navy";
+        Double nearbyLat;
+        Double nearbyLng;
+        String nearbyText = "";
+    }
+
+    static void applyDesign(Card card, com.clinicbot.domain.Tenant tenant) {
+        if (card == null || tenant == null) return;
+        if (tenant.getWalletCardColor() != null) card.color = tenant.getWalletCardColor();
+        if (tenant.getWalletNearbyEnabled() != null && tenant.getWalletNearbyEnabled().booleanValue()
+                && tenant.getWalletNearbyLat() != null && tenant.getWalletNearbyLng() != null) {
+            card.nearbyLat = tenant.getWalletNearbyLat();
+            card.nearbyLng = tenant.getWalletNearbyLng();
+            card.nearbyText = tenant.getWalletNearbyText() == null ? "" : tenant.getWalletNearbyText();
+        }
+    }
+
+    static String backgroundRgb(String color) {
+        if ("emerald".equals(color)) return "rgb(6, 60, 46)";
+        if ("rose".equals(color)) return "rgb(74, 18, 36)";
+        if ("charcoal".equals(color)) return "rgb(24, 24, 28)";
+        return NAVY_RGB;
+    }
+
+    static String backgroundHex(String color) {
+        if ("emerald".equals(color)) return "#063c2e";
+        if ("rose".equals(color)) return "#4a1224";
+        if ("charcoal".equals(color)) return "#18181c";
+        return NAVY_HEX;
     }
 
     static Card cardFrom(Map<String, Object> view, String tenantName, String customerName) {
@@ -77,7 +106,7 @@ final class WalletPassPayloads {
         pass.put("description", card.event + " stamp card");
         pass.put("logoText", card.tenantName);
         pass.put("foregroundColor", IVORY_RGB);
-        pass.put("backgroundColor", NAVY_RGB);
+        pass.put("backgroundColor", backgroundRgb(card.color));
         pass.put("labelColor", GOLD_RGB);
         if (webServiceUrl != null && !webServiceUrl.isEmpty()) {
             pass.put("webServiceURL", webServiceUrl);
@@ -85,6 +114,16 @@ final class WalletPassPayloads {
         }
         if (voided(card)) {
             pass.put("voided", Boolean.TRUE);
+        }
+        if (card.nearbyLat != null && card.nearbyLng != null) {
+            Map<String, Object> location = new LinkedHashMap<String, Object>();
+            location.put("latitude", card.nearbyLat);
+            location.put("longitude", card.nearbyLng);
+            if (!card.nearbyText.isEmpty()) location.put("relevantText", card.nearbyText);
+            List<Map<String, Object>> locations = new ArrayList<Map<String, Object>>();
+            locations.add(location);
+            pass.put("locations", locations);
+            pass.put("maxDistance", Integer.valueOf(500));
         }
         Map<String, Object> storeCard = new LinkedHashMap<String, Object>();
         storeCard.put("primaryFields", fields(field("stamps", "STAMPS", stampsLabel(card))));
@@ -151,7 +190,7 @@ final class WalletPassPayloads {
         loyaltyClass.put("issuerName", card.tenantName);
         loyaltyClass.put("programName", card.event);
         loyaltyClass.put("reviewStatus", "UNDER_REVIEW");
-        loyaltyClass.put("hexBackgroundColor", NAVY_HEX);
+        loyaltyClass.put("hexBackgroundColor", backgroundHex(card.color));
         loyaltyClass.put("countryCode", "MY");
         return loyaltyClass;
     }
@@ -187,7 +226,7 @@ final class WalletPassPayloads {
         modules.add(textModule("how", "How to redeem",
                 "Show this pass to the team. They scan the QR code in the AntcoreAI portal to add a stamp or redeem a full card."));
         object.put("textModulesData", modules);
-        object.put("hexBackgroundColor", NAVY_HEX);
+        object.put("hexBackgroundColor", backgroundHex(card.color));
         return object;
     }
 

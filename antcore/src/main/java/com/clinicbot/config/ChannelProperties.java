@@ -18,6 +18,8 @@ public class ChannelProperties {
     private String facebookLoginConfigId = "";
     /** Optional separate Login for Business configuration for Instagram. Empty = reuse facebookLoginConfigId. */
     private String instagramLoginConfigId = "";
+    /** WhatsApp Embedded Signup configuration id (Meta app dashboard). Empty = manual setup only. */
+    private String whatsappEmbeddedSignupConfigId = "";
     private String tiktokAppId = "";
     private String tiktokAppSecret = "";
     private String xhsAppId = "";

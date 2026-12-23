@@ -11,4 +11,6 @@ public class BookingServiceItem {
  @Column(name="duration_minutes", nullable=false) private int durationMinutes=60;
  @Column(name="buffer_minutes", nullable=false) private int bufferMinutes=0;
  @Column(nullable=false) private boolean active=true;
+ /** Service price in sen; a %-of-price deposit rule computes from this. Null = not priced. */
+ @Column(name="price_sen") private Long priceSen;
 }

@@ -32,6 +32,35 @@ public class MetaWhatsAppService {
     private final AppProperties appProperties;
     private final TenantRepository tenantRepository;
     private final TelemetryService telemetryService;
+    private ModelKeyCrypto crypto;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCrypto(ModelKeyCrypto crypto) {
+        this.crypto = crypto;
+    }
+
+    /** Tenant's own encrypted WhatsApp token first; platform token only as fallback. */
+    public String tokenFor(Tenant tenant) {
+        if (tenant != null && crypto != null
+                && tenant.getMetaAccessTokenEnc() != null
+                && !tenant.getMetaAccessTokenEnc().trim().isEmpty()) {
+            try {
+                String decrypted = crypto.decrypt(tenant.getMetaAccessTokenEnc());
+                if (decrypted != null && !decrypted.trim().isEmpty()) {
+                    return decrypted.trim();
+                }
+            } catch (RuntimeException ex) {
+                log.warn("tenant WhatsApp token decrypt failed tenant={}", tenant.getCode());
+            }
+        }
+        String platform = metaProperties.getWhatsapp().getAccessToken();
+        return platform == null ? null : platform.trim();
+    }
+
+    public boolean tokenConfiguredFor(Tenant tenant) {
+        String token = tokenFor(tenant);
+        return token != null && !token.isEmpty() && !"changeme".equalsIgnoreCase(token);
+    }
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public MetaWhatsAppService(RestTemplate restTemplate,
@@ -67,7 +96,7 @@ public class MetaWhatsAppService {
                     "mock:" + phoneNumberId, detail + ",\"mock\":true", tenantId, tenantCode, 200);
             return "mock";
         }
-        String token = metaProperties.getWhatsapp().getAccessToken();
+        String token = tokenFor(tenant);
         if (token == null || token.trim().isEmpty() || "changeme".equalsIgnoreCase(token.trim())) {
             log.error("WhatsApp outbound blocked: META_ACCESS_TOKEN missing on server (phoneNumberId={})",
                     phoneNumberId);
@@ -207,7 +236,8 @@ public class MetaWhatsAppService {
                     toWaUser, templateName);
             return "mock." + System.nanoTime() + "." + safe(toWaUser);
         }
-        requireTokenAndPhone(phoneNumberId);
+        Tenant sendTenant = resolveTenant(phoneNumberId);
+        requireTokenAndPhone(phoneNumberId, sendTenant);
         try {
             String url = metaProperties.getWhatsapp().getApiBase()
                     + "/" + phoneNumberId.trim() + "/messages";
@@ -231,7 +261,7 @@ public class MetaWhatsAppService {
             }
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(metaProperties.getWhatsapp().getAccessToken().trim());
+            headers.setBearerAuth(tokenFor(sendTenant));
             ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST,
                     new HttpEntity<String>(body.toString(), headers), String.class);
             JsonNode messages = objectMapper.readTree(response.getBody()).path("messages");
@@ -251,21 +281,29 @@ public class MetaWhatsAppService {
         }
     }
 
+    public JsonNode listTemplates(Tenant tenant, String wabaId) {
+        return listTemplates(wabaId, tokenFor(tenant));
+    }
+
     /** Lists templates on a WhatsApp Business Account. Throws with Meta's reason on failure. */
     public JsonNode listTemplates(String wabaId) {
+        return listTemplates(wabaId, tokenFor(null));
+    }
+
+    private JsonNode listTemplates(String wabaId, String token) {
         if (appProperties.getMockMeta().isEnabled()) {
             throw new IllegalStateException("Mock Meta is on (APP_MOCK_META=true), so templates cannot sync.");
         }
         if (wabaId == null || wabaId.trim().isEmpty()) {
             throw new IllegalStateException("WhatsApp Business Account id (META_WABA_ID) is not set, so templates cannot sync from Meta.");
         }
-        if (!tokenConfigured()) {
-            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+        if (token == null || token.isEmpty() || "changeme".equalsIgnoreCase(token)) {
+            throw new IllegalStateException("WhatsApp access token is not set for this company");
         }
         String url = metaProperties.getWhatsapp().getApiBase() + "/" + wabaId.trim()
                 + "/message_templates?limit=200&fields=name,status,category,language,components,rejected_reason";
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(metaProperties.getWhatsapp().getAccessToken().trim());
+        headers.setBearerAuth(token);
         try {
             ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET,
                     new HttpEntity<String>(headers), String.class);
@@ -281,16 +319,26 @@ public class MetaWhatsAppService {
      * Submits a new template to Meta for approval. Returns Meta's template id.
      * Approval is Meta's decision and usually takes minutes to a day.
      */
+    public String createTemplate(Tenant tenant, String wabaId, String name, String language,
+                                 String category, String bodyText, java.util.List<String> buttons) {
+        return createTemplate(wabaId, name, language, category, bodyText, buttons, tokenFor(tenant));
+    }
+
     public String createTemplate(String wabaId, String name, String language, String category,
                                  String bodyText, java.util.List<String> buttons) {
+        return createTemplate(wabaId, name, language, category, bodyText, buttons, tokenFor(null));
+    }
+
+    private String createTemplate(String wabaId, String name, String language, String category,
+                                  String bodyText, java.util.List<String> buttons, String token) {
         if (appProperties.getMockMeta().isEnabled()) {
             throw new IllegalStateException("Mock Meta is on (APP_MOCK_META=true), so the template was saved locally only.");
         }
         if (wabaId == null || wabaId.trim().isEmpty()) {
             throw new IllegalStateException("WhatsApp Business Account id (META_WABA_ID) is not set, so the template was saved locally only.");
         }
-        if (!tokenConfigured()) {
-            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+        if (token == null || token.isEmpty() || "changeme".equalsIgnoreCase(token)) {
+            throw new IllegalStateException("WhatsApp access token is not set for this company");
         }
         try {
             ObjectNode payload = objectMapper.createObjectNode();
@@ -326,7 +374,7 @@ public class MetaWhatsAppService {
             String url = metaProperties.getWhatsapp().getApiBase() + "/" + wabaId.trim() + "/message_templates";
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(metaProperties.getWhatsapp().getAccessToken().trim());
+            headers.setBearerAuth(token);
             ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST,
                     new HttpEntity<String>(payload.toString(), headers), String.class);
             return objectMapper.readTree(response.getBody()).path("id").asText("");
@@ -339,9 +387,9 @@ public class MetaWhatsAppService {
         }
     }
 
-    private void requireTokenAndPhone(String phoneNumberId) {
-        if (!tokenConfigured()) {
-            throw new IllegalStateException("META_ACCESS_TOKEN is not set on the server");
+    private void requireTokenAndPhone(String phoneNumberId, Tenant tenant) {
+        if (!tokenConfiguredFor(tenant)) {
+            throw new IllegalStateException("WhatsApp access token is not set for this company");
         }
         if (phoneNumberId == null || phoneNumberId.trim().isEmpty()) {
             throw new IllegalStateException("WhatsApp phone_number_id is missing");

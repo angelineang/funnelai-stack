@@ -32,6 +32,8 @@ public class CustomerPayment {
     public static final String CANCELLED = "CANCELLED";   // staff cancelled the link
     public static final String REFUNDED = "REFUNDED";
     public static final String PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED";
+    /** Paid deposit kept after a no-show / late cancel, per deposit policy. */
+    public static final String FORFEITED = "FORFEITED";
 
     public static final String DEPOSIT = "DEPOSIT";
     public static final String FULL = "FULL";
@@ -171,7 +173,8 @@ public class CustomerPayment {
 
     /** Net revenue kept, in sen. Zero until paid. */
     public long netSen() {
-        if (PAID.equals(status) || PARTIALLY_REFUNDED.equals(status) || REFUNDED.equals(status)) {
+        if (PAID.equals(status) || PARTIALLY_REFUNDED.equals(status) || REFUNDED.equals(status)
+                || FORFEITED.equals(status)) {
             return Math.max(0L, amountSen - refundedSen);
         }
         return 0L;

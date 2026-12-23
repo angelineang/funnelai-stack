@@ -42,7 +42,21 @@ export function walletCopy(lang: Lang) {
       manualCode: "Kod manual pelanggan",
       openLanding: "Buka halaman pelanggan",
       walletOff: "Wallet belum disediakan di server — lihat langkah penyediaan di Settings & Billing. Pautan di bawah tunjuk baki + kod manual sahaja.",
-      loadError: "Tidak dapat memuatkan status Wallet."
+      loadError: "Tidak dapat memuatkan status Wallet.",
+      issued: "Kad dikeluarkan", active: "Aktif", redeemed: "Ditebus", thisMonth: "bulan ini",
+      expired: "Tamat tempoh", platformStatus: "Status platform",
+      setupByAdmin: "Sijil Apple / penerbit Google disediakan oleh pentadbir platform di Settings & Billing (superuser sahaja).",
+      sendToggle: "Hantar pautan Add to Wallet dalam chat",
+      sendToggleSub: "Selepas setem / kad dibuat, bot sertakan pautan pas",
+      pushToggle: "Kemas kini push baki pas",
+      pushToggleSub: "Apple APNs + Google patch selepas setem/tebus",
+      nearbyToggle: "Peringatan berdekatan (Apple)",
+      nearbyToggleSub: "Pas muncul di lock screen berhampiran kedai (500m)",
+      nearbyText: "Teks berdekatan", nearbyLat: "Latitud kedai", nearbyLng: "Longitud kedai",
+      rewardDesign: "Reka bentuk ganjaran", cardName: "Nama kad", goal: "Sasaran setem",
+      reward: "Ganjaran", cardColor: "Warna kad", save: "Simpan tetapan Wallet",
+      saved: "Tetapan Wallet disimpan.", preview: "Pratonton pas", member: "Ahli",
+      adminOnly: "Tab Wallet untuk pemilik/admin syarikat sahaja."
     };
   }
   if (lang === "zh") {
@@ -86,7 +100,21 @@ export function walletCopy(lang: Lang) {
       manualCode: "顾客手动代码",
       openLanding: "打开顾客页面",
       walletOff: "服务器尚未配置 Wallet——请看 Settings & Billing 的配置步骤。下方链接只显示余额 + 手动代码。",
-      loadError: "无法加载 Wallet 状态。"
+      loadError: "无法加载 Wallet 状态。",
+      issued: "已发卡", active: "使用中", redeemed: "已兑换", thisMonth: "本月",
+      expired: "已过期", platformStatus: "平台状态",
+      setupByAdmin: "Apple 证书 / Google 发行方由平台管理员在 Settings & Billing 配置（仅 superuser）。",
+      sendToggle: "在聊天发送 Add to Wallet 链接",
+      sendToggleSub: "盖章/建卡后机器人附上通行证链接",
+      pushToggle: "推送更新通行证余额",
+      pushToggleSub: "盖章/兑换后 Apple APNs + Google 同步",
+      nearbyToggle: "附近提醒（Apple）",
+      nearbyToggleSub: "靠近店铺 500m 时通行证出现在锁屏",
+      nearbyText: "附近提示文字", nearbyLat: "店铺纬度", nearbyLng: "店铺经度",
+      rewardDesign: "奖励设计", cardName: "卡名", goal: "印章目标",
+      reward: "奖励", cardColor: "卡颜色", save: "保存 Wallet 设置",
+      saved: "Wallet 设置已保存。", preview: "通行证预览", member: "会员",
+      adminOnly: "Wallet 页仅限公司拥有者/管理员。"
     };
   }
   return {
@@ -129,6 +157,20 @@ export function walletCopy(lang: Lang) {
     manualCode: "Customer manual code",
     openLanding: "Open customer page",
     walletOff: "Wallet is not configured on the server yet — see the setup steps in Settings & Billing. The link below shows balance + manual code only.",
-    loadError: "Could not load Wallet status."
+    loadError: "Could not load Wallet status.",
+    issued: "Passes issued", active: "Active", redeemed: "Redeemed", thisMonth: "this month",
+    expired: "Expired", platformStatus: "Platform status",
+    setupByAdmin: "Apple certificates / Google issuer are set up by the platform superuser in Settings & Billing — separate from this company tab.",
+    sendToggle: "Send Add to Wallet link in chat",
+    sendToggleSub: "Bot includes the pass link after a stamp / card is created",
+    pushToggle: "Push pass balance updates",
+    pushToggleSub: "Apple APNs + Google patch after stamp/redeem",
+    nearbyToggle: "Nearby reminder (Apple)",
+    nearbyToggleSub: "Pass surfaces on lock screen near the shop (500m)",
+    nearbyText: "Nearby text", nearbyLat: "Shop latitude", nearbyLng: "Shop longitude",
+    rewardDesign: "Reward design", cardName: "Card name", goal: "Stamp goal",
+    reward: "Reward", cardColor: "Card colour", save: "Save Wallet settings",
+    saved: "Wallet settings saved.", preview: "Pass preview", member: "Member",
+    adminOnly: "Wallet tab is company owner/admin only."
   };
 }

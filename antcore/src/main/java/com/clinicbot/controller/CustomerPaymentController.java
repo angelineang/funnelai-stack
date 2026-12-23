@@ -87,6 +87,41 @@ public class CustomerPaymentController {
         }
     }
 
+    /** Save the deposit rule (owner/admin): type, amount, toggles. */
+    @PostMapping("/{tenantCode}/deposit-rule")
+    public ResponseEntity<Map<String, Object>> saveDepositRule(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        if (!canManage(authorization)) {
+            throw new PortalForbiddenException("Only the company owner or admin can change the deposit rule.");
+        }
+        try {
+            Map<String, Object> out = payments.saveDepositRule(tenant, body);
+            out.put("canManageStripe", Boolean.TRUE);
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    /** Paid deposit forfeited: customer no-show. */
+    @PostMapping("/{tenantCode}/{id}/no-show")
+    public ResponseEntity<Map<String, Object>> noShow(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode, @PathVariable Long id) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        if (!canManage(authorization)) {
+            throw new PortalForbiddenException("Only the company owner or admin can mark a no-show.");
+        }
+        try {
+            return ResponseEntity.ok(payments.markNoShow(tenant, id));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
     @PostMapping("/{tenantCode}/config/clear")
     public Map<String, Object> clearConfig(@RequestHeader(value = "Authorization", required = false) String authorization,
                                            @PathVariable String tenantCode) {

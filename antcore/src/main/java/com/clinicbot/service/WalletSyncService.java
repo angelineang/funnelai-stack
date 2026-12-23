@@ -53,6 +53,9 @@ public class WalletSyncService {
         if (tenant == null || lead == null || cardView == null || !properties.anyConfigured()) {
             return;
         }
+        if (tenant.getWalletPushEnabled() != null && !tenant.getWalletPushEnabled().booleanValue()) {
+            return;
+        }
         executor.submit(() -> {
             try {
                 syncNow(tenant, lead, cardView);
@@ -69,6 +72,7 @@ public class WalletSyncService {
                 .findByTenantIdAndWaUserAndProgramId(tenant.getId(), lead.getWaUser(), programId);
         WalletPassPayloads.Card card = WalletPassPayloads.cardFrom(
                 cardView, tenant.getName(), lead.getName());
+        WalletPassPayloads.applyDesign(card, tenant);
         int touched = 0;
         for (WalletPassRegistration row : rows) {
             String error = "";

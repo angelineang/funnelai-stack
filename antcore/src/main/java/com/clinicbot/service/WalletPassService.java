@@ -76,6 +76,12 @@ public class WalletPassService {
     private final WalletPassRegistrationRepository registrations;
     private final WalletRedeemCodeRepository redeemCodes;
     private WalletConfigService configService;
+    private com.clinicbot.repository.LoyaltyCardRepository loyaltyCards;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLoyaltyCards(com.clinicbot.repository.LoyaltyCardRepository loyaltyCards) {
+        this.loyaltyCards = loyaltyCards;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setConfigService(WalletConfigService configService) {
@@ -142,6 +148,125 @@ public class WalletPassService {
         out.put("google", google);
         out.put("envPlaceholders", envPlaceholders());
         return out;
+    }
+
+    // ---------- company Wallet tab: KPI + toggles + reward design ----------
+
+    /** Real counts from stamp cards; honest zeros when none issued yet. */
+    public Map<String, Object> overview(Tenant tenant) {
+        Map<String, Object> out = status();
+        long issued = 0L, active = 0L, redeemed = 0L, redeemedMonth = 0L, expired = 0L;
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kuala_Lumpur"));
+        Instant startMonth = today.withDayOfMonth(1)
+                .atStartOfDay(java.time.ZoneId.of("Asia/Kuala_Lumpur")).toInstant();
+        if (loyaltyCards != null) {
+            for (com.clinicbot.domain.LoyaltyCard card
+                    : loyaltyCards.findByTenantIdOrderByIdDesc(tenant.getId())) {
+                issued++;
+                if ("active".equals(card.getStatus())) active++;
+                else if ("redeemed".equals(card.getStatus())) {
+                    redeemed++;
+                    if (card.getRedeemedAt() != null && !card.getRedeemedAt().isBefore(startMonth)) {
+                        redeemedMonth++;
+                    }
+                } else if ("expired".equals(card.getStatus())) expired++;
+            }
+        }
+        Map<String, Object> kpi = new LinkedHashMap<String, Object>();
+        kpi.put("issued", Long.valueOf(issued));
+        kpi.put("active", Long.valueOf(active));
+        kpi.put("redeemed", Long.valueOf(redeemed));
+        kpi.put("redeemedThisMonth", Long.valueOf(redeemedMonth));
+        kpi.put("expired", Long.valueOf(expired));
+        out.put("kpi", kpi);
+        out.put("settings", settingsView(tenant));
+        out.put("tenantName", tenant.getName());
+        return out;
+    }
+
+    public Map<String, Object> settingsView(Tenant tenant) {
+        Map<String, Object> s = new LinkedHashMap<String, Object>();
+        s.put("sendEnabled", Boolean.valueOf(tenant.getWalletSendEnabled() == null
+                || tenant.getWalletSendEnabled().booleanValue()));
+        s.put("pushEnabled", Boolean.valueOf(tenant.getWalletPushEnabled() == null
+                || tenant.getWalletPushEnabled().booleanValue()));
+        s.put("nearbyEnabled", Boolean.valueOf(tenant.getWalletNearbyEnabled() != null
+                && tenant.getWalletNearbyEnabled().booleanValue()));
+        s.put("nearbyText", tenant.getWalletNearbyText() == null ? "" : tenant.getWalletNearbyText());
+        s.put("nearbyLat", tenant.getWalletNearbyLat());
+        s.put("nearbyLng", tenant.getWalletNearbyLng());
+        s.put("cardColor", tenant.getWalletCardColor() == null ? "navy" : tenant.getWalletCardColor());
+        s.put("cardName", tenant.getLoyaltyCardName() == null ? "" : tenant.getLoyaltyCardName());
+        s.put("goal", tenant.getLoyaltyGoal());
+        s.put("reward", tenant.getLoyaltyReward() == null ? "" : tenant.getLoyaltyReward());
+        return s;
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String, Object> saveSettings(Tenant tenant, Map<String, Object> body) {
+        Map<String, Object> safe = body == null ? new LinkedHashMap<String, Object>() : body;
+        if (safe.containsKey("sendEnabled")) {
+            tenant.setWalletSendEnabled(Boolean.valueOf(boolVal(safe.get("sendEnabled"))));
+        }
+        if (safe.containsKey("pushEnabled")) {
+            tenant.setWalletPushEnabled(Boolean.valueOf(boolVal(safe.get("pushEnabled"))));
+        }
+        if (safe.containsKey("nearbyEnabled")) {
+            tenant.setWalletNearbyEnabled(Boolean.valueOf(boolVal(safe.get("nearbyEnabled"))));
+        }
+        if (safe.containsKey("nearbyText")) {
+            String text = safe.get("nearbyText") == null ? "" : String.valueOf(safe.get("nearbyText")).trim();
+            tenant.setWalletNearbyText(text.length() > 128 ? text.substring(0, 128) : text);
+        }
+        if (safe.containsKey("nearbyLat")) tenant.setWalletNearbyLat(doubleOrNull(safe.get("nearbyLat"), -90, 90, "Latitude"));
+        if (safe.containsKey("nearbyLng")) tenant.setWalletNearbyLng(doubleOrNull(safe.get("nearbyLng"), -180, 180, "Longitude"));
+        if (tenant.getWalletNearbyEnabled() != null && tenant.getWalletNearbyEnabled().booleanValue()
+                && (tenant.getWalletNearbyLat() == null || tenant.getWalletNearbyLng() == null)) {
+            throw new IllegalArgumentException(
+                    "Nearby reminder needs the shop latitude and longitude. Nothing was saved.");
+        }
+        if (safe.containsKey("cardColor")) {
+            String color = String.valueOf(safe.get("cardColor")).trim().toLowerCase(java.util.Locale.ROOT);
+            if (!"navy".equals(color) && !"emerald".equals(color)
+                    && !"rose".equals(color) && !"charcoal".equals(color)) {
+                throw new IllegalArgumentException("Card colour must be navy, emerald, rose or charcoal.");
+            }
+            tenant.setWalletCardColor(color);
+        }
+        if (safe.containsKey("cardName")) {
+            String name = safe.get("cardName") == null ? "" : String.valueOf(safe.get("cardName")).trim();
+            tenant.setLoyaltyCardName(name.isEmpty() ? null
+                    : name.length() > 64 ? name.substring(0, 64) : name);
+        }
+        if (safe.containsKey("goal") && safe.get("goal") != null
+                && !String.valueOf(safe.get("goal")).trim().isEmpty()) {
+            int goal = Integer.parseInt(String.valueOf(safe.get("goal")).trim());
+            if (goal < 1 || goal > 100) {
+                throw new IllegalArgumentException("Stamp goal must be between 1 and 100.");
+            }
+            tenant.setLoyaltyGoal(Integer.valueOf(goal));
+        }
+        if (safe.containsKey("reward")) {
+            String reward = safe.get("reward") == null ? "" : String.valueOf(safe.get("reward")).trim();
+            tenant.setLoyaltyReward(reward.isEmpty() ? null
+                    : reward.length() > 160 ? reward.substring(0, 160) : reward);
+        }
+        tenantRepository.save(tenant);
+        return overview(tenant);
+    }
+
+    private static boolean boolVal(Object raw) {
+        return raw instanceof Boolean ? ((Boolean) raw).booleanValue()
+                : raw != null && "true".equalsIgnoreCase(String.valueOf(raw).trim());
+    }
+
+    private static Double doubleOrNull(Object raw, double min, double max, String label) {
+        if (raw == null || String.valueOf(raw).trim().isEmpty()) return null;
+        double value = Double.parseDouble(String.valueOf(raw).trim());
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(label + " must be between " + min + " and " + max + ".");
+        }
+        return Double.valueOf(value);
     }
 
     /** Names + harmless examples for the portal setup instructions. Never values. */
@@ -252,6 +377,7 @@ public class WalletPassService {
                        Map<String, Object> cardView, String serial, Long cardId) {
         WalletPassPayloads.Card card = WalletPassPayloads.cardFrom(
                 cardView, tenant.getName(), lead.getName());
+        WalletPassPayloads.applyDesign(card, tenant);
         String redeemToken = tokens.sign(WalletTokenService.PURPOSE_REDEEM,
                 tenant.getId(), lead.getWaUser(), programId, cardId, REDEEM_TOKEN_TTL_SECONDS);
         Map<String, Object> passJson = WalletPassPayloads.applePass(card,
@@ -403,6 +529,7 @@ public class WalletPassService {
         String objectId = WalletPassPayloads.googleObjectId(issuerId, serial);
         WalletPassPayloads.Card card = WalletPassPayloads.cardFrom(
                 cardView, tenant.getName(), lead.getName());
+        WalletPassPayloads.applyDesign(card, tenant);
         String redeemToken = tokens.sign(WalletTokenService.PURPOSE_REDEEM,
                 tenant.getId(), lead.getWaUser(), claims.programId, cardId, REDEEM_TOKEN_TTL_SECONDS);
         Map<String, Object> loyaltyClass = WalletPassPayloads.googleClass(card, classId);

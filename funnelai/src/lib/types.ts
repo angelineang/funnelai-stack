@@ -15,6 +15,8 @@ export type Page =
   | "market"
   | "analytics"
   | "payments"
+  | "wallet"
+  | "waba"
   | "widget"
   | "support"
   | "integrations"

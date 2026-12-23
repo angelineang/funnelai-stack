@@ -81,6 +81,9 @@ public class LoyaltyService {
      * customers are never sent to a dead pass. Signed landing link, 30 days.
      */
     String walletLine(Tenant tenant, Lead lead, String programId, Long cardId, String locale) {
+        if (tenant != null && tenant.getWalletSendEnabled() != null && !tenant.getWalletSendEnabled().booleanValue()) {
+            return "";
+        }
         if (walletTokenService == null || walletProperties == null
                 || !walletTokenService.configured() || !walletProperties.anyConfigured()
                 || tenant == null || lead == null || programId == null) {

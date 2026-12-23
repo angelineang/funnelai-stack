@@ -42,7 +42,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ChannelConnectService {
 
     private static final Logger log = LoggerFactory.getLogger(ChannelConnectService.class);
-    private static final long STATE_MS = 10L * 60L * 1000L;
+    // 60 minutes: Meta 2FA / checkpoint / account-switch screens routinely take
+    // longer than 10 minutes; a short TTL made the callback land on
+    // "session expired" after a successful 2FA with no way back.
+    private static final long STATE_MS = 60L * 60L * 1000L;
     private static final String YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
     private static final String BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage";
 
@@ -146,6 +149,22 @@ public class ChannelConnectService {
                     + "log in with under App Roles (Admin/Developer/Tester) for immediate testing; "
                     + "3) complete App Settings > Basic (privacy policy URL, data deletion, category, icon) "
                     + "and clear Required Actions; 4) switch the app to Live. Then click Connect again.";
+        } else if (detail.toLowerCase().contains("checkpoint")
+                || detail.toLowerCase().contains("two-factor")
+                || detail.toLowerCase().contains("two factor")
+                || detail.toLowerCase().contains("confirm your identity")
+                || detail.toLowerCase().contains("security check")) {
+            detail = "Meta stopped at a 2FA / identity checkpoint and did not return to AntcoreAI. "
+                    + "Finish the checkpoint in facebook.com first (same personal admin profile), then click Connect again "
+                    + "and complete 2FA in the same window without closing it. "
+                    + "If Facebook Page is already connected, use Enable Instagram from Facebook Page in Social Publisher instead — no second login needed.";
+        } else if (detail.toLowerCase().contains("redirect_uri")
+                || detail.toLowerCase().contains("redirect uri")
+                || detail.toLowerCase().contains("url blocked")
+                || detail.toLowerCase().contains("domain of this url")) {
+            detail = "Meta rejected the callback URL. In developers.facebook.com > Facebook Login > Settings, "
+                    + "add this exact Valid OAuth Redirect URI: " + redirect(kind)
+                    + " — then click Connect again. (" + detail + ")";
         } else if (detail.toLowerCase().contains("invalid scopes")
                 || detail.toLowerCase().contains("invalid scope")) {
             detail = "Meta rejected a requested permission (Invalid Scopes). In developers.facebook.com "
@@ -169,7 +188,12 @@ public class ChannelConnectService {
         Pending row = pending.remove(state == null ? "" : state);
         if (row == null || !kind.equals(row.platform) || System.currentTimeMillis() - row.created > STATE_MS) {
             log.warn("Channel connect state missing or expired platform={}", kind);
-            return portalRedirect(kind, "failed", "session expired — click Connect again");
+            return portalRedirect(kind, "failed",
+                    "Connect session expired or the server restarted during Meta login (2FA can take a while). "
+                            + "Nothing was connected. Click Connect again and finish 2FA in the same window without closing it"
+                            + ("instagram".equals(kind)
+                                    ? ", or use Enable Instagram from Facebook Page in Social Publisher if Facebook is already connected."
+                                    : "."));
         }
         String granted = code == null ? "" : code.trim();
         if (granted.endsWith("#_")) {

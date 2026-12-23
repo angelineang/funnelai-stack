@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
+import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.CustomerPayment;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
@@ -112,8 +113,21 @@ class CustomerPaymentTest {
         AppProperties props = new AppProperties();
         props.setPublicBaseUrl("https://antcore.ai");
         props.getMockPayment().setEnabled(mockPayment);
+        BookingRequestRepository bookingRepo = mock(BookingRequestRepository.class);
+        when(bookingRepo.findById(anyLong())).thenAnswer(inv -> {
+            BookingRequest b = new BookingRequest();
+            b.setId(inv.getArgument(0));
+            b.setTenantId(7L);
+            b.setWaUser("60123456789");
+            b.setName("Mei Ling");
+            b.setTreatment("Skin Booster");
+            b.setLeadId(11L);
+            return Optional.of(b);
+        });
+        when(bookingRepo.findByTenantIdOrderByCreatedAtDesc(7L))
+                .thenReturn(new ArrayList<BookingRequest>());
         service = new CustomerPaymentService(payments, tenants, leads,
-                mock(BookingRequestRepository.class), mock(PromotionRepository.class),
+                bookingRepo, mock(PromotionRepository.class),
                 mock(WaCampaignRepository.class),
                 new ModelKeyCrypto("test-encryption-secret-123", ""), props);
         return service;
@@ -318,6 +332,60 @@ class CustomerPaymentTest {
             }
         }
         assertTrue(generic, "generic /webhook/stripe mapping exists");
+    }
+
+    @Test
+    void depositRuleFixedSendsLinkOnlyAfterConfirmAndIdempotent() {
+        service(true);
+        Map<String, Object> rule = new HashMap<String, Object>();
+        rule.put("type", "FIXED");
+        rule.put("fixedRm", "50");
+        rule.put("sendAfterConfirm", true);
+        rule.put("releaseUnpaid", true);
+        rule.put("releaseHours", "3");
+        service.saveDepositRule(tenant, rule);
+        BookingRequest booking = new BookingRequest();
+        booking.setId(99L);
+        booking.setTenantId(7L);
+        booking.setWaUser("60123456789");
+        booking.setName("Mei Ling");
+        booking.setTreatment("Skin Booster");
+        booking.setLeadId(11L);
+        // Not confirmed yet -> no link, never before team confirm.
+        booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+        assertEquals(null, service.onBookingConfirmed(tenant, booking));
+        assertEquals(0, store.size());
+        booking.setStatus(BookingRequest.CONFIRMED);
+        String msg = service.onBookingConfirmed(tenant, booking);
+        assertTrue(msg.contains("RM50.00"));
+        assertTrue(msg.contains("3 hour"));
+        assertEquals(1, store.size());
+        assertEquals(CustomerPayment.DEPOSIT, store.get(0).getKind());
+        // Second confirm does not create a duplicate link.
+        assertEquals(null, service.onBookingConfirmed(tenant, booking));
+        assertEquals(1, store.size());
+        // Mock links never count in KPIs; the real pending row is the evidence.
+        assertEquals(CustomerPayment.PENDING, store.get(0).getStatus());
+        assertEquals(0L, service.revenueSummary(tenant).get("awaitingCount"));
+    }
+
+    @Test
+    void depositRuleNoneAndPercentWithoutPriceNeverInventsAmount() {
+        service(true);
+        BookingRequest booking = new BookingRequest();
+        booking.setId(100L);
+        booking.setTenantId(7L);
+        booking.setWaUser("60123456789");
+        booking.setTreatment("Facial");
+        booking.setStatus(BookingRequest.CONFIRMED);
+        assertEquals(null, service.onBookingConfirmed(tenant, booking));
+        Map<String, Object> rule = new HashMap<String, Object>();
+        rule.put("type", "PERCENT");
+        rule.put("percent", "30");
+        service.saveDepositRule(tenant, rule);
+        String msg = service.onBookingConfirmed(tenant, booking);
+        assertTrue(msg.contains("team will send"));
+        assertEquals(0, store.size());
     }
 
     @Test

@@ -122,6 +122,40 @@ public class WalletController {
         return wallet.status();
     }
 
+    /** Company Wallet tab: KPI + Apple/Google status + toggles/design. Company owner/admin only;
+     *  platform Wallet setup (certs/issuer) stays superuser-only above. */
+    @GetMapping("/{tenantCode}/overview")
+    public Map<String, Object> overview(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        requireCompanyAdmin(authorization);
+        Map<String, Object> out = wallet.overview(tenant);
+        out.put("canManage", Boolean.TRUE);
+        return out;
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/{tenantCode}/settings")
+    public ResponseEntity<?> saveSettings(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        requireCompanyAdmin(authorization);
+        try {
+            Map<String, Object> out = wallet.saveSettings(tenant, body);
+            out.put("canManage", Boolean.TRUE);
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    private void requireCompanyAdmin(String authorization) {
+        PortalUser actor = portalAuthService.findSessionUser(authorization);
+        if (actor == null || !portalAccessService.canManageUsers(actor)) {
+            throw new PortalForbiddenException("Only the company owner or admin can manage Wallet.");
+        }
+    }
+
     @PostMapping("/{tenantCode}/links")
     public Map<String, Object> links(@RequestHeader(value = "Authorization", required = false) String authorization,
                                      @PathVariable String tenantCode,

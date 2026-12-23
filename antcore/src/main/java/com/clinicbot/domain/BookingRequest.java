@@ -28,6 +28,8 @@ public class BookingRequest {
     /** Team declined a waiting request. A later booking can open a new row. */
     public static final String REJECTED = "REJECTED";
     public static final String CANCELLED = "CANCELLED";
+    /** Customer did not show; paid deposit is forfeited per policy. */
+    public static final String NO_SHOW = "NO_SHOW";
     /** Waiting request whose time passed >1h ago; auto-expired, never shown waiting. */
     public static final String EXPIRED = "EXPIRED";
     /** Duplicate pending row merged into the kept request. Never shown as waiting. */

@@ -45,6 +45,28 @@ public class Tenant {
     @Column(name = "meta_waba_id", length = 64)
     private String metaWabaId;
 
+    /** This company's own WhatsApp access token, AES-256-GCM encrypted, never returned. */
+    @Type(type = "text")
+    @Column(name = "meta_access_token_enc")
+    private String metaAccessTokenEnc;
+    @Column(name = "meta_display_phone", length = 32)
+    private String metaDisplayPhone;
+    @Column(name = "meta_verified_name", length = 128)
+    private String metaVerifiedName;
+    /** manual or embedded_signup. */
+    @Column(name = "meta_waba_source", length = 24)
+    private String metaWabaSource;
+    @Column(name = "meta_webhook_subscribed_at")
+    private java.time.Instant metaWebhookSubscribedAt;
+    @Column(name = "meta_templates_synced_at")
+    private java.time.Instant metaTemplatesSyncedAt;
+    @Column(name = "meta_templates_count")
+    private Integer metaTemplatesCount;
+    @Column(name = "meta_test_sent_at")
+    private java.time.Instant metaTestSentAt;
+    @Column(name = "meta_last_error", length = 500)
+    private String metaLastError;
+
     @Column(nullable = false, length = 16)
     private String locale = "en";
 
@@ -66,6 +88,23 @@ public class Tenant {
     /** What a full card is worth. Null means a reward chosen by the clinic. */
     @Column(name = "loyalty_reward", length = 160)
     private String loyaltyReward;
+
+    /** Wallet company toggles (Wallet tab, company admin). Null = send/push on, nearby off. */
+    @Column(name = "wallet_send_enabled")
+    private Boolean walletSendEnabled;
+    @Column(name = "wallet_push_enabled")
+    private Boolean walletPushEnabled;
+    @Column(name = "wallet_nearby_enabled")
+    private Boolean walletNearbyEnabled;
+    @Column(name = "wallet_nearby_text", length = 128)
+    private String walletNearbyText;
+    @Column(name = "wallet_nearby_lat")
+    private Double walletNearbyLat;
+    @Column(name = "wallet_nearby_lng")
+    private Double walletNearbyLng;
+    /** Pass background: navy, emerald, rose or charcoal. Null = navy. */
+    @Column(name = "wallet_card_color", length = 16)
+    private String walletCardColor;
 
     /** JSON list of stamp collections. Empty means the single card above. */
     @Type(type = "text")
@@ -404,6 +443,25 @@ public class Tenant {
     /** Default deposit percent staff see prefilled. Null = 30. */
     @Column(name = "payments_deposit_percent")
     private Integer paymentsDepositPercent;
+
+    /** Deposit rule (Payments page, mock 2026-12-23): FIXED, PERCENT or NONE. Null = NONE (never surprise-charge). */
+    @Column(name = "payments_deposit_type", length = 16)
+    private String paymentsDepositType;
+    /** Fixed deposit amount in sen when type=FIXED. */
+    @Column(name = "payments_deposit_fixed_sen")
+    private Long paymentsDepositFixedSen;
+    /** Send the deposit link only after the team confirms the booking. Null = true. */
+    @Column(name = "payments_deposit_send_after_confirm")
+    private Boolean paymentsDepositSendAfterConfirm;
+    /** Auto-refund a paid deposit when the booking is cancelled >24h before the slot. Null = false. */
+    @Column(name = "payments_deposit_auto_refund_24h")
+    private Boolean paymentsDepositAutoRefund24h;
+    /** Release the slot when the deposit link stays unpaid past the window. Null = false. */
+    @Column(name = "payments_deposit_release_unpaid")
+    private Boolean paymentsDepositReleaseUnpaid;
+    /** Unpaid window in hours before release. Null = 3. */
+    @Column(name = "payments_deposit_release_hours")
+    private Integer paymentsDepositReleaseHours;
 
     /** Embeddable website chat widget + public booking page. Null/false = off (opt-in). */
     @Column(name = "widget_enabled")
