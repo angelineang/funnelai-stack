@@ -8,6 +8,7 @@ import {
   groupNavItems,
   initialMarketingOpen,
   isMarketingPage,
+  isMobilePage,
   isSuperuserPage,
   nav,
   type NavItem
@@ -3395,6 +3396,8 @@ export default function App() {
 
   function choosePage(id: Page) {
     if (id === "mobile" && !currentMobileViewport()) id = "dashboard";
+    // Phone/PWA: Mobile + Chatbot + Dashboard only (superuser exempt).
+    if (!isSiteSuperuser(roles, email, username) && currentMobileViewport() && !isMobilePage(id)) id = "dashboard";
     setAccountOpen(false);
     setCrmInitialTab("prospects");
     setCrmInitialSource("");
@@ -3448,6 +3451,10 @@ export default function App() {
       setPage("dashboard");
       return;
     }
+    if (mobileViewport && !isMobilePage(page)) {
+      setPage("dashboard");
+      return;
+    }
     if (page !== "onboarding" && page !== "mobile" && page !== "support" && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
@@ -3492,14 +3499,15 @@ export default function App() {
   const visibleNav = siteSuperuser
     ? nav.filter((item) => isSuperuserPage(item.id))
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
-        && (item.id !== "mobile" || mobileViewport)
+        && (mobileViewport ? isMobilePage(item.id) : item.id !== "mobile")
         && (item.id === "mobile" || item.id === "support" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (isSuperuserPage(page) ? page : "users")
     : ((page === "market" && !companyAdmin) || page === "expertApprovals"
-        || (page === "mobile" && !mobileViewport) ? "dashboard" : page);
+        || (page === "mobile" && !mobileViewport)
+        || (mobileViewport && !isMobilePage(page)) ? "dashboard" : page);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.

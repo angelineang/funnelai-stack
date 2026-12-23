@@ -3,7 +3,9 @@ import {
   groupNavItems,
   initialMarketingOpen,
   isMarketingPage,
+  isMobilePage,
   isSuperuserPage,
+  MOBILE_PAGE_IDS,
   SUPERUSER_PAGE_IDS,
   nav
 } from "./lib/nav";
@@ -56,6 +58,13 @@ assert(initialMarketingOpen("1", "dashboard") === true, "remembered open");
 assert(initialMarketingOpen("0", "dashboard") === false, "remembered closed");
 assert(initialMarketingOpen("0", "campaigns") === true, "active item auto-expands");
 assert(initialMarketingOpen(null, "social") === true, "active social auto-expands");
+
+// Phone/PWA tabs: Mobile + Chatbot + Dashboard only.
+assert(MOBILE_PAGE_IDS.join(",") === "dashboard,mobile,child", "mobile tab set");
+assert(isMobilePage("dashboard") && isMobilePage("mobile") && isMobilePage("child"), "mobile tabs allowed");
+for (const id of ["crm", "billing", "support", "onboarding", "market", "calendar", "analytics"] as const) {
+  assert(!isMobilePage(id), id + " hidden on mobile/PWA");
+}
 
 console.log("nav tests passed");
 

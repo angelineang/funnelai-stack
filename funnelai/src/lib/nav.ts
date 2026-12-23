@@ -42,6 +42,18 @@ export const nav: NavItem[] = [
  */
 export const SUPERUSER_PAGE_IDS: Page[] = ["users", "routing", "models", "telemetry", "support", "billing", "expertApprovals"];
 
+/**
+ * Only tabs on phone / installed PWA (Angeline's choice): Mobile, Chatbot
+ * (id "child") and Dashboard. Every other tab is desktop-only, and Mobile
+ * itself is hidden on desktop. Superuser pages are exempt (no overlap —
+ * restricting them would lock the superuser out on a phone).
+ */
+export const MOBILE_PAGE_IDS: Page[] = ["dashboard", "mobile", "child"];
+
+export function isMobilePage(id: Page): boolean {
+  return MOBILE_PAGE_IDS.indexOf(id) >= 0;
+}
+
 export function isSuperuserPage(id: Page): boolean {
   return SUPERUSER_PAGE_IDS.indexOf(id) >= 0;
 }
