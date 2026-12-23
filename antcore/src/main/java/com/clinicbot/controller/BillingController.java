@@ -44,18 +44,10 @@ public class BillingController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Map<String, Object> out = subscriptionBillingService.status(tenant);
         out.put("canSyncStripePrices", Boolean.valueOf(isSuperuser(authorization)));
-        out.put("canManageWalletSetup", Boolean.valueOf(canManageWalletSetup(authorization)));
+        // Wallet issuer config is platform-global: superuser only, never
+        // company owner/admin (e.g. Raine Lim) or staff.
+        out.put("canManageWalletSetup", Boolean.valueOf(isSuperuser(authorization)));
         return out;
-    }
-
-    /** Wallet setup is for the company owner/admin (or platform superuser); staff never see it. */
-    private boolean canManageWalletSetup(String authorization) {
-        try {
-            PortalUser actor = portalAuthService.requireAdmin(authorization);
-            return actor != null;
-        } catch (RuntimeException ex) {
-            return false;
-        }
     }
 
     private boolean isSuperuser(String authorization) {

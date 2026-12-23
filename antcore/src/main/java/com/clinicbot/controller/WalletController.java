@@ -58,12 +58,17 @@ public class WalletController {
         this.walletConfig = walletConfig;
     }
 
-    // ---------- admin setup (company owner/admin or platform superuser) ----------
+    // ---------- admin setup (platform superuser only) ----------
 
     private String requireWalletAdmin(String authorization) {
-        // requireAdmin already enforces owner/admin (superuser included) and
-        // rejects staff; the Billing page shows the panel on the same gate.
-        portalAuthService.requireAdmin(authorization);
+        // Wallet issuer config is platform-global, so company owner/admin
+        // (e.g. Raine Lim) and staff are rejected with 403; only the
+        // platform superuser (angelineang/darryllim) may view or change it.
+        // The Billing page shows the panel on the same gate.
+        PortalUser actor = portalAuthService.requireAdmin(authorization);
+        if (!portalAccessService.isSuperuser(actor)) {
+            throw new PortalForbiddenException("Only the platform superuser can manage Wallet setup.");
+        }
         return portalAuthService.actorLabel(authorization);
     }
 

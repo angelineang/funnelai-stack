@@ -161,6 +161,7 @@ export function Billing({
   const myrNotConfigured = !!(status && status.stripeConfigured === true && status.stripeMyrConfigured === false && status.mockPayment !== true);
   const mockMode = !!(status && status.mockPayment === true);
   const canSyncStripe = !!(status && status.canSyncStripePrices === true);
+  // Platform superuser only (server-set); company owner/admin/staff never see Wallet setup.
   const canManageWalletSetup = !!(status && status.canManageWalletSetup === true);
   const byok = status && status.llmMode
     ? String(status.llmMode).toUpperCase() === "BYOK"
