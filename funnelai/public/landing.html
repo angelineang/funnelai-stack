@@ -720,14 +720,16 @@ wl.addEventListener('submit',function(e){
   });
 });
 } catch (e) { /* visuals must not block the sign-in screen */ }
-
+}
+</script>
+<script>
 /* sign-in — portal session, then the existing dashboard */
-const modal=document.getElementById('modal'),sf=document.getElementById('sf'),serr=document.getElementById('serr');
-const openM=()=>{modal.classList.add('on');serr.textContent='';const saved=localStorage.getItem('antcoreEmail')||'';if(saved){document.getElementById('se').value=saved;document.getElementById('sr').checked=true}setTimeout(()=>document.getElementById('se').focus(),30)};
-const closeM=()=>modal.classList.remove('on');
+const authModal=document.getElementById('modal'),authForm=document.getElementById('sf'),authErr=document.getElementById('serr');
+const openM=()=>{authModal.classList.add('on');authErr.textContent='';const saved=localStorage.getItem('antcoreEmail')||'';if(saved){document.getElementById('se').value=saved;document.getElementById('sr').checked=true}setTimeout(()=>document.getElementById('se').focus(),30)};
+const closeM=()=>authModal.classList.remove('on');
 document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',openM));
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeM));
-modal.addEventListener('click',e=>{if(e.target===modal)closeM()});
+authModal.addEventListener('click',e=>{if(e.target===authModal)closeM()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM()});
 
 function portalNext(){
@@ -737,7 +739,7 @@ function portalNext(){
   if(raw==='/'||raw.indexOf('/?')===0||raw.indexOf('/landing.html')===0)return '/login';
   return raw;
 }
-const PAGE_IDS=['dashboard','engine','funnel','social','child','crm','intake','knowledge','promoSchedule','market','analytics','billing','users'];
+var antcorePortalPages=['dashboard','engine','funnel','social','child','crm','intake','knowledge','promoSchedule','market','analytics','billing','users'];
 function colonyFromSession(value, company){
   const raw=String(value||'').trim().toLowerCase();
   if(raw==='sprout'||raw==='grove'||raw==='canopy')return raw;
@@ -745,7 +747,7 @@ function colonyFromSession(value, company){
   return 'sprout';
 }
 function storeSession(session){
-  const nextPages=Array.isArray(session.pages)?PAGE_IDS.filter(id=>session.pages.indexOf(id)>=0):PAGE_IDS.slice();
+  const nextPages=Array.isArray(session.pages)?antcorePortalPages.filter(id=>session.pages.indexOf(id)>=0):antcorePortalPages.slice();
   sessionStorage.setItem('company', session.company);
   sessionStorage.setItem('companyName', session.name||'');
   sessionStorage.setItem('token', session.token||'');
@@ -818,7 +820,7 @@ function setAuthMode(next){
   showAuth('sback', next!=='sign');
   showAuth('snoaccount', next==='sign');
   document.getElementById('sbtn').textContent=next==='forgot'?tx('auth.send','Send reset link'):next==='reset'?tx('auth.save','Save password'):tx('auth.signin','Sign in');
-  serr.textContent='';
+  authErr.textContent='';
 }
 document.getElementById('forgot').addEventListener('click',function(){
   document.getElementById('snote').hidden=true;
@@ -829,10 +831,10 @@ document.getElementById('sback').addEventListener('click',function(){
   setAuthMode('sign');
   if(location.search.indexOf('reset=')>=0) history.replaceState(null,'',location.pathname+location.hash);
 });
-sf.addEventListener('submit',async e=>{
+authForm.addEventListener('submit',async e=>{
   e.preventDefault();
   if(signing)return;
-  serr.textContent='';
+  authErr.textContent='';
   const btn=document.getElementById('sbtn');
   signing=true;
   if(btn)btn.disabled=true;
@@ -869,7 +871,7 @@ sf.addEventListener('submit',async e=>{
       return;
     }
   }catch(err){
-    serr.textContent=err&&err.message?err.message:tx('auth.reach','Cannot reach antcore');
+    authErr.textContent=err&&err.message?err.message:tx('auth.reach','Cannot reach antcore');
   }
   signing=false;
   if(btn)btn.disabled=false;
@@ -887,7 +889,7 @@ window.addEventListener('hashchange',leavePrototype);
 leavePrototype();
 if(sessionStorage.getItem('idleNotice')==='1'){
   openM();
-  window.__idleMsg=1;serr.textContent=tx('auth.idle','You were signed out after a period of no use.');
+  window.__idleMsg=1;authErr.textContent=tx('auth.idle','You were signed out after a period of no use.');
   sessionStorage.removeItem('idleNotice');
 }
 function googleFromLocation(){
@@ -940,14 +942,14 @@ const googleBack=googleFromLocation();
 if(googleBack.ticket||googleBack.googleError){
   openM();
   if(googleBack.googleError){
-    window.__googleCode=googleBack.googleError||'failed';serr.textContent=googleText(window.__googleCode);
+    window.__googleCode=googleBack.googleError||'failed';authErr.textContent=googleText(window.__googleCode);
   }else{
-    window.__googleCode='signing';serr.textContent=tx('auth.gSigning','Signing in with Google...');
+    window.__googleCode='signing';authErr.textContent=tx('auth.gSigning','Signing in with Google...');
     exchangeGoogle(googleBack.ticket).then(session=>{
       storeSession(session);
       location.assign(portalNext());
     }).catch(err=>{
-      serr.textContent=err&&err.message?err.message:googleText('failed');
+      authErr.textContent=err&&err.message?err.message:googleText('failed');
     });
   }
 }else if(resetToken()){
@@ -961,18 +963,17 @@ if(googleBack.ticket||googleBack.googleError){
   openM();
 }
 window.refreshAuthCopy=function(){
-  const keep=serr.textContent;
+  const keep=authErr.textContent;
   setAuthMode(mode);
-  if(window.__googleCode) serr.textContent=googleText(window.__googleCode);
-  else if(window.__idleMsg) serr.textContent=tx('auth.idle','You were signed out after a period of no use.');
-  else serr.textContent=keep;
+  if(window.__googleCode) authErr.textContent=googleText(window.__googleCode);
+  else if(window.__idleMsg) authErr.textContent=tx('auth.idle','You were signed out after a period of no use.');
+  else authErr.textContent=keep;
 };
 if(window.applyLandingLang){
   document.querySelectorAll('.langs [data-lang]').forEach(function(btn){
     btn.addEventListener('click', function(){ window.applyLandingLang(btn.getAttribute('data-lang'), {repaint:true}); });
   });
   window.applyLandingLang(window.landingLang());
-}
 }
 </script>
 <script>

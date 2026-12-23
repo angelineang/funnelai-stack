@@ -387,7 +387,7 @@ public class ChannelConnectService {
                 : "id,name,access_token";
         JsonNode data;
         try {
-            data = get("https://graph.facebook.com/v21.0/me/accounts?fields=" + fields
+            data = get("https://graph.facebook.com/v21.0/me/accounts?fields=" + enc(fields)
                     + "&access_token=" + enc(userToken)).path("data");
         } catch (RuntimeException ex) {
             log.warn("Meta me/accounts failed platform={}: {}", platform, sanitize(ex.getMessage()));
@@ -489,12 +489,10 @@ public class ChannelConnectService {
         pageToken = pageToken.trim();
         String pageName = fb.getAccountName() == null || fb.getAccountName().trim().isEmpty()
                 ? "the connected Facebook Page" : fb.getAccountName().trim();
-        String fields = "instagram_business_account{id,username,name},connected_instagram_account{id,username,name}";
         JsonNode ig = null;
         String pageTokenError = "";
         try {
-            JsonNode page = get("https://graph.facebook.com/v21.0/" + enc(pageId)
-                    + "?fields=name," + fields + "&access_token=" + enc(pageToken));
+            JsonNode page = get(linkedInstagramPageUrl(pageId, pageToken));
             ig = linkedInstagram(page);
             if (!text(page, "name").isEmpty()) {
                 pageName = text(page, "name");
@@ -524,8 +522,7 @@ public class ChannelConnectService {
         boolean pageReturned = false;
         if (!userToken.isEmpty() && !userToken.equals(pageToken)) {
             try {
-                JsonNode data = get("https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,"
-                        + fields + "&access_token=" + enc(userToken)).path("data");
+                JsonNode data = get(linkedInstagramAccountsUrl(userToken));
                 if (data.isArray()) {
                     for (int i = 0; i < data.size(); i++) {
                         JsonNode page = data.get(i);
@@ -558,6 +555,22 @@ public class ChannelConnectService {
         }
         throw new IllegalStateException(instagramFromFacebookError(
                 pageName, pageReturned, pageTokenError, userTokenError));
+    }
+
+    // Graph nested-field braces are illegal raw in a URI query (URI.create
+    // throws "Illegal character in query"); URL-encode the whole fields value.
+    static String linkedInstagramPageUrl(String pageId, String pageToken) {
+        return "https://graph.facebook.com/v21.0/" + enc(pageId) + "?fields="
+                + enc("name,instagram_business_account{id,username,name},"
+                        + "connected_instagram_account{id,username,name}")
+                + "&access_token=" + enc(pageToken);
+    }
+
+    static String linkedInstagramAccountsUrl(String userToken) {
+        return "https://graph.facebook.com/v21.0/me/accounts?fields="
+                + enc("id,name,access_token,instagram_business_account{id,username,name},"
+                        + "connected_instagram_account{id,username,name}")
+                + "&access_token=" + enc(userToken);
     }
 
     private static JsonNode linkedInstagram(JsonNode page) {
@@ -740,8 +753,8 @@ public class ChannelConnectService {
         String userToken = facebookToken(code, "instagram");
         JsonNode pages;
         try {
-            pages = get("https://graph.facebook.com/v21.0/me/accounts"
-                    + "?fields=id,name,access_token,instagram_business_account{id,username,name}"
+            pages = get("https://graph.facebook.com/v21.0/me/accounts?fields="
+                    + enc("id,name,access_token,instagram_business_account{id,username,name}")
                     + "&access_token=" + enc(userToken));
         } catch (RuntimeException ex) {
             throw new IllegalStateException("Instagram did not return a linked Page.");

@@ -130,6 +130,11 @@ function marketingRoutes(): Plugin {
 
 export default defineConfig({
   plugins: [marketingRoutes(), react()],
+  build: {
+    // iPhone Safari: transpile optional chaining / catch binding / logical
+    // assignment instead of shipping syntax older Safari cannot parse.
+    target: ["es2018", "safari12"]
+  },
   server: {
     port: 5173,
     proxy: {

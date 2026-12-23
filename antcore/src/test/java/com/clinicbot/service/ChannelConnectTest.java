@@ -159,6 +159,27 @@ class ChannelConnectTest {
     }
 
     @Test
+    void instagramFromFacebookUrlsEncodeNestedFieldBraces() throws Exception {
+        // Both Enable routes (Page token + Facebook-login /me/accounts) must
+        // URL-encode Graph nested-field braces: raw { } in the query makes
+        // URI.create throw "Illegal character in query".
+        String[] urls = {
+                ChannelConnectService.linkedInstagramPageUrl("123", "page token"),
+                ChannelConnectService.linkedInstagramAccountsUrl("user token")
+        };
+        for (String url : urls) {
+            java.net.URI uri = java.net.URI.create(url);
+            assertFalse(url.contains("{"));
+            assertFalse(url.contains("}"));
+            assertTrue(url.contains("%7B"));
+            assertTrue(url.contains("%7D"));
+            String decoded = java.net.URLDecoder.decode(uri.getRawQuery(), "UTF-8");
+            assertTrue(decoded.contains("instagram_business_account{id,username,name}"));
+            assertTrue(decoded.contains("connected_instagram_account{id,username,name}"));
+        }
+    }
+
+    @Test
     void disconnectClearsTheSavedAccount() {
         TenantRepository tenants = mock(TenantRepository.class);
         CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
