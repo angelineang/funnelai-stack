@@ -172,10 +172,10 @@ public class BookingAvailabilityService {
     }
 
     /** Parsed preference plus whether the customer named an exact date/time. */
-    static class ParsedHint {
-        final LocalDateTime dateTime;
-        final boolean explicitDate;
-        final boolean explicitTime;
+    public static class ParsedHint {
+        public final LocalDateTime dateTime;
+        public final boolean explicitDate;
+        public final boolean explicitTime;
 
         ParsedHint(LocalDateTime dateTime, boolean explicitDate, boolean explicitTime) {
             this.dateTime = dateTime;
@@ -192,7 +192,7 @@ public class BookingAvailabilityService {
      * reason. Supports ISO, d/m/Y, d-m-Y, "27 Dec 2026", "Dec 27", BM month
      * names and Chinese 12月27日.
      */
-    ParsedHint parseDetail(String preferredDate, String preferredTime, LocalDate today) {
+    public ParsedHint parseDetail(String preferredDate, String preferredTime, LocalDate today) {
         String blob = join(preferredDate, preferredTime).trim().toLowerCase(Locale.ROOT);
         if (blob.isEmpty()) {
             return null;
