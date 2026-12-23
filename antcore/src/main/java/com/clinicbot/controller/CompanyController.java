@@ -25,6 +25,7 @@ import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.FunnelTrackingService;
 import com.clinicbot.service.GoogleSearchConsoleService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PushNotificationService;
 import com.clinicbot.service.TenantService;
 import com.clinicbot.service.WhatsAppInboundService;
 import org.slf4j.Logger;
@@ -327,8 +328,7 @@ public class CompanyController {
                 note = "No confirmed bookings scheduled today. Waiting requests are in CRM Booking requests.";
             }
         } else if ("handovers".equals(k)) {
-            for (Lead lead : leads) {
-                if (!lead.isHandover()) continue;
+            for (Lead lead : unresolvedHandovers(tenant.getId(), leads)) {
                 total++;
                 if (rows.size() < 200) {
                     rows.add(leadDetailRow(lead, lead.getHandoverAt() != null ? lead.getHandoverAt() : lead.getLastMessageAt(),
@@ -520,17 +520,34 @@ public class CompanyController {
         return out;
     }
 
+    /**
+     * Handovers still waiting on a human, one per customer — the same
+     * filter as the Mobile handover list and the Chatbot sidebar badge,
+     * so Dashboard / Mobile / Chatbot numbers always agree.
+     */
+    private List<Lead> unresolvedHandovers(Long tenantId, List<Lead> leads) {
+        List<Lead> out = new ArrayList<Lead>();
+        java.util.Set<String> seen = new HashSet<String>();
+        for (Lead lead : leads) {
+            if (!lead.isHandover()) continue;
+            if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) continue;
+            if (!seen.add(lead.getWaUser())) continue;
+            List<ChatLog> turns = chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
+                    tenantId, lead.getWaUser(), PageRequest.of(0, 20));
+            if (PushNotificationService.needsHuman(lead, turns)) {
+                out.add(lead);
+            }
+        }
+        return out;
+    }
+
     private Map<String, Object> todayOps(Tenant tenant, List<Lead> leads) {
         ZoneId zone = ZoneId.of("Asia/Kuala_Lumpur");
         LocalDate day = LocalDate.now(zone);
         Instant start = day.atStartOfDay(zone).toInstant();
         Instant end = day.plusDays(1).atStartOfDay(zone).toInstant();
-        long handovers = 0L;
-        for (Lead lead : leads) {
-            if (lead.isHandover()) {
-                handovers++;
-            }
-        }
+        // Same unresolved-handover filter as Mobile list + Chatbot badge.
+        long handovers = unresolvedHandovers(tenant.getId(), leads).size();
         Map<String, Object> today = new LinkedHashMap<String, Object>();
         today.put("zone", "Asia/Kuala_Lumpur");
         today.put("bookings", Long.valueOf(bookingRequestRepository

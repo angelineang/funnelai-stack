@@ -244,7 +244,7 @@ public class PushNotificationService {
      * - bot answered before a manual/website takeover -> true
      * - no turns at all (website handover) -> true
      */
-    static boolean needsHuman(Lead lead, List<ChatLog> turnsDesc) {
+    public static boolean needsHuman(Lead lead, List<ChatLog> turnsDesc) {
         if (lead == null || !lead.isHandover()) return false;
         if (turnsDesc != null) {
             for (ChatLog turn : turnsDesc) {

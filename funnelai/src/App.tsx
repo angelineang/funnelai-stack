@@ -391,6 +391,7 @@ const copy: Record<Lang, Record<string, string>> = {
     replyPlaceholder: "Reply as clinic (same WhatsApp number)",
     resumeBot: "Resume bot",
     handoverBadge: "Handover",
+    pendingBookingsBadge: "Waiting bookings",
     handoverStays: "This chat stays with staff until Resume bot.",
     bookedChip: "Booked",
     stampCard: "Stamp card",
@@ -1316,6 +1317,7 @@ const copy: Record<Lang, Record<string, string>> = {
     replyPlaceholder: "Balas sebagai klinik (nombor WhatsApp sama)",
     resumeBot: "Sambung semula bot",
     handoverBadge: "Serahan",
+    pendingBookingsBadge: "Tempahan menunggu",
     handoverStays: "Sembang ini kekal dengan staf sehingga Sambung semula bot.",
     bookedChip: "Ditempah",
     stampCard: "Kad setem",
@@ -2254,6 +2256,7 @@ const copy: Record<Lang, Record<string, string>> = {
     replyPlaceholder: "以诊所身份回复（同一 WhatsApp 号码）",
     resumeBot: "恢复机器人",
     handoverBadge: "转人工",
+    pendingBookingsBadge: "等待确认的预约",
     handoverStays: "此对话会留在员工这边，直到点击恢复机器人。",
     bookedChip: "已预约",
     stampCard: "印章卡",
@@ -3304,22 +3307,9 @@ export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [company, setCompany] = useState(sessionStorage.getItem("token") ? (sessionStorage.getItem("company") || "") : "");
   const [companyName, setCompanyName] = useState(sessionStorage.getItem("companyName") || "");
-  const [learningPending, setLearningPending] = useState(0);
   const [pwaBadges, setPwaBadges] = useState<{ handover: number; pendingBookings: number; total: number }>(
     { handover: 0, pendingBookings: 0, total: 0 });
   const [setupState, setSetupState] = useState<any>(null);
-  useEffect(() => {
-    if (!company) { setLearningPending(0); return; }
-    let live = true;
-    const loadPending = () => {
-      api("/api/bot/" + company + "/learning-digest")
-        .then((d: any) => { if (live) setLearningPending(Number(d.pendingCount || 0)); })
-        .catch(() => { if (live) setLearningPending(0); });
-    };
-    loadPending();
-    window.addEventListener("learning-digest-changed", loadPending);
-    return () => { live = false; window.removeEventListener("learning-digest-changed", loadPending); };
-  }, [company]);
   useEffect(() => {
     if (!company) { setPwaBadges({ handover: 0, pendingBookings: 0, total: 0 }); setAppBadge(0); return; }
     let live = true;
@@ -3338,7 +3328,7 @@ export default function App() {
         .catch(() => { /* badges are decoration; keep last known counts */ });
     };
     loadBadges();
-    const timer = window.setInterval(loadBadges, 60000);
+    const timer = window.setInterval(loadBadges, 30000);
     return () => { live = false; window.clearInterval(timer); };
   }, [company]);
   const [industry, setIndustry] = useState(sessionStorage.getItem("industry") || "");
@@ -3751,9 +3741,19 @@ export default function App() {
 
   function navBadge(id: Page): number {
     if (id === "mobile") return pwaBadges.total;
-    if (id === "child") return learningPending + pwaBadges.handover;
+    // Chatbot badge = real unresolved handovers only (same count as the
+    // Mobile handover list and Dashboard open handovers). Learning-review
+    // pending has its own Review badge inside Chatbot, not here.
+    if (id === "child") return pwaBadges.handover;
     if (id === "calendar") return pwaBadges.pendingBookings;
     return 0;
+  }
+
+  function navBadgeLabel(id: Page): string {
+    if (id === "child") return t.handoverBadge + ": " + navBadge(id);
+    if (id === "calendar") return t.pendingBookingsBadge + ": " + navBadge(id);
+    if (id === "mobile") return t.handoverBadge + " + " + t.pendingBookingsBadge + ": " + navBadge(id);
+    return String(navBadge(id));
   }
 
   function renderNavItem(item: NavItem, collapsed: boolean, indent?: boolean) {
@@ -3769,7 +3769,7 @@ export default function App() {
         >
           <NavGlyph id={item.id} />
           {navBadge(item.id) > 0 && (
-            <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]">{badgeLabel(navBadge(item.id))}</span>
+            <span className="rounded-full bg-gold-grad px-1.5 text-[9px] font-bold leading-tight text-[#1a1206]" title={navBadgeLabel(item.id)} aria-label={navBadgeLabel(item.id)}>{badgeLabel(navBadge(item.id))}</span>
           )}
           {item.soon && <span className="text-[9px] font-semibold leading-none text-amber-200">{t.soon}</span>}
         </button>
@@ -3785,7 +3785,7 @@ export default function App() {
         </span>
         <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>
         {navBadge(item.id) > 0 && (
-          <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" aria-label={String(navBadge(item.id))}>
+          <span className="ml-auto shrink-0 rounded-full bg-gold-grad px-2 py-0.5 text-xs font-bold text-[#1a1206]" title={navBadgeLabel(item.id)} aria-label={navBadgeLabel(item.id)}>
             {badgeLabel(navBadge(item.id))}
           </span>
         )}
