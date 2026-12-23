@@ -42,6 +42,17 @@ public class AgentActionService {
     private final LeadRepository leadRepository;
     private final FunnelTrackingService funnelTrackingService;
     private final AppProperties appProperties;
+    private BookingAvailabilityService bookingAvailabilityService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingAvailabilityService(BookingAvailabilityService bookingAvailabilityService) {
+        this.bookingAvailabilityService = bookingAvailabilityService;
+    }
+
+    private boolean preferenceTooSoon(Lead lead) {
+        return bookingAvailabilityService != null && bookingAvailabilityService.preferenceTooSoon(
+                lead.getPreferredDay(), lead.getPreferredTime(), Instant.now());
+    }
 
     public AgentActionService(PendingActionRepository pendingActionRepository,
                               BookingRequestRepository bookingRequestRepository,
@@ -98,6 +109,11 @@ public class AgentActionService {
         }
         if (!isConfirm(text)) {
             return null;
+        }
+        if (preferenceTooSoon(lead)) {
+            pending.setStatus(PendingAction.STATUS_CANCELLED);
+            pendingActionRepository.save(pending);
+            return new Outcome(tooSoonMessage(locale), false);
         }
         // Customer confirmed their preference only. Create a request for the
         // team to confirm/reject — never a confirmed booking, no slot held.
@@ -171,6 +187,9 @@ public class AgentActionService {
         if ((day == null || day.trim().isEmpty()) && (time == null || time.trim().isEmpty())) {
             return null;
         }
+        if (preferenceTooSoon(lead)) {
+            return new Outcome(tooSoonMessage(locale), false);
+        }
         // Replace any older live proposal for this customer.
         pendingActionRepository
                 .findFirstByTenantIdAndWaUserAndStatusOrderByIdDesc(
@@ -190,6 +209,18 @@ public class AgentActionService {
         pending.setExpiresAt(Instant.now().plus(ttl, ChronoUnit.MINUTES));
         pendingActionRepository.save(pending);
         return new Outcome(proposalMessage(locale, preferenceLabel(lead)), false);
+    }
+
+    static String tooSoonMessage(String locale) {
+        if ("ms".equals(locale)) {
+            return "Maaf, tempahan mesti dibuat sekurang-kurangnya 2 jam lebih awal. "
+                    + "Boleh pilih masa yang lebih lewat?";
+        }
+        if ("zh".equals(locale)) {
+            return "抱歉，预约必须至少提前 2 小时。可以选择更晚的时间吗？";
+        }
+        return "Sorry, bookings must be made at least 2 hours ahead. "
+                + "Could you pick a later time?";
     }
 
     static String preferenceLabel(Lead lead) {

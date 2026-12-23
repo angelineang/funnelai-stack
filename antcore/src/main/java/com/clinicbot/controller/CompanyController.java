@@ -68,6 +68,12 @@ public class CompanyController {
     private final GoogleSearchConsoleService googleSearchConsoleService;
     private final WhatsAppInboundService whatsAppInboundService;
     private final BookingRequestRepository bookingRequestRepository;
+    private com.clinicbot.service.BookingExpiryService bookingExpiryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingExpiryService(com.clinicbot.service.BookingExpiryService bookingExpiryService) {
+        this.bookingExpiryService = bookingExpiryService;
+    }
     private final LoyaltyStampRepository loyaltyStampRepository;
     private final VideoJobRepository videoJobRepository;
     private CustomerPaymentService customerPaymentService;
@@ -687,6 +693,9 @@ public class CompanyController {
      * this list, so team confirm/reject shows on the dashboard on refresh.
      */
     private List<Map<String, Object>> waitingBookingRequests(Tenant tenant, List<Lead> leads) {
+        if (bookingExpiryService != null) {
+            bookingExpiryService.expireStale(tenant.getId(), java.time.Instant.now());
+        }
         Map<String, Lead> byWa = new HashMap<String, Lead>();
         for (Lead lead : leads) {
             if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {

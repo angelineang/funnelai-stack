@@ -176,6 +176,7 @@ export function Crm({ company, t, initialTab }: {
                   const waiting = row.status === "SENT_TO_RECEPTIONIST" || row.status === "COLLECTING";
                   const confirmed = row.status === "CONFIRMED" || row.booked;
                   const rejected = row.status === "REJECTED";
+                  const expired = row.status === "EXPIRED";
                   return (
                     <tr key={row.id} className="border-t border-slate-800 align-top">
                       <td className="px-3 py-2">{row.name || "—"}</td>
@@ -189,7 +190,9 @@ export function Crm({ company, t, initialTab }: {
                             ? (t.bookingConfirmed || "Confirmed")
                             : rejected
                               ? (t.bookingRejected || "Rejected")
-                              : (t.bookingWaiting || "Waiting for the team")}
+                              : expired
+                                ? (t.bookingExpired || "Expired")
+                                : (t.bookingWaiting || "Waiting for the team")}
                         </span>
                       </td>
                       <td className="px-3 py-2">

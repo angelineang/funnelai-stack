@@ -156,7 +156,7 @@ public class BookingCalendarService {
                 Instant start = LocalDateTime.of(date, t).atZone(ZONE).toInstant();
                 Instant end = start.plusSeconds(duration * 60L);
                 Instant blockedUntil = end.plusSeconds(buffer * 60L);
-                if (start.isAfter(now)
+                if (!availability.isTooSoon(start, now)
                         && !overlapsBlackout(blackouts, scope, start, blockedUntil)
                         && !overlapsBusy(busy, start, end)
                         && !overlapsHeld(held, scope, start, blockedUntil, now, null)) {

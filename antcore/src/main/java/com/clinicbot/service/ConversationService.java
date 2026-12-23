@@ -75,6 +75,13 @@ public class ConversationService {
         this.recoveredChatMergeService = recoveredChatMergeService;
     }
 
+    private BookingExpiryService bookingExpiryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingExpiryService(BookingExpiryService bookingExpiryService) {
+        this.bookingExpiryService = bookingExpiryService;
+    }
+
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
                                PromotionRepository promotionRepository,
@@ -1168,6 +1175,9 @@ public class ConversationService {
         if (tenant == null || tenant.getId() == null) {
             return;
         }
+        if (bookingExpiryService != null) {
+            bookingExpiryService.expireStale(tenant.getId(), Instant.now());
+        }
         dedupeOpenBookings(tenant);
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
         for (int i = 0; i < leads.size(); i++) {
@@ -1182,6 +1192,11 @@ public class ConversationService {
             boolean requested = lead.getStatus() == LeadStatus.BOOKING_REQUESTED;
             boolean stated = !blank(lead.getPreferredDay()) && !blank(lead.getPreferredTime());
             if (!requested && !stated) {
+                continue;
+            }
+            // Never resurrect a past / inside-2h preference as a waiting row.
+            if (bookingAvailabilityService.preferenceTooSoon(
+                    lead.getPreferredDay(), lead.getPreferredTime(), Instant.now())) {
                 continue;
             }
             recordStatedBooking(tenant, lead, lead.getPreferredSlot());
@@ -1200,6 +1215,10 @@ public class ConversationService {
         }
         if (BookingRequest.REJECTED.equals(booking.getStatus())) {
             throw new IllegalArgumentException("This booking request was rejected.");
+        }
+        if (BookingRequest.EXPIRED.equals(booking.getStatus())) {
+            throw new IllegalArgumentException(
+                    "This booking request expired. Ask the customer for a new time at least 2 hours from now.");
         }
         if (BookingRequest.SUPERSEDED.equals(booking.getStatus())) {
             throw new IllegalArgumentException("This duplicate request was merged into the kept request.");
@@ -1418,13 +1437,15 @@ public class ConversationService {
         booking.setAnswers(BookingAnswers.write(questions, answers));
         booking = bookingRequestRepository.save(booking);
 
-        boolean ready = bookingReady(questions, answers, booking);
+        boolean tooSoon = bookingAvailabilityService.preferenceTooSoon(
+                booking.getPreferredDate(), booking.getPreferredTime(), Instant.now());
+        boolean ready = !tooSoon && bookingReady(questions, answers, booking);
         boolean collecting = BookingRequest.COLLECTING.equals(booking.getStatus());
         boolean materialChange = !sameText(beforeTreatment, booking.getTreatment())
                 || !sameText(beforeDate, booking.getPreferredDate())
                 || !sameText(beforeTime, booking.getPreferredTime())
                 || !sameText(beforePhone, booking.getPhone());
-        if ((collecting && (ready || awaitTeam)) || (reusedWaiting && materialChange)) {
+        if (!tooSoon && ((collecting && (ready || awaitTeam)) || (reusedWaiting && materialChange))) {
             boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
             Instant slot = null;
             boolean calendarOn = bookingCalendarService != null && bookingCalendarService.enabled(tenant);
@@ -1659,7 +1680,13 @@ public class ConversationService {
         } else {
             sb.append("The customer did not ask about a promotion. Do not mention promotions, packages, or offers.\n");
         }
-        if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
+        if (booking != null && bookingAvailabilityService.preferenceTooSoon(
+                booking.getPreferredDate(), booking.getPreferredTime(), Instant.now())) {
+            sb.append("The customer's requested time is less than 2 hours from now (or already past). ")
+                    .append("Bookings must be at least 2 hours ahead — do NOT accept or send that time to the team. ")
+                    .append("Apologise briefly and offer later times only.\n");
+            sb.append(calendarPromptLine(tenant, booking));
+        } else if (booking != null && BookingRequest.COLLECTING.equals(booking.getStatus())) {
             List<IntakeSettingsService.Question> questions = intakeSettings.questions(tenant);
             Map<String, String> answers = answerValues(lead, questions);
             List<String> missingIds = questions.isEmpty()

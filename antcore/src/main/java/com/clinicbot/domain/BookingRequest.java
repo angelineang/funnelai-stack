@@ -28,6 +28,8 @@ public class BookingRequest {
     /** Team declined a waiting request. A later booking can open a new row. */
     public static final String REJECTED = "REJECTED";
     public static final String CANCELLED = "CANCELLED";
+    /** Waiting request whose time passed >1h ago; auto-expired, never shown waiting. */
+    public static final String EXPIRED = "EXPIRED";
     /** Duplicate pending row merged into the kept request. Never shown as waiting. */
     public static final String SUPERSEDED = "SUPERSEDED";
     public static final String CUSTOMER_EXISTING = "existing";
@@ -106,6 +108,8 @@ public class BookingRequest {
     private String googleEventId;
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
+    @Column(name = "expired_at")
+    private Instant expiredAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

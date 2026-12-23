@@ -64,6 +64,18 @@ public class PushNotificationService {
     private final LeadRepository leadRepo;
     private final BookingRequestRepository bookingRepo;
     private final ChatLogRepository chatLogRepo;
+    private BookingExpiryService bookingExpiryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingExpiryService(BookingExpiryService bookingExpiryService) {
+        this.bookingExpiryService = bookingExpiryService;
+    }
+
+    private void expireStale(Long tenantId) {
+        if (bookingExpiryService != null) {
+            bookingExpiryService.expireStale(tenantId, Instant.now());
+        }
+    }
 
     public PushNotificationService(WebPushService webPush,
                                    PushSubscriptionRepository subscriptionRepo,
@@ -162,8 +174,9 @@ public class PushNotificationService {
 
     // ---- badges + mobile home ----
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> badges(Long tenantId) {
+        expireStale(tenantId);
         // Same unresolved-handover filter as the Mobile list, so the badge
         // count always matches the rows staff actually see.
         long handover = unresolvedHandoverLeads(tenantId).size();
@@ -291,8 +304,9 @@ public class PushNotificationService {
     }
 
     /** Today's bookings (KL day) plus pending team-confirm requests. */
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> bookingsToday(Tenant tenant) {
+        expireStale(tenant.getId());
         LocalDate today = LocalDate.now(ZONE);
         Instant from = today.atStartOfDay(ZONE).toInstant();
         Instant to = today.plusDays(1).atStartOfDay(ZONE).toInstant();

@@ -30,6 +30,35 @@ public class BookingAvailabilityService {
     public static final int SLOT_MINUTES = 30;
     public static final LocalTime OPEN = LocalTime.of(10, 0);
     public static final LocalTime CLOSE = LocalTime.of(18, 0);
+    /** Customers cannot book a slot starting within this many hours from now. */
+    public static final long MIN_LEAD_HOURS = 2;
+    /** Waiting requests auto-expire once their time is this far in the past. */
+    public static final long EXPIRE_AFTER_HOURS = 1;
+
+    public Instant earliestBookable(Instant now) {
+        return (now == null ? Instant.now() : now).plusSeconds(MIN_LEAD_HOURS * 3600L);
+    }
+
+    public boolean isTooSoon(Instant slotStart, Instant now) {
+        return slotStart != null && slotStart.isBefore(earliestBookable(now));
+    }
+
+    /** Explicit preferred date+time as an instant, or null when not fully stated. */
+    public Instant preferredInstant(String preferredDate, String preferredTime) {
+        ParsedHint p = parseDetail(preferredDate, preferredTime, LocalDate.now(ZONE));
+        if (p == null || !p.explicitTime) return null;
+        return p.dateTime.atZone(ZONE).toInstant();
+    }
+
+    /** True when the stated preference starts within the 2h lead window (or past). */
+    public boolean preferenceTooSoon(String preferredDate, String preferredTime, Instant now) {
+        Instant at = preferredInstant(preferredDate, preferredTime);
+        if (at != null) return isTooSoon(at, now);
+        ParsedHint p = parseDetail(preferredDate, preferredTime, LocalDate.now(ZONE));
+        // Date stated as today/past with no time: no bookable time can be
+        // assumed; customer must pick a time at least 2h ahead.
+        return p != null && p.dateMentioned && !p.dateTime.toLocalDate().isAfter(LocalDate.now(ZONE));
+    }
 
     private static final Pattern TIME_PATTERN = Pattern.compile(
             "(?i)\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b");
@@ -60,7 +89,7 @@ public class BookingAvailabilityService {
         if (parsed != null && parsed.explicitDate) {
             if (parsed.explicitTime) {
                 Instant exact = hint.atZone(ZONE).toInstant();
-                if (hint.isBefore(LocalDateTime.now(ZONE)) || !isOpenDay(hint.toLocalDate())
+                if (isTooSoon(exact, Instant.now()) || !isOpenDay(hint.toLocalDate())
                         || hint.toLocalTime().isBefore(OPEN)
                         || hint.toLocalTime().plusMinutes(SLOT_MINUTES).isAfter(CLOSE)
                         || slotTaken(tenant.getId(), exact, null)) {
@@ -93,8 +122,7 @@ public class BookingAvailabilityService {
                 if (preferTime != null && day == 0 && t.isBefore(preferTime)) {
                     continue;
                 }
-                if (day == 0 && preferTime == null && date.equals(LocalDate.now(ZONE))
-                        && LocalDateTime.of(date, t).isBefore(LocalDateTime.now(ZONE))) {
+                if (isTooSoon(LocalDateTime.of(date, t).atZone(ZONE).toInstant(), Instant.now())) {
                     continue;
                 }
                 Instant start = LocalDateTime.of(date, t).atZone(ZONE).toInstant();
@@ -176,11 +204,18 @@ public class BookingAvailabilityService {
         public final LocalDateTime dateTime;
         public final boolean explicitDate;
         public final boolean explicitTime;
+        public final boolean dateMentioned;
 
         ParsedHint(LocalDateTime dateTime, boolean explicitDate, boolean explicitTime) {
+            this(dateTime, explicitDate, explicitTime, explicitDate);
+        }
+
+        ParsedHint(LocalDateTime dateTime, boolean explicitDate, boolean explicitTime,
+                   boolean dateMentioned) {
             this.dateTime = dateTime;
             this.explicitDate = explicitDate;
             this.explicitTime = explicitTime;
+            this.dateMentioned = dateMentioned;
         }
     }
 
@@ -199,6 +234,10 @@ public class BookingAvailabilityService {
         }
 
         ExplicitDate explicit = explicitDate(blob, today);
+        boolean dateMentioned = explicit != null || blob.contains("tomorrow")
+                || blob.contains("esok") || blob.contains("明天") || blob.contains("today")
+                || blob.contains("hari ini") || blob.contains("今天")
+                || namedWeekday(blob, today) != null;
         LocalDate day;
         if (explicit != null) {
             day = explicit.date;
@@ -249,7 +288,7 @@ public class BookingAvailabilityService {
         if (time == null) {
             time = LocalTime.MIDNIGHT;
         }
-        return new ParsedHint(LocalDateTime.of(day, time), explicit != null, explicitTime);
+        return new ParsedHint(LocalDateTime.of(day, time), explicit != null, explicitTime, dateMentioned);
     }
 
     private static class ExplicitDate {

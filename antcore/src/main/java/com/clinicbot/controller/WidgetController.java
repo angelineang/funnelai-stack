@@ -15,6 +15,7 @@ import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.service.BookingAvailabilityService;
 import com.clinicbot.service.BookingCalendarService;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
@@ -81,6 +82,13 @@ public class WidgetController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setWalletPassService(WalletPassService walletPassService) {
         this.walletPassService = walletPassService;
+    }
+
+    private BookingAvailabilityService bookingAvailabilityService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingAvailabilityService(BookingAvailabilityService bookingAvailabilityService) {
+        this.bookingAvailabilityService = bookingAvailabilityService;
     }
 
     public WidgetController(PortalAuthService portalAuthService, WidgetService widget,
@@ -454,6 +462,14 @@ public class WidgetController {
         }
         if (preferredDate == null || preferredDate.trim().isEmpty()) {
             return error(tenant, origin, request, HttpStatus.BAD_REQUEST, "Pick a date.");
+        }
+        // Customers cannot book within 2 hours from now — offer later slots.
+        if (bookingAvailabilityService != null
+                && (bookingAvailabilityService.isTooSoon(slotStart, Instant.now())
+                        || bookingAvailabilityService.preferenceTooSoon(
+                                preferredDate, preferredTime, Instant.now()))) {
+            return error(tenant, origin, request, HttpStatus.BAD_REQUEST,
+                    "Bookings must be made at least 2 hours ahead. Please pick a later time.");
         }
         BookingRequest booking = new BookingRequest();
         booking.setTenantId(tenant.getId());

@@ -50,6 +50,12 @@ public class CalendarController {
     private final WorkingHoursRepository hoursRepo;
     private final CalendarBlackoutRepository blackoutRepo;
     private final BookingRequestRepository bookingRepo;
+    private com.clinicbot.service.BookingExpiryService bookingExpiryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingExpiryService(com.clinicbot.service.BookingExpiryService bookingExpiryService) {
+        this.bookingExpiryService = bookingExpiryService;
+    }
 
     public CalendarController(PortalAuthService portalAuthService, BookingCalendarService calendar,
                               GoogleCalendarService google, ConversationService conversationService,
@@ -230,6 +236,9 @@ public class CalendarController {
                                       @PathVariable String tenantCode,
                                       @RequestParam String from, @RequestParam String to) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        if (bookingExpiryService != null) {
+            bookingExpiryService.expireStale(tenant.getId(), Instant.now());
+        }
         List<BookingRequest> rows = bookingRepo
                 .findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
                         tenant.getId(),
