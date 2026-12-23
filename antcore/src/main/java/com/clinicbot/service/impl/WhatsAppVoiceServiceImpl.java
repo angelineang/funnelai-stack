@@ -42,6 +42,13 @@ public class WhatsAppVoiceServiceImpl implements WhatsAppVoiceService {
         }
     }
 
+    @Override
+    public WhatsAppMedia media(String mediaId) {
+        if (mediaId == null || mediaId.trim().isEmpty()) return null;
+        try { return metaWhatsAppService.downloadMedia(mediaId.trim()); }
+        catch (RuntimeException ex) { log.warn("WhatsApp voice media download failed: {}", ex.getMessage()); return null; }
+    }
+
     /** Whisper accepts a filename. WhatsApp voice notes are usually ogg/opus. */
     public static String filename(String mime) {
         String value = mime == null ? "" : mime.toLowerCase(Locale.ROOT);

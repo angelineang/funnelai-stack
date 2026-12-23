@@ -20,17 +20,29 @@ public final class FacebookMessengerPayload {
         private final String senderId;
         private final String text;
         private final String messageId;
+        private final String attachmentType;
+        private final String attachmentUrl;
 
         Event(String pageId, String senderId, String text) {
             this(pageId, senderId, text, null);
         }
 
         Event(String pageId, String senderId, String text, String messageId) {
+            this(pageId, senderId, text, messageId, null, null);
+        }
+
+        Event(String pageId, String senderId, String text, String messageId,
+              String attachmentType, String attachmentUrl) {
             this.pageId = pageId;
             this.senderId = senderId;
             this.text = text;
             this.messageId = messageId;
+            this.attachmentType = attachmentType;
+            this.attachmentUrl = attachmentUrl;
         }
+
+        public String getAttachmentType() { return attachmentType; }
+        public String getAttachmentUrl() { return attachmentUrl; }
 
         public String getMessageId() {
             return messageId;
@@ -110,7 +122,14 @@ public final class FacebookMessengerPayload {
                         continue;
                     }
                     String mid = message.path("mid").asText("").trim();
-                    events.add(new Event(pageId, sender, body, mid.isEmpty() ? null : mid));
+                    String attType = null; String attUrl = null;
+                    JsonNode attachments = message.path("attachments");
+                    if (attachments.isArray() && attachments.size() > 0) {
+                        attType = attachments.get(0).path("type").asText("").trim().toLowerCase();
+                        attUrl = attachments.get(0).path("payload").path("url").asText("").trim();
+                        if (attUrl.isEmpty()) attUrl = null;
+                    }
+                    events.add(new Event(pageId, sender, body, mid.isEmpty() ? null : mid, attType, attUrl));
                 }
             }
             return events;

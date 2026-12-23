@@ -21,6 +21,10 @@ public class FacebookMessengerInboundService {
     private final TenantRepository tenantRepository;
     private final TelemetryService telemetryService;
     private final ConversationService conversationService;
+    private VoiceNoteService voiceNoteService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVoiceNoteService(VoiceNoteService voiceNoteService) { this.voiceNoteService = voiceNoteService; }
     /** Per-mid locks: check-then-answer must be atomic or two workers can
      *  both pass hasExternalMessage and reply twice to one message. */
     private final Object[] midLocks = new Object[64];
@@ -94,12 +98,26 @@ public class FacebookMessengerInboundService {
                     return;
                 }
                 final String senderId = event.getSenderId();
-                customerMessageService.handle(tenant, senderId, event.getText(), new ReplySender() {
+                String text = event.getText();
+                byte[] voiceBytes = null;
+                if ("audio".equals(event.getAttachmentType()) && voiceNoteService != null) {
+                    voiceBytes = voiceNoteService.downloadMetaAudio(event.getAttachmentUrl());
+                    String heard = voiceBytes == null ? "" : voiceNoteService.transcribe(tenant, voiceBytes, "audio/mp4");
+                    if (heard != null && !heard.trim().isEmpty()) text = heard.trim();
+                }
+                com.clinicbot.service.RagService.AskResult result = customerMessageService.handle(tenant, senderId, text, new ReplySender() {
                     @Override
-                    public String send(String text) {
-                        return facebookMessengerService.sendText(pageId, token, senderId, text);
+                    public String send(String reply) {
+                        return facebookMessengerService.sendText(pageId, token, senderId, reply);
                     }
                 }, "facebook", null, event.getMessageId());
+                if (voiceBytes != null && voiceNoteService != null) {
+                    voiceNoteService.attachQuestion(tenant, senderId, voiceBytes, "audio/mp4", text);
+                    try {
+                        if (result != null && result.getAnswer() != null && !result.getAnswer().trim().isEmpty())
+                            voiceNoteService.botVoiceReply(tenant, senderId, result.getAnswer());
+                    } catch (RuntimeException ex) { log.warn("Bot voice reply failed: {}", ex.getMessage()); }
+                }
         }
     }
 

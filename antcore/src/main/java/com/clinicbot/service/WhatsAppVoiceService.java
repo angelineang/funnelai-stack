@@ -11,4 +11,7 @@ public interface WhatsAppVoiceService {
      * Never returns the audio itself.
      */
     String transcript(String mediaId);
+
+    /** Downloaded audio for playback storage, or null. */
+    default WhatsAppMedia media(String mediaId) { return null; }
 }

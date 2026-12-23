@@ -51,6 +51,12 @@ public class WhatsAppInboundService {
     }
 
     private RecoveredChatMergeService recoveredChatMergeService;
+    private VoiceNoteService voiceNoteService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVoiceNoteService(VoiceNoteService voiceNoteService) {
+        this.voiceNoteService = voiceNoteService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setRecoveredChatMergeService(RecoveredChatMergeService recoveredChatMergeService) {
@@ -134,11 +140,28 @@ public class WhatsAppInboundService {
                                 String text = caption.trim().isEmpty() ? "[image]" : "[image] " + caption.trim();
                                 processIncoming(phoneNumberId, identity, text);
                             } else if ("audio".equals(type)) {
-                                String heard = whatsAppVoiceService.transcript(message.path("audio").path("id").asText(""));
+                                String mediaId = message.path("audio").path("id").asText("");
+                                Tenant voiceTenant = tenantService.requireByWhatsappTo(phoneNumberId);
+                                boolean configured = voiceNoteService == null
+                                        || voiceNoteService.settings(voiceTenant).get("transcriptionConfigured").equals(Boolean.TRUE);
+                                String heard = configured ? whatsAppVoiceService.transcript(mediaId) : "";
+                                WhatsAppMedia media = whatsAppVoiceService.media(mediaId);
                                 if (heard.isEmpty()) {
                                     noteUnheard(phoneNumberId, identity);
                                 } else {
-                                    processIncoming(phoneNumberId, identity, heard);
+                                    AskResult result = processIncoming(phoneNumberId, identity, heard);
+                                    if (voiceNoteService != null && media != null) {
+                                        String sessionKey = resolveSessionKey(voiceTenant, identity);
+                                        voiceNoteService.attachQuestion(voiceTenant, sessionKey,
+                                                media.getBytes(), media.getMimeType(), heard);
+                                        try {
+                                            if (result != null && result.getAnswer() != null && !result.getAnswer().trim().isEmpty()) {
+                                                voiceNoteService.botVoiceReply(voiceTenant, sessionKey, result.getAnswer());
+                                            }
+                                        } catch (RuntimeException ex) {
+                                            log.warn("Bot voice reply failed: {}", ex.getMessage());
+                                        }
+                                    }
                                 }
                             }
                         } catch (RuntimeException ex) {

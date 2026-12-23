@@ -50,6 +50,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 @Service
 public class InstagramSyncService {
+    private VoiceNoteService voiceNoteService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVoiceNoteService(VoiceNoteService voiceNoteService) { this.voiceNoteService = voiceNoteService; }
 
     private static final Logger log = LoggerFactory.getLogger(InstagramSyncService.class);
     private static final String GRAPH = "https://graph.facebook.com/v21.0";
@@ -493,13 +496,27 @@ public class InstagramSyncService {
             customerMessageService.storeWithoutReply(tenant, senderId, event.getText(), "instagram");
             return;
         }
-        customerMessageService.handle(tenant, senderId, event.getText(),
+        String text = event.getText();
+        byte[] voiceBytes = null;
+        if ("audio".equals(event.getAttachmentType()) && voiceNoteService != null) {
+            voiceBytes = voiceNoteService.downloadMetaAudio(event.getAttachmentUrl());
+            String heard = voiceBytes == null ? "" : voiceNoteService.transcribe(tenant, voiceBytes, "audio/mp4");
+            if (heard != null && !heard.trim().isEmpty()) text = heard.trim();
+        }
+        com.clinicbot.service.RagService.AskResult result = customerMessageService.handle(tenant, senderId, text,
                 new CustomerMessageService.ReplySender() {
                     @Override
-                    public String send(String text) {
-                        return sendText(pageId, token, senderId, text);
+                    public String send(String reply) {
+                        return sendText(pageId, token, senderId, reply);
                     }
                 }, "instagram");
+        if (voiceBytes != null && voiceNoteService != null) {
+            voiceNoteService.attachQuestion(tenant, senderId, voiceBytes, "audio/mp4", text);
+            try {
+                if (result != null && result.getAnswer() != null && !result.getAnswer().trim().isEmpty())
+                    voiceNoteService.botVoiceReply(tenant, senderId, result.getAnswer());
+            } catch (RuntimeException ex) { log.warn("Bot voice reply failed: {}", ex.getMessage()); }
+        }
     }
 
     private String sendText(String pageId, String token, String recipientId, String text) {

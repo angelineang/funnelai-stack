@@ -75,6 +75,12 @@ public class ConversationController {
         this.customerPayments = customerPayments;
     }
     private ChatLogRepository chatLogRepository;
+    private com.clinicbot.service.VoiceNoteService voiceNoteService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVoiceNoteService(com.clinicbot.service.VoiceNoteService voiceNoteService) {
+        this.voiceNoteService = voiceNoteService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBookingReminderService(BookingReminderService bookingReminderService) {
@@ -294,6 +300,52 @@ public class ConversationController {
         Map<String, Object> out = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
         out.put("status", "sent");
         return out;
+    }
+
+    @GetMapping("/voice-notes/{tenantCode}")
+    public Map<String, Object> voiceSettings(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return voiceNoteService.settings(tenant);
+    }
+
+    @PostMapping("/voice-notes/{tenantCode}")
+    public Map<String, Object> saveVoiceSettings(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                 @PathVariable String tenantCode,
+                                                 @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return voiceNoteService.saveSettings(tenant, body == null ? new HashMap<String, Object>() : body);
+    }
+
+    /** Staff voice reply (multipart: waUser, file). Transcript stored for search/learning. */
+    @PostMapping(value = "/inbox/{tenantCode}/reply-voice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> staffVoiceReply(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode,
+                                               @RequestParam("waUser") String waUser,
+                                               @RequestParam("file") org.springframework.web.multipart.MultipartFile file) throws Exception {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        ChatLog row = voiceNoteService.staffVoiceReply(tenant, waUser.trim(), file.getBytes(),
+                file.getContentType() == null ? "audio/webm" : file.getContentType());
+        return inboxRow(row);
+    }
+
+    /** Voice playback, tenant-scoped. side=question|answer. */
+    @GetMapping("/inbox/{tenantCode}/media/{chatLogId}")
+    public ResponseEntity<byte[]> voiceMedia(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @PathVariable String tenantCode, @PathVariable Long chatLogId,
+                                             @RequestParam(required = false, defaultValue = "question") String side) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        ChatLog row = chatLogRepository == null ? null : chatLogRepository.findById(chatLogId).orElse(null);
+        if (row == null || !tenant.getId().equals(row.getTenantId())) {
+            return ResponseEntity.notFound().build();
+        }
+        boolean answer = "answer".equals(side);
+        String b64 = answer ? row.getAnswerAudioBase64() : row.getQuestionAudioBase64();
+        String mime = answer ? row.getAnswerAudioMime() : row.getQuestionAudioMime();
+        if (b64 == null || b64.isEmpty()) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, mime == null ? "audio/ogg" : mime)
+                .body(java.util.Base64.getDecoder().decode(b64));
     }
 
     /** Resume the bot for this customer on the same clinic number. Body: waUser. */
@@ -818,6 +870,13 @@ public class ConversationController {
         row.put("time", createdAt);
         row.put("at", createdAt);
         row.put("agentName", log.getChatbotAgentName());
+        row.put("questionMediaKind", log.getQuestionMediaKind());
+        row.put("questionTranscript", log.getQuestionTranscript());
+        row.put("detectedLanguage", log.getDetectedLanguage());
+        row.put("answerMediaKind", log.getAnswerMediaKind());
+        row.put("answerTranscript", log.getAnswerTranscript());
+        row.put("hasQuestionAudio", Boolean.valueOf(log.getQuestionAudioBase64() != null && !log.getQuestionAudioBase64().isEmpty()));
+        row.put("hasAnswerAudio", Boolean.valueOf(log.getAnswerAudioBase64() != null && !log.getAnswerAudioBase64().isEmpty()));
         LeadViews.ratingFields(row, log);
         return row;
     }

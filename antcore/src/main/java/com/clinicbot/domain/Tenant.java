@@ -67,6 +67,15 @@ public class Tenant {
     @Column(name = "meta_last_error", length = 500)
     private String metaLastError;
 
+    @Column(name = "voice_transcription_enabled")
+    private Boolean voiceTranscriptionEnabled;
+    @Column(name = "bot_voice_enabled")
+    private Boolean botVoiceEnabled;
+    @Column(name = "bot_voice_text_fallback")
+    private Boolean botVoiceTextFallback;
+    @Column(name = "bot_voice_language", length = 24)
+    private String botVoiceLanguage;
+
     @Column(nullable = false, length = 16)
     private String locale = "en";
 

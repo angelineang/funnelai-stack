@@ -16,6 +16,9 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
 import java.util.List;
 
@@ -278,6 +281,68 @@ public class FacebookMessengerService {
         }
         requireMessagingScope(row);
         return sendText(page, token, psid, text, "MESSAGE_TAG", "CONFIRMED_EVENT_UPDATE");
+    }
+
+    public String sendAudioToCompany(Tenant tenant, String psid, byte[] bytes, String mime) {
+        CompanyChannel row = channelFor(tenant);
+        String token = sendToken(row); String page = pageId(row);
+        if (token == null || page == null) throw new IllegalStateException("Facebook is not connected");
+        requireMessagingScope(row);
+        return sendAudio(page, token, psid, bytes, mime);
+    }
+
+    public String sendAudioToInstagram(Tenant tenant, String igsid, byte[] bytes, String mime) {
+        CompanyChannel row = tenant == null || tenant.getId() == null ? null
+                : channels.findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
+        String page = row == null ? null : usable(row.getPageId());
+        String token = row == null ? null : usable(row.getPageAccessToken());
+        if (token == null && row != null) token = usable(row.getAccessToken());
+        if (page == null || token == null) {
+            CompanyChannel fb = channelFor(tenant);
+            page = pageId(fb); token = sendToken(fb);
+        }
+        if (token == null || page == null) throw new IllegalStateException("Instagram is not connected");
+        return sendAudio(page, token, igsid, bytes, mime);
+    }
+
+    private String sendAudio(String pageId, String token, String psid, byte[] bytes, String mime) {
+        if (appProperties.getMockMeta().isEnabled()) return "mock";
+        String type = mime == null || mime.trim().isEmpty() ? "audio/mpeg" : mime.trim();
+        String filename = type.contains("ogg") ? "voice.ogg" : type.contains("mp4") || type.contains("m4a") ? "voice.m4a"
+                : type.contains("webm") ? "voice.webm" : "voice.mp3";
+        try {
+            ByteArrayResource file = new ByteArrayResource(bytes) {
+                @Override public String getFilename() { return filename; }
+            };
+            MultiValueMap<String, Object> form = new LinkedMultiValueMap<String, Object>();
+            form.add("message", "{\"attachment\":{\"type\":\"audio\",\"payload\":{\"is_reusable\":true}}}");
+            form.add("filedata", file);
+            HttpHeaders uploadHeaders = new HttpHeaders();
+            uploadHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+            uploadHeaders.setBearerAuth(token.trim());
+            String uploadUrl = metaProperties.getWhatsapp().getApiBase() + "/me/message_attachments";
+            String uploaded = restTemplate.exchange(uploadUrl, HttpMethod.POST,
+                    new HttpEntity<MultiValueMap<String, Object>>(form, uploadHeaders), String.class).getBody();
+            String attachmentId = objectMapper.readTree(uploaded == null ? "{}" : uploaded).path("attachment_id").asText("");
+            if (attachmentId.isEmpty()) throw new IllegalStateException("Messenger voice upload failed");
+            ObjectNode body = objectMapper.createObjectNode();
+            body.putObject("recipient").put("id", psid);
+            body.put("messaging_type", "RESPONSE");
+            ObjectNode attachment = body.putObject("message").putObject("attachment");
+            attachment.put("type", "audio");
+            attachment.putObject("payload").put("attachment_id", attachmentId);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(token.trim());
+            String url = metaProperties.getWhatsapp().getApiBase() + "/me/messages";
+            String response = restTemplate.exchange(url, HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class).getBody();
+            return objectMapper.readTree(response == null ? "{}" : response).path("message_id").asText("");
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Messenger voice send failed: " + metaError(e), e);
+        } catch (Exception e) {
+            throw new IllegalStateException("Messenger voice send failed", e);
+        }
     }
 
     public String sendText(String pageId, String pageAccessToken, String psid, String text) {

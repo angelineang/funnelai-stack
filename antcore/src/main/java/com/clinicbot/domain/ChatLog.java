@@ -33,6 +33,25 @@ public class ChatLog {
     @Column(nullable = false)
     private String answer;
 
+    @Column(name = "question_media_kind", length = 24)
+    private String questionMediaKind;
+    @Type(type = "text") @Column(name = "question_transcript")
+    private String questionTranscript;
+    @Column(name = "detected_language", length = 32)
+    private String detectedLanguage;
+    @Column(name = "question_audio_mime", length = 80)
+    private String questionAudioMime;
+    @Type(type = "text") @Column(name = "question_audio_base64")
+    private String questionAudioBase64;
+    @Column(name = "answer_media_kind", length = 24)
+    private String answerMediaKind;
+    @Type(type = "text") @Column(name = "answer_transcript")
+    private String answerTranscript;
+    @Column(name = "answer_audio_mime", length = 80)
+    private String answerAudioMime;
+    @Type(type = "text") @Column(name = "answer_audio_base64")
+    private String answerAudioBase64;
+
     @Column(length = 32)
     private String emotion;
 

@@ -14,6 +14,9 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -153,6 +156,56 @@ public class MetaWhatsAppService {
         }
     }
 
+
+    /** Upload + send a voice/audio note. Returns wamid or "mock". */
+    public String sendAudio(String phoneNumberId, String rawToWaUser, byte[] bytes, String mime) {
+        if (appProperties.getMockMeta().isEnabled()) return "mock";
+        Tenant tenant = resolveTenant(phoneNumberId);
+        requireTokenAndPhone(phoneNumberId, tenant);
+        String token = tokenFor(tenant);
+        String type = mime == null || mime.trim().isEmpty() ? "audio/ogg" : mime.trim();
+        String filename = type.contains("mpeg") || type.contains("mp3") ? "voice.mp3"
+                : type.contains("mp4") || type.contains("m4a") ? "voice.m4a"
+                : type.contains("webm") ? "voice.webm" : "voice.ogg";
+        try {
+            ByteArrayResource file = new ByteArrayResource(bytes) {
+                @Override public String getFilename() { return filename; }
+            };
+            MultiValueMap<String, Object> form = new LinkedMultiValueMap<String, Object>();
+            form.add("messaging_product", "whatsapp");
+            form.add("type", type);
+            form.add("file", file);
+            HttpHeaders uploadHeaders = new HttpHeaders();
+            uploadHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+            uploadHeaders.setBearerAuth(token.trim());
+            String uploadUrl = metaProperties.getWhatsapp().getApiBase() + "/" + phoneNumberId.trim() + "/media";
+            ResponseEntity<String> uploaded = restTemplate.exchange(uploadUrl, HttpMethod.POST,
+                    new HttpEntity<MultiValueMap<String, Object>>(form, uploadHeaders), String.class);
+            String mediaId = objectMapper.readTree(uploaded.getBody()).path("id").asText("");
+            if (mediaId.isEmpty()) throw new IllegalStateException("WhatsApp voice upload failed");
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("messaging_product", "whatsapp");
+            putRecipient(body, canonicalRecipient(rawToWaUser));
+            body.put("type", "audio");
+            ObjectNode audio = body.putObject("audio");
+            audio.put("id", mediaId);
+            if (type.contains("ogg")) audio.put("voice", true);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(token.trim());
+            String url = metaProperties.getWhatsapp().getApiBase() + "/" + phoneNumberId.trim() + "/messages";
+            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode messages = objectMapper.readTree(response.getBody()).path("messages");
+            return messages.isArray() && messages.size() > 0 ? messages.get(0).path("id").asText("") : "";
+        } catch (RestClientResponseException e) {
+            throw new IllegalStateException("WhatsApp voice send failed: " + graphError(e.getResponseBodyAsString()), e);
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("WhatsApp voice send failed", e);
+        }
+    }
 
     /**
      * Phone numbers go in {@code to}; a BSUID (username customer, no number

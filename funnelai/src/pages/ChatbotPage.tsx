@@ -11,6 +11,7 @@ import { LearningReviewButton } from "../components/LearningDigest";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 import { WalletCardButtons } from "../components/WalletPanel";
 import { PaymentHistory } from "../components/PaymentHistory";
+import { BotVoiceSettings, StaffVoiceComposer, VoiceBubble } from "../components/VoiceNotes";
 import type { Lang } from "../lib/types";
 
 function fill(template: string, values: Record<string, string | number>) {
@@ -328,6 +329,7 @@ type ThreadBubble = {
   unanswered: boolean;
   deliveryStatus: string;
   deliveryError: string;
+  voice?: { chatId: number | null; side: "question" | "answer"; transcript?: string; detectedLanguage?: string; fromTranscript?: boolean };
 };
 
 function conversationBubbles(row: any): ThreadBubble[] {
@@ -355,7 +357,12 @@ function conversationBubbles(row: any): ThreadBubble[] {
       day,
       dayLabel: label,
       ...emptyMeta,
-      unanswered: questionUnanswered
+      unanswered: questionUnanswered,
+      voice: row.questionMediaKind === "voice" ? {
+        chatId: Number(row.id) || null, side: "question" as const,
+        transcript: shown(row.questionTranscript) || question,
+        detectedLanguage: shown(row.detectedLanguage)
+      } : undefined
     });
   }
   const answer = shown(row.answer).replace(/^\[staff\]\s*/, "");
@@ -379,7 +386,15 @@ function conversationBubbles(row: any): ThreadBubble[] {
       rateable: bot && row.rateable === true,
       unanswered: false,
       deliveryStatus: shown(row.deliveryStatus),
-      deliveryError: shown(row.deliveryError)
+      deliveryError: shown(row.deliveryError),
+      voice: row.answerMediaKind === "voice" ? {
+        chatId: Number(row.id) || null, side: "answer" as const,
+        transcript: shown(row.answerTranscript) || answer,
+        detectedLanguage: shown(row.detectedLanguage),
+        fromTranscript: row.questionMediaKind === "voice"
+      } : (bot && row.questionMediaKind === "voice" ? {
+        chatId: null, side: "answer" as const, fromTranscript: true
+      } : undefined)
     });
   }
   return bubbles;
@@ -1538,6 +1553,14 @@ export function Child({
                     >
                       {piece.bubble.cacheHit && <div className={"mb-1 text-[10px] font-bold uppercase tracking-[0.12em] " + (piece.bubble.side === "bot" ? "text-[#5c4518]" : "text-emerald-300")}>{t.cacheHit}</div>}
                       {piece.bubble.agentName !== "" && <div className={"mb-1 text-[11px] font-bold " + (piece.bubble.side === "bot" ? "text-[#5c4518]" : "text-slate-400")}>{piece.bubble.agentName}</div>}
+                      {piece.bubble.voice?.fromTranscript && piece.bubble.side === "bot" && (
+                        <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#5c4518]">BOT · FROM TRANSCRIPT</div>
+                      )}
+                      {piece.bubble.voice && piece.bubble.voice.chatId && (
+                        <VoiceBubble company={company} chatId={piece.bubble.voice.chatId} side={piece.bubble.voice.side}
+                          transcript={piece.bubble.voice.transcript} detectedLanguage={piece.bubble.voice.detectedLanguage}
+                          channelLabel={sessionChannel(selected) + " voice note"} />
+                      )}
                       <div className={"whitespace-pre-wrap break-words" + (piece.bubble.unanswered ? " font-bold" : "")}>{piece.bubble.text}</div>
                       {piece.bubble.side !== "user" && piece.bubble.tokens > 0 && <div className={"mt-1 text-[10px] " + (piece.bubble.side === "bot" ? "text-[#7a5c2a]" : "text-slate-500")}>{piece.bubble.tokens} tok</div>}
                       {(piece.bubble.deliveryStatus === "delivered" || piece.bubble.deliveryStatus === "read") && (
@@ -1654,6 +1677,8 @@ export function Child({
                       {threadBusy === "reply" && <SavingDots />}
                     </button>
                   </form>
+                  <StaffVoiceComposer company={company} waUser={selected.key} onSent={() => { void loadOpenThread(company, selected.key); }} />
+                  <BotVoiceSettings company={company} />
                   {selected.handover && (
                   <button
                     type="button"

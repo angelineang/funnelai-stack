@@ -326,6 +326,36 @@ public class OpenAiClientService {
         }
     }
 
+    public boolean voiceConfigured() {
+        return !"MOCK".equals(provider()) && hasText(openAiProperties.getApiKey());
+    }
+
+    /** Short spoken reply (mp3 bytes). Text fallback is always kept by callers. */
+    public byte[] speech(String text) {
+        if (!voiceConfigured() || text == null || text.trim().isEmpty()) {
+            throw new IllegalArgumentException("Bot voice is not configured.");
+        }
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", "tts-1");
+            body.put("voice", "nova");
+            body.put("input", text.trim().length() > 900 ? text.trim().substring(0, 900) : text.trim());
+            body.put("response_format", "mp3");
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/audio/speech";
+            ResponseEntity<byte[]> response = restTemplate.exchange(
+                    url, HttpMethod.POST, new HttpEntity<String>(body.toString(), openAiHeaders()), byte[].class);
+            if (response.getBody() == null || response.getBody().length == 0) {
+                throw new IllegalArgumentException("Bot voice could not be generated.");
+            }
+            return response.getBody();
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("speech failed: {}", ex.getMessage());
+            throw new IllegalArgumentException("Bot voice could not be generated.");
+        }
+    }
+
     /** Text field from an OpenAI transcription response. Empty when the body is not that JSON. */
     public static String transcriptOf(String json) {
         if (json == null || json.trim().isEmpty()) {
