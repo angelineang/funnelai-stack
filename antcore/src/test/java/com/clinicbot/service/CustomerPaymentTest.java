@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -80,6 +81,26 @@ class CustomerPaymentTest {
         TenantRepository tenants = mock(TenantRepository.class);
         when(tenants.save(any(Tenant.class))).thenAnswer(inv -> inv.getArgument(0));
         when(tenants.findByCode("demo")).thenReturn(Optional.of(tenant));
+        when(tenants.findById(7L)).thenReturn(Optional.of(tenant));
+        when(tenants.findAll()).thenReturn(Collections.singletonList(tenant));
+        when(payments.findById(anyLong())).thenAnswer(inv -> {
+            for (CustomerPayment p : store) {
+                if (inv.getArgument(0).equals(p.getId())) return Optional.of(p);
+            }
+            return Optional.empty();
+        });
+        when(payments.findFirstByStripeSessionId(anyString())).thenAnswer(inv -> {
+            for (CustomerPayment p : store) {
+                if (inv.getArgument(0).equals(p.getStripeSessionId())) return Optional.of(p);
+            }
+            return Optional.empty();
+        });
+        when(payments.findFirstByStripePaymentIntentId(anyString())).thenAnswer(inv -> {
+            for (CustomerPayment p : store) {
+                if (inv.getArgument(0).equals(p.getStripePaymentIntentId())) return Optional.of(p);
+            }
+            return Optional.empty();
+        });
         LeadRepository leads = mock(LeadRepository.class);
         Lead lead = new Lead();
         lead.setId(11L);
@@ -117,7 +138,7 @@ class CustomerPaymentTest {
         assertTrue(store.isEmpty() || store.get(0).getCheckoutUrl() == null);
         Map<String, Object> config = service.configStatus(tenant);
         assertEquals(Boolean.FALSE, config.get("configured"));
-        assertEquals("https://antcore.ai/api/payments/webhook/demo", config.get("webhookUrl"));
+        assertEquals("https://antcore.ai/api/payments/webhook/stripe", config.get("webhookUrl"));
         assertTrue(String.valueOf(config.get("setupSteps")).contains("whsec_"));
     }
 
@@ -217,7 +238,86 @@ class CustomerPaymentTest {
         service(false);
         service.saveConfig(tenant, "sk_test_example", "whsec_example", null, null);
         assertThrows(IllegalArgumentException.class,
-                () -> service.handleWebhook("demo", "{\"type\":\"checkout.session.completed\"}", "t=1,v1=bad"));
+                () -> service.handleGenericWebhook(
+                        "{\"type\":\"checkout.session.completed\"}", "t=1,v1=bad"));
+    }
+
+    private String stripeSignature(String payload, String secret) throws Exception {
+        long timestamp = System.currentTimeMillis() / 1000L;
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(
+                secret.getBytes("UTF-8"), "HmacSHA256"));
+        byte[] hash = mac.doFinal((timestamp + "." + payload).getBytes("UTF-8"));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : hash) hex.append(String.format("%02x", Byte.valueOf(b)));
+        return "t=" + timestamp + ",v1=" + hex.toString();
+    }
+
+    @Test
+    void genericWebhookResolvesTenantFromMetadata() throws Exception {
+        service(false);
+        // Webhook secret only: no secret key, so no live Stripe enrich call.
+        service.saveConfig(tenant, null, "whsec_example", null, null);
+        CustomerPayment payment = new CustomerPayment();
+        payment.setId(55L);
+        payment.setTenantId(7L);
+        payment.setTitle("Booking deposit");
+        payment.setAmountSen(6000L);
+        payment.setApprovedAmountSen(6000L);
+        payment.setStatus(CustomerPayment.PENDING);
+        payment.setStripeSessionId("cs_test_55");
+        store.add(payment);
+        String payload = "{\"id\":\"evt_1\",\"api_version\":\"2024-06-20\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_test_55\",\"object\":\"checkout.session\","
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_55\","
+                + "\"metadata\":{\"antcore_payment_id\":\"55\",\"tenant_code\":\"demo\","
+                + "\"antcore_tenant_id\":\"7\"}}}}";
+        Map<String, Object> out = service.handleGenericWebhook(
+                payload, stripeSignature(payload, "whsec_example"));
+        assertEquals(CustomerPayment.PAID, out.get("status"));
+        assertEquals(CustomerPayment.PAID, payment.getStatus());
+        assertEquals("pi_55", payment.getStripePaymentIntentId());
+    }
+
+    @Test
+    void genericWebhookResolvesAccountBySignatureWhenNoMetadata() throws Exception {
+        service(false);
+        service.saveConfig(tenant, null, "whsec_example", null, null);
+        CustomerPayment payment = new CustomerPayment();
+        payment.setId(56L);
+        payment.setTenantId(7L);
+        payment.setTitle("Booking deposit");
+        payment.setAmountSen(6000L);
+        payment.setApprovedAmountSen(6000L);
+        payment.setStatus(CustomerPayment.PAID);
+        payment.setStripePaymentIntentId("pi_56");
+        store.add(payment);
+        // charge.refunded carries no Antcore metadata: resolve by payment
+        // intent record + the account signing secret that verifies.
+        String payload = "{\"id\":\"evt_2\",\"api_version\":\"2024-06-20\",\"type\":\"charge.refunded\","
+                + "\"data\":{\"object\":{\"id\":\"ch_56\",\"object\":\"charge\","
+                + "\"payment_intent\":\"pi_56\",\"amount_refunded\":6000}}}";
+        Map<String, Object> out = service.handleGenericWebhook(
+                payload, stripeSignature(payload, "whsec_example"));
+        assertEquals(CustomerPayment.REFUNDED, out.get("status"));
+        assertEquals(6000L, payment.getRefundedSen());
+    }
+
+    @Test
+    void legacyTenantWebhookMappingIsGone() throws Exception {
+        boolean generic = false;
+        for (java.lang.reflect.Method method :
+                com.clinicbot.controller.CustomerPaymentController.class.getDeclaredMethods()) {
+            org.springframework.web.bind.annotation.PostMapping mapping =
+                    method.getAnnotation(org.springframework.web.bind.annotation.PostMapping.class);
+            if (mapping == null) continue;
+            for (String path : mapping.value()) {
+                assertFalse(path.contains("webhook/{"),
+                        "legacy tenant webhook alias must be removed: " + path);
+                if ("/webhook/stripe".equals(path)) generic = true;
+            }
+        }
+        assertTrue(generic, "generic /webhook/stripe mapping exists");
     }
 
     @Test

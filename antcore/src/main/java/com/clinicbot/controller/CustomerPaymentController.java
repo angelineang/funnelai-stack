@@ -17,8 +17,9 @@ import java.util.Map;
 
 /**
  * Customer payments (deposit/full) into the tenant's own Stripe account.
- * Portal endpoints are tenant-scoped; the webhook is public but Stripe
- * signature-verified per tenant. Secrets are write-only: never returned.
+ * Portal endpoints are tenant-scoped; the generic webhook is public but
+ * Stripe signature-verified, tenant resolved from metadata/account.
+ * Secrets are write-only: never returned.
  */
 @RestController
 @RequestMapping("/api/payments")
@@ -176,14 +177,17 @@ public class CustomerPaymentController {
         return payments.revenueSummary(tenant);
     }
 
-    /** Stripe webhook for this tenant. Raw body + signature verified in service. */
-    @PostMapping("/webhook/{tenantCode}")
+    /**
+     * Generic Stripe webhook for every company. Tenant is resolved in the
+     * service from payment metadata / Stripe account signature. There is no
+     * company-specific webhook path.
+     */
+    @PostMapping("/webhook/stripe")
     public ResponseEntity<Map<String, Object>> webhook(
-            @PathVariable String tenantCode,
             @RequestHeader(value = "Stripe-Signature", required = false) String signature,
             @RequestBody String payload) {
         try {
-            return ResponseEntity.ok(payments.handleWebhook(tenantCode, payload, signature));
+            return ResponseEntity.ok(payments.handleGenericWebhook(payload, signature));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {

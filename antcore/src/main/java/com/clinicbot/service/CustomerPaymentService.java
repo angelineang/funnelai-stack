@@ -109,7 +109,7 @@ public class CustomerPaymentService {
         out.put("methods", methodsOf(tenant));
         out.put("depositPercent", Integer.valueOf(depositPercentOf(tenant)));
         out.put("currency", "MYR");
-        out.put("webhookUrl", baseUrl() + "/api/payments/webhook/" + tenant.getCode());
+        out.put("webhookUrl", baseUrl() + "/api/payments/webhook/stripe");
         out.put("setupSteps", setupSteps(tenant));
         return out;
     }
@@ -118,7 +118,7 @@ public class CustomerPaymentService {
         return Arrays.asList(
                 "In your own Stripe Dashboard (dashboard.stripe.com), activate payments and enable FPX / GrabPay under Settings > Payments if you want them.",
                 "Developers > API keys: copy your Secret key (sk_live_... or a restricted rk_live_... with Checkout Sessions, Payment Intents, Refunds, Invoices and Charges write/read) and paste it here. It is encrypted on the server and never shown again.",
-                "Developers > Webhooks > Add endpoint: paste the webhook URL shown here, select checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then paste that endpoint's signing secret (whsec_...) here.",
+                "Developers > Webhooks > Add endpoint: paste the generic webhook URL shown here (the same URL for every company - AntcoreAI resolves your company from the payment metadata and your Stripe account signing secret), select checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, then paste that endpoint's signing secret (whsec_...) here. Replace any old company-specific webhook endpoint in Stripe; it no longer works.",
                 "Create a test deposit link below and pay it; the payment turns PAID here only after Stripe's signed webhook arrives.");
     }
 
@@ -370,6 +370,7 @@ public class CustomerPaymentService {
                 .setExpiresAt(payment.getExpiresAt().getEpochSecond())
                 .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
                 .putMetadata("tenant_code", tenant.getCode())
+                .putMetadata("antcore_tenant_id", String.valueOf(tenant.getId()))
                 .putMetadata("kind", payment.getKind())
                 .putMetadata("purpose", payment.getPurpose())
                 .setInvoiceCreation(SessionCreateParams.InvoiceCreation.builder()
@@ -377,12 +378,15 @@ public class CustomerPaymentService {
                         .setInvoiceData(SessionCreateParams.InvoiceCreation.InvoiceData.builder()
                                 .setDescription(description)
                                 .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
+                                .putMetadata("tenant_code", tenant.getCode())
+                                .putMetadata("antcore_tenant_id", String.valueOf(tenant.getId()))
                                 .build())
                         .build())
                 .setPaymentIntentData(SessionCreateParams.PaymentIntentData.builder()
                         .setDescription(description)
                         .putMetadata("antcore_payment_id", String.valueOf(payment.getId()))
                         .putMetadata("tenant_code", tenant.getCode())
+                        .putMetadata("antcore_tenant_id", String.valueOf(tenant.getId()))
                         .build())
                 .addLineItem(SessionCreateParams.LineItem.builder()
                         .setQuantity(1L)
@@ -528,24 +532,148 @@ public class CustomerPaymentService {
         return view(payments.save(payment));
     }
 
-    // ---------- webhook (signature-verified, per tenant) ----------
+    // ---------- generic webhook (signature-verified, tenant resolved) ----------
 
+    /**
+     * Generic Stripe webhook: POST /api/payments/webhook/stripe for every
+     * company (no company/demo-clinic path). The tenant is resolved from
+     * the event metadata (tenant_code / antcore_tenant_id /
+     * antcore_payment_id), the stored payment record (session / payment
+     * intent), or - for events without metadata such as charge.refunded -
+     * the Stripe account itself: the one tenant webhook signing secret that
+     * verifies the signature. Metadata is only a lookup hint; nothing is
+     * processed until the signature verifies against that tenant's secret.
+     */
     @Transactional
-    public Map<String, Object> handleWebhook(String tenantCode, String payload, String signature) {
-        Tenant tenant = tenants.findByCode(tenantCode)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown company"));
-        if (!notBlank(tenant.getStripePaymentsWebhookSecretEnc())) {
-            throw new IllegalStateException("Webhook secret is not set up for this company");
+    public Map<String, Object> handleGenericWebhook(String payload, String signature) {
+        java.util.LinkedHashSet<Long> candidateIds = candidateTenantIds(payload);
+        Tenant verifiedTenant = null;
+        Event verifiedEvent = null;
+        for (Long tenantId : candidateIds) {
+            Tenant candidate = tenants.findById(tenantId).orElse(null);
+            Event event = tryVerify(candidate, payload, signature);
+            if (event != null) {
+                verifiedTenant = candidate;
+                verifiedEvent = event;
+                break;
+            }
         }
-        String webhookSecret = crypto.decrypt(tenant.getStripePaymentsWebhookSecretEnc());
-        Event event;
-        try {
-            event = Webhook.constructEvent(payload, signature, webhookSecret);
-        } catch (SignatureVerificationException ex) {
+        if (verifiedTenant == null) {
+            // Account resolution fallback: exactly one tenant signing secret
+            // may verify. Zero = bad signature; more than one = ambiguous.
+            for (Tenant candidate : tenants.findAll()) {
+                if (candidateIds.contains(candidate.getId())) {
+                    continue;
+                }
+                Event event = tryVerify(candidate, payload, signature);
+                if (event != null) {
+                    if (verifiedTenant != null) {
+                        throw new IllegalArgumentException(
+                                "Stripe webhook signature matches more than one company; "
+                                + "cannot resolve the account");
+                    }
+                    verifiedTenant = candidate;
+                    verifiedEvent = event;
+                }
+            }
+        }
+        if (verifiedTenant == null) {
             throw new IllegalArgumentException("Invalid Stripe webhook signature");
         }
+        return processEvent(verifiedTenant, verifiedEvent);
+    }
+
+    private Event tryVerify(Tenant tenant, String payload, String signature) {
+        if (tenant == null || !notBlank(tenant.getStripePaymentsWebhookSecretEnc())
+                || !notBlank(signature)) {
+            return null;
+        }
+        try {
+            String webhookSecret = crypto.decrypt(tenant.getStripePaymentsWebhookSecretEnc());
+            return Webhook.constructEvent(payload, signature, webhookSecret);
+        } catch (SignatureVerificationException ex) {
+            return null;
+        } catch (RuntimeException ex) {
+            log.warn("Stripe webhook verify skipped for tenant {}: {}",
+                    tenant.getCode(), ex.getMessage());
+            return null;
+        }
+    }
+
+    /** Unverified payload hints for tenant lookup only; signature decides. */
+    private java.util.LinkedHashSet<Long> candidateTenantIds(String payload) {
+        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<Long>();
+        try {
+            com.fasterxml.jackson.databind.JsonNode root =
+                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(payload);
+            com.fasterxml.jackson.databind.JsonNode object = root.path("data").path("object");
+            com.fasterxml.jackson.databind.JsonNode metadata = object.path("metadata");
+            String tenantCode = textOrNull(metadata.path("tenant_code"));
+            if (notBlank(tenantCode)) {
+                tenants.findByCode(tenantCode.trim())
+                        .ifPresent(t -> ids.add(t.getId()));
+            }
+            addLong(ids, textOrNull(metadata.path("antcore_tenant_id")));
+            addPaymentTenant(ids, textOrNull(metadata.path("antcore_payment_id")));
+            addPaymentTenant(ids, textOrNull(object.path("client_reference_id")));
+            String objectId = textOrNull(object.path("id"));
+            if (notBlank(objectId) && objectId.startsWith("cs_")) {
+                payments.findFirstByStripeSessionId(objectId)
+                        .ifPresent(p -> ids.add(p.getTenantId()));
+            }
+            String paymentIntent = textOrNull(object.path("payment_intent"));
+            if (!notBlank(paymentIntent) && notBlank(objectId) && objectId.startsWith("pi_")) {
+                paymentIntent = objectId;
+            }
+            if (notBlank(paymentIntent)) {
+                payments.findFirstByStripePaymentIntentId(paymentIntent)
+                        .ifPresent(p -> ids.add(p.getTenantId()));
+            }
+        } catch (Exception ex) {
+            log.warn("Stripe webhook payload hint parse failed: {}", ex.getMessage());
+        }
+        return ids;
+    }
+
+    private void addPaymentTenant(java.util.Set<Long> ids, String paymentId) {
+        if (!notBlank(paymentId)) {
+            return;
+        }
+        try {
+            payments.findById(Long.valueOf(paymentId.trim()))
+                    .ifPresent(p -> ids.add(p.getTenantId()));
+        } catch (NumberFormatException ignored) {
+            // hint only
+        }
+    }
+
+    private static void addLong(java.util.Set<Long> ids, String value) {
+        if (!notBlank(value)) {
+            return;
+        }
+        try {
+            ids.add(Long.valueOf(value.trim()));
+        } catch (NumberFormatException ignored) {
+            // hint only
+        }
+    }
+
+    private static String textOrNull(com.fasterxml.jackson.databind.JsonNode node) {
+        return node == null || node.isMissingNode() || node.isNull() ? null : node.asText(null);
+    }
+
+    private Map<String, Object> processEvent(Tenant tenant, Event event) {
         String type = event.getType() == null ? "" : event.getType();
         StripeObject object = event.getDataObjectDeserializer().getObject().orElse(null);
+        if (object == null) {
+            // Tenant Stripe account API version newer than this library:
+            // getObject() is empty, but the signed payload is still valid.
+            try {
+                object = event.getDataObjectDeserializer().deserializeUnsafe();
+            } catch (Exception ex) {
+                log.warn("Stripe webhook object deserialize failed: {}", ex.getMessage());
+            }
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("received", Boolean.TRUE);
         out.put("type", type);
