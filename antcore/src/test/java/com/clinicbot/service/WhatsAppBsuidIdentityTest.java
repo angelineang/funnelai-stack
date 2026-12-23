@@ -58,4 +58,14 @@ class WhatsAppBsuidIdentityTest {
         assertTrue(WhatsAppIdentity.isBsuid("MY.ENT.11815799212886844830"));
         assertFalse(WhatsAppIdentity.isBsuid("601137249123"));
     }
+
+    @Test
+    void error131030ExplainsTestNumberAllowlist() {
+        String msg = MetaWhatsAppService.friendlySendError(
+                "(#131030) Recipient phone number not in allowed list", "MY.12345");
+        assertTrue(msg.contains("test-number restriction"));
+        assertTrue(msg.contains("username cannot be added"));
+        assertTrue(msg.contains("production business number"));
+        assertEquals("other", MetaWhatsAppService.friendlySendError("other", "MY.12345"));
+    }
 }

@@ -115,7 +115,7 @@ public class MetaWhatsAppService {
                     phoneNumberId, toWaUser, e.getRawStatusCode(), err);
             telemetryService.recordOutbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.sendText",
                     phoneNumberId, "{\"error\":\"" + safe(err) + "\"}", tenantId, tenantCode, e.getRawStatusCode());
-            throw new IllegalStateException("WhatsApp send failed: " + err, e);
+            throw new IllegalStateException("WhatsApp send failed: " + friendlySendError(err, toWaUser), e);
         } catch (Exception e) {
             log.error("Failed to send WhatsApp message phoneNumberId={} to={}", phoneNumberId, toWaUser, e);
             telemetryService.recordOutbound(TelemetryService.MODULE_WHATSAPP, "whatsapp.sendText",
@@ -135,6 +135,29 @@ public class MetaWhatsAppService {
         } else {
             body.put("to", toWaUser);
         }
+    }
+
+    /**
+     * #131030 is Meta's test-number fence, not a payload bug: the free
+     * +1 555 test sender may only message phone numbers added + verified in
+     * WhatsApp API Setup. A username (BSUID) customer has no number in the
+     * webhook, so they cannot be allowlisted by username — their actual
+     * phone number must be added/verified there, or a production business
+     * number used (production numbers have no allowed list).
+     */
+    static String friendlySendError(String err, String toWaUser) {
+        if (err == null || !err.contains("131030")) return err;
+        boolean bsuid = com.clinicbot.util.WhatsAppIdentity.isBsuid(toWaUser);
+        return "(#131030) Meta test-number restriction: this WhatsApp sender is Meta's "
+                + "test number, which can only message recipients added and verified in "
+                + "Meta WhatsApp API Setup. "
+                + (bsuid
+                        ? "This customer uses a WhatsApp username, so no phone number was shared "
+                                + "and a username cannot be added to that list. Add the customer's "
+                                + "actual phone number in API Setup and verify it, or switch to a "
+                                + "production business number, then Retry send."
+                        : "Add this recipient's phone number in API Setup and verify it, or switch "
+                                + "to a production business number, then Retry send.");
     }
 
     /** Digits-with-country-code form Meta expects; unchanged when unparseable. */
@@ -220,7 +243,7 @@ public class MetaWhatsAppService {
             String err = graphError(e.getResponseBodyAsString());
             log.error("WhatsApp template send failed to={} template={} http={} detail={}",
                     toWaUser, templateName, e.getRawStatusCode(), err);
-            throw new IllegalStateException("WhatsApp template send failed: " + err, e);
+            throw new IllegalStateException("WhatsApp template send failed: " + friendlySendError(err, toWaUser), e);
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
