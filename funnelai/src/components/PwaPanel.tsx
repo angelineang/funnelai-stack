@@ -197,7 +197,7 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
             {c.install}
           </button>
         ) : null}
-        <img src="/api/pwa/icon/192.png?v=ant2" alt="" className="h-11 w-11 rounded-xl border border-[rgba(216,180,106,.3)]" />
+        <img src="/api/pwa/icon/192.png?v=ant3" alt="" className="h-11 w-11 rounded-xl border border-[rgba(216,180,106,.3)]" />
       </div>
 
       {!standalone && (

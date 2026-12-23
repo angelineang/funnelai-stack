@@ -184,8 +184,8 @@ public class PwaController {
     }
 
     /**
-     * Install icon: the uploaded antcore-app-icon-1024.png (ant/hexagon on
-     * midnight navy, maskable-safe padding), stored base64 in
+     * Install icon: the ant/hexagon artwork on a bright ivory/gold field
+     * (readable at home-screen size, maskable-safe padding), stored base64 in
      * {@code pwa-icon.b64} so the repo stays text-only, scaled per size.
      * Public: browsers fetch it before sign-in.
      */
@@ -241,24 +241,24 @@ public class PwaController {
         }
     }
 
-    /** Fallback if the icon resource is missing: navy + gold "A". */
+    /** Fallback if the icon resource is missing: ivory/gold + navy "A". */
     static byte[] generatedIconPng(int px) throws Exception {
         BufferedImage image = new BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        // Midnight navy field (full-bleed for maskable icons).
-        g.setColor(new Color(0x0b, 0x14, 0x26));
+        // Bright ivory field (full-bleed for maskable icons).
+        g.setColor(new Color(0xf3, 0xdc, 0xa8));
         g.fillRect(0, 0, px, px);
-        g.setColor(new Color(0x11, 0x1f, 0x3d));
+        g.setColor(new Color(0xff, 0xf8, 0xec));
         g.fillOval(-px / 3, -px / 3, px, px);
         // Gold ring inside the maskable safe zone.
         int inset = Math.round(px * 0.14f);
-        g.setColor(new Color(0xd8, 0xb4, 0x6a));
+        g.setColor(new Color(0xc9, 0xa2, 0x4b));
         g.setStroke(new BasicStroke(Math.max(2f, px * 0.022f)));
         g.drawOval(inset, inset, px - inset * 2, px - inset * 2);
-        // Gold serif A.
-        g.setColor(new Color(0xf1, 0xdb, 0xa4));
+        // Navy serif A.
+        g.setColor(new Color(0x0b, 0x14, 0x26));
         g.setFont(new Font(Font.SERIF, Font.BOLD, Math.round(px * 0.52f)));
         FontMetrics metrics = g.getFontMetrics();
         String letter = "A";
