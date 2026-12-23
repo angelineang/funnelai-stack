@@ -18,6 +18,7 @@ import com.clinicbot.service.GraphNeighbors;
 import com.clinicbot.service.LatestPricePicker;
 import com.clinicbot.service.LlmChatService;
 import com.clinicbot.service.LocaleService;
+import com.clinicbot.service.OfferDetailAsk;
 import com.clinicbot.service.OpenAiClientService;
 import com.clinicbot.service.PromptBuilder;
 import com.clinicbot.service.RagChunkTrimmer;
@@ -281,10 +282,18 @@ public class RagServiceImpl implements RagService {
             }
             return finishGreeting(tenant, waUser, question, emotion, locale, agent, persist, openTurn);
         }
-        String search = priceSearchQuestion(question, extraInstructions);
+        // "What is this offer about / what product is included" names no topic:
+        // search by the verified promo / discussed treatment so chunks naming
+        // the actual products rank, instead of generic service chunks.
+        boolean detailAsk = OfferDetailAsk.isDetailAsk(question);
+        String search = detailAsk
+                ? OfferDetailAsk.searchQuestion(question, extraInstructions)
+                : priceSearchQuestion(question, extraInstructions);
         float[] vector = openAiClientService.embed(search);
         boolean followUp = FollowUpSearch.needsPlanner(question);
-        boolean useCache = persist && allowCache && agent == null && !followUp && !looksLikePriceAsk(question)
+        // Detail asks are conversation-dependent; a cached generic answer must not serve them.
+        boolean useCache = persist && allowCache && agent == null && !followUp && !detailAsk
+                && !looksLikePriceAsk(question)
                 && !briefTone(tenant, agent);
 
         String intent = ReplyIntent.classify(question);
@@ -303,6 +312,11 @@ public class RagServiceImpl implements RagService {
         }
 
         List<RagPassage> gathered = topChunks(tenant.getId(), vector, search);
+        if (detailAsk && !search.equals(question == null ? "" : question.trim())) {
+            // Also keep what the customer's own words retrieve; topic chunks merge on top.
+            gathered = mergePassages(gathered,
+                    topChunks(tenant.getId(), openAiClientService.embed(question), question), 8);
+        }
         // Vague "how much" often hits an old "no price listed" note — pull the stored fee too.
         if (looksLikePriceAsk(question) && !chunksMentionPrice(contents(gathered))) {
             String feeQuery = search.toLowerCase(Locale.ROOT).contains("price") ? search : search + " price";
@@ -337,6 +351,9 @@ public class RagServiceImpl implements RagService {
             system = system + "\nFor a suggestion or comparison, use only items and prices that appear in CONTEXT. "
                     + "If a price is missing, do not invent a price.";
         }
+        if (detailAsk && !allowGeneral) {
+            system = system + "\n" + OfferDetailAsk.promptRule();
+        }
         if (looksLikePriceAsk(question) && !allowGeneral) {
             system = system + "\nWhen CONTEXT shows more than one price for the same item, use the newest upload. "
                     + "If an active promotion states a price for that item, use the promotional price. "
@@ -348,10 +365,13 @@ public class RagServiceImpl implements RagService {
             system = system + "\n" + extraInstructions;
         }
         int promptTopK = Math.max(1, appProperties.getRag().getPromptTopK());
-        if (kept != null && kept.size() > promptTopK && !looksLikePriceAsk(question)) {
+        // Detail asks keep the wider set: the product-naming chunk is often not top-3.
+        if (kept != null && kept.size() > promptTopK && !looksLikePriceAsk(question) && !detailAsk) {
             kept = new ArrayList<RagPassage>(kept.subList(0, promptTopK));
         }
-        kept = RagChunkTrimmer.trimAll(question, kept, appProperties.getRag().getMaxChunkChars());
+        // Trim around the topic-enriched search, not the vague question, so lines
+        // naming the product beside the offer title are not cut away.
+        kept = RagChunkTrimmer.trimAll(search, kept, appProperties.getRag().getMaxChunkChars());
         String userPrompt = buildUserPrompt(kept, question);
         String pinned = agent == null ? "" : agent.getLlmProvider();
         String difficulty = difficultyOf(intent, question, emotion, kept);
@@ -484,9 +504,12 @@ public class RagServiceImpl implements RagService {
         try {
             plan = openAiClientService.chat(
                     "You plan at most 2 company-menu searches. The first search already ran. "
-                            + "If those chunks already name the items and their prices, output NONE. "
-                            + "If a suggestion or comparison still lacks an item or its price, output one short "
-                            + "search query per line, at most 2. Use a name from the question or the chunks, "
+                            + "If those chunks already name the items, the products/services included, "
+                            + "and their prices, output NONE. "
+                            + "If a suggestion, comparison, or offer/treatment-detail question still lacks "
+                            + "an item, the product/service included, or its price, output one short "
+                            + "search query per line, at most 2. Use a name from the question, the chunks, "
+                            + "or the conversation rules (verified promotion / discussed treatment), "
                             + "plus the word price when the price is missing. Do not invent an item that neither "
                             + "the question nor the chunks mention. No numbering.",
                     followUpRequest(question, extra, contents(passages)));
@@ -553,7 +576,8 @@ public class RagServiceImpl implements RagService {
         if (end >= 0) {
             rest = rest.substring(0, end).trim();
         }
-        return rest;
+        // "General" interest is a placeholder, not a searchable topic.
+        return OfferDetailAsk.isGenericTopic(rest) ? "" : rest;
     }
 
     private static List<RagPassage> mergePassages(List<RagPassage> primary, List<RagPassage> extra, int cap) {
@@ -1280,6 +1304,11 @@ public class RagServiceImpl implements RagService {
             return false;
         }
         if (looksLikePriceAsk(question) || looksLikeBookingAsk(question)) {
+            return false;
+        }
+        // What this business's offer/treatment includes is company fact, not
+        // general knowledge — an empty KB must not invent product names.
+        if (OfferDetailAsk.isDetailAsk(question)) {
             return false;
         }
         return true;

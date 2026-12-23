@@ -30,7 +30,10 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -181,19 +184,65 @@ public class PwaController {
     }
 
     /**
-     * Install icon, generated so the repo stays text-only. Navy + gold "A"
-     * with maskable-safe padding. Public: browsers fetch it before sign-in.
+     * Install icon: the uploaded antcore-app-icon-1024.png (ant/hexagon on
+     * midnight navy, maskable-safe padding), stored base64 in
+     * {@code pwa-icon.b64} so the repo stays text-only, scaled per size.
+     * Public: browsers fetch it before sign-in.
      */
     @GetMapping(value = "/icon/{size}.png", produces = MediaType.IMAGE_PNG_VALUE)
     public ResponseEntity<byte[]> icon(@PathVariable int size) throws Exception {
-        int px = size == 180 || size == 192 || size == 512 ? size : 192;
+        int px = size == 32 || size == 64 || size == 180 || size == 192 || size == 512
+                ? size : 192;
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePublic())
                 .contentType(MediaType.IMAGE_PNG)
                 .body(iconPng(px));
     }
 
+    private static volatile BufferedImage iconMaster;
+
     static byte[] iconPng(int px) throws Exception {
+        BufferedImage master = iconMaster();
+        if (master != null) {
+            BufferedImage scaled = new BufferedImage(px, px, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = scaled.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(master, 0, 0, px, px, null);
+            g.dispose();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(scaled, "png", out);
+            return out.toByteArray();
+        }
+        return generatedIconPng(px);
+    }
+
+    private static BufferedImage iconMaster() {
+        BufferedImage cached = iconMaster;
+        if (cached != null) {
+            return cached;
+        }
+        try (InputStream in = PwaController.class.getResourceAsStream("/pwa-icon.b64")) {
+            if (in == null) {
+                return null;
+            }
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int read;
+            while ((read = in.read(chunk)) > 0) {
+                buffer.write(chunk, 0, read);
+            }
+            byte[] png = Base64.getMimeDecoder().decode(buffer.toByteArray());
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
+            iconMaster = image;
+            return image;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /** Fallback if the icon resource is missing: navy + gold "A". */
+    static byte[] generatedIconPng(int px) throws Exception {
         BufferedImage image = new BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);

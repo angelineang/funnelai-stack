@@ -152,6 +152,17 @@ public class BotEvalService {
         cases.add(new EvalCase("other", "zh",
                 "服务很差，我很失望，我要退款。",
                 Arrays.asList("抱歉", "对不起", "团队", "人工", "跟进"), false));
+        // Offer/treatment detail: name the products/services in the notes, or
+        // say they are not stated — never invent a product name or price.
+        cases.add(new EvalCase("beauty", "en",
+                "Yes please, what is this offer about? What kind of service and product are included in the treatment?",
+                Collections.<String>emptyList(), true));
+        cases.add(new EvalCase("beauty", "ms",
+                "Tawaran ini tentang apa? Produk dan rawatan apa yang termasuk?",
+                Collections.<String>emptyList(), true));
+        cases.add(new EvalCase("beauty", "zh",
+                "这个优惠包括什么？疗程包含什么产品和服务？",
+                Collections.<String>emptyList(), true));
         // Human request.
         cases.add(new EvalCase("other", "en", "I want to talk to a real person, not a bot.",
                 Arrays.asList("team", "human", "teammate", "follow up", "staff"), false));

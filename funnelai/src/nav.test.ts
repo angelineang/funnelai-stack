@@ -3,6 +3,8 @@ import {
   groupNavItems,
   initialMarketingOpen,
   isMarketingPage,
+  canOpenOutsideServerPages,
+  isCompanyAdminPage,
   isMobilePage,
   isSuperuserPage,
   MOBILE_PAGE_IDS,
@@ -77,3 +79,14 @@ assert(!isSuperuserPage("dashboard") && !isSuperuserPage("crm"), "superuser tena
 assert(SUPERUSER_PAGE_IDS.join(",") === "users,routing,models,telemetry,support,billing,expertApprovals", "superuser pages");
 assert(nav.some((item) => item.id === "expertApprovals" && item.key === "expertApprovals"),
   "expert approvals nav item with i18n key");
+
+// Wallet / WhatsApp setup click must open for company admin even when the
+// server role-pages list does not contain them yet; staff still bounce.
+assert(isCompanyAdminPage("wallet") && isCompanyAdminPage("waba") && isCompanyAdminPage("market"),
+  "company-admin pages");
+assert(canOpenOutsideServerPages("wallet", true), "company admin opens Wallet tab");
+assert(canOpenOutsideServerPages("waba", true), "company admin opens WhatsApp setup");
+assert(!canOpenOutsideServerPages("wallet", false), "staff cannot open Wallet tab");
+assert(!canOpenOutsideServerPages("waba", false), "staff cannot open WhatsApp setup");
+assert(canOpenOutsideServerPages("support", false), "support exempt for everyone");
+assert(!canOpenOutsideServerPages("billing", true), "ordinary pages still need server list");

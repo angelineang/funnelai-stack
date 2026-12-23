@@ -8,6 +8,7 @@ import {
   groupNavItems,
   initialMarketingOpen,
   isMarketingPage,
+  canOpenOutsideServerPages,
   isMobilePage,
   isSuperuserPage,
   nav,
@@ -3470,10 +3471,10 @@ export default function App() {
       setPage("dashboard");
       return;
     }
-    if (page !== "onboarding" && page !== "mobile" && page !== "support" && pages.length > 0 && pages.indexOf(page) < 0) {
+    if (!canOpenOutsideServerPages(page, canChangePhoto(roles)) && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
-  }, [pages, page, siteSuperuser, mobileViewport]);
+  }, [pages, page, siteSuperuser, mobileViewport, roles]);
 
   function leave() {
     sessionStorage.removeItem("company");

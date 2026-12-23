@@ -102,3 +102,21 @@ export function groupNavItems(visible: NavItem[]): NavEntry[] {
   }
   return entries;
 }
+
+/** Company owner/admin-only pages (staff and superuser do not see them). */
+export const COMPANY_ADMIN_PAGE_IDS: Page[] = ["market", "wallet", "waba"];
+
+export function isCompanyAdminPage(id: Page): boolean {
+  return COMPANY_ADMIN_PAGE_IDS.indexOf(id) >= 0;
+}
+
+/**
+ * Pages the server role-pages list may not contain yet (newer pages), which
+ * the page guard must not bounce back to the first page on click. Wallet /
+ * WhatsApp setup / Marketplace additionally require company admin, matching
+ * the sidebar filter and screen guard.
+ */
+export function canOpenOutsideServerPages(id: Page, companyAdmin: boolean): boolean {
+  if (id === "onboarding" || id === "mobile" || id === "support") return true;
+  return companyAdmin && isCompanyAdminPage(id);
+}

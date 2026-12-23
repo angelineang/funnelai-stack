@@ -58,6 +58,8 @@ public class PortalAccessService {
             "market",
             "analytics",
             "payments",
+            "wallet",
+            "waba",
             "widget",
             "integrations",
             "support",

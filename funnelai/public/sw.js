@@ -2,12 +2,12 @@
    Offline shell only: app HTML/assets are cached so the installed app opens
    without network; API calls are never cached (live inbox/bookings only).
    Push: shows the notification, sets the app badge, opens the deep link. */
-var CACHE = "antcore-shell-v1";
+var CACHE = "antcore-shell-v2";
 var SHELL = [
   "/offline.html",
   "/manifest.webmanifest",
-  "/icons/icon.svg",
-  "/antcore-mark.png"
+  "/api/pwa/icon/192.png?v=ant2",
+  "/api/pwa/icon/512.png?v=ant2"
 ];
 
 self.addEventListener("install", function (event) {
@@ -78,8 +78,8 @@ self.addEventListener("push", function (event) {
   var title = data.title || "AntcoreAI";
   var options = {
     body: data.body || "",
-    icon: "/api/pwa/icon/192.png",
-    badge: "/api/pwa/icon/192.png",
+    icon: "/api/pwa/icon/192.png?v=ant2",
+    badge: "/api/pwa/icon/192.png?v=ant2",
     tag: data.tag || "antcore",
     renotify: true,
     data: { url: data.url || "/app?page=mobile" }

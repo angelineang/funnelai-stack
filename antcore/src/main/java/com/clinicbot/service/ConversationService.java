@@ -1034,8 +1034,11 @@ public class ConversationService {
         }
         String t = text.toLowerCase();
         // Do not treat bare "trial" / "first trial" as promo-only — those often match menu list prices in knowledge.
+        // "What product/service is included?" after an offer is a promo-detail
+        // follow-up: it needs the verified list, not "do not mention promotions".
         return Keywords.any(t, "promo", "promotion", "promosi", "discount", "diskaun",
-                "offer", "tawaran", "package deal", "special price");
+                "offer", "tawaran", "package deal", "special price")
+                || OfferDetailAsk.isDetailAsk(text);
     }
 
     /** True when the customer is asking for a fee / how much (knowledge menu price, not only promos). */
@@ -1674,7 +1677,8 @@ public class ConversationService {
                         + "Still quote published menu / trial prices from CONTEXT when present. "
                         + "Only if CONTEXT has no price at all, say you will check the latest promotion with the clinic.\n");
             } else {
-                sb.append("Verified promotions active today (confirm only these):\n");
+                sb.append("Verified promotions active today (confirm only these; mention one only "
+                        + "when the customer is asking about that offer/treatment):\n");
                 appendPromos(sb, activePromos);
             }
         } else {

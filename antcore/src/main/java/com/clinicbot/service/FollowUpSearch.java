@@ -20,6 +20,9 @@ public final class FollowUpSearch {
         if (text.trim().isEmpty()) {
             return false;
         }
+        if (OfferDetailAsk.isDetailAsk(question)) {
+            return true;
+        }
         return text.contains("compare")
                 || text.contains("comparison")
                 || text.contains("versus")
