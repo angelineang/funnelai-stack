@@ -161,6 +161,7 @@ export function Billing({
   const myrNotConfigured = !!(status && status.stripeConfigured === true && status.stripeMyrConfigured === false && status.mockPayment !== true);
   const mockMode = !!(status && status.mockPayment === true);
   const canSyncStripe = !!(status && status.canSyncStripePrices === true);
+  const canManageWalletSetup = !!(status && status.canManageWalletSetup === true);
   const byok = status && status.llmMode
     ? String(status.llmMode).toUpperCase() === "BYOK"
     : tokenLabel.toLowerCase().indexOf("byok") >= 0;
@@ -585,14 +586,14 @@ export function Billing({
       )}
       {message && <p className="mt-4 rounded-[16px] border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{message}</p>}
       {error && <p className="mt-4 rounded-[16px] border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}
-      <div className="mt-6">
-        <PwaPanel company={company} lang={lang || "en"} />
-      </div>
-      {canSyncStripe && (
+      {canManageWalletSetup && (
         <div className="mt-6">
           <WalletSetupPanel lang={lang || "en"} />
         </div>
       )}
+      <div className="mt-6">
+        <PwaPanel company={company} lang={lang || "en"} />
+      </div>
       <GoogleIntegration company={company} />
     </section>
   );

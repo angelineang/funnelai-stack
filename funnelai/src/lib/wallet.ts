@@ -36,12 +36,12 @@ export function walletCopy(lang: Lang) {
       addToWallet: "Tambah ke Wallet",
       addApple: "Tambah ke Apple Wallet",
       addGoogle: "Tambah ke Google Wallet",
-      walletSetupNote: "Belum disediakan di server — butang ini aktif selepas pentadbir lengkapkan penyediaan Wallet di halaman Promosi (nilai .env di bawah). Pautan pelanggan masih boleh disalin.",
+      walletSetupNote: "Belum disediakan di server — butang ini aktif selepas pentadbir lengkapkan penyediaan Wallet di Settings & Billing. Pautan pelanggan masih boleh disalin.",
       copyLink: "Salin pautan pelanggan",
       copied: "Disalin ✓",
       manualCode: "Kod manual pelanggan",
       openLanding: "Buka halaman pelanggan",
-      walletOff: "Wallet belum disediakan di server — lihat langkah penyediaan di halaman Promosi. Pautan di bawah tunjuk baki + kod manual sahaja.",
+      walletOff: "Wallet belum disediakan di server — lihat langkah penyediaan di Settings & Billing. Pautan di bawah tunjuk baki + kod manual sahaja.",
       loadError: "Tidak dapat memuatkan status Wallet."
     };
   }
@@ -80,12 +80,12 @@ export function walletCopy(lang: Lang) {
       addToWallet: "加入 Wallet",
       addApple: "加入 Apple Wallet",
       addGoogle: "加入 Google Wallet",
-      walletSetupNote: "服务器尚未配置——管理员在促销页完成 Wallet 配置（下方 .env 值）后此按钮即可用。顾客链接仍可复制。",
+      walletSetupNote: "服务器尚未配置——管理员在 Settings & Billing 完成 Wallet 配置后此按钮即可用。顾客链接仍可复制。",
       copyLink: "复制顾客链接",
       copied: "已复制 ✓",
       manualCode: "顾客手动代码",
       openLanding: "打开顾客页面",
-      walletOff: "服务器尚未配置 Wallet——请看促销页的配置步骤。下方链接只显示余额 + 手动代码。",
+      walletOff: "服务器尚未配置 Wallet——请看 Settings & Billing 的配置步骤。下方链接只显示余额 + 手动代码。",
       loadError: "无法加载 Wallet 状态。"
     };
   }
@@ -123,12 +123,12 @@ export function walletCopy(lang: Lang) {
     addToWallet: "Add to Wallet",
     addApple: "Add to Apple Wallet",
     addGoogle: "Add to Google Wallet",
-    walletSetupNote: "Not configured on the server yet — this button works after an admin finishes Wallet setup on the Promotions page (.env values below). The customer link can still be copied.",
+    walletSetupNote: "Not configured on the server yet — this button works after an admin finishes Wallet setup in Settings & Billing. The customer link can still be copied.",
     copyLink: "Copy customer link",
     copied: "Copied ✓",
     manualCode: "Customer manual code",
     openLanding: "Open customer page",
-    walletOff: "Wallet is not configured on the server yet — see the setup steps on the Promotions page. The link below shows balance + manual code only.",
+    walletOff: "Wallet is not configured on the server yet — see the setup steps in Settings & Billing. The link below shows balance + manual code only.",
     loadError: "Could not load Wallet status."
   };
 }

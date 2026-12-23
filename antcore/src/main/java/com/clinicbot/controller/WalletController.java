@@ -58,13 +58,12 @@ public class WalletController {
         this.walletConfig = walletConfig;
     }
 
-    // ---------- admin setup (platform superuser only) ----------
+    // ---------- admin setup (company owner/admin or platform superuser) ----------
 
-    private String requireSuperuser(String authorization) {
-        PortalUser actor = portalAuthService.requireAdmin(authorization);
-        if (!portalAccessService.isSuperuser(actor)) {
-            throw new PortalForbiddenException("Only the platform superuser can set up Wallet.");
-        }
+    private String requireWalletAdmin(String authorization) {
+        // requireAdmin already enforces owner/admin (superuser included) and
+        // rejects staff; the Billing page shows the panel on the same gate.
+        portalAuthService.requireAdmin(authorization);
         return portalAuthService.actorLabel(authorization);
     }
 
@@ -72,7 +71,7 @@ public class WalletController {
     @GetMapping("/admin/config")
     public Map<String, Object> adminConfig(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        requireSuperuser(authorization);
+        requireWalletAdmin(authorization);
         return walletConfig.status();
     }
 
@@ -80,7 +79,7 @@ public class WalletController {
     public ResponseEntity<?> saveAdminConfig(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody Map<String, Object> body) {
-        String actor = requireSuperuser(authorization);
+        String actor = requireWalletAdmin(authorization);
         try {
             return ResponseEntity.ok(walletConfig.save(actor, body));
         } catch (IllegalArgumentException ex) {
@@ -93,7 +92,7 @@ public class WalletController {
     @PostMapping("/admin/test")
     public Map<String, Object> adminTest(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        String actor = requireSuperuser(authorization);
+        String actor = requireWalletAdmin(authorization);
         return walletConfig.test(actor);
     }
 
