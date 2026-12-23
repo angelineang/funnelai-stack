@@ -92,6 +92,9 @@ class ChannelConnectTest {
         String facebook = url(service, tenant, "facebook");
         assertTrue(facebook.startsWith("https://www.facebook.com/v21.0/dialog/oauth?"));
         assertTrue(facebook.contains("pages_show_list"));
+        // Enable Instagram from Facebook Page reads the linked IG account
+        // with this login's Page token: instagram_basic must be granted here.
+        assertTrue(facebook.contains("instagram_basic"));
         assertTrue(facebook.contains("pages_manage_posts"));
         assertTrue(facebook.contains("pages_read_engagement"));
         assertTrue(facebook.contains("pages_read_user_content"));
@@ -147,15 +150,38 @@ class ChannelConnectTest {
         assertTrue(noLinked.contains("instagram_business_account"));
         assertTrue(noLinked.contains("Enable Instagram from Facebook Page again"));
 
+        // Page token read the Page but Meta omitted the linked-IG fields:
+        // a scope/link problem, never "Page not returned for stored login".
+        String diagnostics = ChannelConnectService.instagramFromFacebookDiagnostics(
+                true, true, 3, true, false);
         String pageMissing = ChannelConnectService.instagramFromFacebookError(
-                "Nuvo Clinic", false, "", "");
-        assertTrue(pageMissing.contains("did not return Facebook Page"));
-        assertTrue(pageMissing.contains("Reconnect Facebook as the personal profile"));
+                "Nuvo Clinic", false, "", "", diagnostics);
+        assertTrue(pageMissing.contains("returned no linked Instagram account"));
+        assertTrue(pageMissing.contains("instagram_basic"));
+        assertTrue(pageMissing.contains("Diagnostics:"));
+        assertTrue(pageMissing.contains("3 Page(s) visible"));
+        assertTrue(pageMissing.contains("NOT granted"));
 
         String graph = ChannelConnectService.instagramFromFacebookError(
                 "Nuvo Clinic", false, "(#200) Requires instagram_basic permission", "(#190) token expired");
         assertTrue(graph.contains("Page-token error: (#200)"));
         assertTrue(graph.contains("Facebook-login error: (#190)"));
+    }
+
+    @Test
+    void accountsDataUnwrapsGraphListRoot() throws Exception {
+        // /me/accounts returns {data:[...]} — treating the root as the array
+        // made every Page look "not returned for the stored Facebook login".
+        ObjectMapper mapper = new ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(
+                "{\"data\":[{\"id\":\"744\",\"name\":\"Nuvo Clinic\"}]}");
+        assertEquals(1, ChannelConnectService.accountsData(root).size());
+        assertEquals("744", ChannelConnectService.accountsData(root).get(0).path("id").asText());
+        assertEquals(0, ChannelConnectService.accountsData(mapper.readTree("{}")).size());
+        assertEquals(0, ChannelConnectService.accountsData(null).size());
+        assertTrue(ChannelConnectService.scopeGranted("public_profile,instagram_basic,pages_show_list", "instagram_basic"));
+        assertFalse(ChannelConnectService.scopeGranted("public_profile,pages_show_list", "instagram_basic"));
+        assertFalse(ChannelConnectService.scopeGranted(null, "instagram_basic"));
     }
 
     @Test

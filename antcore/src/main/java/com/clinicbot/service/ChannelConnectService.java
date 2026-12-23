@@ -382,9 +382,11 @@ public class ChannelConnectService {
 
     /** Pages the signed-in personal profile admins. Instagram: only Pages with a linked IG professional account. */
     private List<PageChoice> metaPages(String platform, String userToken) {
-        String fields = "instagram".equals(platform)
-                ? "id,name,access_token,instagram_business_account{id,username,name}"
-                : "id,name,access_token";
+        // Facebook too: a Page with a linked IG professional account can
+        // enable Instagram in the same connect (see saveMetaPage), and the
+        // picker can show which Page carries the IG account.
+        String fields = "id,name,access_token,instagram_business_account{id,username,name},"
+                + "connected_instagram_account{id,username,name}";
         JsonNode data;
         try {
             data = get("https://graph.facebook.com/v21.0/me/accounts?fields=" + enc(fields)
@@ -403,7 +405,7 @@ public class ChannelConnectService {
             if (id.isEmpty()) {
                 continue;
             }
-            JsonNode ig = page.path("instagram_business_account");
+            JsonNode ig = linkedInstagram(page);
             String igId = text(ig, "id");
             if ("instagram".equals(platform) && igId.isEmpty()) {
                 continue;
@@ -489,10 +491,21 @@ public class ChannelConnectService {
         pageToken = pageToken.trim();
         String pageName = fb.getAccountName() == null || fb.getAccountName().trim().isEmpty()
                 ? "the connected Facebook Page" : fb.getAccountName().trim();
+        String userToken = fb.getAccessToken() == null ? "" : fb.getAccessToken().trim();
+        boolean separateUserToken = !userToken.isEmpty() && !userToken.equals(pageToken);
+        boolean instagramBasicGranted = scopeGranted(fb.getGrantedScopes(), "instagram_basic");
+        boolean scopesChecked = fb.getGrantedScopes() != null && !fb.getGrantedScopes().trim().isEmpty();
+
+        // Route 1 (primary, no user-token dependency): the stored Page token
+        // reads its own Page. Meta omits the linked-IG fields silently when
+        // the login that minted this Page token never granted
+        // instagram_basic — that is a scope problem, not "Page not returned".
         JsonNode ig = null;
         String pageTokenError = "";
+        boolean pageTokenReturnedPage = false;
         try {
             JsonNode page = get(linkedInstagramPageUrl(pageId, pageToken));
+            pageTokenReturnedPage = !text(page, "id").isEmpty() || !text(page, "name").isEmpty();
             ig = linkedInstagram(page);
             if (!text(page, "name").isEmpty()) {
                 pageName = text(page, "name");
@@ -503,58 +516,157 @@ public class ChannelConnectService {
         }
         String igId = ig == null ? "" : text(ig, "id");
         if (!igId.isEmpty()) {
-            String igName = instagramName(ig);
-            PageChoice chosen = new PageChoice(pageId, pageName, pageToken, igId, igName);
-            CompanyChannel saved = saveMetaPage(tenant, "instagram",
-                    fb.getAccessToken() == null || fb.getAccessToken().trim().isEmpty()
-                            ? pageToken : fb.getAccessToken().trim(), chosen);
-            Map<String, Object> out = savedView(saved);
-            out.put("instagramEnabledFromFacebook", Boolean.TRUE);
-            out.put("instagramSyncStarted", Boolean.TRUE);
-            return out;
+            return instagramEnabled(tenant, fb, pageId, pageName, pageToken, ig);
         }
 
-        // The stored Facebook user token may see the linked IG where the Page
-        // token cannot. Inspect /me/accounts directly so the error can say
-        // whether Meta omitted this Page or returned it without a linked IG.
-        String userToken = fb.getAccessToken() == null ? "" : fb.getAccessToken().trim();
+        // Route 2: the stored Facebook user token. /me/accounts first (all
+        // pages of the paging cursor — the Page may sit beyond page one),
+        // then business-portfolio owned/client Pages, which /me/accounts
+        // omits for Pages reached only through a portfolio assignment. A
+        // fresh Page token from either list is tried directly and heals the
+        // stored row, so a stale Page token from an earlier login cannot
+        // keep blocking Enable after a reconnect.
         String userTokenError = "";
         boolean pageReturned = false;
-        if (!userToken.isEmpty() && !userToken.equals(pageToken)) {
+        int pagesSeen = 0;
+        if (separateUserToken) {
+            List<JsonNode> accountPages = new ArrayList<JsonNode>();
             try {
-                JsonNode data = get(linkedInstagramAccountsUrl(userToken));
-                if (data.isArray()) {
-                    for (int i = 0; i < data.size(); i++) {
-                        JsonNode page = data.get(i);
-                        if (!pageId.equals(text(page, "id"))) {
-                            continue;
-                        }
-                        pageReturned = true;
-                        if (!text(page, "name").isEmpty()) {
-                            pageName = text(page, "name");
-                        }
-                        JsonNode linked = linkedInstagram(page);
-                        String linkedId = text(linked, "id");
-                        if (!linkedId.isEmpty()) {
-                            String linkedPageToken = text(page, "access_token");
-                            PageChoice chosen = new PageChoice(pageId, pageName,
-                                    linkedPageToken.isEmpty() ? pageToken : linkedPageToken,
-                                    linkedId, instagramName(linked));
-                            CompanyChannel saved = saveMetaPage(tenant, "instagram", userToken, chosen);
-                            Map<String, Object> out = savedView(saved);
-                            out.put("instagramEnabledFromFacebook", Boolean.TRUE);
-                            out.put("instagramSyncStarted", Boolean.TRUE);
-                            return out;
-                        }
-                    }
-                }
+                accountPages = accountPages(userToken);
             } catch (RuntimeException ex) {
                 userTokenError = graphError(ex);
                 log.warn("IG-from-FB user-token lookup failed tenant={}: {}", tenant.getCode(), userTokenError);
             }
+            pagesSeen = accountPages.size();
+            JsonNode match = findPage(accountPages, pageId);
+            if (match == null && userTokenError.isEmpty()) {
+                try {
+                    List<JsonNode> portfolioPages = portfolioPages(userToken);
+                    pagesSeen += portfolioPages.size();
+                    match = findPage(portfolioPages, pageId);
+                } catch (RuntimeException ex) {
+                    log.warn("IG-from-FB portfolio lookup failed tenant={}: {}",
+                            tenant.getCode(), graphError(ex));
+                }
+            }
+            if (match != null) {
+                pageReturned = true;
+                if (!text(match, "name").isEmpty()) {
+                    pageName = text(match, "name");
+                }
+                JsonNode linked = linkedInstagram(match);
+                String freshPageToken = text(match, "access_token");
+                if (!freshPageToken.isEmpty() && !freshPageToken.equals(pageToken)) {
+                    fb.setPageAccessToken(freshPageToken);
+                    channels.save(fb);
+                    pageToken = freshPageToken;
+                    if (text(linked, "id").isEmpty()) {
+                        try {
+                            JsonNode page = get(linkedInstagramPageUrl(pageId, freshPageToken));
+                            pageTokenReturnedPage = true;
+                            pageTokenError = "";
+                            linked = linkedInstagram(page);
+                        } catch (RuntimeException ex) {
+                            pageTokenError = graphError(ex);
+                        }
+                    }
+                }
+                if (!text(linked, "id").isEmpty()) {
+                    return instagramEnabled(tenant, fb, pageId, pageName, pageToken, linked);
+                }
+            }
         }
-        throw new IllegalStateException(instagramFromFacebookError(
-                pageName, pageReturned, pageTokenError, userTokenError));
+        throw new IllegalStateException(instagramFromFacebookError(pageName, pageReturned,
+                pageTokenError, userTokenError,
+                instagramFromFacebookDiagnostics(pageTokenReturnedPage, separateUserToken,
+                        pagesSeen, scopesChecked, instagramBasicGranted)));
+    }
+
+    private Map<String, Object> instagramEnabled(Tenant tenant, CompanyChannel fb, String pageId,
+                                                 String pageName, String pageToken, JsonNode ig) {
+        PageChoice chosen = new PageChoice(pageId, pageName, pageToken,
+                text(ig, "id"), instagramName(ig));
+        String userToken = fb.getAccessToken() == null || fb.getAccessToken().trim().isEmpty()
+                ? pageToken : fb.getAccessToken().trim();
+        CompanyChannel saved = saveMetaPage(tenant, "instagram", userToken, chosen);
+        Map<String, Object> out = savedView(saved);
+        out.put("instagramEnabledFromFacebook", Boolean.TRUE);
+        out.put("instagramSyncStarted", Boolean.TRUE);
+        return out;
+    }
+
+    /** Every Page in /me/accounts, following the paging cursor (bounded). */
+    private List<JsonNode> accountPages(String userToken) {
+        List<JsonNode> pages = new ArrayList<JsonNode>();
+        String url = linkedInstagramAccountsUrl(userToken);
+        for (int hop = 0; hop < 5 && url != null && !url.isEmpty(); hop++) {
+            JsonNode root = get(url);
+            JsonNode data = accountsData(root);
+            for (int i = 0; i < data.size(); i++) {
+                pages.add(data.get(i));
+            }
+            String next = text(root.path("paging"), "next");
+            url = next.startsWith("https://graph.facebook.com/") ? next : "";
+        }
+        return pages;
+    }
+
+    /** Pages reached through a business portfolio (owned + client), which /me/accounts can omit. */
+    private List<JsonNode> portfolioPages(String userToken) {
+        String fields = "id,name,owned_pages{id,name,access_token,"
+                + "instagram_business_account{id,username,name},connected_instagram_account{id,username,name}},"
+                + "client_pages{id,name,access_token,"
+                + "instagram_business_account{id,username,name},connected_instagram_account{id,username,name}}";
+        JsonNode root = get("https://graph.facebook.com/v21.0/me/businesses?fields=" + enc(fields)
+                + "&access_token=" + enc(userToken));
+        List<JsonNode> pages = new ArrayList<JsonNode>();
+        JsonNode businesses = accountsData(root);
+        for (int i = 0; i < businesses.size(); i++) {
+            for (String edge : new String[]{"owned_pages", "client_pages"}) {
+                JsonNode data = businesses.get(i).path(edge).path("data");
+                if (data.isArray()) {
+                    for (int j = 0; j < data.size(); j++) {
+                        pages.add(data.get(j));
+                    }
+                }
+            }
+        }
+        return pages;
+    }
+
+    private static JsonNode findPage(List<JsonNode> pages, String pageId) {
+        for (JsonNode page : pages) {
+            if (pageId.equals(text(page, "id"))) {
+                return page;
+            }
+        }
+        return null;
+    }
+
+    /** Graph list responses wrap rows in data[]; the root object is never the array. */
+    static JsonNode accountsData(JsonNode root) {
+        JsonNode data = root == null ? null : root.path("data");
+        return data != null && data.isArray() ? data
+                : com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
+    }
+
+    static boolean scopeGranted(String grantedScopes, String scope) {
+        return grantedScopes != null && ("," + grantedScopes.replace(" ", "") + ",")
+                .contains("," + scope + ",");
+    }
+
+    /** Stage-by-stage facts for the error message. Counts/booleans only — never tokens or ids. */
+    static String instagramFromFacebookDiagnostics(boolean pageTokenReturnedPage,
+                                                   boolean separateUserToken, int pagesSeen,
+                                                   boolean scopesChecked, boolean instagramBasicGranted) {
+        return "Diagnostics: Page-token route " + (pageTokenReturnedPage
+                ? "read the Page but Meta returned no linked Instagram field"
+                : "could not read the Page")
+                + "; stored Facebook login " + (separateUserToken
+                ? "checked, " + pagesSeen + " Page(s) visible to it"
+                : "has no separate user token stored")
+                + "; instagram_basic " + (!scopesChecked ? "not checked at connect"
+                : instagramBasicGranted ? "granted" : "NOT granted to the stored login") + ".";
     }
 
     // Graph nested-field braces are illegal raw in a URI query (URI.create
@@ -590,9 +702,15 @@ public class ChannelConnectService {
         return name.isEmpty() ? text(ig, "name") : name;
     }
 
-    /** Exact, actionable reason; Graph errors are included, tokens never are. */
     static String instagramFromFacebookError(String pageName, boolean pageReturned,
                                              String pageTokenError, String userTokenError) {
+        return instagramFromFacebookError(pageName, pageReturned, pageTokenError, userTokenError, "");
+    }
+
+    /** Exact, actionable reason; Graph errors are included, tokens never are. */
+    static String instagramFromFacebookError(String pageName, boolean pageReturned,
+                                             String pageTokenError, String userTokenError,
+                                             String diagnostics) {
         StringBuilder message = new StringBuilder();
         if (pageReturned) {
             message.append("Meta returned Facebook Page \"").append(pageName)
@@ -602,11 +720,20 @@ public class ChannelConnectService {
                     .append("(Settings > Instagram accounts) or Page Settings > Linked accounts, then click ")
                     .append("Enable Instagram from Facebook Page again. If it is already linked, reconnect ")
                     .append("Facebook as the Page admin and grant instagram_basic + pages_show_list.");
-        } else if (userTokenError == null || userTokenError.isEmpty()) {
-            message.append("Meta did not return Facebook Page \"").append(pageName)
-                    .append("\" for the stored Facebook login, so its linked Instagram cannot be read. ")
-                    .append("Reconnect Facebook as the personal profile that admins this Page, select this Page, ")
-                    .append("then click Enable Instagram from Facebook Page again.");
+        } else if (diagnostics != null && diagnostics.contains("read the Page but")) {
+            // The Page token works and the Page exists; Meta simply omitted
+            // the linked-IG fields. That is instagram_basic missing from the
+            // login that minted the stored tokens (Facebook connect did not
+            // request it before), or no IG professional account is linked.
+            // Reconnecting Facebook once now grants it — and a linked IG
+            // account then enables itself during that reconnect.
+            message.append("Meta read Facebook Page \"").append(pageName)
+                    .append("\" with the stored Page token, but returned no linked Instagram account. ")
+                    .append("The stored login most likely never granted instagram_basic, or no Instagram ")
+                    .append("professional account is linked to this Page. Disconnect and reconnect Facebook ")
+                    .append("once as the Page admin (the login now requests instagram_basic; a linked Instagram ")
+                    .append("account enables itself during reconnect), then click Enable Instagram from ")
+                    .append("Facebook Page again if it is still shown.");
         } else {
             message.append("Meta could not read the linked Instagram account for Facebook Page \"")
                     .append(pageName).append("\". Reconnect Facebook as the Page admin and grant ")
@@ -617,6 +744,9 @@ public class ChannelConnectService {
         }
         if (userTokenError != null && !userTokenError.isEmpty()) {
             message.append(" Facebook-login error: ").append(userTokenError);
+        }
+        if (diagnostics != null && !diagnostics.isEmpty()) {
+            message.append(" ").append(diagnostics);
         }
         return message.toString();
     }
@@ -661,6 +791,21 @@ public class ChannelConnectService {
         if ("facebook".equals(platform) && facebookLeadSyncService != null) {
             // Existing Messenger conversations/comments become CRM leads without waiting for a manual sync.
             facebookLeadSyncService.syncAsync(tenant.getId());
+        }
+        if ("facebook".equals(platform) && !page.igId.isEmpty()
+                && !channels.findByTenantIdAndPlatform(tenant.getId(), "instagram").isPresent()) {
+            // The Page already carries a linked IG professional account and
+            // this login granted instagram_basic: enable Instagram in the
+            // same connect instead of making the admin hunt for the Enable
+            // button (whose stored-token route cannot see the IG account
+            // until a login with instagram_basic has happened). Never fail
+            // the Facebook connect over this.
+            try {
+                saveMetaPage(tenant, "instagram", userToken, page);
+            } catch (RuntimeException ex) {
+                log.warn("Auto-enable Instagram on Facebook connect failed tenant={}: {}",
+                        tenant.getCode(), sanitize(ex.getMessage()));
+            }
         }
         if ("instagram".equals(platform) && instagramSyncService != null) {
             // Existing IG comments/DMs become CRM leads without waiting for a manual sync.
@@ -1307,8 +1452,16 @@ public class ChannelConnectService {
             // Funnel Builder stage metrics. Standard Access testing works for
             // app-role users / Page admins on reconnect; Advanced Access for
             // customer Pages belongs to the ads submission, not core review.
+            // instagram_basic: Enable Instagram from Facebook Page reads the
+            // Page's linked IG account with the Page token from THIS login.
+            // Without it Meta silently omits instagram_business_account and
+            // Enable fails even for the Page admin. The Instagram use case
+            // is already on the app (the instagram login below requests it),
+            // so this cannot trigger Invalid Scopes on its own. With a
+            // Login for Business config_id, add instagram_basic to that
+            // configuration instead (scope is not sent then).
             return facebookDialog(platform, state,
-                    "public_profile,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
+                    "public_profile,instagram_basic,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "public_profile,groups_access_member_info");
