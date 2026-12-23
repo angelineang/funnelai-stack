@@ -11,6 +11,7 @@ class OrphanChatIdentityRunnerTest {
     @Test
     void statedNameExtractsCustomerName() {
         assertEquals("Darryl", OrphanChatIdentityRunner.statedName("I'm Darryl"));
+        assertEquals("Darryl", OrphanChatIdentityRunner.statedName("I m Darryl"));
         assertEquals("Darryl Lim", OrphanChatIdentityRunner.statedName("Hi, my name is Darryl Lim"));
         assertNull(OrphanChatIdentityRunner.statedName("I interested on your nuvo clinic promo"));
         assertNull(OrphanChatIdentityRunner.statedName(null));

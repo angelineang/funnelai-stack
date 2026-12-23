@@ -50,6 +50,13 @@ public class WhatsAppInboundService {
         this.chatLogRepository = chatLogRepository;
     }
 
+    private RecoveredChatMergeService recoveredChatMergeService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRecoveredChatMergeService(RecoveredChatMergeService recoveredChatMergeService) {
+        this.recoveredChatMergeService = recoveredChatMergeService;
+    }
+
     /**
      * Reflect Meta's async receipt on the portal bubble matched by wamid.
      * Without this a reminder/reply Meta accepted then failed (locked
@@ -234,14 +241,16 @@ public class WhatsAppInboundService {
         if (leadRepository != null && identity.bsuid != null) {
             java.util.Optional<Lead> byBsuid =
                     leadRepository.findByTenantIdAndWaBsuid(tenant.getId(), identity.bsuid);
-            if (byBsuid.isPresent()) {
+            if (byBsuid.isPresent() && byBsuid.get().getWaUser() != null
+                    && !byBsuid.get().getWaUser().trim().isEmpty()) {
                 return byBsuid.get().getWaUser();
             }
         }
         if (leadRepository != null && identity.username != null) {
             java.util.Optional<Lead> byUsername = leadRepository
                     .findByTenantIdAndWaUsernameIgnoreCase(tenant.getId(), identity.username);
-            if (byUsername.isPresent()) {
+            if (byUsername.isPresent() && byUsername.get().getWaUser() != null
+                    && !byUsername.get().getWaUser().trim().isEmpty()) {
                 return byUsername.get().getWaUser();
             }
             // Backfill link: recovered/orphan-era lead (e.g. Darryl) whose
@@ -262,7 +271,8 @@ public class WhatsAppInboundService {
                     matches++;
                 }
             }
-            if (matches == 1 && match != null) {
+            if (matches == 1 && match != null && match.getWaUser() != null
+                    && !match.getWaUser().trim().isEmpty()) {
                 return match.getWaUser();
             }
         }
@@ -293,6 +303,12 @@ public class WhatsAppInboundService {
                     lead.setChannel("whatsapp");
                 }
                 leadRepository.save(lead);
+            }
+            // Fold the pre-username recovered thread ("Unknown customer")
+            // into this lead now that BSUID/@username are linked, so the
+            // old Not-delivered bubble retries to the BSUID recipient.
+            if (recoveredChatMergeService != null) {
+                recoveredChatMergeService.mergeRecoveredInto(lead);
             }
         } catch (RuntimeException ex) {
             log.warn("WhatsApp identity link failed for {}: {}", sessionKey, ex.getMessage());

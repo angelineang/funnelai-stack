@@ -172,7 +172,9 @@ public class ConversationController {
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
         String channel = LeadViews.channelOf(lead);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("name", lead == null ? null : lead.getName());
+        out.put("name", LeadViews.displayName(lead));
+        out.put("leadId", lead == null ? null : lead.getId());
+        out.put("username", lead == null ? null : lead.getWaUsername());
         out.put("channel", channel);
         out.put("contact", LeadViews.displayContact(lead, waUser));
         out.put("channelIdMasked", LeadViews.channelIdMasked(lead, waUser));

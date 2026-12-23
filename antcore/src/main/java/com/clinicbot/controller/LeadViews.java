@@ -36,7 +36,7 @@ final class LeadViews {
         row.put("channelIdMasked", channelIdMasked(lead, lead.getWaUser()));
         row.put("channelIdLabel", channelIdLabel(lead));
         row.put("source", lead.getReferralSource());
-        row.put("name", lead.getName());
+        row.put("name", displayName(lead));
         row.put("username", lead.getWaUsername());
         row.put("phone", lead.getPhone());
         row.put("ic", SensitiveIds.maskIc(lead.getIc()));
@@ -124,13 +124,17 @@ final class LeadViews {
     /** One dashboard activity row: chat answer joined to that tenant's lead. */
     static Map<String, Object> chatActivity(ChatLog chat, Lead lead) {
         // Name is WhatsApp profile / stated name only — never fall back to the phone number.
-        String name = lead != null && LeadFieldGuard.validPersonName(lead.getName()) ? lead.getName().trim() : null;
+        String name = lead != null && LeadFieldGuard.validPersonName(lead.getName())
+                && !"Unknown customer".equalsIgnoreCase(lead.getName().trim())
+                ? lead.getName().trim() : usernameHandle(lead);
         String contact = displayContact(lead, chat.getWaUser());
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("type", "chat");
         row.put("id", chat.getId());
         row.put("name", name);
         row.put("contact", contact);
+        row.put("username", lead == null ? null : lead.getWaUsername());
+        row.put("leadId", lead == null ? null : lead.getId());
         row.put("waUser", chat.getWaUser());
         row.put("answer", chat.getAnswer());
         row.put("question", chat.getQuestion());
@@ -179,6 +183,24 @@ final class LeadViews {
         row.put("agentName", chat.getChatbotAgentName());
         ratingFields(row, chat);
         return row;
+    }
+
+    /** @username handle when the customer hides their number, else null. */
+    static String usernameHandle(Lead lead) {
+        return lead != null && lead.getWaUsername() != null
+                && !lead.getWaUsername().trim().isEmpty()
+                ? "@" + lead.getWaUsername().trim() : null;
+    }
+
+    /** Person name, else @username, else the stored name. */
+    static String displayName(Lead lead) {
+        if (lead == null) return null;
+        String name = lead.getName() == null ? null : lead.getName().trim();
+        if (name != null && !name.isEmpty() && !"Unknown customer".equalsIgnoreCase(name)) {
+            return name;
+        }
+        String handle = usernameHandle(lead);
+        return handle != null ? handle : lead.getName();
     }
 
     /** Real phone/email only — a Messenger PSID / Instagram IGSID is a channel ID, never a contact. */
@@ -232,10 +254,9 @@ final class LeadViews {
         if (waUser == null || waUser.trim().isEmpty()) return null;
         String id = waUser.trim();
         if ("whatsapp".equals(channelOf(lead)) && PhoneNumbers.valid(id)) return null;
-        if (com.clinicbot.util.WhatsAppIdentity.isBsuid(id)) {
-            return lead != null && lead.getWaUsername() != null
-                    && !lead.getWaUsername().trim().isEmpty()
-                    ? "@" + lead.getWaUsername().trim() : "WhatsApp username";
+        if (com.clinicbot.util.WhatsAppIdentity.isBsuid(id) || id.startsWith("orphan:")) {
+            String handle = usernameHandle(lead);
+            return handle != null ? handle : "WhatsApp username";
         }
         String tail = id.length() <= 4 ? id : id.substring(id.length() - 4);
         return "\u2022\u2022\u2022\u2022" + tail;

@@ -13,6 +13,18 @@ export function isChatLeadKey(key: string) {
     && !key.startsWith("fb-lead:");
 }
 
+/** @username handle for a WhatsApp username customer with no number. */
+export function usernameHandle(row: any) {
+  const username = String((row && (row.username || row.waUsername)) || "").trim();
+  return username ? "@" + username.replace(/^@/, "") : "";
+}
+
+function displayName(row: any) {
+  const name = String((row && row.name) || "").trim();
+  if (name && name.toLowerCase() !== "unknown customer") return name;
+  return usernameHandle(row) || name;
+}
+
 export function conversationSessions(rows: any[]) {
   const order: string[] = [];
   const grouped = new Map<string, any>();
@@ -23,8 +35,8 @@ export function conversationSessions(rows: any[]) {
       order.push(key);
       grouped.set(key, {
         key,
-        name: row.name,
-        contact: row.contact,
+        name: displayName(row),
+        contact: row.contact || usernameHandle(row),
         status: row.status,
         handover: row.handover,
         time: row.time,
@@ -63,19 +75,30 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
     const key = rawKey || ("lead:" + String((lead && lead.id) || lead.name || "unknown"));
     const existing = byKey.get(key);
     if (existing) {
-      if (lead.name && String(lead.name).trim()) {
-        existing.name = lead.name;
-        if (existing.facts) existing.facts = { ...existing.facts, name: lead.name };
-      }
-      if (lead.channel && existing.facts) {
-        existing.facts = { ...existing.facts, channel: lead.channel };
+      const name = displayName(lead);
+      if (name) existing.name = name;
+      // Contact falls back to @username when no phone is shared, so the
+      // session list, header and captured data show who this is.
+      const contact = lead.contact || usernameHandle(lead);
+      if (contact) existing.contact = contact;
+      if (existing.facts) {
+        existing.facts = {
+          ...existing.facts,
+          ...(name ? { name } : {}),
+          ...(contact ? { contact } : {}),
+          ...(lead.username ? { username: lead.username } : {}),
+          ...(lead.id ? { id: lead.id, leadId: lead.id } : {}),
+          ...(lead.channel ? { channel: lead.channel } : {}),
+          ...(lead.channelIdMasked ? { channelIdMasked: lead.channelIdMasked } : {}),
+          ...(lead.channelIdLabel ? { channelIdLabel: lead.channelIdLabel } : {})
+        };
       }
       return;
     }
     const session = {
       key,
-      name: lead.name,
-      contact: lead.contact,
+      name: displayName(lead),
+      contact: lead.contact || usernameHandle(lead),
       status: lead.status,
       handover: lead.handover,
       time: lead.lastMessageAt || "",

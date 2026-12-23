@@ -3343,7 +3343,7 @@ export default function App() {
   const [colony, setColony] = useState(() => colonyCode(sessionStorage.getItem("colony"), sessionStorage.getItem("company")));
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>(storedPage);
-  const [crmInitialTab, setCrmInitialTab] = useState<"prospects" | "requests">("prospects");
+  const [crmInitialTab, setCrmInitialTab] = useState<"requests" | "integration">("requests");
   const [crmInitialSource, setCrmInitialSource] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
@@ -3389,7 +3389,7 @@ export default function App() {
     // Phone/PWA: Mobile + Chatbot + Dashboard only (superuser exempt).
     if (!isSiteSuperuser(roles, email, username) && currentMobileViewport() && !isMobilePage(id)) id = "dashboard";
     setAccountOpen(false);
-    setCrmInitialTab("prospects");
+    setCrmInitialTab("requests");
     setCrmInitialSource("");
     setPage(id);
     sessionStorage.setItem("page", id);
@@ -3960,7 +3960,7 @@ export default function App() {
             : "overflow-y-auto")
         }
       >
-        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("prospects"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("prospects"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
+        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("requests"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
         {screen === "mobile" && <MobilePage company={company} lang={lang} />}
         {screen === "onboarding" && <OnboardingPage company={company} lang={lang} t={t} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}

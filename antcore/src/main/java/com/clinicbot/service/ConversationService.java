@@ -68,6 +68,12 @@ public class ConversationService {
     private final CorrectionLearningService correctionLearningService;
     private final BookingCalendarService bookingCalendarService;
     private final GoogleCalendarService googleCalendarService;
+    private RecoveredChatMergeService recoveredChatMergeService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRecoveredChatMergeService(RecoveredChatMergeService recoveredChatMergeService) {
+        this.recoveredChatMergeService = recoveredChatMergeService;
+    }
 
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
@@ -820,6 +826,13 @@ public class ConversationService {
         }
         if (ChannelRouting.WHATSAPP.equals(channel)) {
             String target = waUser;
+            if (RecoveredChatMergeService.isRecoveredKey(target)
+                    && (lead == null || lead.getWaBsuid() == null
+                        || lead.getWaBsuid().trim().isEmpty())) {
+                throw new IllegalStateException(
+                        "This customer uses a WhatsApp username and no identity is linked yet. "
+                        + "Ask them to send one more WhatsApp message, then reply.");
+            }
             if (!com.clinicbot.util.WhatsAppIdentity.isBsuid(target)
                     && com.clinicbot.util.PhoneNumbers.canonical(target) == null
                     && lead != null && lead.getWaBsuid() != null
@@ -893,6 +906,30 @@ public class ConversationService {
             throw new IllegalArgumentException("Nothing to resend");
         }
         Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), row.getWaUser()).orElse(null);
+        // Old bubble from the pre-username recovered thread: merge it into
+        // the real lead first so retry sends to the linked BSUID recipient
+        // instead of failing with Meta #100 "parameter to is required".
+        if (lead != null && RecoveredChatMergeService.isRecoveredKey(row.getWaUser())
+                && recoveredChatMergeService != null) {
+            try {
+                if (recoveredChatMergeService.mergeRecovered(lead)) {
+                    row = chatLogRepository.findById(chatLogId).orElse(row);
+                    lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), row.getWaUser())
+                            .orElse(lead);
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Recovered merge before retry failed: {}", ex.getMessage());
+            }
+        }
+        if (RecoveredChatMergeService.isRecoveredKey(row.getWaUser())
+                && (lead == null || lead.getWaBsuid() == null || lead.getWaBsuid().trim().isEmpty())
+                && (lead == null || lead.getPhone() == null || lead.getPhone().trim().isEmpty())) {
+            String who = lead != null && lead.getWaUsername() != null
+                    ? "@" + lead.getWaUsername() : "This customer";
+            throw new IllegalStateException(who + " uses a WhatsApp username and no "
+                    + "number/identity is linked yet. Ask them to send one more WhatsApp "
+                    + "message, then retry — the reply will go to their username.");
+        }
         try {
             String sentId = sendOnChannel(tenant, lead, row.getWaUser(), answer);
             row.setDeliveryStatus("mock".equals(sentId) ? "mock" : "sent");

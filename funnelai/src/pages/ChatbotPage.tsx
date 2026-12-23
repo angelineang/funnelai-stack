@@ -4,12 +4,13 @@ import { PERSONALITIES } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
-import { conversationSessions, mergeLeadSessions } from "../lib/sessionSync";
+import { conversationSessions, mergeLeadSessions, usernameHandle } from "../lib/sessionSync";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 import { WalletCardButtons } from "../components/WalletPanel";
+import { PaymentHistory } from "../components/PaymentHistory";
 import type { Lang } from "../lib/types";
 
 function fill(template: string, values: Record<string, string | number>) {
@@ -73,7 +74,7 @@ function sessionMatches(session: any, channelFilter: string, query: string) {
   if (channelFilter !== "All" && sessionChannel(session) !== channelFilter) return false;
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const hay = [session.name, session.contact, session.key]
+  const hay = [session.name, session.contact, session.key, usernameHandle(session.facts)]
     .map((v) => String(v || "").toLowerCase()).join(" ");
   return hay.indexOf(q) >= 0;
 }
@@ -449,10 +450,16 @@ function tokenQuota(colony: string, company: string) {
 }
 
 function CapturedFacts({ session, t, company }: { session: any; t: Record<string, string>; company: string }) {
+  const handle = usernameHandle(session.facts);
+  const contact = realContact(session.facts);
   const facts = [
     [t.bookingName, session.facts.name],
-    [t.bookingContact, realContact(session.facts)],
-    [session.facts.channelIdLabel || "Channel ID", session.facts.channelIdMasked],
+    // No phone shared: @username is the contact, shown once.
+    handle && contact === handle
+      ? ["WhatsApp username", handle]
+      : [t.bookingContact, contact],
+    [session.facts.channelIdLabel || "Channel ID",
+      session.facts.channelIdMasked === handle ? "" : session.facts.channelIdMasked],
     [t.conversationInterest, session.facts.interest],
     [t.bookingConcern, session.facts.mainConcern],
     [t.bookingDate, session.facts.preferredDate],
@@ -472,7 +479,8 @@ function CapturedFacts({ session, t, company }: { session: any; t: Record<string
     if (facts.some((pair) => pair[0] === label)) return;
     facts.push([label, value]);
   });
-  if (facts.length === 0) return null;
+  const leadId = session.facts.leadId || session.facts.id;
+  if (facts.length === 0 && !leadId) return null;
   return (
     <div className="shrink-0 px-4 pt-4">
       <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[rgba(6,11,22,.55)] p-3">
@@ -485,6 +493,7 @@ function CapturedFacts({ session, t, company }: { session: any; t: Record<string
             </div>
           ))}
         </div>
+        <PaymentHistory company={company} leadId={leadId} t={t} />
       </div>
     </div>
   );
@@ -1399,6 +1408,9 @@ export function Child({
                       )}
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <ChannelBadge channel={sessionChannel(row)} />
+                        {usernameHandle(row.facts) && usernameHandle(row.facts) !== shown(row.name) && (
+                          <span className="truncate text-[10px] text-slate-400">{usernameHandle(row.facts)}</span>
+                        )}
                         <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (row.handover ? "bg-amber-500/15 text-amber-300" : "bg-slate-800 text-slate-300")}>{sessionStatus(row, t)}</span>
                       </span>
                     </span>
@@ -1718,9 +1730,14 @@ export function Child({
                   </span>
                 </div>
               )}
+              {usernameHandle(profileData || selected.facts) && (
+                <div className="flex justify-between gap-3"><span className="text-slate-400">WhatsApp username</span><span className="text-slate-100">{usernameHandle(profileData || selected.facts)}</span></div>
+              )}
               {!profileData && !profileNote && <div className="text-slate-400">Loading profile…</div>}
               {profileNote && <div className="text-amber-300">{profileNote}</div>}
             </div>
+            <PaymentHistory company={company} t={t}
+              leadId={(profileData && profileData.leadId) || selected.facts.leadId || selected.facts.id} />
             {sessionChannel(selected) === "Facebook" && (
               <p className="mt-4 text-xs leading-relaxed text-slate-400">
                 Meta does not expose the public Facebook profile from a Messenger ID — it is Page-scoped.

@@ -43,3 +43,21 @@ assert(orphanSessions.some((row: any) => row.name === "Darryl"), "hasChat form-k
 assert(orphanSessions.some((row: any) => row.key === "lead:10" && row.facts.waUser === "orphan:unknown"), "empty-identity lead shows via orphan bucket");
 assert(!orphanSessions.some((row: any) => row.key === "fb-comment:3"), "comment lead without chat stays out");
 console.log("sessionSync orphan tests pass");
+
+// Username customer: no phone, @username is the contact everywhere.
+const usernameSessions = mergeLeadSessions(
+  conversationSessions([
+    { id: 5, waUser: "orphan:unknown", name: "Unknown customer", contact: "@darryldrazen", username: "darryldrazen", channel: "whatsapp", time: "2026-12-23T12:00:00Z", question: "Hi", answer: "hello" }
+  ]),
+  [{ waUser: "orphan:unknown", name: "Darryl", contact: "@darryldrazen", username: "darryldrazen", channel: "whatsapp", channelIdMasked: "@darryldrazen", channelIdLabel: "WhatsApp", status: "INTERESTED" }]
+);
+assert(usernameSessions.length === 1, "username thread is one session, no duplicate");
+assert(usernameSessions[0].name === "Darryl", "session shows real name");
+assert(usernameSessions[0].contact === "@darryldrazen", "contact falls back to @username");
+assert(usernameSessions[0].facts.username === "darryldrazen", "facts carry username for header/captured");
+const unknownOnly = mergeLeadSessions([], [
+  { waUser: "MY.123", name: "Unknown customer", username: "darryldrazen", channel: "whatsapp", status: "NEW" }
+]);
+assert(unknownOnly[0].name === "@darryldrazen", "unknown name shows @username");
+assert(unknownOnly[0].contact === "@darryldrazen", "unknown contact shows @username");
+console.log("sessionSync username tests pass");

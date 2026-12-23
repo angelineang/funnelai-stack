@@ -18,8 +18,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Backfills chat rows written with wa_user null/blank (identity capture was
@@ -36,16 +34,17 @@ import java.util.regex.Pattern;
 public class OrphanChatIdentityRunner implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(OrphanChatIdentityRunner.class);
-    private static final Pattern STATED_NAME = Pattern.compile(
-            "(?i)\\b(?:i'm|i am|my name is|this is)\\s+([A-Za-z][A-Za-z'\\-]{1,40}(?:\\s+[A-Za-z][A-Za-z'\\-]{1,40})?)");
 
     private final ChatLogRepository chatLogRepository;
     private final LeadRepository leadRepository;
+    private final com.clinicbot.service.RecoveredChatMergeService mergeService;
 
     public OrphanChatIdentityRunner(ChatLogRepository chatLogRepository,
-                                    LeadRepository leadRepository) {
+                                    LeadRepository leadRepository,
+                                    com.clinicbot.service.RecoveredChatMergeService mergeService) {
         this.chatLogRepository = chatLogRepository;
         this.leadRepository = leadRepository;
+        this.mergeService = mergeService;
     }
 
     @Override
@@ -55,6 +54,13 @@ public class OrphanChatIdentityRunner implements CommandLineRunner {
             int linked = backfill();
             if (linked > 0) {
                 log.info("Orphan chat identity backfill linked {} row(s).", linked);
+            }
+            // Recovered threads from an earlier boot (e.g. Darryl shown as
+            // "Unknown customer") merge into the real lead once the stated
+            // name / @username matches it uniquely.
+            int merged = mergeService.mergeAllRecovered();
+            if (merged > 0) {
+                log.info("Recovered chat merge folded {} thread(s) into CRM leads.", merged);
             }
         } catch (RuntimeException ex) {
             log.warn("Orphan chat identity backfill skipped: {}", ex.getMessage());
@@ -83,6 +89,30 @@ public class OrphanChatIdentityRunner implements CommandLineRunner {
             }
             group.add(row);
         }
+        // Unnamed rows ("Hi", "interested in promo") belong to the same
+        // conversation as the named rows around them: when a tenant has
+        // exactly one named group in this batch, fold the unnamed group
+        // into it instead of creating a separate "Unknown customer".
+        List<String> unnamedKeys = new ArrayList<String>();
+        for (String key : groups.keySet()) {
+            if (key.endsWith("|")) {
+                unnamedKeys.add(key);
+            }
+        }
+        for (String unnamedKey : unnamedKeys) {
+            String tenantPrefix = unnamedKey.substring(0, unnamedKey.length() - 1);
+            String namedKey = null;
+            int namedCount = 0;
+            for (String key : groups.keySet()) {
+                if (key.startsWith(tenantPrefix) && !key.equals(unnamedKey)) {
+                    namedKey = key;
+                    namedCount++;
+                }
+            }
+            if (namedCount == 1 && namedKey != null) {
+                groups.get(namedKey).addAll(groups.remove(unnamedKey));
+            }
+        }
         int linked = 0;
         for (List<ChatLog> group : groups.values()) {
             Long tenantId = group.get(0).getTenantId();
@@ -96,6 +126,12 @@ public class OrphanChatIdentityRunner implements CommandLineRunner {
             Lead lead = matchLead(tenantId, name);
             if (lead == null) {
                 lead = recoveredLead(tenantId, name);
+            } else if (lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) {
+                // Real lead without a session key yet: adopt the recovered
+                // key so the thread and the lead stay one conversation.
+                lead.setWaUser("orphan:" + name.trim().toLowerCase(Locale.ROOT)
+                        .replaceAll("[^a-z0-9]+", "-"));
+                leadRepository.save(lead);
             }
             Instant latest = lead.getLastMessageAt();
             for (ChatLog row : group) {
@@ -132,8 +168,8 @@ public class OrphanChatIdentityRunner implements CommandLineRunner {
         Lead firstOnly = null;
         int firstCount = 0;
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenantId)) {
-            if (lead.getName() == null || lead.getWaUser() == null
-                    || lead.getWaUser().startsWith("orphan:")) {
+            if (lead.getName() == null
+                    || (lead.getWaUser() != null && lead.getWaUser().startsWith("orphan:"))) {
                 continue;
             }
             String leadName = lead.getName().trim().toLowerCase(Locale.ROOT);
@@ -175,23 +211,6 @@ public class OrphanChatIdentityRunner implements CommandLineRunner {
     }
 
     static String statedName(String question) {
-        if (question == null) {
-            return null;
-        }
-        Matcher m = STATED_NAME.matcher(question);
-        if (!m.find()) {
-            return null;
-        }
-        String name = m.group(1).trim();
-        // Trim trailing filler words captured after the name.
-        String[] stop = {"and", "here", "from", "interested", "looking", "asking"};
-        String lower = name.toLowerCase(Locale.ROOT);
-        for (String word : stop) {
-            if (lower.endsWith(" " + word)) {
-                name = name.substring(0, name.length() - word.length() - 1).trim();
-                break;
-            }
-        }
-        return name.isEmpty() ? null : name;
+        return com.clinicbot.service.RecoveredChatMergeService.statedName(question);
     }
 }
