@@ -165,6 +165,8 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
         ))}
       </div>
 
+      <p className="text-xs text-slate-500">{s.tally}: {kpi.issued ?? 0} = {kpi.active ?? 0} + {kpi.redeemed ?? 0} + {kpi.expired ?? 0} · {kpi.totalStamps ?? 0} {s.stamps}</p>
+
       <div>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">{s.platformStatus}</h2>
         <div className="grid gap-3 md:grid-cols-2">
@@ -177,16 +179,14 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
       <div className="grid gap-5 lg:grid-cols-5">
         <section className={cardCls + " lg:col-span-3"}>
           <h2 className="font-display text-lg text-ivory">{s.rewardDesign}</h2>
+          <p className="mt-1 text-xs text-slate-400">{s.syncedFromPromo}</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <label><span className={labelCls}>{s.cardName}</span>
-              <input className={inputCls} value={form.cardName}
-                onChange={(e) => setForm({ ...form, cardName: e.target.value })} /></label>
+              <input className={inputCls + " opacity-70"} value={form.cardName} readOnly /></label>
             <label><span className={labelCls}>{s.goal}</span>
-              <input type="number" min={1} max={100} className={inputCls} value={form.goal}
-                onChange={(e) => setForm({ ...form, goal: e.target.value })} /></label>
+              <input type="number" className={inputCls + " opacity-70"} value={form.goal} readOnly /></label>
             <label className="md:col-span-2"><span className={labelCls}>{s.reward}</span>
-              <input className={inputCls} value={form.reward}
-                onChange={(e) => setForm({ ...form, reward: e.target.value })} /></label>
+              <input className={inputCls + " opacity-70"} value={form.reward} readOnly /></label>
           </div>
           <div className="mt-4">
             <span className={labelCls}>{s.cardColor}</span>

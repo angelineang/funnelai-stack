@@ -75,6 +75,12 @@ public class ConversationController {
         this.customerPayments = customerPayments;
     }
     private ChatLogRepository chatLogRepository;
+    private com.clinicbot.service.LoyaltyService loyaltyService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLoyaltyService(com.clinicbot.service.LoyaltyService loyaltyService) {
+        this.loyaltyService = loyaltyService;
+    }
     private com.clinicbot.service.VoiceNoteService voiceNoteService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -490,10 +496,15 @@ public class ConversationController {
         p.setRemarks(body.get("remarks"));
         p.setCategory(body.get("category"));
         p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), body.get("stampGoal")));
+        p.setStampReward("stamp".equals(p.getCategory()) ? clip(body.get("stampReward"), 160) : null);
         p.setStartsOn(date(body.get("startsOn")));
         p.setEndsOn(date(body.get("endsOn")));
         requireFutureWindow(p.getStartsOn(), p.getEndsOn(), LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
-        return LeadViews.promotion(promotionRepository.save(p));
+        Promotion saved = promotionRepository.save(p);
+        if (loyaltyService != null) {
+            loyaltyService.syncPromotionProgram(tenant, saved);
+        }
+        return LeadViews.promotion(saved);
     }
 
     /** Body: {"active": false} deactivates a verified promo. */
@@ -526,6 +537,11 @@ public class ConversationController {
             Object rawGoal = body.get("stampGoal");
             p.setStampGoal(PromotionCategory.stampGoal(p.getCategory(), rawGoal == null ? "" : String.valueOf(rawGoal)));
         }
+        if (body.containsKey("stampReward") || body.containsKey("category")) {
+            Object rawReward = body.get("stampReward");
+            p.setStampReward("stamp".equals(p.getCategory())
+                    ? clip(rawReward == null ? p.getStampReward() : String.valueOf(rawReward), 160) : null);
+        }
         if (body.containsKey("startsOn")) {
             p.setStartsOn(date(body.get("startsOn") == null ? "" : String.valueOf(body.get("startsOn"))));
         }
@@ -540,7 +556,22 @@ public class ConversationController {
                 throw new IllegalArgumentException("End date must be after the start date.");
             }
         }
-        return LeadViews.promotion(promotionRepository.save(p));
+        Promotion saved = promotionRepository.save(p);
+        if (loyaltyService != null) {
+            loyaltyService.syncPromotionProgram(tenant, saved);
+        }
+        return LeadViews.promotion(saved);
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
     }
 
     @DeleteMapping("/promotions/{tenantCode}/{id}")

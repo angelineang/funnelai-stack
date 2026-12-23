@@ -56,7 +56,9 @@ export function walletCopy(lang: Lang) {
       rewardDesign: "Reka bentuk ganjaran", cardName: "Nama kad", goal: "Sasaran setem",
       reward: "Ganjaran", cardColor: "Warna kad", save: "Simpan tetapan Wallet",
       saved: "Tetapan Wallet disimpan.", preview: "Pratonton pas", member: "Ahli",
-      adminOnly: "Tab Wallet untuk pemilik/admin syarikat sahaja."
+      adminOnly: "Tab Wallet untuk pemilik/admin syarikat sahaja.",
+      syncedFromPromo: "Nama kad, sasaran dan ganjaran disegerakkan dari Promo event — ubah di sana. Wallet hanya reka bentuk + suis.",
+      tally: "Jumlah kad dikeluarkan = aktif + ditebus + tamat tempoh"
     };
   }
   if (lang === "zh") {
@@ -114,7 +116,9 @@ export function walletCopy(lang: Lang) {
       rewardDesign: "奖励设计", cardName: "卡名", goal: "印章目标",
       reward: "奖励", cardColor: "卡颜色", save: "保存 Wallet 设置",
       saved: "Wallet 设置已保存。", preview: "通行证预览", member: "会员",
-      adminOnly: "Wallet 页仅限公司拥有者/管理员。"
+      adminOnly: "Wallet 页仅限公司拥有者/管理员。",
+      syncedFromPromo: "卡名、目标和奖励从 Promo event 同步 — 在那里修改。Wallet 只负责设计和开关。",
+      tally: "已发出 = 活跃 + 已兑换 + 已过期"
     };
   }
   return {
@@ -171,6 +175,8 @@ export function walletCopy(lang: Lang) {
     rewardDesign: "Reward design", cardName: "Card name", goal: "Stamp goal",
     reward: "Reward", cardColor: "Card colour", save: "Save Wallet settings",
     saved: "Wallet settings saved.", preview: "Pass preview", member: "Member",
-    adminOnly: "Wallet tab is company owner/admin only."
+    adminOnly: "Wallet tab is company owner/admin only.",
+      syncedFromPromo: "Card name, goal and reward sync from Promo event — edit them there. Wallet is design + toggles only.",
+      tally: "Issued = active + redeemed + expired"
   };
 }

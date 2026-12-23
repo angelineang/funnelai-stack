@@ -156,6 +156,69 @@ public class LoyaltyService {
         return program(tenant);
     }
 
+    /**
+     * Promo is the single source for a stamp card. Saving a stamp promo creates or
+     * updates its linked collection (name/goal/reward) so Wallet, Chatbot and staff
+     * scan all tally; changing it away from stamp removes the collection.
+     */
+    public void syncPromotionProgram(Tenant tenant, Promotion promo) {
+        if (tenant == null || promo == null || promo.getId() == null) {
+            return;
+        }
+        List<LoyaltyPrograms.Program> programs =
+                new ArrayList<LoyaltyPrograms.Program>(LoyaltyPrograms.saved(tenant.getLoyaltyPrograms()));
+        String promoId = String.valueOf(promo.getId());
+        LoyaltyPrograms.Program linked = null;
+        for (int i = 0; i < programs.size(); i++) {
+            if (promoId.equals(programs.get(i).promotionId)) {
+                linked = programs.get(i);
+                break;
+            }
+        }
+        boolean stamp = "stamp".equals(promo.getCategory());
+        if (!stamp) {
+            if (linked == null) {
+                return;
+            }
+            programs.remove(linked);
+        } else {
+            if (linked == null) {
+                linked = new LoyaltyPrograms.Program();
+                linked.id = "p" + promoId;
+                if (linked.id.length() > 32) {
+                    linked.id = linked.id.substring(0, 32);
+                }
+                linked.promotionId = promoId;
+                linked.month = "";
+                linked.reward = DEFAULT_REWARD;
+                programs.add(linked);
+            }
+            linked.name = promo.getTitle() == null ? linked.name : promo.getTitle().trim();
+            linked.event = linked.name;
+            if (promo.getStampGoal() != null
+                    && promo.getStampGoal().intValue() >= 2 && promo.getStampGoal().intValue() <= 24) {
+                linked.goal = promo.getStampGoal().intValue();
+            } else if (linked.goal < 2 || linked.goal > 24) {
+                linked.goal = DEFAULT_GOAL;
+            }
+            if (promo.getStampReward() != null && !promo.getStampReward().trim().isEmpty()) {
+                linked.reward = promo.getStampReward().trim();
+            }
+        }
+        final List<LoyaltyPrograms.Program> toSave = LoyaltyPrograms.dedupe(programs);
+        tx.execute(status -> {
+            tenant.setLoyaltyPrograms(toSave.isEmpty() ? null : LoyaltyPrograms.write(toSave));
+            if (!toSave.isEmpty()) {
+                LoyaltyPrograms.Program first = toSave.get(0);
+                tenant.setLoyaltyCardName(first.name);
+                tenant.setLoyaltyGoal(Integer.valueOf(first.goal));
+                tenant.setLoyaltyReward(first.reward);
+            }
+            tenantRepository.save(tenant);
+            return null;
+        });
+    }
+
     public Map<String, Object> saveProgram(Tenant tenant, String name, Integer goal, String rewardText) {
         if (name != null && !name.trim().isEmpty()) {
             String trimmed = name.trim();
@@ -945,9 +1008,20 @@ public class LoyaltyService {
                 continue;
             }
             Promotion promo = promotionRepository.findByIdAndTenantId(id, tenant.getId()).orElse(null);
-            if (promo != null && promo.getStampGoal() != null
+            if (promo == null) {
+                continue;
+            }
+            // Promo is the single source: name, goal and reward always win over stored copies.
+            if (promo.getTitle() != null && !promo.getTitle().trim().isEmpty()) {
+                program.name = promo.getTitle().trim();
+                program.event = promo.getTitle().trim();
+            }
+            if (promo.getStampGoal() != null
                     && promo.getStampGoal().intValue() >= 2 && promo.getStampGoal().intValue() <= 24) {
                 program.goal = promo.getStampGoal().intValue();
+            }
+            if (promo.getStampReward() != null && !promo.getStampReward().trim().isEmpty()) {
+                program.reward = promo.getStampReward().trim();
             }
         }
         return programs;

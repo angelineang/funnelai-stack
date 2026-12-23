@@ -361,6 +361,7 @@ final class LeadViews {
         row.put("remarks", p.getRemarks());
         row.put("category", p.getCategory());
         row.put("stampGoal", p.getStampGoal());
+        row.put("stampReward", p.getStampReward() == null ? "" : p.getStampReward());
         row.put("startsOn", p.getStartsOn());
         row.put("endsOn", p.getEndsOn());
         row.put("active", p.isActive());

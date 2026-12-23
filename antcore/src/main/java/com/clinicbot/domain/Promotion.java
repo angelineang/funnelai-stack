@@ -50,6 +50,10 @@ public class Promotion {
     @Column(name = "stamp_goal")
     private Integer stampGoal;
 
+    /** What a full stamp card is worth. Promo is the single source for name/goal/reward. */
+    @Column(name = "stamp_reward", length = 160)
+    private String stampReward;
+
     @Column(name = "active")
     @Getter(AccessLevel.NONE)
     private Boolean active = Boolean.TRUE;

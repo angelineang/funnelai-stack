@@ -29,7 +29,7 @@ function tomorrowIso() {
 export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { company: string; t: Record<string, string>; lang: Lang; onCreateCampaign?: (promoId: number) => void }) {
   const [promos, setPromos] = useState<any[]>([]);
   const [rows, setRows] = useState<any[]>([]);
-  const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
+  const emptyEvent = { title: "", details: "", remarks: "", startsOn: "", endsOn: "", category: "general", stampGoal: "10", stampReward: "", schedule: false, mode: "monthly", dayOfMonth: "1", intervalDays: "7", runOn: "" };
   const [eventForm, setEventForm] = useState(emptyEvent);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -116,6 +116,7 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
       endsOn: promo.endsOn || "",
       category: promo.category || "general",
       stampGoal: promo.stampGoal ? String(promo.stampGoal) : "10",
+      stampReward: promo.stampReward || "",
       schedule: !!schedule,
       mode: schedule && schedule.mode ? String(schedule.mode) : "monthly",
       dayOfMonth: schedule && schedule.dayOfMonth ? String(schedule.dayOfMonth) : "1",
@@ -184,6 +185,7 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
         remarks: eventForm.remarks,
         category: eventForm.category,
         stampGoal: eventForm.category === "stamp" ? eventForm.stampGoal : "",
+        stampReward: eventForm.category === "stamp" ? eventForm.stampReward : "",
         startsOn: eventForm.startsOn,
         endsOn: eventForm.endsOn
       };
@@ -339,7 +341,19 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
           {eventForm.category === "stamp" && (
             <label className="block text-sm text-slate-300">
               {t.stampGoal || "Stamps"}
-              <input className={field} type="number" min={2} max={24} value={eventForm.stampGoal} onChange={(e) => setEventForm({ ...eventForm, stampGoal: e.target.value })} />
+              <input className={field} type="number" min={2} max={24} value={eventForm.stampGoal} onChange={(e) => {
+                const goal = e.target.value;
+                const title = /B\d+F1/i.test(eventForm.title) && Number(goal) >= 2
+                  ? eventForm.title.replace(/B\d+F1/i, "B" + goal + "F1") : eventForm.title;
+                setEventForm({ ...eventForm, stampGoal: goal, title });
+              }} />
+              <span className="mt-1 block text-xs text-slate-500">{t.stampSyncHint || "Card name, goal and reward sync to Wallet, Chatbot and staff scan."}</span>
+            </label>
+          )}
+          {eventForm.category === "stamp" && (
+            <label className="block text-sm text-slate-300">
+              {t.stampReward || "Reward when full"}
+              <input className={field} value={eventForm.stampReward} placeholder={t.stampRewardPh || "e.g. 1 free Skin Booster session"} onChange={(e) => setEventForm({ ...eventForm, stampReward: e.target.value })} />
             </label>
           )}
           <label className="block text-sm text-slate-300">
