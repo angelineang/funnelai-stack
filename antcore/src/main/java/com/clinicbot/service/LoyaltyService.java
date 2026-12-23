@@ -143,6 +143,19 @@ public class LoyaltyService {
 
     public Map<String, Object> savePrograms(Tenant tenant, List<?> raw) {
         List<LoyaltyPrograms.Program> programs = applyPromotionGoals(tenant, LoyaltyPrograms.parseSave(raw));
+        // Keep each promo's Wallet design colour when the client payload omits it.
+        List<LoyaltyPrograms.Program> existing = LoyaltyPrograms.saved(tenant.getLoyaltyPrograms());
+        for (LoyaltyPrograms.Program program : programs) {
+            for (LoyaltyPrograms.Program old : existing) {
+                if (program.id.equals(old.id)
+                        || (!program.promotionId.isEmpty() && program.promotionId.equals(old.promotionId))) {
+                    if ("navy".equals(LoyaltyPrograms.color(program.color))) {
+                        program.color = LoyaltyPrograms.color(old.color);
+                    }
+                    break;
+                }
+            }
+        }
         String json = LoyaltyPrograms.write(programs);
         tx.execute(status -> {
             tenant.setLoyaltyPrograms(json);
@@ -214,6 +227,31 @@ public class LoyaltyService {
                 tenant.setLoyaltyGoal(Integer.valueOf(first.goal));
                 tenant.setLoyaltyReward(first.reward);
             }
+            tenantRepository.save(tenant);
+            return null;
+        });
+    }
+
+    /** Wallet reward-design colour for one promo/program; Chatbot + pass use the same. */
+    public void setProgramColor(Tenant tenant, String programId, String color) {
+        List<LoyaltyPrograms.Program> programs =
+                new ArrayList<LoyaltyPrograms.Program>(LoyaltyPrograms.saved(tenant.getLoyaltyPrograms()));
+        boolean found = false;
+        for (LoyaltyPrograms.Program program : programs) {
+            if (programId == null || programId.trim().isEmpty() || programId.trim().equals(program.id)) {
+                program.color = LoyaltyPrograms.color(color);
+                found = true;
+                if (programId != null && !programId.trim().isEmpty()) {
+                    break;
+                }
+            }
+        }
+        if (!found || programs.isEmpty()) {
+            return;
+        }
+        final List<LoyaltyPrograms.Program> toSave = programs;
+        tx.execute(status -> {
+            tenant.setLoyaltyPrograms(LoyaltyPrograms.write(toSave));
             tenantRepository.save(tenant);
             return null;
         });
@@ -388,6 +426,7 @@ public class LoyaltyService {
         out.put("promotionId", program == null || program.promotionId == null ? "" : program.promotionId);
         out.put("goal", Integer.valueOf(program == null ? Math.max(1, row.getStamps()) : program.goal));
         out.put("reward", program == null ? DEFAULT_REWARD : program.reward);
+        out.put("color", program == null ? "navy" : LoyaltyPrograms.color(program.color));
         out.put("month", row.getYearMonth());
         String status = isRedeemedStatus(row.getStatus()) ? "redeemed"
                 : "active".equals(cardStatus(tenant, program, row, month)) ? "active" : "expired";

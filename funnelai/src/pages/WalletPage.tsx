@@ -39,9 +39,15 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
     cardColor: "navy", cardName: "", goal: "", reward: ""
   });
   const [saved, setSaved] = useState<Form | null>(null);
+  const [programId, setProgramId] = useState("");
 
   function apply(out: any) {
     setData(out);
+    const programs = Array.isArray(out.programs) ? out.programs : [];
+    if (programs.length > 0) {
+      setProgramId((current) => programs.some((row: any) => String(row.id) === current)
+        ? current : String(programs[0].id));
+    }
     const st = out.settings || {};
     const next: Form = {
       sendEnabled: st.sendEnabled !== false,
@@ -83,6 +89,7 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
           nearbyLat: form.nearbyLat === "" ? null : Number(form.nearbyLat),
           nearbyLng: form.nearbyLng === "" ? null : Number(form.nearbyLng),
           cardColor: form.cardColor,
+          programId,
           cardName: form.cardName,
           goal: form.goal === "" ? null : Number(form.goal),
           reward: form.reward
@@ -98,10 +105,15 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
     }
   }
 
+  const programs: any[] = Array.isArray(data?.programs) ? data.programs : [];
+  const selectedProgram = programs.find((row) => String(row.id) === programId) || programs[0] || null;
+  const displayName = selectedProgram ? String(selectedProgram.name || selectedProgram.event || "") : form.cardName;
+  const displayGoal = selectedProgram ? String(selectedProgram.goal ?? "") : form.goal;
+  const displayReward = selectedProgram ? String(selectedProgram.reward || "") : form.reward;
   const kpi = data?.kpi || {};
   const apple = data?.apple || {};
   const google = data?.google || {};
-  const goalNum = Math.max(1, Number(form.goal) || 10);
+  const goalNum = Math.max(1, Number(displayGoal) || 10);
   const valid = (!form.nearbyEnabled || (form.nearbyLat !== "" && form.nearbyLng !== ""
       && Math.abs(Number(form.nearbyLat)) <= 90 && Math.abs(Number(form.nearbyLng)) <= 180))
     && (form.goal === "" || (Number(form.goal) >= 1 && Number(form.goal) <= 100));
@@ -180,13 +192,31 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
         <section className={cardCls + " lg:col-span-3"}>
           <h2 className="font-display text-lg text-ivory">{s.rewardDesign}</h2>
           <p className="mt-1 text-xs text-slate-400">{s.syncedFromPromo}</p>
+          {programs.length > 1 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {programs.map((row) => (
+                <button key={String(row.id)} type="button"
+                  onClick={() => {
+                    setProgramId(String(row.id));
+                    setForm((old) => ({ ...old, cardColor: String(row.color || "navy") }));
+                    setSaved((old) => old ? { ...old, cardColor: String(row.color || "navy") } : old);
+                  }}
+                  className={"rounded-full border px-3 py-1 text-xs font-semibold "
+                    + (String(row.id) === String(selectedProgram?.id)
+                      ? "border-[#d8b46a] bg-gold-grad text-[#1a1206]"
+                      : "border-[rgba(216,180,106,.35)] text-[#f1dba4]")}>
+                  {row.name || row.event}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <label><span className={labelCls}>{s.cardName}</span>
-              <input className={inputCls + " opacity-70"} value={form.cardName} readOnly /></label>
+              <input className={inputCls + " opacity-70"} value={displayName} readOnly /></label>
             <label><span className={labelCls}>{s.goal}</span>
-              <input type="number" className={inputCls + " opacity-70"} value={form.goal} readOnly /></label>
+              <input type="number" className={inputCls + " opacity-70"} value={displayGoal} readOnly /></label>
             <label className="md:col-span-2"><span className={labelCls}>{s.reward}</span>
-              <input className={inputCls + " opacity-70"} value={form.reward} readOnly /></label>
+              <input className={inputCls + " opacity-70"} value={displayReward} readOnly /></label>
           </div>
           <div className="mt-4">
             <span className={labelCls}>{s.cardColor}</span>
@@ -235,7 +265,7 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
               <div>
                 <div className="font-display text-xl text-[#f4eee2]">{data?.tenantName || company}</div>
                 <div className="mt-0.5 text-xs uppercase tracking-wide text-[#d8b46a]">
-                  {form.cardName || s.title}
+                  {displayName || s.title}
                 </div>
               </div>
               <div className="text-right">
@@ -248,10 +278,10 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
                 <span key={i} className="inline-block h-4 w-4 rounded-full border border-slate-500" />
               ))}
             </div>
-            {form.reward && (
+            {displayReward && (
               <div className="mt-4 text-sm text-[#f4eee2]">
                 <span className="text-[10px] uppercase tracking-wide text-[#d8b46a]">{s.reward} </span>
-                {form.reward}
+                {displayReward}
               </div>
             )}
             <div className="mt-3 flex items-end justify-between">

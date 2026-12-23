@@ -34,6 +34,8 @@ public final class LoyaltyPrograms {
         public String promotionId;
         public int goal;
         public String reward;
+        /** Wallet design colour per promo: navy, emerald, rose or charcoal. */
+        public String color = "navy";
         /** YYYY-MM, or blank when the collection follows the current month. */
         public String month;
     }
@@ -111,6 +113,8 @@ public final class LoyaltyPrograms {
                 row.put("promotionId", program.promotionId == null ? "" : program.promotionId);
                 row.put("goal", program.goal);
                 row.put("reward", program.reward);
+            row.put("color", color(program.color));
+                row.put("color", color(program.color));
                 row.put("month", program.month == null ? "" : program.month);
             }
         }
@@ -203,6 +207,7 @@ public final class LoyaltyPrograms {
             if (program.reward.length() > 160) {
                 program.reward = program.reward.substring(0, 160);
             }
+            program.color = color(text(map.get("color")));
             program.month = month(map.get("month"));
             program.id = text(map.get("id"));
             if (program.id.isEmpty() || program.id.length() > 32 || "default".equals(program.id)) {
@@ -234,6 +239,7 @@ public final class LoyaltyPrograms {
                 program.promotionId = node.path("promotionId").asText("").trim();
                 program.goal = node.path("goal").asInt(LoyaltyService.DEFAULT_GOAL);
                 program.reward = node.path("reward").asText(LoyaltyService.DEFAULT_REWARD).trim();
+                program.color = color(node.path("color").asText("navy").trim());
                 program.month = node.path("month").asText("").trim();
                 if (program.id.isEmpty() || program.name.isEmpty()) {
                     continue;
@@ -247,6 +253,12 @@ public final class LoyaltyPrograms {
         } catch (Exception ex) {
             return new ArrayList<Program>();
         }
+    }
+
+    public static String color(String value) {
+        String color = value == null ? "" : value.trim().toLowerCase();
+        return "emerald".equals(color) || "rose".equals(color) || "charcoal".equals(color)
+                ? color : "navy";
     }
 
     private static String clip(String value, int max) {

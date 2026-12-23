@@ -290,6 +290,14 @@ function messageInstant(row: any): Date | null {
 
 const KL_TZ = "Asia/Kuala_Lumpur";
 
+// Same reward-design gradients as the Wallet tab pass preview, per promo.
+const STAMP_COLORS: Record<string, string> = {
+  navy: "linear-gradient(150deg,#16294f,#0a1630)",
+  emerald: "linear-gradient(150deg,#0a5c46,#063c2e)",
+  rose: "linear-gradient(150deg,#7a1f3d,#4a1224)",
+  charcoal: "linear-gradient(150deg,#2c2c32,#18181c)"
+};
+
 function shortClock(date: Date) {
   return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: KL_TZ });
 }
@@ -1917,7 +1925,7 @@ export function Child({
                       const goal = Number(row.goal) || 0;
                       const full = goal > 0 && stamps >= goal;
                       return (
-                        <div key={String(row.id) + "-" + String(row.month || "")} data-stamp-key={stampCardKey(row)} className="w-[92%] min-w-0 shrink-0 snap-start rounded-2xl border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-4 shadow-card sm:w-[78%] sm:p-5">
+                        <div key={String(row.id) + "-" + String(row.month || "")} data-stamp-key={stampCardKey(row)} className="w-[92%] min-w-0 shrink-0 snap-start rounded-[24px] border border-[rgba(216,180,106,.35)] p-4 shadow-lift sm:w-[78%] sm:p-5" style={{ background: STAMP_COLORS[String(row.color || "navy")] || STAMP_COLORS.navy }}>
                           <div className="flex items-start justify-between gap-3">
                             <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">{t.stampCard || "Stamp card"}</div>
                             <button

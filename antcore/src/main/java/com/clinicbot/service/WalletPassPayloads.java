@@ -37,7 +37,11 @@ final class WalletPassPayloads {
 
     static void applyDesign(Card card, com.clinicbot.domain.Tenant tenant) {
         if (card == null || tenant == null) return;
-        if (tenant.getWalletCardColor() != null) card.color = tenant.getWalletCardColor();
+        // Per-promo colour (from the card view) wins; tenant colour is only the
+        // legacy default when the program has no design of its own.
+        if ("navy".equals(card.color) && tenant.getWalletCardColor() != null) {
+            card.color = tenant.getWalletCardColor();
+        }
         if (tenant.getWalletNearbyEnabled() != null && tenant.getWalletNearbyEnabled().booleanValue()
                 && tenant.getWalletNearbyLat() != null && tenant.getWalletNearbyLng() != null) {
             card.nearbyLat = tenant.getWalletNearbyLat();
@@ -71,6 +75,7 @@ final class WalletPassPayloads {
             card.goal = Math.max(1, number(view.get("goal")));
             card.status = text(view.get("status"), "active");
             card.month = text(view.get("month"), "");
+            card.color = LoyaltyPrograms.color(text(view.get("color"), "navy"));
         }
         return card;
     }

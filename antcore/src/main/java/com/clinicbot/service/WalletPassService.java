@@ -184,6 +184,8 @@ public class WalletPassService {
         kpi.put("totalStamps", Long.valueOf(totalStamps));
         out.put("kpi", kpi);
         out.put("settings", settingsView(tenant));
+        out.put("programs", loyaltyService == null
+                ? java.util.Collections.emptyList() : loyaltyService.events(tenant));
         out.put("tenantName", tenant.getName());
         return out;
     }
@@ -247,6 +249,11 @@ public class WalletPassService {
                 throw new IllegalArgumentException("Card colour must be navy, emerald, rose or charcoal.");
             }
             tenant.setWalletCardColor(color);
+            if (loyaltyService != null) {
+                Object programId = safe.get("programId");
+                loyaltyService.setProgramColor(tenant,
+                        programId == null ? null : String.valueOf(programId), color);
+            }
         }
         // cardName/goal/reward in the payload are ignored on purpose: they are
         // edited in Promo event only, so Wallet can never drift from the card.
