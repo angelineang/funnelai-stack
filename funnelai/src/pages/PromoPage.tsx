@@ -4,7 +4,6 @@ import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
-import { WalletPanel } from "../components/WalletPanel";
 import type { Lang } from "../lib/types";
 
 function todayIso() {
@@ -306,8 +305,6 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
       <p className="mt-2 max-w-3xl text-sm text-slate-500">{t.promoScheduleHint}</p>
       {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
-      <WalletPanel company={company} lang={lang} />
-
       {adding && (
       <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4">
       <div className="mt-8 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" role="dialog" aria-label={editingId == null ? (t.addPromo || "Add promo event") : (t.promoEditTitle || "Edit promo event")}>
