@@ -4017,7 +4017,7 @@ export default function App() {
         {(screen === "wallet" && companyAdmin && !siteSuperuser) && <WalletPage company={company} lang={lang} />}
         {(screen === "waba" && companyAdmin && !siteSuperuser) && <WabaPage company={company} lang={lang} />}
         {screen === "widget" && <WidgetPage company={company} lang={lang} />}
-        {screen === "support" && <SupportPage company={company} lang={lang} />}
+        {screen === "support" && <SupportPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "integrations" && <IntegrationsPage company={company} lang={lang} />}
         {screen === "billing" && (
           <Billing

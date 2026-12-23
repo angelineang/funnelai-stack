@@ -20,6 +20,10 @@ public class SupportTicket {
     @Column(name="resolution_due_at") private Instant resolutionDueAt;
     @Column(name="first_responded_at") private Instant firstRespondedAt;
     @Column(name="resolved_at") private Instant resolvedAt;
+    /** SLA breach escalation: level 1 = first-response breached, 2 = resolution breached. Escalates once per level. */
+    @Column(name="escalated") private Boolean escalated;
+    @Column(name="escalation_level") private Integer escalationLevel;
+    @Column(name="escalated_at") private Instant escalatedAt;
     @Column(name="created_at",nullable=false) private Instant createdAt=Instant.now();
     @Column(name="updated_at",nullable=false) private Instant updatedAt=Instant.now();
 }

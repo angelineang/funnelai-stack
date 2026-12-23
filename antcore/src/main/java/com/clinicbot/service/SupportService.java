@@ -10,6 +10,7 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.PlatformAuditLog;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.SupportTicket;
+import com.clinicbot.domain.SupportTicketAttachment;
 import com.clinicbot.domain.SupportTicketMessage;
 import com.clinicbot.domain.TelemetryLog;
 import com.clinicbot.domain.Tenant;
@@ -21,7 +22,9 @@ import com.clinicbot.repository.KnowledgeDocumentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PlatformAuditLogRepository;
 import com.clinicbot.repository.PromotionRepository;
+import com.clinicbot.repository.SupportTicketAttachmentRepository;
 import com.clinicbot.repository.SupportTicketMessageRepository;
+import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.repository.SupportTicketRepository;
 import com.clinicbot.repository.TelemetryLogRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,7 +42,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Support tickets with plan/priority SLA timers, tenant data export (CSV/JSON,
@@ -56,9 +63,21 @@ public class SupportService {
             SupportTicket.OPEN, SupportTicket.IN_PROGRESS, SupportTicket.WAITING_CUSTOMER,
             SupportTicket.RESOLVED, SupportTicket.CLOSED);
     static final int EXPORT_CAP = 10000;
+    public static final long MAX_ATTACHMENT_BYTES = 5L * 1024L * 1024L;
+    public static final int MAX_ATTACHMENTS_PER_MESSAGE = 5;
+    static final Set<String> ALLOWED_ATTACHMENT_MIME = new HashSet<String>(Arrays.asList(
+            "image/png", "image/jpeg", "image/gif", "image/webp",
+            "application/pdf", "text/plain", "text/csv",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/zip"));
 
     private final SupportTicketRepository ticketRepository;
     private final SupportTicketMessageRepository messageRepository;
+    private final SupportTicketAttachmentRepository attachmentRepository;
+    private final TenantRepository tenantRepository;
     private final PlatformAuditLogRepository auditRepository;
     private final AiEngineAuditLogRepository aiAuditRepository;
     private final TelemetryLogRepository telemetryRepository;
@@ -73,6 +92,8 @@ public class SupportService {
 
     public SupportService(SupportTicketRepository ticketRepository,
                           SupportTicketMessageRepository messageRepository,
+                          SupportTicketAttachmentRepository attachmentRepository,
+                          TenantRepository tenantRepository,
                           PlatformAuditLogRepository auditRepository,
                           AiEngineAuditLogRepository aiAuditRepository,
                           TelemetryLogRepository telemetryRepository,
@@ -85,6 +106,8 @@ public class SupportService {
                           SupportProperties properties) {
         this.ticketRepository = ticketRepository;
         this.messageRepository = messageRepository;
+        this.attachmentRepository = attachmentRepository;
+        this.tenantRepository = tenantRepository;
         this.auditRepository = auditRepository;
         this.aiAuditRepository = aiAuditRepository;
         this.telemetryRepository = telemetryRepository;
@@ -167,6 +190,7 @@ public class SupportService {
         String message = StatusService.required(body, "message", 5000);
         String priority = StatusService.oneOf(StatusService.str(body.get("priority")), PRIORITIES, "normal");
         String category = StatusService.oneOf(StatusService.str(body.get("category")), CATEGORIES, "general");
+        List<ParsedAttachment> attachments = parseAttachments(body);
         String plan = planOf(tenant);
         Instant now = Instant.now();
         SupportTicket ticket = new SupportTicket();
@@ -183,7 +207,8 @@ public class SupportService {
         ticket.setCreatedAt(now);
         ticket.setUpdatedAt(now);
         ticket = ticketRepository.save(ticket);
-        addMessage(ticket.getId(), actor, "customer", message);
+        SupportTicketMessage first = addMessage(ticket.getId(), actor, "customer", message);
+        saveAttachments(ticket, first, actor, attachments);
         audit(tenant, actor, "SUPPORT_TICKET_CREATE", "ticket:" + ticket.getId(),
                 category + "/" + priority + " " + subject);
         return ticketView(ticket, true);
@@ -194,16 +219,131 @@ public class SupportService {
         List<SupportTicket> rows = admin
                 ? ticketRepository.findAllByOrderByCreatedAtDesc()
                 : ticketRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        Map<Long, String> names = tenantNames(rows);
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         for (SupportTicket ticket : rows) {
             if (statusFilter != null && !statusFilter.trim().isEmpty()
                     && !ticket.getStatus().equalsIgnoreCase(statusFilter.trim())) {
                 continue;
             }
-            out.add(ticketView(ticket, false));
+            out.add(ticketView(ticket, false, names.get(ticket.getTenantId())));
             if (out.size() >= 200) break;
         }
         return out;
+    }
+
+    private Map<Long, String> tenantNames(List<SupportTicket> rows) {
+        Map<Long, String> names = new HashMap<Long, String>();
+        if (tenantRepository == null) return names;
+        try {
+            Set<Long> ids = new HashSet<Long>();
+            for (SupportTicket ticket : rows) ids.add(ticket.getTenantId());
+            for (Tenant tenant : tenantRepository.findAllById(ids)) {
+                names.put(tenant.getId(), tenant.getName());
+            }
+        } catch (Exception ex) {
+            log.warn("tenant name lookup failed: {}", ex.getClass().getSimpleName());
+        }
+        return names;
+    }
+
+    // ---------- Superuser queue ----------
+
+    /**
+     * Cross-tenant queue for the Antcore support team. Superuser only:
+     * a company owner/admin (admin=false here) is refused, never shown
+     * another company's tickets. Filters: open | escalated | breached | all.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> adminQueue(Tenant tenant, boolean admin, String filter) {
+        if (!admin) {
+            throw new PortalForbiddenException("Only the Antcore support team can open the admin queue.");
+        }
+        String clean = filter == null ? "open" : filter.trim().toLowerCase();
+        if (!Arrays.asList("open", "escalated", "breached", "all").contains(clean)) clean = "open";
+        Instant now = Instant.now();
+        List<SupportTicket> rows = ticketRepository.findAllByOrderByCreatedAtDesc();
+        Map<Long, String> names = tenantNames(rows);
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        int open = 0, escalated = 0, breached = 0;
+        for (SupportTicket ticket : rows) {
+            if (matchesQueueFilter(ticket, "open", now)) open++;
+            if (matchesQueueFilter(ticket, "escalated", now)) escalated++;
+            if (matchesQueueFilter(ticket, "breached", now)) breached++;
+            if (!matchesQueueFilter(ticket, clean, now)) continue;
+            out.add(ticketView(ticket, false, names.get(ticket.getTenantId())));
+            if (out.size() >= 200) break;
+        }
+        Map<String, Object> counts = new LinkedHashMap<String, Object>();
+        counts.put("open", Integer.valueOf(open));
+        counts.put("escalated", Integer.valueOf(escalated));
+        counts.put("breached", Integer.valueOf(breached));
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("tickets", out);
+        result.put("counts", counts);
+        result.put("filter", clean);
+        return result;
+    }
+
+    static boolean isDone(SupportTicket ticket) {
+        return SupportTicket.RESOLVED.equals(ticket.getStatus())
+                || SupportTicket.CLOSED.equals(ticket.getStatus());
+    }
+
+    /** Either SLA clock past due while the ticket still needs work. */
+    static boolean isBreached(SupportTicket ticket, Instant now) {
+        if (isDone(ticket)) return false;
+        boolean response = ticket.getFirstRespondedAt() == null
+                && ticket.getFirstResponseDueAt() != null
+                && now.isAfter(ticket.getFirstResponseDueAt());
+        boolean resolution = ticket.getResolutionDueAt() != null
+                && now.isAfter(ticket.getResolutionDueAt());
+        return response || resolution;
+    }
+
+    static boolean matchesQueueFilter(SupportTicket ticket, String filter, Instant now) {
+        if ("all".equals(filter)) return true;
+        if ("escalated".equals(filter)) {
+            return !isDone(ticket) && Boolean.TRUE.equals(ticket.getEscalated());
+        }
+        if ("breached".equals(filter)) return isBreached(ticket, now);
+        return !isDone(ticket); // open (default)
+    }
+
+    // ---------- SLA escalation ----------
+
+    /** 0 = no breach, 1 = first-response breached, 2 = resolution breached. At the due instant exactly: not yet breached. */
+    static int escalationLevelFor(SupportTicket ticket, Instant now) {
+        if (isDone(ticket)) return 0;
+        if (ticket.getResolutionDueAt() != null && now.isAfter(ticket.getResolutionDueAt())) return 2;
+        if (ticket.getFirstRespondedAt() == null && ticket.getFirstResponseDueAt() != null
+                && now.isAfter(ticket.getFirstResponseDueAt())) return 1;
+        return 0;
+    }
+
+    static String bumpPriority(String priority) {
+        if ("low".equals(priority)) return "normal";
+        if ("normal".equals(priority)) return "high";
+        return "urgent"; // high -> urgent, urgent stays urgent
+    }
+
+    /**
+     * Escalate once per breach level: priority bumps one step per new level,
+     * escalated flag + level are recorded. Re-running at the same level is a
+     * no-op, so the scheduler can run as often as it likes.
+     */
+    static boolean applyEscalation(SupportTicket ticket, Instant now) {
+        int level = escalationLevelFor(ticket, now);
+        int current = ticket.getEscalationLevel() == null ? 0 : ticket.getEscalationLevel().intValue();
+        if (level <= current) return false;
+        for (int i = current; i < level; i++) {
+            ticket.setPriority(bumpPriority(ticket.getPriority()));
+        }
+        ticket.setEscalated(Boolean.TRUE);
+        ticket.setEscalationLevel(Integer.valueOf(level));
+        ticket.setEscalatedAt(now);
+        ticket.setUpdatedAt(now);
+        return true;
     }
 
     @Transactional(readOnly = true)
@@ -215,7 +355,9 @@ public class SupportService {
     public Map<String, Object> reply(Tenant tenant, boolean admin, String actor, Long id, Map<String, Object> body) {
         SupportTicket ticket = requireTicket(tenant, admin, id);
         String message = StatusService.required(body, "message", 5000);
-        addMessage(ticket.getId(), actor, admin ? "support" : "customer", message);
+        List<ParsedAttachment> attachments = parseAttachments(body);
+        SupportTicketMessage saved = addMessage(ticket.getId(), actor, admin ? "support" : "customer", message);
+        saveAttachments(ticket, saved, actor, attachments);
         Instant now = Instant.now();
         if (admin && ticket.getFirstRespondedAt() == null) {
             ticket.setFirstRespondedAt(now);
@@ -278,20 +420,212 @@ public class SupportService {
                 .orElseThrow(() -> new IllegalArgumentException("Ticket not found."));
     }
 
-    private void addMessage(Long ticketId, String author, String role, String body) {
+    private SupportTicketMessage addMessage(Long ticketId, String author, String role, String body) {
         SupportTicketMessage message = new SupportTicketMessage();
         message.setTicketId(ticketId);
         message.setAuthor(author);
         message.setAuthorRole(role);
         message.setBody(body.length() > 5000 ? body.substring(0, 5000) : body);
-        messageRepository.save(message);
+        return messageRepository.save(message);
+    }
+
+    // ---------- Attachments ----------
+
+    static final class ParsedAttachment {
+        final String fileName;
+        final String mimeType;
+        final byte[] bytes;
+        ParsedAttachment(String fileName, String mimeType, byte[] bytes) {
+            this.fileName = fileName;
+            this.mimeType = mimeType;
+            this.bytes = bytes;
+        }
+    }
+
+    /** Validate every attachment up front so a bad file never creates a ticket/message. */
+    @SuppressWarnings("unchecked")
+    static List<ParsedAttachment> parseAttachments(Map<String, Object> body) {
+        List<ParsedAttachment> out = new ArrayList<ParsedAttachment>();
+        Object raw = body == null ? null : body.get("attachments");
+        if (raw == null) return out;
+        if (!(raw instanceof List)) throw new IllegalArgumentException("Attachments must be a list.");
+        List<Object> rows = (List<Object>) raw;
+        if (rows.size() > MAX_ATTACHMENTS_PER_MESSAGE) {
+            throw new IllegalArgumentException("At most " + MAX_ATTACHMENTS_PER_MESSAGE + " attachments per message.");
+        }
+        for (Object row : rows) {
+            if (!(row instanceof Map)) throw new IllegalArgumentException("Invalid attachment.");
+            Map<String, Object> map = (Map<String, Object>) row;
+            String name = StatusService.str(map.get("fileName"));
+            if (name.isEmpty()) name = StatusService.str(map.get("name"));
+            String mime = StatusService.str(map.get("mimeType"));
+            if (mime.isEmpty()) mime = StatusService.str(map.get("contentType"));
+            String data = StatusService.str(map.get("dataBase64"));
+            if (data.isEmpty()) data = StatusService.str(map.get("base64"));
+            out.add(validateAttachment(name, mime, data));
+        }
+        return out;
+    }
+
+    /**
+     * Server-side attachment gate: allowlisted mime, 5MB decoded cap, strict
+     * base64, and magic-byte check for binary formats so a renamed executable
+     * cannot pose as a screenshot/PDF.
+     */
+    static ParsedAttachment validateAttachment(String fileName, String mimeType, String dataBase64) {
+        String mime = mimeType == null ? "" : mimeType.trim().toLowerCase();
+        int semi = mime.indexOf(';');
+        if (semi >= 0) mime = mime.substring(0, semi).trim();
+        if (!ALLOWED_ATTACHMENT_MIME.contains(mime)) {
+            throw new IllegalArgumentException("Attachment type not allowed: " + (mime.isEmpty() ? "(none)" : mime)
+                    + ". Use PNG/JPG/GIF/WEBP, PDF, TXT/CSV, Word/Excel or ZIP, up to 5MB.");
+        }
+        String data = dataBase64 == null ? "" : dataBase64.trim();
+        if (data.startsWith("data:")) {
+            int comma = data.indexOf(',');
+            if (comma >= 0) data = data.substring(comma + 1);
+        }
+        if (data.isEmpty()) throw new IllegalArgumentException("Attachment is empty.");
+        // Reject oversize before decoding the whole payload.
+        if ((long) data.length() > (MAX_ATTACHMENT_BYTES * 4L / 3L) + 1024L) {
+            throw new IllegalArgumentException("Attachment is larger than 5MB.");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Attachment data is not valid base64.");
+        }
+        if (bytes.length == 0) throw new IllegalArgumentException("Attachment is empty.");
+        if (bytes.length > MAX_ATTACHMENT_BYTES) {
+            throw new IllegalArgumentException("Attachment is larger than 5MB.");
+        }
+        if (!magicMatches(mime, bytes)) {
+            throw new IllegalArgumentException("Attachment content does not match its file type (" + mime + ").");
+        }
+        return new ParsedAttachment(safeFileName(fileName), mime, bytes);
+    }
+
+    static boolean magicMatches(String mime, byte[] b) {
+        if ("image/png".equals(mime)) return startsWith(b, 0x89, 0x50, 0x4E, 0x47);
+        if ("image/jpeg".equals(mime)) return startsWith(b, 0xFF, 0xD8, 0xFF);
+        if ("image/gif".equals(mime)) return startsWith(b, 'G', 'I', 'F', '8');
+        if ("image/webp".equals(mime)) {
+            return b.length >= 12 && startsWith(b, 'R', 'I', 'F', 'F')
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+        }
+        if ("application/pdf".equals(mime)) return startsWith(b, '%', 'P', 'D', 'F');
+        if ("application/zip".equals(mime)
+                || mime.endsWith("wordprocessingml.document")
+                || mime.endsWith("spreadsheetml.sheet")) {
+            return startsWith(b, 'P', 'K', 0x03, 0x04);
+        }
+        if ("application/msword".equals(mime) || "application/vnd.ms-excel".equals(mime)) {
+            return startsWith(b, 0xD0, 0xCF, 0x11, 0xE0);
+        }
+        return true; // text/plain, text/csv
+    }
+
+    private static boolean startsWith(byte[] bytes, int... prefix) {
+        if (bytes.length < prefix.length) return false;
+        for (int i = 0; i < prefix.length; i++) {
+            if ((bytes[i] & 0xFF) != prefix[i]) return false;
+        }
+        return true;
+    }
+
+    /** Basename only, no path/header injection, bounded length. */
+    static String safeFileName(String fileName) {
+        String name = fileName == null ? "" : fileName.trim();
+        name = name.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.replaceAll("[\"\\r\\n\\p{Cntrl}]", "").trim();
+        if (name.isEmpty()) name = "attachment";
+        return name.length() > 200 ? name.substring(0, 200) : name;
+    }
+
+    private void saveAttachments(SupportTicket ticket, SupportTicketMessage message,
+                                 String actor, List<ParsedAttachment> attachments) {
+        for (ParsedAttachment parsed : attachments) {
+            SupportTicketAttachment row = new SupportTicketAttachment();
+            row.setTicketId(ticket.getId());
+            row.setMessageId(message == null ? null : message.getId());
+            row.setTenantId(ticket.getTenantId());
+            row.setFileName(parsed.fileName);
+            row.setMimeType(parsed.mimeType);
+            row.setSizeBytes(parsed.bytes.length);
+            row.setDataBase64(Base64.getEncoder().encodeToString(parsed.bytes));
+            row.setUploadedBy(actor);
+            attachmentRepository.save(row);
+        }
+    }
+
+    /** Tenant isolation for downloads: own company, or superuser. Nobody else. */
+    static boolean canAccessAttachment(Long attachmentTenantId, Long requesterTenantId, boolean admin) {
+        if (admin) return true;
+        return attachmentTenantId != null && attachmentTenantId.equals(requesterTenantId);
+    }
+
+    public static final class AttachmentDownload {
+        public final String fileName;
+        public final String mimeType;
+        public final byte[] bytes;
+        AttachmentDownload(String fileName, String mimeType, byte[] bytes) {
+            this.fileName = fileName;
+            this.mimeType = mimeType;
+            this.bytes = bytes;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public AttachmentDownload attachmentDownload(Tenant tenant, boolean admin, Long ticketId, Long attachmentId) {
+        SupportTicket ticket = requireTicket(tenant, admin, ticketId);
+        SupportTicketAttachment row = attachmentRepository.findByIdAndTicketId(attachmentId, ticket.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Attachment not found."));
+        if (!canAccessAttachment(row.getTenantId(), tenant.getId(), admin)
+                || !ticket.getTenantId().equals(row.getTenantId())) {
+            throw new IllegalArgumentException("Attachment not found.");
+        }
+        return new AttachmentDownload(safeFileName(row.getFileName()), row.getMimeType(),
+                Base64.getDecoder().decode(row.getDataBase64()));
+    }
+
+    private Map<String, Object> attachmentView(SupportTicketAttachment row) {
+        Map<String, Object> view = new LinkedHashMap<String, Object>();
+        view.put("id", row.getId());
+        view.put("messageId", row.getMessageId());
+        view.put("fileName", row.getFileName());
+        view.put("mimeType", row.getMimeType());
+        view.put("sizeBytes", Long.valueOf(row.getSizeBytes()));
+        view.put("uploadedBy", row.getUploadedBy());
+        view.put("createdAt", str(row.getCreatedAt()));
+        return view;
     }
 
     Map<String, Object> ticketView(SupportTicket ticket, boolean withMessages) {
+        String name = null;
+        if (tenantRepository != null && ticket.getTenantId() != null) {
+            try {
+                Tenant owner = tenantRepository.findById(ticket.getTenantId()).orElse(null);
+                if (owner != null) name = owner.getName();
+            } catch (Exception ex) {
+                log.warn("tenant name lookup failed: {}", ex.getClass().getSimpleName());
+            }
+        }
+        return ticketView(ticket, withMessages, name);
+    }
+
+    Map<String, Object> ticketView(SupportTicket ticket, boolean withMessages, String tenantName) {
         Instant now = Instant.now();
         Map<String, Object> view = new LinkedHashMap<String, Object>();
         view.put("id", ticket.getId());
         view.put("tenantCode", ticket.getTenantCode());
+        view.put("tenantName", tenantName);
+        view.put("escalated", Boolean.valueOf(Boolean.TRUE.equals(ticket.getEscalated())));
+        view.put("escalationLevel", Integer.valueOf(
+                ticket.getEscalationLevel() == null ? 0 : ticket.getEscalationLevel().intValue()));
+        view.put("escalatedAt", str(ticket.getEscalatedAt()));
         view.put("subject", ticket.getSubject());
         view.put("category", ticket.getCategory());
         view.put("priority", ticket.getPriority());
@@ -309,6 +643,23 @@ public class SupportService {
         boolean done = SupportTicket.RESOLVED.equals(ticket.getStatus()) || SupportTicket.CLOSED.equals(ticket.getStatus());
         view.put("resolutionSla", slaState(done ? ticket.getResolvedAt() : null, ticket.getResolutionDueAt(), now));
         if (withMessages) {
+            Map<Long, List<Map<String, Object>>> byMessage = new HashMap<Long, List<Map<String, Object>>>();
+            List<Map<String, Object>> allAttachments = new ArrayList<Map<String, Object>>();
+            if (attachmentRepository != null) {
+                for (SupportTicketAttachment row
+                        : attachmentRepository.findByTicketIdOrderByCreatedAtAsc(ticket.getId())) {
+                    Map<String, Object> a = attachmentView(row);
+                    allAttachments.add(a);
+                    if (row.getMessageId() != null) {
+                        List<Map<String, Object>> bucket = byMessage.get(row.getMessageId());
+                        if (bucket == null) {
+                            bucket = new ArrayList<Map<String, Object>>();
+                            byMessage.put(row.getMessageId(), bucket);
+                        }
+                        bucket.add(a);
+                    }
+                }
+            }
             List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
             for (SupportTicketMessage message : messageRepository.findByTicketIdOrderByCreatedAtAsc(ticket.getId())) {
                 Map<String, Object> m = new LinkedHashMap<String, Object>();
@@ -317,9 +668,13 @@ public class SupportService {
                 m.put("authorRole", message.getAuthorRole());
                 m.put("body", message.getBody());
                 m.put("createdAt", str(message.getCreatedAt()));
+                List<Map<String, Object>> mine = byMessage.get(message.getId());
+                m.put("attachments", mine == null
+                        ? new ArrayList<Map<String, Object>>() : mine);
                 messages.add(m);
             }
             view.put("messages", messages);
+            view.put("attachments", allAttachments);
         }
         return view;
     }

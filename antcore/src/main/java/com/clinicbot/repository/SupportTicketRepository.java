@@ -6,4 +6,5 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
     java.util.List<SupportTicket> findAllByOrderByCreatedAtDesc();
     java.util.Optional<SupportTicket> findByIdAndTenantId(Long id, Long tenantId);
     long countByTenantIdAndStatusIn(Long tenantId, java.util.Collection<String> statuses);
+    java.util.List<SupportTicket> findByStatusInOrderByCreatedAtAsc(java.util.Collection<String> statuses);
 }

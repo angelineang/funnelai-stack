@@ -93,6 +93,29 @@ public class SupportController {
         return support.ticketDetail(tenant, isAdmin(auth), id);
     }
 
+    /** Cross-tenant admin queue. Superuser only — company owner/admin gets 403. */
+    @GetMapping("/{tenantCode}/queue")
+    public Map<String, Object> queue(@RequestHeader(value = "Authorization", required = false) String auth,
+                                     @PathVariable String tenantCode,
+                                     @RequestParam(required = false) String filter) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        return support.adminQueue(tenant, isAdmin(auth), filter);
+    }
+
+    /** Attachment download: own company or superuser, enforced in the service. */
+    @GetMapping("/{tenantCode}/tickets/{id}/attachments/{attachmentId}")
+    public ResponseEntity<byte[]> attachment(@RequestHeader(value = "Authorization", required = false) String auth,
+                                             @PathVariable String tenantCode, @PathVariable Long id,
+                                             @PathVariable Long attachmentId) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        SupportService.AttachmentDownload file = support.attachmentDownload(tenant, isAdmin(auth), id, attachmentId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.fileName + "\"")
+                .header(HttpHeaders.CONTENT_TYPE, file.mimeType)
+                .header("X-Content-Type-Options", "nosniff")
+                .body(file.bytes);
+    }
+
     @PostMapping("/{tenantCode}/tickets/{id}/reply")
     public Map<String, Object> reply(@RequestHeader(value = "Authorization", required = false) String auth,
                                      @PathVariable String tenantCode, @PathVariable Long id,
