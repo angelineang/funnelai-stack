@@ -168,7 +168,11 @@ public class OrphanChatIdentityRunner implements CommandLineRunner {
         Lead firstOnly = null;
         int firstCount = 0;
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenantId)) {
+            // Orphan rows are WhatsApp rows: never link them to a Facebook/
+            // Instagram lead with the same first name (Darryl Lim), or the
+            // thread disappears into the Messenger session.
             if (lead.getName() == null
+                    || !com.clinicbot.service.RecoveredChatMergeService.isWhatsAppLead(lead)
                     || (lead.getWaUser() != null && lead.getWaUser().startsWith("orphan:"))) {
                 continue;
             }

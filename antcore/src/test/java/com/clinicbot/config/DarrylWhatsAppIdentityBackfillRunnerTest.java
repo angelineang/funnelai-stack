@@ -272,4 +272,60 @@ class DarrylWhatsAppIdentityBackfillRunnerTest {
         sent.setDeliveryError("parameter to is required");
         assertFalse(DarrylWhatsAppIdentityBackfillRunner.isIdentityFailed(sent));
     }
+
+    @Test
+    void reclaimsWhatsAppRowsStrandedUnderFacebookLead() {
+        TenantRepository tenants = mock(TenantRepository.class);
+        LeadRepository leads = mock(LeadRepository.class);
+        ChatLogRepository chats = mock(ChatLogRepository.class);
+        RecoveredChatMergeService merge = mock(RecoveredChatMergeService.class);
+        ConversationService conversation = mock(ConversationService.class);
+        Tenant tenant = tenant();
+
+        // Empty WhatsApp session (identity linked, no rows under its key).
+        Lead darryl = darryl();
+        darryl.setWaUser(BSUID);
+        darryl.setWaBsuid(BSUID);
+        darryl.setWaUsername(USERNAME);
+        // Same person on Facebook, carrying the WhatsApp identity + rows.
+        Lead facebook = new Lead();
+        facebook.setId(4L);
+        facebook.setTenantId(1L);
+        facebook.setWaUser("psid-darryl");
+        facebook.setName("Darryl Lim");
+        facebook.setChannel("facebook");
+        facebook.setWaUsername(USERNAME);
+
+        ChatLog waRow = new ChatLog();
+        waRow.setId(80L);
+        waRow.setTenantId(1L);
+        waRow.setWaUser("psid-darryl");
+        waRow.setQuestion("I m Darryl");
+        waRow.setAnswer("Hi Darryl!");
+        ChatLog messengerRow = new ChatLog();
+        messengerRow.setId(81L);
+        messengerRow.setTenantId(1L);
+        messengerRow.setWaUser("psid-darryl");
+        messengerRow.setQuestion("price?");
+        messengerRow.setAnswer("RM299");
+        messengerRow.setExternalId("mid.123");
+
+        when(tenants.findByMetaPhoneNumberId(PHONE_ID)).thenReturn(Optional.of(tenant));
+        when(leads.findByTenantIdOrderByLastMessageAtDesc(1L))
+                .thenReturn(Arrays.asList(darryl, facebook));
+        when(leads.findByTenantIdAndWaBsuid(1L, BSUID)).thenReturn(Optional.of(darryl));
+        when(leads.save(any(Lead.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chats.findByTenantIdAndWaUserOrderByCreatedAtAsc(1L, "psid-darryl"))
+                .thenReturn(Arrays.asList(waRow, messengerRow));
+        when(chats.findByTenantIdAndWaUserOrderByCreatedAtAsc(1L, BSUID))
+                .thenReturn(Collections.singletonList(waRow));
+
+        DarrylWhatsAppIdentityBackfillRunner runner =
+                runner(tenants, leads, chats, merge, conversation);
+        assertTrue(runner.backfill());
+
+        assertEquals(BSUID, waRow.getWaUser(), "WhatsApp row back in WhatsApp thread");
+        assertEquals("psid-darryl", messengerRow.getWaUser(), "Messenger row stays");
+        assertEquals(null, facebook.getWaUsername(), "@username cleared off Facebook lead");
+    }
 }

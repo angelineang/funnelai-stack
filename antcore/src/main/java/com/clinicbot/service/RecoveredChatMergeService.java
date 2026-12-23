@@ -91,7 +91,7 @@ public class RecoveredChatMergeService {
     @Transactional
     public int mergeRecoveredInto(Lead target) {
         if (target == null || target.getTenantId() == null
-                || isRecoveredKey(target.getWaUser())) {
+                || !isWhatsAppLead(target) || isRecoveredKey(target.getWaUser())) {
             return 0;
         }
         int merged = 0;
@@ -148,7 +148,11 @@ public class RecoveredChatMergeService {
         Lead candidate = null;
         int candidates = 0;
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(orphan.getTenantId())) {
-            if (lead.getName() == null || isRecoveredKey(lead.getWaUser())
+            // A recovered WhatsApp thread must never merge into a Facebook/
+            // Instagram lead of the same person (Darryl Lim): that stranded
+            // the WhatsApp rows under the Messenger PSID, copied @username
+            // onto the Facebook lead, and left an empty WhatsApp session.
+            if (!isWhatsAppLead(lead) || lead.getName() == null || isRecoveredKey(lead.getWaUser())
                     || (lead.getId() != null && lead.getId().equals(orphan.getId()))) {
                 continue;
             }
@@ -255,6 +259,18 @@ public class RecoveredChatMergeService {
         log.info("Merged duplicate chat {} into lead {} (@{})",
                 source.getWaUser(), targetKey, target.getWaUsername());
         return true;
+    }
+
+    /** WhatsApp-channel lead (not Messenger/Instagram/comment/form/web). */
+    public static boolean isWhatsAppLead(Lead lead) {
+        if (lead == null) return false;
+        String key = lead.getWaUser() == null ? "" : lead.getWaUser().trim();
+        if (key.startsWith("fb-") || key.startsWith("ig-") || key.startsWith("web:")
+                || key.startsWith("system:")) {
+            return false;
+        }
+        String channel = lead.getChannel() == null ? "" : lead.getChannel().trim();
+        return channel.isEmpty() || "whatsapp".equalsIgnoreCase(channel);
     }
 
     private static boolean blank(String value) {

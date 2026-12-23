@@ -656,13 +656,66 @@ public class ConversationService {
         return recentInbox(tenant, waUser, INBOX_PAGE).getMessages();
     }
 
+    /**
+     * Session keys that hold this conversation's rows: the requested key
+     * plus the lead's WhatsApp BSUID / lead key alias. Username customers'
+     * rows can sit under the BSUID while the session key is the lead's
+     * waUser (or the reverse) — loading only one key showed an empty
+     * thread for a customer with a real conversation.
+     */
+    private List<String> inboxKeys(Tenant tenant, String waUser) {
+        List<String> keys = new ArrayList<String>();
+        if (waUser != null && !waUser.trim().isEmpty()) keys.add(waUser.trim());
+        try {
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser)
+                    .orElse(null);
+            if (lead == null && waUser != null) {
+                lead = leadRepository.findByTenantIdAndWaBsuid(tenant.getId(), waUser.trim())
+                        .orElse(null);
+            }
+            if (lead != null && RecoveredChatMergeService.isWhatsAppLead(lead)) {
+                if (lead.getWaUser() != null && !keys.contains(lead.getWaUser().trim())) {
+                    keys.add(lead.getWaUser().trim());
+                }
+                String bsuid = lead.getWaBsuid() == null ? "" : lead.getWaBsuid().trim();
+                if (!bsuid.isEmpty() && !keys.contains(bsuid)) keys.add(bsuid);
+            }
+        } catch (RuntimeException ignored) {
+            // Alias lookup must never break thread loading.
+        }
+        return keys;
+    }
+
+    private List<ChatLog> mergeInboxPages(List<List<ChatLog>> pages, int size) {
+        Map<Long, ChatLog> byId = new java.util.LinkedHashMap<Long, ChatLog>();
+        for (List<ChatLog> page : pages) {
+            if (page == null) continue;
+            for (ChatLog row : page) {
+                if (row != null && row.getId() != null && !byId.containsKey(row.getId())) {
+                    byId.put(row.getId(), row);
+                }
+            }
+        }
+        List<ChatLog> found = new ArrayList<ChatLog>(byId.values());
+        Collections.sort(found, (a, b) -> Long.compare(
+                b.getId() == null ? 0L : b.getId(), a.getId() == null ? 0L : a.getId()));
+        return found;
+    }
+
     /** Latest page only — earlier history is fetched with {@link #olderInbox}. */
     public OlderInbox recentInbox(Tenant tenant, String waUser, int limit) {
         int size = limit < 1 || limit > 100 ? INBOX_PAGE : limit;
-        List<ChatLog> found = "orphan:unknown".equals(waUser)
-                ? chatLogRepository.findOrphansByTenantId(tenant.getId(), PageRequest.of(0, size + 1))
-                : chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
-                        tenant.getId(), waUser, PageRequest.of(0, size + 1));
+        List<ChatLog> found;
+        if ("orphan:unknown".equals(waUser)) {
+            found = chatLogRepository.findOrphansByTenantId(tenant.getId(), PageRequest.of(0, size + 1));
+        } else {
+            List<List<ChatLog>> pages = new ArrayList<List<ChatLog>>();
+            for (String key : inboxKeys(tenant, waUser)) {
+                pages.add(chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
+                        tenant.getId(), key, PageRequest.of(0, size + 1)));
+            }
+            found = mergeInboxPages(pages, size);
+        }
         boolean hasMore = found.size() > size;
         if (hasMore) {
             found = new ArrayList<ChatLog>(found.subList(0, size));
@@ -676,11 +729,18 @@ public class ConversationService {
     /** Older chat rows for one company conversation, newest of that page first in the query then reversed to chronological order. */
     public OlderInbox olderInbox(Tenant tenant, String waUser, long beforeId, int limit) {
         int size = limit < 1 || limit > 100 ? INBOX_PAGE : limit;
-        List<ChatLog> found = "orphan:unknown".equals(waUser)
-                ? chatLogRepository.findOrphansByTenantIdAndIdLessThan(
-                        tenant.getId(), Long.valueOf(beforeId), PageRequest.of(0, size + 1))
-                : chatLogRepository.findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(
-                        tenant.getId(), waUser, Long.valueOf(beforeId), PageRequest.of(0, size + 1));
+        List<ChatLog> found;
+        if ("orphan:unknown".equals(waUser)) {
+            found = chatLogRepository.findOrphansByTenantIdAndIdLessThan(
+                    tenant.getId(), Long.valueOf(beforeId), PageRequest.of(0, size + 1));
+        } else {
+            List<List<ChatLog>> pages = new ArrayList<List<ChatLog>>();
+            for (String key : inboxKeys(tenant, waUser)) {
+                pages.add(chatLogRepository.findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(
+                        tenant.getId(), key, Long.valueOf(beforeId), PageRequest.of(0, size + 1)));
+            }
+            found = mergeInboxPages(pages, size);
+        }
         boolean hasMore = found.size() > size;
         if (hasMore) {
             found = new ArrayList<ChatLog>(found.subList(0, size));

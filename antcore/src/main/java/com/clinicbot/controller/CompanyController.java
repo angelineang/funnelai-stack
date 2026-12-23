@@ -130,6 +130,15 @@ public class CompanyController {
                             ? lead.getPhone().trim() : "");
             boolean hasChat = !chatKey.isEmpty()
                     && chatLogRepository.existsByTenantIdAndWaUser(tenant.getId(), chatKey);
+            // Username customers: rows may live under the BSUID while the
+            // lead session key differs (or vice versa). Point Chatbot at
+            // the key that actually has the thread, never an empty one.
+            String bsuid = lead.getWaBsuid() == null ? "" : lead.getWaBsuid().trim();
+            if (!hasChat && !bsuid.isEmpty() && !bsuid.equals(chatKey)
+                    && chatLogRepository.existsByTenantIdAndWaUser(tenant.getId(), bsuid)) {
+                chatKey = bsuid;
+                hasChat = true;
+            }
             row.put("chatKey", chatKey);
             row.put("hasChat", Boolean.valueOf(hasChat));
             BookingRequest booking = conversationService.latestBooking(tenant, lead.getWaUser());
@@ -795,7 +804,12 @@ public class CompanyController {
         for (Lead lead : leads) {
             if (lead.getWaUser() != null && !byWa.containsKey(lead.getWaUser())) {
                 // Clear polluted contact/occupation so Conversation chips and sidebar stay correct.
-                byWa.put(lead.getWaUser(), conversationService.sanitizeAndSaveLead(lead));
+                Lead sanitized = conversationService.sanitizeAndSaveLead(lead);
+                byWa.put(lead.getWaUser(), sanitized);
+                String bsuid = lead.getWaBsuid() == null ? "" : lead.getWaBsuid().trim();
+                if (!bsuid.isEmpty() && !byWa.containsKey(bsuid)) {
+                    byWa.put(bsuid, sanitized);
+                }
             }
         }
         List<ChatLog> recent = new ArrayList<ChatLog>();
@@ -810,6 +824,14 @@ public class CompanyController {
                     lead.getWaUser(),
                     PageRequest.of(0, ConversationService.INBOX_PAGE));
             recent.addAll(page);
+            // BSUID alias rows belong to the same WhatsApp session.
+            String bsuid = lead.getWaBsuid() == null ? "" : lead.getWaBsuid().trim();
+            if (!bsuid.isEmpty() && !bsuid.equals(lead.getWaUser())
+                    && fetchedWa.add(bsuid)) {
+                recent.addAll(chatLogRepository.findByTenantIdAndWaUserOrderByIdDesc(
+                        tenant.getId(), bsuid,
+                        PageRequest.of(0, ConversationService.INBOX_PAGE)));
+            }
         }
         // Orphan rows (wa_user null/blank, pre-identity-capture) still belong
         // to a conversation the team must see; surface them as one session.
@@ -836,7 +858,13 @@ public class CompanyController {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         Map<String, BookingRequest> latestBooking = new HashMap<String, BookingRequest>();
         for (ChatLog chat : recent) {
-            Map<String, Object> row = LeadViews.chatActivity(chat, byWa.get(chat.getWaUser()));
+            Lead activityLead = byWa.get(chat.getWaUser());
+            Map<String, Object> row = LeadViews.chatActivity(chat, activityLead);
+            if (activityLead != null && activityLead.getWaUser() != null
+                    && !activityLead.getWaUser().equals(chat.getWaUser())) {
+                // BSUID-key rows display in the lead's one session.
+                row.put("waUser", activityLead.getWaUser());
+            }
             if (chat.getWaUser() == null || chat.getWaUser().trim().isEmpty()) {
                 row.put("waUser", "orphan:unknown");
                 if (row.get("name") == null) {

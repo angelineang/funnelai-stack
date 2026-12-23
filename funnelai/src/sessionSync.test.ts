@@ -11,7 +11,7 @@ const activity = [
   { id: 3, waUser: "fb-comment:9", name: null, channel: "facebook", time: "2026-12-22T00:00:00Z", question: "nice", answer: "" }
 ];
 const leads = [
-  { waUser: "60122", name: "Darryl", channel: "whatsapp", status: "INTERESTED", lastMessageAt: "2026-12-20T00:00:00Z" },
+  { waUser: "60122", chatKey: "60122", hasChat: true, name: "Darryl", channel: "whatsapp", status: "INTERESTED", lastMessageAt: "2026-12-20T00:00:00Z" },
   { waUser: "60111", name: "Angeline Ang", channel: "whatsapp", status: "INTERESTED" },
   { waUser: "60122", name: "Duplicate Darryl", channel: "whatsapp", status: "NEW" },
   { waUser: "fb-comment:9", name: null, channel: "facebook", status: "NEW" },
@@ -56,8 +56,25 @@ assert(usernameSessions[0].name === "Darryl", "session shows real name");
 assert(usernameSessions[0].contact === "@darryldrazen", "contact falls back to @username");
 assert(usernameSessions[0].facts.username === "darryldrazen", "facts carry username for header/captured");
 const unknownOnly = mergeLeadSessions([], [
-  { waUser: "MY.123", name: "Unknown customer", username: "darryldrazen", channel: "whatsapp", status: "NEW" }
+  { waUser: "MY.123", chatKey: "MY.123", hasChat: true, name: "Unknown customer", username: "darryldrazen", channel: "whatsapp", status: "NEW" }
 ]);
 assert(unknownOnly[0].name === "@darryldrazen", "unknown name shows @username");
 assert(unknownOnly[0].contact === "@darryldrazen", "unknown contact shows @username");
 console.log("sessionSync username tests pass");
+
+// Empty WhatsApp lead (no chat rows) must not become an empty session;
+// Facebook session for same person must not show the WhatsApp @username.
+const emptyAndFb = mergeLeadSessions(
+  conversationSessions([
+    { id: 6, waUser: "psid-darryl", name: "Darryl Lim", contact: "@darryldrazen", username: "darryldrazen", channel: "facebook", time: "2026-12-23T14:03:00Z", question: "hi", answer: "hello" }
+  ]),
+  [
+    { waUser: "MY.999", chatKey: "MY.999", hasChat: false, name: "Darryl", username: "darryldrazen", channel: "whatsapp", status: "INTERESTED" },
+    { waUser: "psid-darryl", chatKey: "psid-darryl", hasChat: true, name: "Darryl Lim", username: "darryldrazen", channel: "facebook", status: "ENGAGED" }
+  ]
+);
+assert(emptyAndFb.length === 1, "no empty WhatsApp session, got " + emptyAndFb.length);
+assert(emptyAndFb[0].name === "Darryl Lim", "Facebook session remains separate");
+assert(emptyAndFb[0].contact !== "@darryldrazen", "Facebook contact is not WhatsApp @username");
+assert(!emptyAndFb[0].facts.username, "Facebook facts carry no WhatsApp username");
+console.log("sessionSync empty/facebook tests pass");

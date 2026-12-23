@@ -211,13 +211,121 @@ public class DarrylWhatsAppIdentityBackfillRunner implements CommandLineRunner {
             target.setChannel("whatsapp");
             target = leadRepository.save(target);
         }
+        // Repair the empty-thread state: an earlier merge folded this
+        // WhatsApp thread into the same person's Facebook lead (Darryl Lim),
+        // stranding the rows under the Messenger PSID and copying @username
+        // onto that lead, while the WhatsApp lead created here stayed empty.
+        // Pull the WhatsApp rows back and clear the identity off the
+        // other-channel lead. Idempotent: nothing stranded, nothing moves.
+        int reclaimed = reclaimStrandedWhatsAppRows(tenant, target);
+        if (reclaimed > 0) {
+            log.info("Reclaimed {} stranded WhatsApp row(s) into lead {} (@{})",
+                    reclaimed, target.getId(), username);
+        }
         Lead finalLead = leadRepository.findByTenantIdAndWaBsuid(tenant.getId(), bsuid)
                 .orElse(target);
 
-        if (newlyLinked || merged > 0) {
+        if (newlyLinked || merged > 0 || reclaimed > 0) {
             retryIdentityFailedBubbles(tenant, finalLead);
         }
-        return newlyLinked || merged > 0;
+        return newlyLinked || merged > 0 || reclaimed > 0;
+    }
+
+    /**
+     * Move this customer's WhatsApp chat rows back under the canonical
+     * WhatsApp session key from wherever an earlier cross-channel merge
+     * stranded them: the BSUID key itself, a recovered orphan key, or a
+     * Facebook/Instagram lead carrying this @username/BSUID. Genuine
+     * Messenger rows (mid external ids, no WhatsApp markers) stay put.
+     */
+    private int reclaimStrandedWhatsAppRows(Tenant tenant, Lead target) {
+        String targetKey = blank(target.getWaUser()) ? bsuid : target.getWaUser().trim();
+        int moved = 0;
+        Instant latest = target.getLastMessageAt();
+        if (!bsuid.equals(targetKey)) {
+            for (ChatLog row : rows(tenant, bsuid)) {
+                latest = moveRow(row, targetKey, latest);
+                moved++;
+            }
+        }
+        for (String orphanKey : new String[] {"orphan:unknown",
+                "orphan:" + firstName.toLowerCase(Locale.ROOT)}) {
+            if (orphanKey.equals(targetKey)) continue;
+            for (ChatLog row : rows(tenant, orphanKey)) {
+                if (isWhatsAppRow(row)) {
+                    latest = moveRow(row, targetKey, latest);
+                    moved++;
+                }
+            }
+        }
+        List<Lead> all = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
+        if (all != null) {
+            for (Lead other : all) {
+                if (other == target
+                        || (other.getId() != null && other.getId().equals(target.getId()))
+                        || RecoveredChatMergeService.isWhatsAppLead(other)) {
+                    continue;
+                }
+                boolean carriesIdentity = bsuid.equals(trim(other.getWaBsuid()))
+                        || username.equalsIgnoreCase(trim(other.getWaUsername()));
+                if (!carriesIdentity) continue;
+                for (ChatLog row : rows(tenant, other.getWaUser())) {
+                    if (isWhatsAppRow(row)) {
+                        latest = moveRow(row, targetKey, latest);
+                        moved++;
+                    }
+                }
+                // @username/BSUID belong to the WhatsApp lead only; leaving
+                // them on the Facebook lead showed @username on Messenger
+                // and routed new WhatsApp messages into that thread.
+                if (bsuid.equals(trim(other.getWaBsuid()))) other.setWaBsuid(null);
+                if (username.equalsIgnoreCase(trim(other.getWaUsername()))) {
+                    other.setWaUsername(null);
+                }
+                leadRepository.save(other);
+            }
+        }
+        if (moved > 0 && latest != null
+                && (target.getLastMessageAt() == null
+                        || latest.isAfter(target.getLastMessageAt()))) {
+            target.setLastMessageAt(latest);
+            leadRepository.save(target);
+        }
+        return moved;
+    }
+
+    private List<ChatLog> rows(Tenant tenant, String waUser) {
+        if (blank(waUser)) return java.util.Collections.emptyList();
+        List<ChatLog> found = chatLogRepository
+                .findByTenantIdAndWaUserOrderByCreatedAtAsc(tenant.getId(), waUser);
+        return found == null ? java.util.Collections.<ChatLog>emptyList() : found;
+    }
+
+    private Instant moveRow(ChatLog row, String targetKey, Instant latest) {
+        row.setWaUser(targetKey);
+        chatLogRepository.save(row);
+        return row.getCreatedAt() != null
+                && (latest == null || row.getCreatedAt().isAfter(latest))
+                ? row.getCreatedAt() : latest;
+    }
+
+    /** Row originated on WhatsApp, not Messenger/Instagram sync. */
+    private boolean isWhatsAppRow(ChatLog row) {
+        if (row == null) return false;
+        if (startsWithWamid(row.getExternalId())
+                || startsWithWamid(row.getOutboundExternalId())
+                || isIdentityFailed(row)) {
+            return true;
+        }
+        String stated = RecoveredChatMergeService.statedName(row.getQuestion());
+        if (stated != null && firstNameMatches(stated)) return true;
+        return row.getQuestion() != null
+                && "I interested on your nuvo clinic promo"
+                        .equalsIgnoreCase(row.getQuestion().trim());
+    }
+
+    private static boolean startsWithWamid(String id) {
+        return id != null && id.trim().toLowerCase(Locale.ROOT).startsWith("wamid");
     }
 
     private Tenant resolveTenant() {

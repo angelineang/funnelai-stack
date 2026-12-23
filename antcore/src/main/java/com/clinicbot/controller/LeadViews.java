@@ -37,7 +37,7 @@ final class LeadViews {
         row.put("channelIdLabel", channelIdLabel(lead));
         row.put("source", lead.getReferralSource());
         row.put("name", displayName(lead));
-        row.put("username", lead.getWaUsername());
+        row.put("username", "whatsapp".equals(channelOf(lead)) ? lead.getWaUsername() : null);
         row.put("phone", lead.getPhone());
         row.put("ic", SensitiveIds.maskIc(lead.getIc()));
         row.put("status", lead.getStatus() == null ? null : lead.getStatus().name());
@@ -133,7 +133,7 @@ final class LeadViews {
         row.put("id", chat.getId());
         row.put("name", name);
         row.put("contact", contact);
-        row.put("username", lead == null ? null : lead.getWaUsername());
+        row.put("username", lead == null || !"whatsapp".equals(channelOf(lead)) ? null : lead.getWaUsername());
         row.put("leadId", lead == null ? null : lead.getId());
         row.put("waUser", chat.getWaUser());
         row.put("answer", chat.getAnswer());
@@ -187,7 +187,9 @@ final class LeadViews {
 
     /** @username handle when the customer hides their number, else null. */
     static String usernameHandle(Lead lead) {
-        return lead != null && lead.getWaUsername() != null
+        // @username is a WhatsApp identity; never show it on Messenger/IG.
+        return lead != null && "whatsapp".equals(channelOf(lead))
+                && lead.getWaUsername() != null
                 && !lead.getWaUsername().trim().isEmpty()
                 ? "@" + lead.getWaUsername().trim() : null;
     }
@@ -207,7 +209,8 @@ final class LeadViews {
     static String displayContact(Lead lead, String waUser) {
         String contact = realContact(lead == null ? null : lead.getPhone(),
                 "whatsapp".equals(channelOf(lead)) ? waUser : null);
-        if (contact == null && lead != null && lead.getWaUsername() != null
+        if (contact == null && lead != null && "whatsapp".equals(channelOf(lead))
+                && lead.getWaUsername() != null
                 && !lead.getWaUsername().trim().isEmpty()) {
             return "@" + lead.getWaUsername().trim();
         }

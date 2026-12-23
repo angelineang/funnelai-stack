@@ -241,7 +241,9 @@ public class WhatsAppInboundService {
         if (leadRepository != null && identity.bsuid != null) {
             java.util.Optional<Lead> byBsuid =
                     leadRepository.findByTenantIdAndWaBsuid(tenant.getId(), identity.bsuid);
-            if (byBsuid.isPresent() && byBsuid.get().getWaUser() != null
+            if (byBsuid.isPresent()
+                    && RecoveredChatMergeService.isWhatsAppLead(byBsuid.get())
+                    && byBsuid.get().getWaUser() != null
                     && !byBsuid.get().getWaUser().trim().isEmpty()) {
                 return byBsuid.get().getWaUser();
             }
@@ -249,7 +251,9 @@ public class WhatsAppInboundService {
         if (leadRepository != null && identity.username != null) {
             java.util.Optional<Lead> byUsername = leadRepository
                     .findByTenantIdAndWaUsernameIgnoreCase(tenant.getId(), identity.username);
-            if (byUsername.isPresent() && byUsername.get().getWaUser() != null
+            if (byUsername.isPresent()
+                    && RecoveredChatMergeService.isWhatsAppLead(byUsername.get())
+                    && byUsername.get().getWaUser() != null
                     && !byUsername.get().getWaUser().trim().isEmpty()) {
                 return byUsername.get().getWaUser();
             }
@@ -286,7 +290,7 @@ public class WhatsAppInboundService {
         try {
             Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), sessionKey)
                     .orElse(null);
-            if (lead == null) {
+            if (lead == null || !RecoveredChatMergeService.isWhatsAppLead(lead)) {
                 return;
             }
             boolean changed = false;

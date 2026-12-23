@@ -15,8 +15,25 @@ export function isChatLeadKey(key: string) {
 
 /** @username handle for a WhatsApp username customer with no number. */
 export function usernameHandle(row: any) {
+  // @username is a WhatsApp identity; a Facebook/Instagram session for the
+  // same person must never show it as contact (Darryl Lim on Messenger).
+  const channel = String((row && row.channel) || "").trim().toLowerCase();
+  if (channel && channel !== "whatsapp") return "";
   const username = String((row && (row.username || row.waUsername)) || "").trim();
   return username ? "@" + username.replace(/^@/, "") : "";
+}
+
+function cleanContact(row: any) {
+  const contact = String((row && row.contact) || "").trim();
+  const channel = String((row && row.channel) || "").trim().toLowerCase();
+  const username = String((row && (row.username || row.waUsername)) || "").trim().replace(/^@/, "");
+  // Backend rows from before the channel guard put the WhatsApp @username
+  // on the Facebook lead's contact; drop it there.
+  if (channel && channel !== "whatsapp" && username
+      && contact.toLowerCase() === ("@" + username).toLowerCase()) {
+    return "";
+  }
+  return contact;
 }
 
 function displayName(row: any) {
@@ -36,7 +53,7 @@ export function conversationSessions(rows: any[]) {
       grouped.set(key, {
         key,
         name: displayName(row),
-        contact: row.contact || usernameHandle(row),
+        contact: cleanContact(row) || usernameHandle(row),
         status: row.status,
         handover: row.handover,
         time: row.time,
@@ -74,19 +91,28 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
     seen.add(rawKey);
     const key = rawKey || ("lead:" + String((lead && lead.id) || lead.name || "unknown"));
     const existing = byKey.get(key);
+    if (!existing && !hasChat) {
+      // No activity session and backend says no chat rows under this
+      // lead's key: adding it would show an empty thread (Darryl's
+      // WhatsApp session with no messages). Real conversations arrive
+      // via activity or hasChat once their rows are under the lead key.
+      return;
+    }
     if (existing) {
       const name = displayName(lead);
       if (name) existing.name = name;
       // Contact falls back to @username when no phone is shared, so the
       // session list, header and captured data show who this is.
-      const contact = lead.contact || usernameHandle(lead);
+      const contact = cleanContact(lead) || usernameHandle(lead);
       if (contact) existing.contact = contact;
       if (existing.facts) {
         existing.facts = {
           ...existing.facts,
+          ...(usernameHandle(lead) ? {} : { username: undefined, waUsername: undefined }),
           ...(name ? { name } : {}),
           ...(contact ? { contact } : {}),
-          ...(lead.username ? { username: lead.username } : {}),
+          ...(lead.username && usernameHandle(lead)
+            ? { username: lead.username } : {}),
           ...(lead.id ? { id: lead.id, leadId: lead.id } : {}),
           ...(lead.channel ? { channel: lead.channel } : {}),
           ...(lead.channelIdMasked ? { channelIdMasked: lead.channelIdMasked } : {}),
@@ -98,7 +124,7 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
     const session = {
       key,
       name: displayName(lead),
-      contact: lead.contact || usernameHandle(lead),
+      contact: cleanContact(lead) || usernameHandle(lead),
       status: lead.status,
       handover: lead.handover,
       time: lead.lastMessageAt || "",
