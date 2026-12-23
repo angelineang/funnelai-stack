@@ -31,7 +31,7 @@ public class CompanyModelKeyService {
 
     /** Chat providers LlmChatService can call. Runway and Kling are not included. */
     public static final List<String> PROVIDERS = Arrays.asList(
-            "openai", "claude", "gemini", "grok", "deepseek", "qwen", "llama");
+            "openai", "claude", "gemini", "grok", "deepseek", "qwen", "llama", "muse-spark", "muse-ember");
 
     public static final String STATUS_VALID = "VALID";
     public static final String STATUS_INVALID = "INVALID";

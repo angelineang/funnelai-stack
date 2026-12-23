@@ -34,7 +34,8 @@ public final class ModelRuleEngine {
      * Platform models: the three models Antcore provides without a company key.
      * Grok is intentionally absent — the table says it is "not in the automatic route".
      */
-    public static final List<String> PLATFORM_MODELS = Arrays.asList("gemini", "openai", "claude");
+    public static final List<String> PLATFORM_MODELS = Arrays.asList(
+            "gemini", "openai", "claude", "muse-spark", "muse-ember");
 
     /**
      * Stages are tried from top to bottom. Photo and Chinese sit above industry
@@ -87,7 +88,7 @@ public final class ModelRuleEngine {
                 "Gemini is the photo specialist on the platform route. " +
                 "Grok's vision models apply when the company has saved a Grok key.",
             fact -> fact.startsWith("[image]") || fact.startsWith("[photo]"),
-            "gemini", "grok", "claude", "openai", "deepseek", "qwen", "llama"),
+            "gemini", "grok", "muse-spark", "claude", "openai", "deepseek", "qwen", "llama", "muse-ember"),
 
         // Rule 2: CHINESE
         // Source: "Qwen — Chinese and mixed-language replies — only after company key"
@@ -99,7 +100,7 @@ public final class ModelRuleEngine {
                 "Qwen is the specialist for Chinese and mixed-language replies when a company key is saved. " +
                 "Platform companies receive ChatGPT, which handles Chinese reasonably well.",
             fact -> fact.hasChinese(),
-            "qwen", "openai", "grok", "gemini", "claude", "llama", "deepseek"),
+            "qwen", "openai", "muse-spark", "grok", "gemini", "claude", "llama", "deepseek", "muse-ember"),
 
         // Rule 3: TECHNICAL
         // Source: "Claude — Technical and complex writing — A long or careful question"
@@ -110,7 +111,7 @@ public final class ModelRuleEngine {
                 "Claude leads for technical and complex writing. " +
                 "DeepSeek is the low-price hard-reasoning option when the company has saved a DeepSeek key.",
             fact -> fact.wordsExceed(12) || containsTechnicalTerm(fact),
-            "claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"),
+            "claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama", "muse-ember"),
 
         // Rule 4: GENERAL (catch-all)
         // Source: "ChatGPT — Short, general questions — hours, price, address, yes or no"
@@ -123,7 +124,7 @@ public final class ModelRuleEngine {
                 "Grok's direct tone makes it the preferred BYOK general model. " +
                 "Llama is the open-model everyday fallback.",
             fact -> true,
-            "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek")
+            "muse-ember", "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek", "muse-spark")
     );
 
     // -------------------------------------------------------------------------
@@ -148,74 +149,74 @@ public final class ModelRuleEngine {
 
         // Healthcare / Dental — clinical accuracy; Claude leads technical + general
         Map<String, List<String>> healthcare = new HashMap<String, List<String>>();
-        healthcare.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
-        healthcare.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        healthcare.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        healthcare.put("GENERAL",   Arrays.asList("claude", "muse-ember", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("healthcare", healthcare);
 
         // Education / Tuition — explanations and reasoning; Claude leads
         Map<String, List<String>> education = new HashMap<String, List<String>>();
-        education.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
-        education.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        education.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        education.put("GENERAL",   Arrays.asList("claude", "muse-ember", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("education", education);
 
         // Law / Legal — precision and nuance; Claude leads both
         Map<String, List<String>> law = new HashMap<String, List<String>>();
-        law.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
-        law.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        law.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        law.put("GENERAL",   Arrays.asList("claude", "muse-ember", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("law", law);
 
         // Professional Services — consulting, finance, advisory; Claude leads
         Map<String, List<String>> professional = new HashMap<String, List<String>>();
-        professional.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
-        professional.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        professional.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        professional.put("GENERAL",   Arrays.asList("claude", "muse-ember", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("professional", professional);
 
         // Automotive — technical specs dominate; Claude leads technical, ChatGPT leads general
         Map<String, List<String>> automotive = new HashMap<String, List<String>>();
-        automotive.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
-        automotive.put("GENERAL",   Arrays.asList("openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
+        automotive.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        automotive.put("GENERAL",   Arrays.asList("muse-ember", "openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("automotive", automotive);
 
         // F&B / Restaurant — menu, hours, pricing; ChatGPT leads both
         Map<String, List<String>> fnb = new HashMap<String, List<String>>();
-        fnb.put("TECHNICAL", Arrays.asList("openai", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
-        fnb.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        fnb.put("TECHNICAL", Arrays.asList("openai", "muse-spark", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
+        fnb.put("GENERAL",   Arrays.asList("muse-ember", "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
         INDUSTRY_PREFERENCES.put("fnb", fnb);
 
         // E-commerce — product queries, order tracking; ChatGPT leads
         Map<String, List<String>> ecommerce = new HashMap<String, List<String>>();
-        ecommerce.put("TECHNICAL", Arrays.asList("openai", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
-        ecommerce.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        ecommerce.put("TECHNICAL", Arrays.asList("openai", "muse-spark", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
+        ecommerce.put("GENERAL",   Arrays.asList("muse-ember", "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
         INDUSTRY_PREFERENCES.put("ecommerce", ecommerce);
 
         // Real Estate — listings, prices, availability; ChatGPT leads
         Map<String, List<String>> realestate = new HashMap<String, List<String>>();
-        realestate.put("TECHNICAL", Arrays.asList("openai", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
-        realestate.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        realestate.put("TECHNICAL", Arrays.asList("openai", "muse-spark", "claude", "grok", "gemini", "deepseek", "qwen", "llama"));
+        realestate.put("GENERAL",   Arrays.asList("muse-ember", "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
         INDUSTRY_PREFERENCES.put("realestate", realestate);
 
         // Beauty & Wellness — product photos + ingredient questions; Claude leads technical
         Map<String, List<String>> beauty = new HashMap<String, List<String>>();
-        beauty.put("TECHNICAL", Arrays.asList("claude", "gemini", "openai", "grok", "deepseek", "qwen", "llama"));
-        beauty.put("GENERAL",   Arrays.asList("openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
+        beauty.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "gemini", "openai", "grok", "deepseek", "qwen", "llama"));
+        beauty.put("GENERAL",   Arrays.asList("muse-ember", "openai", "gemini", "grok", "llama", "qwen", "claude", "deepseek"));
         INDUSTRY_PREFERENCES.put("beauty", beauty);
 
         // Technology — code, APIs, architecture; Claude leads both
         Map<String, List<String>> technology = new HashMap<String, List<String>>();
-        technology.put("TECHNICAL", Arrays.asList("claude", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
-        technology.put("GENERAL",   Arrays.asList("claude", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
+        technology.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "deepseek", "openai", "grok", "gemini", "qwen", "llama"));
+        technology.put("GENERAL",   Arrays.asList("claude", "muse-ember", "openai", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("technology", technology);
 
         // Advertising / Marketing — creative copy + campaign ideas; ChatGPT leads general
         Map<String, List<String>> advertising = new HashMap<String, List<String>>();
-        advertising.put("TECHNICAL", Arrays.asList("claude", "openai", "grok", "gemini", "deepseek", "qwen", "llama"));
-        advertising.put("GENERAL",   Arrays.asList("openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
+        advertising.put("TECHNICAL", Arrays.asList("claude", "muse-spark", "openai", "grok", "gemini", "deepseek", "qwen", "llama"));
+        advertising.put("GENERAL",   Arrays.asList("muse-ember", "openai", "claude", "grok", "gemini", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("advertising", advertising);
 
         // Other / unclassified — neutral fallback; Gemini leads (balanced cost + quality)
         Map<String, List<String>> other = new HashMap<String, List<String>>();
-        other.put("TECHNICAL", Arrays.asList("gemini", "claude", "openai", "grok", "deepseek", "qwen", "llama"));
-        other.put("GENERAL",   Arrays.asList("gemini", "openai", "claude", "grok", "llama", "qwen", "deepseek"));
+        other.put("TECHNICAL", Arrays.asList("gemini", "muse-spark", "claude", "openai", "grok", "deepseek", "qwen", "llama"));
+        other.put("GENERAL",   Arrays.asList("muse-ember", "gemini", "openai", "claude", "grok", "llama", "qwen", "deepseek"));
         INDUSTRY_PREFERENCES.put("other", other);
 
         DEFAULT = new ModelRuleEngine(DEFAULT_RULES);

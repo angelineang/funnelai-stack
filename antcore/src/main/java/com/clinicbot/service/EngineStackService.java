@@ -6,6 +6,7 @@ import com.clinicbot.config.DeepSeekProperties;
 import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.GrokProperties;
 import com.clinicbot.config.LlamaProperties;
+import com.clinicbot.config.MetaModelProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.QwenProperties;
 import com.clinicbot.config.RunwayProperties;
@@ -50,6 +51,12 @@ public class EngineStackService {
     private final GrokProperties grokProperties;
     private final CompanyModelKeyService companyModelKeyService;
     private final RunwayProperties runwayProperties;
+    private MetaModelProperties metaModelProperties;
+
+    @Autowired(required = false)
+    public void setMetaModelProperties(MetaModelProperties metaModelProperties) {
+        this.metaModelProperties = metaModelProperties;
+    }
 
     public EngineStackService(TenantRepository tenantRepository,
                               TenantService tenantService,
@@ -427,6 +434,11 @@ public class EngineStackService {
         boolean grokPlatform = grokProperties != null && !mockOn && hasText(grokProperties.getApiKey());
         boolean grokCompany = companyHas(tenant, "grok");
         boolean grokOn = grokPlatform || grokCompany;
+        boolean musePlatform = !mockOn && metaModelProperties != null && metaModelProperties.hasPlatformKey();
+        boolean sparkCompany = companyHas(tenant, "muse-spark");
+        boolean emberCompany = companyHas(tenant, "muse-ember");
+        boolean sparkOn = musePlatform || sparkCompany;
+        boolean emberOn = musePlatform || emberCompany;
         boolean byok = LlmChatService.isByok(tenant);
         if (byok) {
             openAiOn = openAiCompany;
@@ -436,11 +448,13 @@ public class EngineStackService {
             llamaOn = llamaCompany;
             qwenOn = qwenCompany;
             grokOn = grokCompany;
+            sparkOn = sparkCompany;
+            emberOn = emberCompany;
         }
         if (!byok) {
             // Smart Routing: saved keys are encrypted but inactive.
             openAiCompany = claudeCompany = geminiCompany = deepseekCompany
-                    = llamaCompany = qwenCompany = grokCompany = false;
+                    = llamaCompany = qwenCompany = grokCompany = sparkCompany = emberCompany = false;
         }
         String off = byok ? "Not enabled. Save a valid company key to use this model in BYOK mode." : null;
         List<Map<String, Object>> engines = new ArrayList<Map<String, Object>>();
@@ -464,6 +478,14 @@ public class EngineStackService {
         engines.add(engine("llama", "Llama", "", "llm", llamaOn, llamaOn
                 ? liveNote(llamaPlatform, llamaCompany, llamaProperties.getModel())
                 : (off != null ? off : disconnectNote(mockOn))));
+        engines.add(engine("muse-spark", "Muse Spark", "Meta", "llm", sparkOn, sparkOn
+                ? liveNote(musePlatform, sparkCompany,
+                        metaModelProperties == null ? "muse-spark-1.3" : metaModelProperties.getSparkModel())
+                : (off != null ? off : "Set MODEL_API_KEY on the server, or save a company key in BYOK mode.")));
+        engines.add(engine("muse-ember", "Muse Ember", "Meta", "llm", emberOn, emberOn
+                ? liveNote(musePlatform, emberCompany,
+                        metaModelProperties == null ? "muse-ember-1.1" : metaModelProperties.getEmberModel())
+                : (off != null ? off : "Set MODEL_API_KEY on the server, or save a company key in BYOK mode.")));
         boolean runwayOn = !mockOn && runwayProperties != null && hasText(runwayProperties.getApiKey());
         String runwayKeyHint = "Platform video/voice key is not configured.";
         for (VideoModelCatalog.EngineDef def : VideoModelCatalog.engines()) {
@@ -537,6 +559,10 @@ public class EngineStackService {
             model = qwenProperties.getModel();
         } else if ("llama".equals(engineId)) {
             model = llamaProperties.getModel();
+        } else if ("muse-spark".equals(engineId) || "muse-ember".equals(engineId)) {
+            model = metaModelProperties == null
+                    ? ("muse-ember".equals(engineId) ? "muse-ember-1.1" : "muse-spark-1.3")
+                    : metaModelProperties.modelFor(engineId);
         } else if ("grok".equals(engineId) && grokProperties != null) {
             model = grokProperties.getModel();
         }
@@ -563,7 +589,8 @@ public class EngineStackService {
 
     private static boolean isProviderEngine(String engineId) {
         return "claude".equals(engineId) || "gemini".equals(engineId) || "deepseek".equals(engineId)
-                || "qwen".equals(engineId) || "llama".equals(engineId) || "grok".equals(engineId);
+                || "qwen".equals(engineId) || "llama".equals(engineId) || "grok".equals(engineId)
+                || MuseClientService.isMuseProvider(engineId);
     }
 
     private static Map<String, Object> engine(String id, String name, String vendor, String group,

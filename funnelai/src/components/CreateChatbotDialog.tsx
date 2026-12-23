@@ -12,7 +12,9 @@ const LLM_OPTIONS = [
   { id: "grok", label: "Grok" },
   { id: "deepseek", label: "DeepSeek" },
   { id: "qwen", label: "Qwen" },
-  { id: "llama", label: "Llama" }
+  { id: "llama", label: "Llama" },
+  { id: "muse-spark", label: "Muse Spark" },
+  { id: "muse-ember", label: "Muse Ember" }
 ];
 
 export const PERSONALITIES = [

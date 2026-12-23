@@ -32,7 +32,9 @@ const LABELS: Record<string, string> = {
   grok: "Grok",
   deepseek: "DeepSeek",
   qwen: "Qwen",
-  llama: "Llama"
+  llama: "Llama",
+  "muse-spark": "Muse Spark",
+  "muse-ember": "Muse Ember"
 };
 
 type ModelRow = {

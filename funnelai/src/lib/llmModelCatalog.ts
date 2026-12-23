@@ -49,6 +49,15 @@ export const LLM_MODEL_OPTIONS: Record<string, LlmModelOption[]> = {
     { id: "qwen4-max", label: "Qwen4-Max", input: 1.5, output: 4.5 },
     { id: "qwen3.8-max", label: "Qwen 3.8 Max", input: 2.0, output: 6.0 }
   ],
+  "muse-spark": [
+    { id: "muse-spark-1.3", label: "Muse Spark 1.3", input: 1.25, output: 4.25, note: "Strong tier · Meta Model API · env default" },
+    { id: "muse-spark-1.2", label: "Muse Spark 1.2", input: null, output: null },
+    { id: "muse-spark-1.1", label: "Muse Spark 1.1", input: null, output: null }
+  ],
+  "muse-ember": [
+    { id: "muse-ember-1.1", label: "Muse Ember 1.1", input: 0.07, output: 0.35, note: "Cheap/fast tier · Meta Model API · env default" },
+    { id: "muse-ember-1.0", label: "Muse Ember 1.0", input: null, output: null }
+  ],
   llama: [
     {
       id: "meta-llama/llama-3.3-70b-instruct",

@@ -37,6 +37,12 @@ public class LlmChatService {
     private final RouteScoreService routeScoreService;
     private final LlmModelConfigService llmModelConfigService;
     private AppProperties appProperties;
+    private MuseClientService museClientService;
+
+    @Autowired(required = false)
+    public void setMuseClientService(MuseClientService museClientService) {
+        this.museClientService = museClientService;
+    }
 
     public static final String DIFFICULTY_SIMPLE = "simple";
     public static final String DIFFICULTY_COMPLEX = "complex";
@@ -74,8 +80,8 @@ public class LlmChatService {
                     : appProperties.getTokenUsage().getStrongProviders();
         }
         if (configured == null || configured.trim().isEmpty()) {
-            configured = cheap ? "gemini,deepseek,qwen,llama,openai,grok,claude"
-                    : "claude,openai,gemini,grok,deepseek,qwen,llama";
+            configured = cheap ? "muse-ember,gemini,deepseek,qwen,llama,openai,grok,claude,muse-spark"
+                    : "muse-spark,claude,openai,gemini,grok,deepseek,qwen,llama,muse-ember";
         }
         java.util.List<String> out = new ArrayList<String>();
         for (String part : configured.split(",")) {
@@ -229,6 +235,12 @@ public class LlmChatService {
         // Smart Routing: empty pool makes the rule engine use the platform pool.
         ModelRuleEngine.Choice choice = ruleEngine.choose(question, enabled, industry, scores);
         List<String> engines = new ArrayList<String>(choice.getModels());
+        if (!byok && (museClientService == null || !museClientService.hasPlatformKey())) {
+            // No MODEL_API_KEY on the server yet: Muse tiers stay out of Smart
+            // Routing instead of failing first on every message.
+            engines.remove(MuseClientService.SPARK);
+            engines.remove(MuseClientService.EMBER);
+        }
         String pinnedFirst = null;
         if (byok) {
             String named = providerEngine(pinned);
@@ -280,7 +292,7 @@ public class LlmChatService {
         }
         String json = tenant.getRoutingPrefs();
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("\"" + stage + "\"\\s*:\\s*\"([a-z]+)\"").matcher(json);
+                .compile("\"" + stage + "\"\\s*:\\s*\"([a-z-]+)\"").matcher(json);
         return m.find() ? m.group(1) : "";
     }
 
@@ -335,7 +347,8 @@ public class LlmChatService {
     public OpenAiClientService.LlmResult chat(Tenant tenant, String systemPrompt, String userPrompt, String provider) {
         String engine = providerEngine(provider);
         if ("claude".equals(engine) || "gemini".equals(engine) || "deepseek".equals(engine)
-                || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine) || "grok".equals(engine)) {
+                || "qwen".equals(engine) || "llama".equals(engine) || "openai".equals(engine) || "grok".equals(engine)
+                || MuseClientService.isMuseProvider(engine)) {
             return dispatch(tenant, systemPrompt, userPrompt, engine).withKeySource(keySourceOf(tenant));
         }
         String name = engine.isEmpty() ? "that model" : engine;
@@ -391,6 +404,12 @@ public class LlmChatService {
                         ? llamaClientService.chat(systemPrompt, userPrompt, companyKey)
                         : llamaClientService.chat(systemPrompt, userPrompt);
             }
+            if (MuseClientService.isMuseProvider(engine)) {
+                if (museClientService == null) {
+                    return new OpenAiClientService.LlmResult(engine + " chat failed: that engine is not available.", 0, true);
+                }
+                return museClientService.chat(engine, systemPrompt, userPrompt, hasKey ? companyKey : "", "");
+            }
             if ("grok".equals(engine)) {
                 if (grokClientService == null) {
                     return new OpenAiClientService.LlmResult("grok chat failed: that engine is not available.", 0, true);
@@ -418,6 +437,12 @@ public class LlmChatService {
         }
         if ("llama".equals(engine)) {
             return llamaClientService.chat(systemPrompt, userPrompt, key, model);
+        }
+        if (MuseClientService.isMuseProvider(engine)) {
+            if (museClientService == null) {
+                return new OpenAiClientService.LlmResult(engine + " chat failed: that engine is not available.", 0, true);
+            }
+            return museClientService.chat(engine, systemPrompt, userPrompt, key, model);
         }
         if ("grok".equals(engine)) {
             if (grokClientService == null) {
@@ -449,6 +474,12 @@ public class LlmChatService {
         }
         if ("gpt-4o".equals(key) || "chatgpt".equals(key)) {
             return "openai";
+        }
+        if ("spark".equals(key) || "muse-spark-1.3".equals(key) || "meta-spark".equals(key)) {
+            return MuseClientService.SPARK;
+        }
+        if ("ember".equals(key) || "muse-ember-1.1".equals(key) || "meta-ember".equals(key)) {
+            return MuseClientService.EMBER;
         }
         if ("xai".equals(key) || "grok-4".equals(key)) {
             return "grok";

@@ -5,8 +5,9 @@ import { hoverSlate } from "../lib/hover";
 const MODEL_LABELS: Record<string, string> = {
   openai: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok",
   deepseek: "DeepSeek", qwen: "Qwen", llama: "Llama",
+  "muse-spark": "Muse Spark", "muse-ember": "Muse Ember",
 };
-const ALL_MODELS = ["claude", "openai", "gemini", "grok", "deepseek", "qwen", "llama"];
+const ALL_MODELS = ["claude", "openai", "gemini", "grok", "deepseek", "qwen", "llama", "muse-spark", "muse-ember"];
 const DETAIL_STAGES = ["PHOTO", "CHINESE", "TECHNICAL", "GENERAL"] as const;
 
 type StageName = (typeof DETAIL_STAGES)[number];

@@ -72,9 +72,9 @@ public class AppProperties {
         /** Alert when today exceeds the prior 7-day average by this fraction. */
         private double alertThreshold = 0.30d;
         /** Providers preferred for simple/high-confidence questions, cheapest first. */
-        private String cheapProviders = "gemini,deepseek,qwen,llama,openai,grok,claude";
+        private String cheapProviders = "muse-ember,gemini,deepseek,qwen,llama,openai,grok,claude,muse-spark";
         /** Providers preferred for complaint/booking/complex/low-confidence. */
-        private String strongProviders = "claude,openai,gemini,grok,deepseek,qwen,llama";
+        private String strongProviders = "muse-spark,claude,openai,gemini,grok,deepseek,qwen,llama,muse-ember";
         /** Retry once on a strong provider when confidence is in the low band. */
         private boolean escalateOnLowConfidence = true;
 
@@ -87,6 +87,8 @@ public class AppProperties {
             m.put("qwen", 0.004d);
             m.put("llama", 0.003d);
             m.put("grok", 0.02d);
+            m.put("muse-spark", 0.02d);
+            m.put("muse-ember", 0.002d);
             return m;
         }
 

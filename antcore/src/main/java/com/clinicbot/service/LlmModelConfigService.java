@@ -5,6 +5,7 @@ import com.clinicbot.config.DeepSeekProperties;
 import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.GrokProperties;
 import com.clinicbot.config.LlamaProperties;
+import com.clinicbot.config.MetaModelProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.QwenProperties;
 import com.clinicbot.domain.CompanyModelKey;
@@ -40,6 +41,12 @@ public class LlmModelConfigService {
     private final QwenProperties qwenProperties;
     private final LlamaProperties llamaProperties;
     private final GrokProperties grokProperties;
+    private MetaModelProperties metaModelProperties;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMetaModelProperties(MetaModelProperties metaModelProperties) {
+        this.metaModelProperties = metaModelProperties;
+    }
 
     public LlmModelConfigService(PlatformSettingRepository platformSettingRepository,
                                  CompanyModelKeyRepository companyModelKeyRepository,
@@ -179,6 +186,10 @@ public class LlmModelConfigService {
         }
         if ("grok".equals(id)) {
             return trim(grokProperties == null ? null : grokProperties.getModel());
+        }
+        if ("muse-spark".equals(id) || "muse-ember".equals(id)) {
+            return trim(metaModelProperties == null ? ("muse-ember".equals(id) ? "muse-ember-1.1" : "muse-spark-1.3")
+                    : metaModelProperties.modelFor(id));
         }
         if ("openai".equals(id)) {
             return trim(openAiProperties == null ? null : openAiProperties.getChatModel());

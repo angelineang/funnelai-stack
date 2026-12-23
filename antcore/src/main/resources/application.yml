@@ -63,6 +63,14 @@ gemini:
   model: ${GEMINI_MODEL:gemini-3.8-flash}
   max-tokens: ${GEMINI_MAX_TOKENS:1024}
 
+# Muse Spark (strong) + Muse Ember (cheap) via Meta Model API. One platform
+# key serves both; set MODEL_API_KEY in the server .env only.
+meta-model:
+  api-key: ${MODEL_API_KEY:${META_MODEL_API_KEY:}}
+  spark-model: ${MUSE_SPARK_MODEL:muse-spark-1.3}
+  ember-model: ${MUSE_EMBER_MODEL:muse-ember-1.1}
+  max-tokens: ${MUSE_MAX_TOKENS:1024}
+
 deepseek:
   api-key: ${DEEPSEEK_API_KEY:}
   model: ${DEEPSEEK_MODEL:deepseek-chat}
@@ -215,8 +223,8 @@ app:
   token-usage:
     # ESTIMATES only (RM per 1k total tokens, blended) for the dashboard, not billing.
     alert-threshold: 0.30
-    cheap-providers: ${TOKEN_CHEAP_PROVIDERS:gemini,deepseek,qwen,llama,openai,grok,claude}
-    strong-providers: ${TOKEN_STRONG_PROVIDERS:claude,openai,gemini,grok,deepseek,qwen,llama}
+    cheap-providers: ${TOKEN_CHEAP_PROVIDERS:muse-ember,gemini,deepseek,qwen,llama,openai,grok,claude,muse-spark}
+    strong-providers: ${TOKEN_STRONG_PROVIDERS:muse-spark,claude,openai,gemini,grok,deepseek,qwen,llama,muse-ember}
     escalate-on-low-confidence: ${TOKEN_ESCALATE_LOW_CONFIDENCE:true}
     price-per1k-rm:
       openai: 0.01
@@ -226,6 +234,8 @@ app:
       qwen: 0.004
       llama: 0.003
       grok: 0.02
+      muse-spark: 0.02
+      muse-ember: 0.002
   # All mocks ON by default = $0 local demo
   mock-ai:
     enabled: ${APP_MOCK_AI:true}

@@ -541,6 +541,7 @@ function llmMarkKind(id?: string, name?: string) {
   if (key === "qwen") return "qwen";
   if (key === "llama") return "llama";
   if (key === "grok") return "grok";
+  if (key === "muse-spark" || key === "muse-ember") return "muse";
   const label = `${name || ""}`.toLowerCase();
   if (label.includes("chatgpt") || label.includes("gpt-4") || label.includes("openai")) return "openai";
   if (label.includes("claude")) return "claude";
@@ -549,6 +550,7 @@ function llmMarkKind(id?: string, name?: string) {
   if (label.includes("qwen")) return "qwen";
   if (label.includes("llama")) return "llama";
   if (label.includes("grok")) return "grok";
+  if (label.includes("muse")) return "muse";
   return "";
 }
 
@@ -608,6 +610,13 @@ function LlmMark({ id, name }: { id?: string; name?: string }) {
       </svg>
     );
   }
+  if (kind === "muse") {
+    return (
+      <svg viewBox="0 0 24 24" className={`${box} text-amber-300`} aria-hidden="true">
+        <path fill="currentColor" d="M12 2l1.7 6.1L20 5l-3.4 5.6L22 12l-5.4 1.4L20 19l-6.3-3.1L12 22l-1.7-6.1L4 19l3.4-5.6L2 12l5.4-1.4L4 5l6.3 3.1z" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" className={`${box} text-amber-200`} aria-hidden="true">
       <path fill="currentColor" d="M4.6 13.2c.8-.15 1.5.45 1.55 1.15-.7.45-1.6.35-2.15-.25.15-.35.35-.7.6-.9z" />
@@ -627,7 +636,9 @@ const TOKEN_PRICES: Record<string, string> = {
   deepseek: "DeepSeek's current table does not list deepseek-chat. Listed Flash is $0.15 off-peak or $0.30 peak in, and $0.60 or $1.20 out, per 1M tokens.",
   qwen: "List price for qwen-plus, prompts up to 256K: $0.40 in / $1.20 out per 1M tokens. Thinking output is $4.",
   llama: "OpenRouter lists Llama 3.3 70B from $0.10 in / $0.32 out per 1M tokens. The host can charge more.",
-  grok: "xAI prices Grok per 1M tokens. The server model is grok-4 unless GROK_MODEL is set."
+  grok: "xAI prices Grok per 1M tokens. The server model is grok-4 unless GROK_MODEL is set.",
+  "muse-spark": "Meta Model API list price for muse-spark-1.3: $1.25 in / $4.25 out per 1M tokens (cached input $0.15). Strong tier for complex replies.",
+  "muse-ember": "Meta Model API list price for muse-ember-1.1: $0.07 in / $0.35 out per 1M tokens (cached input $0.002). Cheap/fast tier for simple replies."
 };
 
 function TokenPriceTip({ engineId }: { engineId?: string }) {
