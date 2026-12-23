@@ -8,6 +8,7 @@ import { hoverSlate, hoverSlateMid, hoverTeal } from "../lib/hover";
 import { MediaJobs } from "./MediaJobs";
 import { SocialAutomation } from "./SocialAutomation";
 import { platformLabel } from "../lib/platforms";
+import { showEnableInstagramFromFacebook } from "../lib/socialPlatforms";
 import type { Lang } from "../lib/types";
 
 const fallbackPlatforms = [
@@ -109,6 +110,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [focusComment, setFocusComment] = useState<number | null>(null);
   const [channelBusy, setChannelBusy] = useState("");
+  const [igEnableError, setIgEnableError] = useState("");
   const [metaGuide, setMetaGuide] = useState("");
   const [connectForm, setConnectForm] = useState("");
   const [connectValue, setConnectValue] = useState("");
@@ -116,6 +118,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     ? `${scheduleDate}T${scheduleTime || "09:00"}`
     : "";
   const allowConnect = canConnectAccounts();
+  const facebookPlatformConnected = facebookConnected || platforms.some((row) => row.id === "facebook" && row.connected === true);
   const action = useActionLock();
   const scheduleInitial = useRef({
     platform: "FACEBOOK",
@@ -388,6 +391,31 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setError(err instanceof Error ? err.message : "Reply failed");
     } finally {
       action.finish();
+    }
+  }
+
+  async function enableInstagramFromFacebook() {
+    if (!action.start("igFromFb")) return;
+    setError("");
+    setIgEnableError("");
+    setNote("");
+    let enabled = false;
+    try {
+      const body = await api("/api/social/" + company + "/instagram/from-facebook", { method: "POST" });
+      enabled = true;
+      setInstagramConnected(true);
+      await load();
+      setInstagramConnected(true);
+      setNote((t.instagramEnabledFromFacebook || "Instagram enabled from Facebook Page") + (body?.accountName ? ": " + body.accountName : "") + ". " + (t.instagramSyncStarted || "Instagram posts, comments and DMs are syncing."));
+    } catch (err) {
+      // Show Meta/backend reason exactly; do not replace it with a generic login prompt.
+      setIgEnableError(err instanceof Error ? err.message : String(err || "Instagram enable failed"));
+    } finally {
+      action.finish();
+    }
+    if (enabled) {
+      // Backend already starts IG sync; refresh comments/posts once the lock is free.
+      await syncComments();
     }
   }
 
@@ -862,10 +890,27 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                     </div>
                   )}
                 </div>
+                {showEnableInstagramFromFacebook({ platformId: row.id, instagramConnected: linked, facebookConnected: facebookPlatformConnected, allowConnect }) && (
+                  <div className="col-span-3 pb-1 pt-1">
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-center gap-2 rounded-full bg-pink-700 px-3 py-2 text-xs font-bold text-white shadow hover:bg-pink-600 disabled:opacity-60"
+                      disabled={action.busy !== "" || channelBusy !== ""}
+                      onClick={enableInstagramFromFacebook}
+                    >
+                      {action.busy === "igFromFb" && <BusySpinner onDark />}
+                      {action.busy === "igFromFb" ? t.actionWorking : (t.enableInstagramFromFacebook || "Enable Instagram from Facebook Page")}
+                    </button>
+                    <p className="mt-1.5 text-center text-[11px] leading-4 text-slate-400">
+                      {t.enableInstagramFromFacebookHint || "Uses the Instagram account already linked to your connected Facebook Page — no Instagram login or 2FA."}
+                    </p>
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
+        {igEnableError && <p className="mt-3 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm leading-5 text-red-200">{igEnableError}</p>}
         {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
       </div>
       </div>
@@ -917,23 +962,12 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               type="button"
               className="inline-flex items-center gap-2 rounded-full bg-pink-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
               disabled={action.busy !== ""}
-              onClick={async () => {
-                if (!action.start("igFromFb")) return;
-                setError("");
-                try {
-                  await api("/api/social/" + company + "/instagram/from-facebook", { method: "POST" });
-                  await load();
-                  await syncComments();
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Instagram enable failed");
-                } finally {
-                  action.finish();
-                }
-              }}
+              onClick={enableInstagramFromFacebook}
             >
               {action.busy === "igFromFb" && <BusySpinner onDark />}
               {t.enableInstagramFromFacebook || "Enable Instagram from Facebook Page"}
             </button>
+            {igEnableError && <p className="w-full rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm leading-5 text-red-200">{igEnableError}</p>}
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-1.5">

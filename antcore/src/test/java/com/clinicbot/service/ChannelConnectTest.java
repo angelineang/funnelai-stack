@@ -139,6 +139,26 @@ class ChannelConnectTest {
     }
 
     @Test
+    void instagramFromFacebookErrorIsExact() {
+        String noLinked = ChannelConnectService.instagramFromFacebookError(
+                "Nuvo Clinic", true, "", "");
+        assertTrue(noLinked.contains("Nuvo Clinic"));
+        assertTrue(noLinked.contains("no linked Instagram professional account"));
+        assertTrue(noLinked.contains("instagram_business_account"));
+        assertTrue(noLinked.contains("Enable Instagram from Facebook Page again"));
+
+        String pageMissing = ChannelConnectService.instagramFromFacebookError(
+                "Nuvo Clinic", false, "", "");
+        assertTrue(pageMissing.contains("did not return Facebook Page"));
+        assertTrue(pageMissing.contains("Reconnect Facebook as the personal profile"));
+
+        String graph = ChannelConnectService.instagramFromFacebookError(
+                "Nuvo Clinic", false, "(#200) Requires instagram_basic permission", "(#190) token expired");
+        assertTrue(graph.contains("Page-token error: (#200)"));
+        assertTrue(graph.contains("Facebook-login error: (#190)"));
+    }
+
+    @Test
     void disconnectClearsTheSavedAccount() {
         TenantRepository tenants = mock(TenantRepository.class);
         CompanyChannelRepository channels = mock(CompanyChannelRepository.class);

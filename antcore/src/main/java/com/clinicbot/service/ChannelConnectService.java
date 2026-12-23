@@ -467,63 +467,153 @@ public class ChannelConnectService {
 
 
     /**
-     * Try to enable Instagram from the already-connected Facebook Page:
-     * Page token -> linked IG professional account. Works only if Meta
-     * returns the IG account for this token; otherwise the owner uses
-     * Connect Instagram (now without the optional insights scope).
+     * Enable Instagram from the already-connected Facebook Page without an
+     * Instagram login: Page token first, then the stored Facebook user token's
+     * /me/accounts list. Both lookups ask Meta for the Page's linked IG
+     * professional account. Failures name the exact stage Meta stopped at.
      */
     @Transactional
     public Map<String, Object> enableInstagramFromFacebook(Tenant tenant) {
         CompanyChannel fb = channels.findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
         if (fb == null || !fb.hasLogin()) {
-            throw new IllegalStateException("Connect Facebook Page first, then enable Instagram.");
+            throw new IllegalStateException("Facebook Page is not connected for this company. Connect Facebook first, then click Enable Instagram from Facebook Page.");
         }
         String pageId = fb.getPageId() == null || fb.getPageId().trim().isEmpty()
                 ? fb.getAccountId() : fb.getPageId().trim();
         String pageToken = fb.getPageAccessToken() == null || fb.getPageAccessToken().trim().isEmpty()
                 ? fb.getAccessToken() : fb.getPageAccessToken().trim();
         if (pageId == null || pageId.trim().isEmpty() || pageToken == null || pageToken.trim().isEmpty()) {
-            throw new IllegalStateException("Facebook Page token missing. Reconnect Facebook, then try again.");
+            throw new IllegalStateException("Connected Facebook Page has no stored Page ID/token. Reconnect Facebook as the Page admin, then click Enable Instagram from Facebook Page again.");
         }
+        pageId = pageId.trim();
+        pageToken = pageToken.trim();
+        String pageName = fb.getAccountName() == null || fb.getAccountName().trim().isEmpty()
+                ? "the connected Facebook Page" : fb.getAccountName().trim();
+        String fields = "instagram_business_account{id,username,name},connected_instagram_account{id,username,name}";
         JsonNode ig = null;
+        String pageTokenError = "";
         try {
-            JsonNode page = get("https://graph.facebook.com/v21.0/" + pageId.trim()
-                    + "?fields=instagram_business_account{id,username,name}&access_token="
-                    + enc(pageToken.trim()));
-            ig = page.path("instagram_business_account");
+            JsonNode page = get("https://graph.facebook.com/v21.0/" + enc(pageId)
+                    + "?fields=name," + fields + "&access_token=" + enc(pageToken));
+            ig = linkedInstagram(page);
+            if (!text(page, "name").isEmpty()) {
+                pageName = text(page, "name");
+            }
         } catch (RuntimeException ex) {
-            log.warn("IG-from-FB lookup failed tenant={}: {}", tenant.getCode(), sanitize(ex.getMessage()));
+            pageTokenError = graphError(ex);
+            log.warn("IG-from-FB Page-token lookup failed tenant={}: {}", tenant.getCode(), pageTokenError);
         }
         String igId = ig == null ? "" : text(ig, "id");
-        if (igId.isEmpty() && fb.getAccessToken() != null && !fb.getAccessToken().trim().isEmpty()) {
-            // User token may see linked IG where the Page token cannot.
-            List<PageChoice> pages = metaPages("instagram", fb.getAccessToken().trim());
-            for (int i = 0; i < pages.size(); i++) {
-                if (pageId.trim().equals(pages.get(i).id) && !pages.get(i).igId.isEmpty()) {
-                    PageChoice chosen = pages.get(i);
-                    CompanyChannel saved = saveMetaPage(tenant, "instagram", fb.getAccessToken().trim(), chosen);
-                    Map<String, Object> out = savedView(saved);
-                    out.put("instagramEnabledFromFacebook", Boolean.TRUE);
-                    return out;
+        if (!igId.isEmpty()) {
+            String igName = instagramName(ig);
+            PageChoice chosen = new PageChoice(pageId, pageName, pageToken, igId, igName);
+            CompanyChannel saved = saveMetaPage(tenant, "instagram",
+                    fb.getAccessToken() == null || fb.getAccessToken().trim().isEmpty()
+                            ? pageToken : fb.getAccessToken().trim(), chosen);
+            Map<String, Object> out = savedView(saved);
+            out.put("instagramEnabledFromFacebook", Boolean.TRUE);
+            out.put("instagramSyncStarted", Boolean.TRUE);
+            return out;
+        }
+
+        // The stored Facebook user token may see the linked IG where the Page
+        // token cannot. Inspect /me/accounts directly so the error can say
+        // whether Meta omitted this Page or returned it without a linked IG.
+        String userToken = fb.getAccessToken() == null ? "" : fb.getAccessToken().trim();
+        String userTokenError = "";
+        boolean pageReturned = false;
+        if (!userToken.isEmpty() && !userToken.equals(pageToken)) {
+            try {
+                JsonNode data = get("https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,"
+                        + fields + "&access_token=" + enc(userToken)).path("data");
+                if (data.isArray()) {
+                    for (int i = 0; i < data.size(); i++) {
+                        JsonNode page = data.get(i);
+                        if (!pageId.equals(text(page, "id"))) {
+                            continue;
+                        }
+                        pageReturned = true;
+                        if (!text(page, "name").isEmpty()) {
+                            pageName = text(page, "name");
+                        }
+                        JsonNode linked = linkedInstagram(page);
+                        String linkedId = text(linked, "id");
+                        if (!linkedId.isEmpty()) {
+                            String linkedPageToken = text(page, "access_token");
+                            PageChoice chosen = new PageChoice(pageId, pageName,
+                                    linkedPageToken.isEmpty() ? pageToken : linkedPageToken,
+                                    linkedId, instagramName(linked));
+                            CompanyChannel saved = saveMetaPage(tenant, "instagram", userToken, chosen);
+                            Map<String, Object> out = savedView(saved);
+                            out.put("instagramEnabledFromFacebook", Boolean.TRUE);
+                            out.put("instagramSyncStarted", Boolean.TRUE);
+                            return out;
+                        }
+                    }
                 }
+            } catch (RuntimeException ex) {
+                userTokenError = graphError(ex);
+                log.warn("IG-from-FB user-token lookup failed tenant={}: {}", tenant.getCode(), userTokenError);
             }
         }
-        if (igId.isEmpty()) {
-            throw new IllegalStateException("Meta did not return a linked Instagram account for this Facebook "
-                    + "token. Click Connect Instagram and sign in as the Page admin (Darryl for Nuvo Clinic) — "
-                    + "connect no longer asks for the optional insights permission.");
+        throw new IllegalStateException(instagramFromFacebookError(
+                pageName, pageReturned, pageTokenError, userTokenError));
+    }
+
+    private static JsonNode linkedInstagram(JsonNode page) {
+        if (page == null) {
+            return null;
         }
-        String igName = text(ig, "username");
-        if (igName.isEmpty()) {
-            igName = text(ig, "name");
+        JsonNode business = page.path("instagram_business_account");
+        if (!text(business, "id").isEmpty()) {
+            return business;
         }
-        PageChoice chosen = new PageChoice(pageId.trim(),
-                fb.getAccountName() == null ? "" : fb.getAccountName(), pageToken.trim(), igId, igName);
-        CompanyChannel saved = saveMetaPage(tenant, "instagram",
-                fb.getAccessToken() == null ? pageToken.trim() : fb.getAccessToken().trim(), chosen);
-        Map<String, Object> out = savedView(saved);
-        out.put("instagramEnabledFromFacebook", Boolean.TRUE);
-        return out;
+        JsonNode connected = page.path("connected_instagram_account");
+        return text(connected, "id").isEmpty() ? null : connected;
+    }
+
+    private static String instagramName(JsonNode ig) {
+        String name = text(ig, "username");
+        return name.isEmpty() ? text(ig, "name") : name;
+    }
+
+    /** Exact, actionable reason; Graph errors are included, tokens never are. */
+    static String instagramFromFacebookError(String pageName, boolean pageReturned,
+                                             String pageTokenError, String userTokenError) {
+        StringBuilder message = new StringBuilder();
+        if (pageReturned) {
+            message.append("Meta returned Facebook Page \"").append(pageName)
+                    .append("\", but it has no linked Instagram professional account ")
+                    .append("(instagram_business_account / connected_instagram_account is empty). ")
+                    .append("Link the Instagram professional account to this Page in Meta Business Suite ")
+                    .append("(Settings > Instagram accounts) or Page Settings > Linked accounts, then click ")
+                    .append("Enable Instagram from Facebook Page again. If it is already linked, reconnect ")
+                    .append("Facebook as the Page admin and grant instagram_basic + pages_show_list.");
+        } else if (userTokenError == null || userTokenError.isEmpty()) {
+            message.append("Meta did not return Facebook Page \"").append(pageName)
+                    .append("\" for the stored Facebook login, so its linked Instagram cannot be read. ")
+                    .append("Reconnect Facebook as the personal profile that admins this Page, select this Page, ")
+                    .append("then click Enable Instagram from Facebook Page again.");
+        } else {
+            message.append("Meta could not read the linked Instagram account for Facebook Page \"")
+                    .append(pageName).append("\". Reconnect Facebook as the Page admin and grant ")
+                    .append("instagram_basic + pages_show_list, then click Enable Instagram from Facebook Page again.");
+        }
+        if (pageTokenError != null && !pageTokenError.isEmpty()) {
+            message.append(" Page-token error: ").append(pageTokenError);
+        }
+        if (userTokenError != null && !userTokenError.isEmpty()) {
+            message.append(" Facebook-login error: ").append(userTokenError);
+        }
+        return message.toString();
+    }
+
+    private static String graphError(RuntimeException ex) {
+        String raw = sanitize(ex == null ? "" : ex.getMessage());
+        if (raw.isEmpty()) {
+            return "Meta request failed without an error message.";
+        }
+        return raw.length() > 350 ? raw.substring(0, 350) + "…" : raw;
     }
 
     private CompanyChannel saveMetaPage(Tenant tenant, String platform, String userToken, PageChoice page) {
