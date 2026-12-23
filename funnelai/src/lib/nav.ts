@@ -29,6 +29,20 @@ export const nav: NavItem[] = [
   { id: "telemetry", key: "telemetry", r1: true }
 ];
 
+/**
+ * Pages a platform superuser (angelineang/darryllim) may open. Billing is
+ * included so the superuser can reach Settings & Billing > Wallet setup.
+ * Human Marketplace is company-admin only and deliberately absent here:
+ * superuser sidebar/page hide it (backend approval APIs stay superuser-gated).
+ * (platform-global, superuser-only); tenant billing data shown there is the
+ * superuser's own home company, enforced server-side by requireTenant.
+ */
+export const SUPERUSER_PAGE_IDS: Page[] = ["users", "routing", "models", "telemetry", "support", "billing"];
+
+export function isSuperuserPage(id: Page): boolean {
+  return SUPERUSER_PAGE_IDS.indexOf(id) >= 0;
+}
+
 /** Pages inside the collapsible Marketing sidebar group, in display order. */
 export const MARKETING_PAGE_IDS: Page[] = ["promoSchedule", "campaigns", "social"];
 

@@ -35,7 +35,14 @@ const en = {
   encryptionMissing: "Server encryption key is not configured (MODEL_KEY_ENCRYPTION_KEY). Secrets cannot be saved until it is set in the server .env.",
   fileChosen: "File ready to save",
   ready: "Configured",
-  notReady: "Not configured"
+  notReady: "Not configured",
+  googleSetup: "Google Wallet setup",
+  appleSetup: "Apple Wallet setup",
+  saveGoogle: "Save Google Wallet setup",
+  saveApple: "Save Apple Wallet setup",
+  testGoogle: "Test Google config",
+  testApple: "Test Apple config",
+  independent: "Google and Apple are separate: saving or testing one never changes the other."
 };
 
 export type WalletSetupCopy = typeof en;
@@ -74,7 +81,14 @@ const ms: WalletSetupCopy = {
   encryptionMissing: "Kunci penyulitan pelayan belum diset (MODEL_KEY_ENCRYPTION_KEY). Rahsia tidak boleh disimpan sehingga diset dalam .env pelayan.",
   fileChosen: "Fail sedia disimpan",
   ready: "Dikonfigurasi",
-  notReady: "Belum dikonfigurasi"
+  notReady: "Belum dikonfigurasi",
+  googleSetup: "Tetapan Google Wallet",
+  appleSetup: "Tetapan Apple Wallet",
+  saveGoogle: "Simpan tetapan Google Wallet",
+  saveApple: "Simpan tetapan Apple Wallet",
+  testGoogle: "Uji konfigurasi Google",
+  testApple: "Uji konfigurasi Apple",
+  independent: "Google dan Apple berasingan: menyimpan atau menguji satu tidak mengubah yang lain."
 };
 
 const zh: WalletSetupCopy = {
@@ -111,7 +125,14 @@ const zh: WalletSetupCopy = {
   encryptionMissing: "服务器加密密钥未配置（MODEL_KEY_ENCRYPTION_KEY）。在服务器 .env 设置前无法保存密钥。",
   fileChosen: "文件已准备保存",
   ready: "已配置",
-  notReady: "未配置"
+  notReady: "未配置",
+  googleSetup: "Google Wallet 设置",
+  appleSetup: "Apple Wallet 设置",
+  saveGoogle: "保存 Google Wallet 设置",
+  saveApple: "保存 Apple Wallet 设置",
+  testGoogle: "测试 Google 配置",
+  testApple: "测试 Apple 配置",
+  independent: "Google 与 Apple 相互独立：保存或测试其中一个不会改变另一个。"
 };
 
 export function walletSetupCopy(lang: Lang): WalletSetupCopy {

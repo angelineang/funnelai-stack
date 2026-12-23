@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
-import { fileToBase64, sourceLabel, walletSetupCopy } from "../lib/walletSetup";
+import { fileToBase64, sourceLabel, walletSetupCopy, type WalletSetupCopy } from "../lib/walletSetup";
 import type { Lang } from "../lib/types";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60";
@@ -9,14 +9,78 @@ const ghostBtn = "rounded-full border border-slate-600 px-3 py-1.5 text-xs text-
 const inputCls = "w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100";
 const labelCls = "mb-1 block text-xs font-semibold text-[#f1dba4]";
 
+type Platform = "google" | "apple";
+
 /**
- * Superuser Wallet setup: upload Apple p12/WWDR/APNs p8 + Google service
- * account JSON and ids. Values are encrypted server-side, env wins, and
+ * Superuser Wallet setup, split into independent Google / Apple tabs.
+ * Each tab has its own form, Save, Test, status and steps; saving or
+ * testing one platform never touches the other (server enforces the
+ * platform field scope too). Values are encrypted server-side, env wins,
  * secret values are never echoed back (only set/source).
  */
 export function WalletSetupPanel({ lang }: { lang: Lang }) {
   const copy = walletSetupCopy(lang);
+  const [tab, setTab] = useState<Platform>("google");
   const [status, setStatus] = useState<any>(null);
+  const [loadError, setLoadError] = useState("");
+
+  async function load() {
+    setStatus(await api("/api/wallet/admin/config"));
+  }
+  useEffect(() => {
+    load().catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
+  }, []);
+
+  const tabBtn = (id: Platform, label: string, ready: boolean) => (
+    <button type="button" key={id} onClick={() => setTab(id)}
+      className={"rounded-full px-4 py-2 text-sm font-bold transition " + (tab === id
+        ? "bg-gold-grad text-[#1a1206] shadow-gold"
+        : "border border-slate-600 text-slate-100 " + hoverSlate)}>
+      {label} · {ready ? copy.ready : copy.notReady}
+    </button>
+  );
+
+  return (
+    <section className="rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift">
+      <h2 className="text-2xl text-[#f4eee2]">{copy.title}</h2>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{copy.sub}</p>
+      <p className="mt-1 text-xs text-slate-500">{copy.independent}</p>
+
+      {status && status.encryptionReady === false && (
+        <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-sm text-amber-200">
+          {copy.encryptionMissing}
+        </p>
+      )}
+      {loadError && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{loadError}</p>}
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {tabBtn("google", copy.googleSetup, !!(status && status.googleConfigured))}
+        {tabBtn("apple", copy.appleSetup, !!(status && status.appleConfigured))}
+        <span className="rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-2 text-xs text-[#f1dba4]">
+          {copy.token}: {status && status.tokenConfigured ? copy.set : copy.notSet}
+          {status ? " · " + sourceLabel(copy, status.tokenSource) : ""}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">{copy.tokenAuto}</p>
+
+      {/* Both panels stay mounted so unsaved input survives tab switches. */}
+      <div className={tab === "google" ? "" : "hidden"}>
+        <PlatformPanel platform="google" copy={copy} status={status} onStatus={setStatus} reload={load} />
+      </div>
+      <div className={tab === "apple" ? "" : "hidden"}>
+        <PlatformPanel platform="apple" copy={copy} status={status} onStatus={setStatus} reload={load} />
+      </div>
+    </section>
+  );
+}
+
+function PlatformPanel({ platform, copy, status, onStatus, reload }: {
+  platform: Platform;
+  copy: WalletSetupCopy;
+  status: any;
+  onStatus: (next: any) => void;
+  reload: () => Promise<void>;
+}) {
   const [form, setForm] = useState<Record<string, string>>({});
   const [fileNames, setFileNames] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<any[] | null>(null);
@@ -34,19 +98,26 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
       .finally(() => { busyRef.current = ""; setBusy(""); });
   }
 
-  async function load() {
-    setStatus(await api("/api/wallet/admin/config"));
-  }
-  useEffect(() => {
-    load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, []);
-
   function fieldState(name: string) {
     const field = status && status.fields ? status.fields[name] : null;
     if (!field) return "";
     return (field.set ? copy.set : copy.notSet) + " · " + sourceLabel(copy, field.source)
       + (field.value ? " · " + field.value : "")
       + " · " + field.envName;
+  }
+
+  function clearButton(name: string) {
+    if (!(status && status.fields && status.fields[name] && status.fields[name].source === "db")) return null;
+    return (
+      <button type="button" className="text-rose-300 underline" disabled={busy !== ""}
+        onClick={() => run("clear:" + name, async () => {
+          onStatus(await api("/api/wallet/admin/config", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ platform, clear: [name] })
+          }));
+        })}>{copy.clear}</button>
+    );
   }
 
   function textField(name: string, label: string, secret?: boolean) {
@@ -60,16 +131,7 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
           onChange={(e) => setForm({ ...form, [name]: e.target.value })} />
         <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
           <span>{fieldState(name)}</span>
-          {status && status.fields && status.fields[name] && status.fields[name].source === "db" && (
-            <button type="button" className="text-rose-300 underline" disabled={busy !== ""}
-              onClick={() => run("clear:" + name, async () => {
-                setStatus(await api("/api/wallet/admin/config", {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ clear: [name] })
-                }));
-              })}>{copy.clear}</button>
-          )}
+          {clearButton(name)}
         </div>
       </div>
     );
@@ -88,8 +150,8 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
                 if (!file) return;
                 run("file:" + name, async () => {
                   const base64 = await fileToBase64(file);
-                  setForm({ ...form, [name]: base64 });
-                  setFileNames({ ...fileNames, [name]: file.name });
+                  setForm((prev) => ({ ...prev, [name]: base64 }));
+                  setFileNames((prev) => ({ ...prev, [name]: file.name }));
                 });
               }} />
           </label>
@@ -106,72 +168,44 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
           }} />
         <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
           <span>{fieldState(name)}</span>
-          {status && status.fields && status.fields[name] && status.fields[name].source === "db" && (
-            <button type="button" className="text-rose-300 underline" disabled={busy !== ""}
-              onClick={() => run("clear:" + name, async () => {
-                setStatus(await api("/api/wallet/admin/config", {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ clear: [name] })
-                }));
-              })}>{copy.clear}</button>
-          )}
+          {clearButton(name)}
         </div>
       </div>
     );
   }
 
   const dirty = Object.keys(form).some((k) => (form[k] || "").trim() !== "");
+  const steps = ((status && status.steps) || []).filter((step: any) =>
+    String(step.id || "").indexOf(platform) === 0);
 
   return (
-    <section className="rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift">
-      <h2 className="text-2xl text-[#f4eee2]">{copy.title}</h2>
-      <p className="mt-1 max-w-3xl text-sm text-slate-400">{copy.sub}</p>
-
-      {status && status.encryptionReady === false && (
-        <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-sm text-amber-200">
-          {copy.encryptionMissing}
-        </p>
-      )}
+    <div className="mt-4">
+      <h3 className="text-lg text-[#f4eee2]">{platform === "google" ? copy.googleSetup : copy.appleSetup}</h3>
       {note && <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
       {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
 
-      <div className="mt-4 flex flex-wrap gap-2 text-sm">
-        <span className="rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-1 text-[#f1dba4]">
-          {copy.token}: {status && status.tokenConfigured ? copy.set : copy.notSet}
-          {status ? " · " + sourceLabel(copy, status.tokenSource) : ""}
-        </span>
-        <span className="rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-1 text-[#f1dba4]">
-          {copy.apple}: {status && status.appleConfigured ? copy.ready : copy.notReady}
-        </span>
-        <span className="rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-1 text-[#f1dba4]">
-          {copy.google}: {status && status.googleConfigured ? copy.ready : copy.notReady}
-        </span>
-      </div>
-      <p className="mt-1 text-xs text-slate-500">{copy.tokenAuto}</p>
-
-      <h3 className="mt-5 text-lg text-[#f4eee2]">{copy.apple}</h3>
-      <div className="mt-2 grid gap-3 md:grid-cols-2">
-        {textField("passTypeId", copy.passTypeId)}
-        {textField("teamId", copy.teamId)}
-        {textField("orgName", copy.orgName)}
-        {textField("certPassword", copy.certPassword, true)}
-        {fileField("certP12Base64", copy.certP12, ".p12,.pfx")}
-        {fileField("wwdrPemBase64", copy.wwdr, ".cer,.pem,.crt")}
-        {textField("apnsKeyId", copy.apnsKeyId)}
-        {fileField("apnsKeyP8Base64", copy.apnsP8, ".p8,.pem")}
-      </div>
-
-      <h3 className="mt-5 text-lg text-[#f4eee2]">{copy.google}</h3>
-      <div className="mt-2 grid gap-3 md:grid-cols-2">
-        {textField("issuerId", copy.issuerId)}
-        {fileField("googleServiceAccountJsonBase64", copy.googleJson, ".json")}
-      </div>
+      {platform === "google" ? (
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          {textField("issuerId", copy.issuerId)}
+          {fileField("googleServiceAccountJsonBase64", copy.googleJson, ".json")}
+        </div>
+      ) : (
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          {textField("passTypeId", copy.passTypeId)}
+          {textField("teamId", copy.teamId)}
+          {textField("orgName", copy.orgName)}
+          {textField("certPassword", copy.certPassword, true)}
+          {fileField("certP12Base64", copy.certP12, ".p12,.pfx")}
+          {fileField("wwdrPemBase64", copy.wwdr, ".cer,.pem,.crt")}
+          {textField("apnsKeyId", copy.apnsKeyId)}
+          {fileField("apnsKeyP8Base64", copy.apnsP8, ".p8,.pem")}
+        </div>
+      )}
 
       <div className="mt-5 flex flex-wrap gap-2">
         <button type="button" className={goldBtn} disabled={busy !== "" || !dirty}
           onClick={() => run("save", async () => {
-            const body: Record<string, string> = {};
+            const body: Record<string, string> = { platform };
             Object.keys(form).forEach((k) => {
               if ((form[k] || "").trim() !== "") body[k] = form[k];
             });
@@ -180,18 +214,18 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(body)
             });
-            setStatus(res);
+            onStatus(res);
             setForm({});
             setFileNames({});
             setNote(res.message || copy.saved);
-          })}>{copy.save}</button>
+          })}>{platform === "google" ? copy.saveGoogle : copy.saveApple}</button>
         <button type="button" className={ghostBtn} disabled={busy !== ""}
           onClick={() => run("test", async () => {
-            const res = await api("/api/wallet/admin/test", { method: "POST" });
+            const res = await api("/api/wallet/admin/test?platform=" + platform, { method: "POST" });
             setChecks(res.checks || []);
             setNote(res.message || "");
-            await load();
-          })}>{busy === "test" ? copy.testing : copy.test}</button>
+            await reload();
+          })}>{busy === "test" ? copy.testing : (platform === "google" ? copy.testGoogle : copy.testApple)}</button>
       </div>
 
       {checks && (
@@ -210,7 +244,7 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
 
       <h3 className="mt-6 text-lg text-[#f4eee2]">{copy.steps}</h3>
       <ol className="mt-2 space-y-3">
-        {((status && status.steps) || []).map((step: any) => (
+        {steps.map((step: any) => (
           <li key={step.id} className="rounded-xl bg-slate-900 p-3 text-sm text-slate-200">
             <b className="text-[#f1dba4]">{step.title}</b>
             <div className="mt-0.5 text-slate-300">{step.body}</div>
@@ -223,6 +257,6 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
           </li>
         ))}
       </ol>
-    </section>
+    </div>
   );
 }

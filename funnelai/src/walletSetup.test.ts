@@ -11,5 +11,7 @@ for (const lang of ["en", "ms", "zh"] as const) {
   assert(copy.sub.length > 40, lang + " explains encryption/env/no-echo");
   assert(sourceLabel(copy, "env") !== sourceLabel(copy, "db"), lang + " source labels");
   assert(sourceLabel(copy, "none").length > 0, lang + " missing label");
+  assert(copy.googleSetup !== copy.appleSetup, lang + " separate panels");
+  assert(copy.saveGoogle !== copy.saveApple && copy.testGoogle !== copy.testApple, lang + " independent save/test");
 }
 console.log("walletSetup.test.ts OK");

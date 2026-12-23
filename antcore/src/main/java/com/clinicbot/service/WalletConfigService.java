@@ -80,6 +80,28 @@ public class WalletConfigService {
             {GOOGLE_JSON, "GOOGLE_WALLET_SERVICE_ACCOUNT_JSON_BASE64", "secret"},
     };
 
+    /** Fields owned by each platform panel; save/test are scoped to one. */
+    static final String[] APPLE_FIELDS = {PASS_TYPE_ID, TEAM_ID, ORG_NAME, CERT_P12,
+            CERT_PASSWORD, WWDR, APNS_KEY_ID, APNS_P8};
+    static final String[] GOOGLE_FIELDS = {ISSUER_ID, GOOGLE_JSON};
+
+    static boolean platformField(String platform, String field) {
+        String[] owned = "apple".equals(platform) ? APPLE_FIELDS
+                : "google".equals(platform) ? GOOGLE_FIELDS : null;
+        if (owned == null) return true;
+        for (String name : owned) if (name.equals(field)) return true;
+        return false;
+    }
+
+    static String normalizePlatform(String platform) {
+        String value = platform == null ? "" : platform.trim().toLowerCase();
+        if (value.isEmpty()) return "";
+        if (!"apple".equals(value) && !"google".equals(value)) {
+            throw new IllegalArgumentException("Wallet platform must be apple or google.");
+        }
+        return value;
+    }
+
     private final WalletProperties properties;
     private final PlatformSettingRepository settings;
     private final PlatformAuditLogRepository auditLogs;
@@ -316,6 +338,13 @@ public class WalletConfigService {
      */
     @Transactional
     public synchronized Map<String, Object> save(String actor, Map<String, Object> body) {
+        return save(actor, body, body == null ? null : String.valueOf(body.get("platform")));
+    }
+
+    /** Platform-scoped save: a Google save can never touch Apple fields and vice versa. */
+    @Transactional
+    public synchronized Map<String, Object> save(String actor, Map<String, Object> body, String platformRaw) {
+        String platform = normalizePlatform("null".equals(platformRaw) ? "" : platformRaw);
         ensureResolved();
         Map<String, String> db = dbValues();
         List<String> changed = new ArrayList<String>();
@@ -323,6 +352,10 @@ public class WalletConfigService {
         if (clearRaw instanceof List) {
             for (Object item : (List<?>) clearRaw) {
                 String field = String.valueOf(item);
+                if (isField(field) && !platform.isEmpty() && !platformField(platform, field)) {
+                    throw new IllegalArgumentException(
+                            "Field " + field + " does not belong to the " + platform + " Wallet setup. Nothing was saved.");
+                }
                 if (isField(field) && db.remove(field) != null) changed.add(field + " (cleared)");
             }
         }
@@ -331,6 +364,10 @@ public class WalletConfigService {
             if (raw == null) continue;
             String value = String.valueOf(raw).trim();
             if (value.isEmpty()) continue;
+            if (!platform.isEmpty() && !platformField(platform, field[0])) {
+                throw new IllegalArgumentException(
+                        "Field " + field[0] + " does not belong to the " + platform + " Wallet setup. Nothing was saved.");
+            }
             value = normalize(field[0], value);
             validate(field[0], value, merged(field[0], value, db));
             db.put(field[0], value);
@@ -342,9 +379,14 @@ public class WalletConfigService {
         persistDb(db);
         apply(db);
         resolved = true;
-        audit(actor, "wallet.config.save", String.join(",", changed));
+        audit(actor, "wallet.config.save",
+                (platform.isEmpty() ? "" : platform + ":") + String.join(",", changed));
         Map<String, Object> out = status();
-        out.put("message", "Wallet setup saved (encrypted). Env values, when set, still win.");
+        out.put("platform", platform);
+        out.put("message", platform.isEmpty()
+                ? "Wallet setup saved (encrypted). Env values, when set, still win."
+                : ("google".equals(platform) ? "Google" : "Apple")
+                        + " Wallet setup saved (encrypted). Env values, when set, still win.");
         return out;
     }
 
@@ -455,6 +497,13 @@ public class WalletConfigService {
     /** Validate the effective config. Reports pass/fail + cert expiry; never values. */
     @Transactional
     public synchronized Map<String, Object> test(String actor) {
+        return test(actor, "");
+    }
+
+    /** Platform-scoped test: google checks Google only, apple checks Apple only. */
+    @Transactional
+    public synchronized Map<String, Object> test(String actor, String platformRaw) {
+        String platform = normalizePlatform(platformRaw);
         ensureResolved();
         List<Map<String, Object>> checks = new ArrayList<Map<String, Object>>();
 
@@ -464,6 +513,7 @@ public class WalletConfigService {
                         ? "Set (" + sourceOf(TOKEN_SECRET, dbValues()) + "). Customer links can be signed."
                         : "Missing. Set MODEL_KEY_ENCRYPTION_KEY so one can be auto-generated, or set WALLET_TOKEN_SECRET env."));
 
+        if (!"google".equals(platform)) {
         boolean appleIds = present(properties.getApple().getPassTypeId())
                 && present(properties.getApple().getTeamId());
         checks.add(check("apple-ids", "Apple Pass Type ID + Team ID", appleIds,
@@ -508,6 +558,8 @@ public class WalletConfigService {
                             + " (only needed for pass updates)."));
         }
 
+        }
+        if (!"apple".equals(platform)) {
         if (present(properties.getGoogle().getServiceAccountJsonBase64())
                 && present(properties.getGoogle().getIssuerId())) {
             try {
@@ -533,19 +585,33 @@ public class WalletConfigService {
                     "Missing: " + String.join(", ", properties.googleMissing())));
         }
 
+        }
+        if (!platform.isEmpty()) {
+            List<Map<String, Object>> scoped = new ArrayList<Map<String, Object>>();
+            for (Map<String, Object> row : checks) {
+                String id = String.valueOf(row.get("id"));
+                if ("token".equals(id) || id.startsWith(platform)) scoped.add(row);
+            }
+            checks = scoped;
+        }
         boolean appleReady = properties.appleConfigured();
         boolean googleReady = properties.googleConfigured();
         Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("platform", platform);
         out.put("checks", checks);
         out.put("appleReady", Boolean.valueOf(appleReady));
         out.put("googleReady", Boolean.valueOf(googleReady));
-        out.put("message", appleReady && googleReady
+        out.put("message", "google".equals(platform)
+                ? (googleReady ? "Google Wallet is configured." : "Google Wallet is not configured yet — see the checks above.")
+                : "apple".equals(platform)
+                ? (appleReady ? "Apple Wallet is configured." : "Apple Wallet is not configured yet — see the checks above.")
+                : appleReady && googleReady
                 ? "Apple and Google Wallet are configured."
                 : appleReady ? "Apple Wallet is configured. Google still needs setup."
                 : googleReady ? "Google Wallet is configured. Apple still needs setup."
                 : "Wallet is not fully configured yet — see the checks above.");
         audit(actor, "wallet.config.test",
-                "apple=" + appleReady + " google=" + googleReady);
+                (platform.isEmpty() ? "" : platform + " ") + "apple=" + appleReady + " google=" + googleReady);
         return out;
     }
 

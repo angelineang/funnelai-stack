@@ -137,6 +137,46 @@ class WalletConfigServiceTest {
     }
 
     @Test
+    void platformSaveAndTestAreIndependent() {
+        WalletProperties props = new WalletProperties();
+        PlatformSetting row = new PlatformSetting();
+        WalletConfigService service = new WalletConfigService(props, settingsWith(row),
+                new ModelKeyCrypto("test-encryption-key-123", ""));
+
+        // Google save touches Google only.
+        Map<String, Object> google = new HashMap<String, Object>();
+        google.put("platform", "google");
+        google.put("issuerId", "3388000000023262444");
+        Map<String, Object> saved = service.save("admin", google);
+        assertEquals("google", saved.get("platform"));
+        assertEquals("3388000000023262444", props.getGoogle().getIssuerId());
+        assertEquals("", props.getApple().getPassTypeId());
+
+        // Apple field in a Google save is rejected, nothing saved.
+        Map<String, Object> mixed = new HashMap<String, Object>();
+        mixed.put("platform", "google");
+        mixed.put("passTypeId", "pass.ai.antcore.stamp");
+        assertThrows(IllegalArgumentException.class, () -> service.save("admin", mixed));
+        assertEquals("", props.getApple().getPassTypeId());
+
+        // Apple save leaves Google intact.
+        Map<String, Object> apple = new HashMap<String, Object>();
+        apple.put("platform", "apple");
+        apple.put("passTypeId", "pass.ai.antcore.stamp");
+        service.save("admin", apple);
+        assertEquals("pass.ai.antcore.stamp", props.getApple().getPassTypeId());
+        assertEquals("3388000000023262444", props.getGoogle().getIssuerId());
+
+        // Scoped tests only report their own platform checks (+ token).
+        Map<String, Object> googleTest = service.test("admin", "google");
+        assertEquals("google", googleTest.get("platform"));
+        assertFalse(String.valueOf(googleTest.get("checks")).contains("apple-"));
+        Map<String, Object> appleTest = service.test("admin", "apple");
+        assertFalse(String.valueOf(appleTest.get("checks")).contains("google"));
+        assertThrows(IllegalArgumentException.class, () -> service.test("admin", "samsung"));
+    }
+
+    @Test
     void legacyTokensStillVerifyAfterSecretSwitch() {
         WalletTokenService legacy = new WalletTokenService("legacy-fallback-secret-123");
         String token = legacy.sign(WalletTokenService.PURPOSE_ADD,

@@ -94,11 +94,17 @@ public class WalletController {
         }
     }
 
+    /** Platform-scoped test: ?platform=google checks Google only, apple checks Apple only. */
     @PostMapping("/admin/test")
-    public Map<String, Object> adminTest(
-            @RequestHeader(value = "Authorization", required = false) String authorization) {
+    public ResponseEntity<?> adminTest(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(value = "platform", required = false) String platform) {
         String actor = requireWalletAdmin(authorization);
-        return walletConfig.test(actor);
+        try {
+            return ResponseEntity.ok(walletConfig.test(actor, platform));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
     }
 
     private ResponseEntity<?> error(HttpStatus status, String message) {

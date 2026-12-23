@@ -3,6 +3,8 @@ import {
   groupNavItems,
   initialMarketingOpen,
   isMarketingPage,
+  isSuperuserPage,
+  SUPERUSER_PAGE_IDS,
   nav
 } from "./lib/nav";
 
@@ -56,3 +58,9 @@ assert(initialMarketingOpen("0", "campaigns") === true, "active item auto-expand
 assert(initialMarketingOpen(null, "social") === true, "active social auto-expands");
 
 console.log("nav tests passed");
+
+// Superuser: Settings & Billing reachable (Wallet setup), Marketplace hidden.
+assert(isSuperuserPage("billing"), "superuser can open Settings & Billing");
+assert(!isSuperuserPage("market"), "superuser sidebar hides Human Marketplace");
+assert(!isSuperuserPage("dashboard") && !isSuperuserPage("crm"), "superuser tenant pages hidden");
+assert(SUPERUSER_PAGE_IDS.join(",") === "users,routing,models,telemetry,support,billing", "superuser pages");
