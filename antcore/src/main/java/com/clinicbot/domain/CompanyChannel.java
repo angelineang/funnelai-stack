@@ -23,7 +23,9 @@ public class CompanyChannel {
     private Long tenantId;
     @Column(name = "branch_id")
     private Long branchId;
-    @Column(nullable=false) private boolean active = true;
+    // DB default required: ddl-auto update cannot add a NOT NULL column
+    // without one to a table that already has rows (dashboard 500).
+    @Column(nullable=false, columnDefinition="boolean not null default true") private boolean active = true;
 
     @Column(nullable = false, length = 16)
     private String platform;
