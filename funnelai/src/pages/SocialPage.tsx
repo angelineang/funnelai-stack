@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
 import { useActionLock } from "../lib/actionLock";
@@ -84,8 +84,17 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [commentsTotal, setCommentsTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState("");
   const loadingMoreRef = useRef("");
-  const postsSentinelRef = useRef<HTMLDivElement | null>(null);
-  const commentsSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  // Mirrors for sentinel callbacks: observer/scroll handlers are attached once
+  // via callback refs, so they must read current values from refs, not closures.
+  const companyRef = useRef(company);
+  companyRef.current = company;
+  const postsPageRef = useRef(0);
+  const postsHasMoreRef = useRef(false);
+  const commentsPageRef = useRef(0);
+  const commentsHasMoreRef = useRef(false);
+  const commentTabRef = useRef("All");
+  const sentinelCleanupRef = useRef<Record<string, () => void>>({});
   const [authorDiagnostic, setAuthorDiagnostic] = useState<any>(null);
   const [autoReply, setAutoReply] = useState("not-connected");
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
@@ -163,40 +172,93 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     return [...fresh, ...old.filter((row) => !seen.has(String(row.id)))];
   }
 
-  async function loadMorePosts() {
-    if (loadingMoreRef.current || !postsHasMore) return;
+  const loadMorePosts = useCallback(async () => {
+    if (loadingMoreRef.current || !postsHasMoreRef.current) return;
     loadingMoreRef.current = "posts";
     setLoadingMore("posts");
+    setLoadMoreError("");
     try {
-      const next = postsPage + 1;
-      const body = await api("/api/social/" + company + "/posts?page=" + next + "&size=20");
+      const next = postsPageRef.current + 1;
+      const body = await api("/api/social/" + companyRef.current + "/posts?page=" + next + "&size=20");
       setPosts((old) => mergeRows(old, Array.isArray(body?.posts) ? body.posts : []));
+      postsPageRef.current = next;
       setPostsPage(next);
-      setPostsHasMore(body?.hasMore === true);
+      postsHasMoreRef.current = body?.hasMore === true;
+      setPostsHasMore(postsHasMoreRef.current);
       if (typeof body?.total === "number") setPostsTotal(body.total);
-    } catch { /* sentinel retries on next scroll */ } finally {
+    } catch (err) {
+      setLoadMoreError(err instanceof Error ? err.message : String(err));
+    } finally {
       loadingMoreRef.current = "";
       setLoadingMore("");
     }
-  }
+  }, []);
 
-  async function loadMoreComments() {
-    if (loadingMoreRef.current || !commentsHasMore) return;
+  const loadMoreComments = useCallback(async () => {
+    if (loadingMoreRef.current || !commentsHasMoreRef.current) return;
     loadingMoreRef.current = "comments";
     setLoadingMore("comments");
+    setLoadMoreError("");
     try {
-      const next = commentsPage + 1;
-      const platform = commentTab === "All" ? "" : "&platform=" + commentTab;
-      const body = await api("/api/social/" + company + "/comments?page=" + next + "&size=20" + platform);
+      const next = commentsPageRef.current + 1;
+      const platform = commentTabRef.current === "All" ? "" : "&platform=" + commentTabRef.current;
+      const body = await api("/api/social/" + companyRef.current + "/comments?page=" + next + "&size=20" + platform);
       setComments((old) => mergeRows(old, Array.isArray(body?.comments) ? body.comments : []));
+      commentsPageRef.current = next;
       setCommentsPage(next);
-      setCommentsHasMore(body?.hasMore === true);
+      commentsHasMoreRef.current = body?.hasMore === true;
+      setCommentsHasMore(commentsHasMoreRef.current);
       if (typeof body?.total === "number") setCommentsTotal(body.total);
-    } catch { /* sentinel retries on next scroll */ } finally {
+    } catch (err) {
+      setLoadMoreError(err instanceof Error ? err.message : String(err));
+    } finally {
       loadingMoreRef.current = "";
       setLoadingMore("");
     }
-  }
+  }, []);
+
+  // Callback-ref sentinel: attaches the moment the node mounts (the old
+  // effect ran before load() set hasMore, and its viewport-root observer was
+  // clipped by the portal's inner <main> scroll container, so scrolling the
+  // page never fired it). Root the observer at the real scroll container and
+  // also listen to its scroll events as a fallback.
+  const attachSentinel = useCallback((kind: "posts" | "comments") => (node: HTMLDivElement | null) => {
+    const prev = sentinelCleanupRef.current[kind];
+    if (prev) { prev(); delete sentinelCleanupRef.current[kind]; }
+    if (!node) return;
+    const load = kind === "posts" ? loadMorePosts : loadMoreComments;
+    let root: HTMLElement | null = node.parentElement;
+    while (root && root !== document.body) {
+      const style = window.getComputedStyle(root);
+      if ((style.overflowY === "auto" || style.overflowY === "scroll") && root.scrollHeight > root.clientHeight) break;
+      root = root.parentElement;
+    }
+    if (!root || root === document.body) root = node.closest("main");
+    const check = () => {
+      const rect = node.getBoundingClientRect();
+      const rootRect = root ? root.getBoundingClientRect() : { bottom: window.innerHeight };
+      if (rect.top <= rootRect.bottom + 600) load();
+    };
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) load();
+    }, { root: root || null, rootMargin: "600px 0px" });
+    observer.observe(node);
+    const scroller: HTMLElement | Window = root || window;
+    scroller.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    // Fire once on mount in case the sentinel is already near the fold, and
+    // keep checking briefly while the first page/hasMore settles.
+    check();
+    const timers = [300, 1000, 2500].map((ms) => window.setTimeout(check, ms));
+    sentinelCleanupRef.current[kind] = () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [loadMorePosts, loadMoreComments]);
+  const postsSentinelRef = useCallback(attachSentinel("posts"), [attachSentinel]);
+  const commentsSentinelRef = useCallback(attachSentinel("comments"), [attachSentinel]);
 
   async function load() {
     let social: any = null;
@@ -214,12 +276,16 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
     if (social) {
       setPosts(social.posts || []);
+      postsPageRef.current = 0;
       setPostsPage(0);
-      setPostsHasMore(social.postsHasMore === true);
+      postsHasMoreRef.current = social.postsHasMore === true;
+      setPostsHasMore(postsHasMoreRef.current);
       setPostsTotal(typeof social.postsTotal === "number" ? social.postsTotal : (social.posts || []).length);
       setComments(Array.isArray(social.comments) ? social.comments : []);
+      commentsPageRef.current = 0;
       setCommentsPage(0);
-      setCommentsHasMore(social.commentsHasMore === true);
+      commentsHasMoreRef.current = social.commentsHasMore === true;
+      setCommentsHasMore(commentsHasMoreRef.current);
       setCommentsTotal(typeof social.commentsTotal === "number" ? social.commentsTotal : (social.comments || []).length);
       setAuthorDiagnostic(social.authorDiagnostic || null);
       setAutoReply(String(social.autoReply || "not-connected"));
@@ -291,27 +357,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     };
   }, [company, tab, facebookConnected, instagramConnected]);
 
-  useEffect(() => {
-    const node = postsSentinelRef.current;
-    if (!node || tab !== "posts" || !postsHasMore) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMorePosts();
-    }, { rootMargin: "400px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, postsHasMore, postsPage, company]);
-
-  useEffect(() => {
-    const node = commentsSentinelRef.current;
-    if (!node || tab !== "comments" || !commentsHasMore) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMoreComments();
-    }, { rootMargin: "400px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, commentsHasMore, commentsPage, commentTab, company]);
+  useEffect(() => { commentTabRef.current = commentTab; }, [commentTab]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -881,8 +927,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           })}
           {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
-        <div ref={postsSentinelRef} className="py-3 text-center text-xs text-slate-500">
-          {loadingMore === "posts" ? (t.loadingMore || "Loading more…") : postsHasMore ? (t.scrollForMore || "Scroll for more") : ""}
+        <div ref={postsSentinelRef} data-page={postsPage} className="py-3 text-center text-xs text-slate-500">
+          {loadingMore === "posts" ? (t.loadingMore || "Loading more…") : postsHasMore ? (
+            <button type="button" onClick={() => loadMorePosts()} className="rounded-full border border-gold-500/40 px-4 py-1.5 text-xs font-medium text-gold-200 hover:bg-gold-500/10">
+              {(t.loadMore || "Load more")} · {posts.length}{postsTotal > posts.length ? " / " + postsTotal : ""}
+            </button>
+          ) : posts.length > 0 ? (t.noMorePosts || "No more posts") : ""}
+          {loadMoreError && loadingMore !== "posts" && <span className="mt-1 block text-red-300">{loadMoreError}</span>}
         </div>
       </section>
       </div>
@@ -1064,8 +1115,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   api("/api/social/" + company + "/comments?page=0&size=20" + platform)
                     .then((body: any) => {
                       setComments(Array.isArray(body?.comments) ? body.comments : []);
-                      setCommentsPage(0);
-                      setCommentsHasMore(body?.hasMore === true);
+                      commentsPageRef.current = 0; setCommentsPage(0);
+                      commentsHasMoreRef.current = body?.hasMore === true; setCommentsHasMore(commentsHasMoreRef.current);
                       if (typeof body?.total === "number") setCommentsTotal(body.total);
                     }).catch(() => {});
                 }}
@@ -1181,8 +1232,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             </>
           );
         })()}
-        <div ref={commentsSentinelRef} className="py-3 text-center text-xs text-slate-500">
-          {loadingMore === "comments" ? (t.loadingMore || "Loading more…") : commentsHasMore ? (t.scrollForMore || "Scroll for more") : ""}
+        <div ref={commentsSentinelRef} data-page={commentsPage} className="py-3 text-center text-xs text-slate-500">
+          {loadingMore === "comments" ? (t.loadingMore || "Loading more…") : commentsHasMore ? (
+            <button type="button" onClick={() => loadMoreComments()} className="rounded-full border border-gold-500/40 px-4 py-1.5 text-xs font-medium text-gold-200 hover:bg-gold-500/10">
+              {(t.loadMore || "Load more")} · {comments.length}{commentsTotal > comments.length ? " / " + commentsTotal : ""}
+            </button>
+          ) : comments.length > 0 ? (t.noMoreComments || "No more comments") : ""}
+          {loadMoreError && loadingMore !== "comments" && <span className="mt-1 block text-red-300">{loadMoreError}</span>}
         </div>
       </section>
       </div>
