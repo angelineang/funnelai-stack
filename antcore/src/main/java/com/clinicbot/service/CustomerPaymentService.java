@@ -209,6 +209,31 @@ public class CustomerPaymentService {
         return hours == null || hours.intValue() < 1 || hours.intValue() > 72 ? 3 : hours.intValue();
     }
 
+    static int payWithinMinutesOf(Tenant tenant) {
+        Integer m = tenant.getPaymentsDepositPayWithinMinutes();
+        return m == null || m.intValue() < 5 ? 60 : m.intValue();
+    }
+
+    static int freeCancelHoursOf(Tenant tenant) {
+        Integer h = tenant.getPaymentsDepositFreeCancelHours();
+        return h == null || h.intValue() < 0 ? 24 : h.intValue();
+    }
+
+    static String attendanceModeOf(Tenant tenant) {
+        String mode = tenant.getPaymentsDepositAttendanceMode();
+        return "APPLY".equals(mode) || "CHOICE".equals(mode) ? mode : "REFUND";
+    }
+
+    static boolean firstBookingFreeOf(Tenant tenant) {
+        return tenant.getPaymentsDepositFirstBookingFree() != null
+                && tenant.getPaymentsDepositFirstBookingFree().booleanValue();
+    }
+
+    static boolean repeatNoShowRequiredOf(Tenant tenant) {
+        return tenant.getPaymentsDepositRepeatNoShowRequired() == null
+                || tenant.getPaymentsDepositRepeatNoShowRequired().booleanValue();
+    }
+
     public Map<String, Object> depositRuleView(Tenant tenant) {
         Map<String, Object> rule = new LinkedHashMap<String, Object>();
         rule.put("type", depositTypeOf(tenant));
@@ -219,6 +244,11 @@ public class CustomerPaymentService {
         rule.put("autoRefund24h", Boolean.valueOf(autoRefund24hOf(tenant)));
         rule.put("releaseUnpaid", Boolean.valueOf(releaseUnpaidOf(tenant)));
         rule.put("releaseHours", Integer.valueOf(releaseHoursOf(tenant)));
+        rule.put("payWithinMinutes", Integer.valueOf(payWithinMinutesOf(tenant)));
+        rule.put("freeCancelHours", Integer.valueOf(freeCancelHoursOf(tenant)));
+        rule.put("attendanceMode", attendanceModeOf(tenant));
+        rule.put("firstBookingFree", Boolean.valueOf(firstBookingFreeOf(tenant)));
+        rule.put("repeatNoShowRequired", Boolean.valueOf(repeatNoShowRequiredOf(tenant)));
         return rule;
     }
 
@@ -273,6 +303,34 @@ public class CustomerPaymentService {
                 throw new IllegalArgumentException("Release window must be between 1 and 72 hours.");
             }
             tenant.setPaymentsDepositReleaseHours(Integer.valueOf(hours));
+            if (safe.get("payWithinMinutes") == null) {
+                tenant.setPaymentsDepositPayWithinMinutes(Integer.valueOf(hours * 60));
+            }
+        }
+        if (safe.get("payWithinMinutes") != null && notBlank(String.valueOf(safe.get("payWithinMinutes")))) {
+            int minutes = Integer.parseInt(String.valueOf(safe.get("payWithinMinutes")).trim());
+            if (minutes < 5) throw new IllegalArgumentException("Pay-within window must be at least 5 minutes.");
+            tenant.setPaymentsDepositPayWithinMinutes(Integer.valueOf(minutes));
+            tenant.setPaymentsDepositReleaseHours(Integer.valueOf(Math.max(1, (minutes + 59) / 60)));
+        }
+        if (safe.get("freeCancelHours") != null && notBlank(String.valueOf(safe.get("freeCancelHours")))) {
+            int hours = Integer.parseInt(String.valueOf(safe.get("freeCancelHours")).trim());
+            if (hours < 0) throw new IllegalArgumentException("Free-cancel window cannot be negative.");
+            tenant.setPaymentsDepositFreeCancelHours(Integer.valueOf(hours));
+            tenant.setPaymentsDepositAutoRefund24h(Boolean.TRUE);
+        }
+        if (safe.get("attendanceMode") != null && notBlank(String.valueOf(safe.get("attendanceMode")))) {
+            String mode = String.valueOf(safe.get("attendanceMode")).trim().toUpperCase(Locale.ROOT);
+            if (!"REFUND".equals(mode) && !"APPLY".equals(mode) && !"CHOICE".equals(mode)) {
+                throw new IllegalArgumentException("On attendance must be refund, apply to bill, or customer chooses.");
+            }
+            tenant.setPaymentsDepositAttendanceMode(mode);
+        }
+        if (safe.containsKey("firstBookingFree")) {
+            tenant.setPaymentsDepositFirstBookingFree(Boolean.valueOf(boolVal(safe.get("firstBookingFree"))));
+        }
+        if (safe.containsKey("repeatNoShowRequired")) {
+            tenant.setPaymentsDepositRepeatNoShowRequired(Boolean.valueOf(boolVal(safe.get("repeatNoShowRequired"))));
         }
         tenants.save(tenant);
         return configStatus(tenant);
@@ -343,7 +401,14 @@ public class CustomerPaymentService {
         if (booking == null || !BookingRequest.CONFIRMED.equals(booking.getStatus())) {
             return null;
         }
-        if (DEPOSIT_NONE.equals(depositTypeOf(tenant)) || !sendAfterConfirmOf(tenant)) {
+        if (!sendAfterConfirmOf(tenant)) {
+            return null;
+        }
+        boolean repeatRisk = repeatNoShowRequiredOf(tenant) && noShowCount(tenant, booking) >= 1;
+        if (DEPOSIT_NONE.equals(depositTypeOf(tenant)) && !repeatRisk) {
+            return null;
+        }
+        if (firstBookingFreeOf(tenant) && !repeatRisk && priorBookingCount(tenant, booking) == 0) {
             return null;
         }
         for (CustomerPayment existing : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
@@ -355,6 +420,12 @@ public class CustomerPaymentService {
             }
         }
         long depositSen = depositSenFor(tenant, booking);
+        if (depositSen < 100L && repeatRisk && tenant.getPaymentsDepositFixedSen() != null) {
+            depositSen = tenant.getPaymentsDepositFixedSen().longValue();
+        }
+        if (depositSen < 100L && repeatRisk) {
+            depositSen = 5000L;
+        }
         String treatment = notBlank(booking.getTreatment()) ? booking.getTreatment().trim() : "your booking";
         if (depositSen < 100L) {
             return "Our team will send you the deposit payment link for " + treatment
@@ -381,25 +452,31 @@ public class CustomerPaymentService {
             return "Our team will send you the deposit payment link for " + treatment
                     + " shortly to lock in your slot. Please do not send card details in this chat.";
         }
-        // Unpaid window: release rule shortens the link expiry.
-        if (releaseUnpaidOf(tenant)) {
-            Long paymentId = longOrNull(created.get("id"));
-            if (paymentId != null) {
-                CustomerPayment payment = payments.findById(paymentId).orElse(null);
-                if (payment != null) {
-                    payment.setExpiresAt(Instant.now().plus(releaseHoursOf(tenant), ChronoUnit.HOURS));
-                    payments.save(payment);
-                }
+        // Pay-within window shortens the link expiry (Stripe session is
+        // capped at creation too; see create()).
+        Long paymentId = longOrNull(created.get("id"));
+        if (paymentId != null) {
+            CustomerPayment payment = payments.findById(paymentId).orElse(null);
+            if (payment != null) {
+                payment.setExpiresAt(Instant.now().plus(payWithinMinutesOf(tenant), ChronoUnit.MINUTES));
+                payments.save(payment);
             }
         }
         String name = notBlank(booking.getName()) ? booking.getName().trim() : "there";
+        String attendance = "APPLY".equals(attendanceModeOf(tenant))
+                ? "applied to your final bill when you attend"
+                : "CHOICE".equals(attendanceModeOf(tenant))
+                    ? "refunded or applied to your bill when you attend - your choice"
+                    : "refunded to your original payment method when you attend";
         return "Hi " + name + ", good news - your " + treatment
-                + " slot is confirmed by our team. Please pay the " + rm(depositSen)
-                + " deposit to lock it in. It's deducted from your bill on the day.\n"
-                + created.get("checkoutUrl")
-                + (releaseUnpaidOf(tenant)
-                    ? "\nPlease pay within " + releaseHoursOf(tenant)
-                      + " hour(s) or the slot will be released." : "");
+                + " slot is confirmed by our team 🎉 To lock it in, please pay the "
+                + rm(depositSen) + " deposit within "
+                + (payWithinMinutesOf(tenant) % 60 == 0
+                    ? (payWithinMinutesOf(tenant) / 60) + " hour(s)"
+                    : payWithinMinutesOf(tenant) + " minutes")
+                + ": " + created.get("checkoutUrl")
+                + "\nCancel at least " + freeCancelHoursOf(tenant)
+                + " hours before and it's fully refunded. When you attend, it's " + attendance + ".";
     }
 
     /**
@@ -412,8 +489,9 @@ public class CustomerPaymentService {
         if (booking == null || booking.getId() == null) {
             return null;
         }
-        boolean moreThan24h = booking.getSlotStart() != null
-                && booking.getSlotStart().isAfter(Instant.now().plus(24, ChronoUnit.HOURS));
+        Instant slot = booking.getSlotStart();
+        boolean moreThan24h = slot == null
+                || slot.isAfter(Instant.now().plus(freeCancelHoursOf(tenant), ChronoUnit.HOURS));
         String outcome = null;
         for (CustomerPayment payment : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
             if (!booking.getId().equals(payment.getBookingId())
@@ -426,14 +504,14 @@ public class CustomerPaymentService {
                     outcome = "pending deposit link cancelled";
                 } else if (CustomerPayment.PAID.equals(payment.getStatus())
                         || CustomerPayment.PARTIALLY_REFUNDED.equals(payment.getStatus())) {
-                    if (autoRefund24hOf(tenant) && moreThan24h) {
+                    if ((autoRefund24hOf(tenant) || freeCancelHoursOf(tenant) > 0) && moreThan24h) {
                         refund(tenant, payment.getId(), null);
-                        outcome = "deposit auto-refunded (cancelled >24h before)";
+                        outcome = "deposit auto-refunded (cancelled before free-cancel window)";
                     } else if (!moreThan24h) {
                         payment.setStatus(CustomerPayment.FORFEITED);
                         payment.setUpdatedAt(Instant.now());
                         payments.save(payment);
-                        outcome = "deposit forfeited (cancelled inside 24h)";
+                        outcome = "deposit forfeited (cancelled inside free-cancel window)";
                     }
                 }
             } catch (RuntimeException ex) {
@@ -448,9 +526,25 @@ public class CustomerPaymentService {
     @Transactional
     public Map<String, Object> markNoShow(Tenant tenant, Long paymentId) {
         CustomerPayment payment = require(tenant, paymentId);
+        if (!CustomerPayment.DEPOSIT.equals(payment.getKind())) {
+            throw new IllegalArgumentException("Only a booking deposit can be forfeited for a no-show.");
+        }
         if (!CustomerPayment.PAID.equals(payment.getStatus())
                 && !CustomerPayment.PARTIALLY_REFUNDED.equals(payment.getStatus())) {
             throw new IllegalArgumentException("Only a paid deposit can be forfeited for a no-show.");
+        }
+        if (payment.isMock()) {
+            throw new IllegalArgumentException("A mock deposit cannot mark a real booking no-show.");
+        }
+        if (payment.getBookingId() != null) {
+            BookingRequest linked = bookings.findById(payment.getBookingId()).orElse(null);
+            if (linked == null || !tenant.getId().equals(linked.getTenantId())
+                    || !BookingRequest.CONFIRMED.equals(linked.getStatus())) {
+                throw new IllegalArgumentException("Only a confirmed booking can be marked no-show.");
+            }
+            if (linked.getSlotStart() != null && linked.getSlotStart().isAfter(Instant.now())) {
+                throw new IllegalArgumentException("That booking has not started yet - it cannot be a no-show yet.");
+            }
         }
         payment.setStatus(CustomerPayment.FORFEITED);
         payment.setUpdatedAt(Instant.now());
@@ -464,6 +558,123 @@ public class CustomerPaymentService {
             }
         }
         return view(payment);
+    }
+
+
+    long priorBookingCount(Tenant tenant, BookingRequest booking) {
+        long count = 0;
+        for (BookingRequest other : bookings.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (booking.getId() != null && booking.getId().equals(other.getId())) continue;
+            boolean same = (booking.getLeadId() != null && booking.getLeadId().equals(other.getLeadId()))
+                    || (notBlank(booking.getWaUser()) && booking.getWaUser().equals(other.getWaUser()));
+            if (same) count++;
+        }
+        return count;
+    }
+
+    long noShowCount(Tenant tenant, BookingRequest booking) {
+        long count = 0;
+        for (BookingRequest other : bookings.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            boolean same = (booking.getLeadId() != null && booking.getLeadId().equals(other.getLeadId()))
+                    || (notBlank(booking.getWaUser()) && booking.getWaUser().equals(other.getWaUser()));
+            if (same && BookingRequest.NO_SHOW.equals(other.getStatus())) count++;
+        }
+        return count;
+    }
+
+    /** Customer attended: refund or apply the deposit per rule/choice. */
+    @Transactional
+    public Map<String, Object> markAttended(Tenant tenant, Long paymentId, String choice) {
+        CustomerPayment payment = require(tenant, paymentId);
+        if (!CustomerPayment.DEPOSIT.equals(payment.getKind())) {
+            throw new IllegalArgumentException("Only a booking deposit can be settled on attendance.");
+        }
+        if (!CustomerPayment.PAID.equals(payment.getStatus())
+                && !CustomerPayment.PARTIALLY_REFUNDED.equals(payment.getStatus())) {
+            throw new IllegalArgumentException("Only a paid deposit can be refunded/applied on attendance.");
+        }
+        String mode = attendanceModeOf(tenant);
+        if ("CHOICE".equals(mode) && choice != null && !choice.trim().isEmpty()) {
+            mode = choice.trim().toUpperCase(Locale.ROOT);
+        }
+        if ("APPLY".equals(mode)) {
+            payment.setStatus(CustomerPayment.APPLIED);
+            payment.setUpdatedAt(Instant.now());
+            payments.save(payment);
+        } else {
+            refund(tenant, paymentId, null);
+            payment = require(tenant, paymentId);
+        }
+        if (payment.getBookingId() != null) {
+            BookingRequest booking = bookings.findById(payment.getBookingId()).orElse(null);
+            if (booking != null && tenant.getId().equals(booking.getTenantId())
+                    && BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+                booking.setStatus(BookingRequest.COMPLETED);
+                bookings.save(booking);
+            }
+        }
+        Map<String, Object> out = view(payment);
+        out.put("attendanceMode", mode);
+        return out;
+    }
+
+    /** Repeat no-show risk rows from real booking/payment history. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> riskFlags(Tenant tenant) {
+        Map<String, Map<String, Object>> byCustomer = new LinkedHashMap<String, Map<String, Object>>();
+        for (BookingRequest booking : bookings.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            String key = booking.getLeadId() != null ? "lead:" + booking.getLeadId()
+                    : "wa:" + String.valueOf(booking.getWaUser());
+            Map<String, Object> row = byCustomer.get(key);
+            if (row == null) {
+                row = new LinkedHashMap<String, Object>();
+                row.put("name", notBlank(booking.getName()) ? booking.getName() : "Customer");
+                row.put("bookings", Integer.valueOf(0));
+                row.put("noShows", Integer.valueOf(0));
+                row.put("forfeited", Integer.valueOf(0));
+                row.put("refunded", Integer.valueOf(0));
+                row.put("earlyCancels", Integer.valueOf(0));
+                byCustomer.put(key, row);
+            }
+            row.put("bookings", Integer.valueOf(((Integer) row.get("bookings")).intValue() + 1));
+            if (BookingRequest.NO_SHOW.equals(booking.getStatus())) {
+                row.put("noShows", Integer.valueOf(((Integer) row.get("noShows")).intValue() + 1));
+            }
+            if (BookingRequest.CANCELLED.equals(booking.getStatus())) {
+                row.put("earlyCancels", Integer.valueOf(((Integer) row.get("earlyCancels")).intValue() + 1));
+            }
+        }
+        for (CustomerPayment payment : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (!CustomerPayment.DEPOSIT.equals(payment.getKind()) || payment.isMock()) continue;
+            String key = payment.getLeadId() != null ? "lead:" + payment.getLeadId()
+                    : "wa:" + String.valueOf(payment.getWaUser());
+            Map<String, Object> row = byCustomer.get(key);
+            if (row == null) continue;
+            if (CustomerPayment.FORFEITED.equals(payment.getStatus())) {
+                row.put("forfeited", Integer.valueOf(((Integer) row.get("forfeited")).intValue() + 1));
+            }
+            if (CustomerPayment.REFUNDED.equals(payment.getStatus())) {
+                row.put("refunded", Integer.valueOf(((Integer) row.get("refunded")).intValue() + 1));
+            }
+        }
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> row : byCustomer.values()) {
+            int noShows = ((Integer) row.get("noShows")).intValue();
+            int total = ((Integer) row.get("bookings")).intValue();
+            if (noShows >= 1) {
+                row.put("level", "HIGH RISK — deposit required");
+                row.put("tone", "red");
+            } else if (total >= 3) {
+                row.put("level", "TRUSTED — deposit waived");
+                row.put("tone", "green");
+            } else {
+                row.put("level", "NORMAL");
+                row.put("tone", "grey");
+            }
+            out.add(row);
+            if (out.size() >= 20) break;
+        }
+        return out;
     }
 
     /**
@@ -620,7 +831,14 @@ public class CustomerPaymentService {
             if (booking == null || !tenant.getId().equals(booking.getTenantId())) {
                 throw new IllegalArgumentException("That booking does not belong to this company.");
             }
+            if (CustomerPayment.DEPOSIT.equals(kind)
+                    && !BookingRequest.CONFIRMED.equals(booking.getStatus())
+                    && !BookingRequest.COMPLETED.equals(booking.getStatus())) {
+                throw new IllegalArgumentException(
+                        "A deposit link can only be created after the team confirms the booking.");
+            }
             payment.setBookingId(bookingId);
+            payment.setBranchId(booking.getBranchId());
             if (payment.getLeadId() == null) {
                 payment.setLeadId(booking.getLeadId());
             }
@@ -659,8 +877,11 @@ public class CustomerPaymentService {
             title = CustomerPayment.DEPOSIT.equals(kind) ? "Deposit" : "Payment";
         }
         payment.setTitle(title.length() > 255 ? title.substring(0, 255) : title);
-        // Stripe Checkout sessions expire within 24h max; 23h keeps margin.
-        payment.setExpiresAt(Instant.now().plus(23, ChronoUnit.HOURS));
+        // Stripe Checkout sessions expire within 24h max; deposit links use
+        // the pay-within window so link and release countdown agree.
+        payment.setExpiresAt(CustomerPayment.DEPOSIT.equals(kind) && bookingId != null
+                ? Instant.now().plus(Math.min(payWithinMinutesOf(tenant), 23 * 60), ChronoUnit.MINUTES)
+                : Instant.now().plus(23, ChronoUnit.HOURS));
 
         String secret = secretKeyOf(tenant);
         if (mockEnabled()) {
@@ -1053,6 +1274,15 @@ public class CustomerPaymentService {
             if ("checkout.session.completed".equals(type)
                     || "checkout.session.async_payment_succeeded".equals(type)) {
                 if ("paid".equals(session.getPaymentStatus())) {
+                    if (CustomerPayment.EXPIRED.equals(payment.getStatus())
+                            || CustomerPayment.CANCELLED.equals(payment.getStatus())
+                            || CustomerPayment.FORFEITED.equals(payment.getStatus())
+                            || CustomerPayment.REFUNDED.equals(payment.getStatus())) {
+                        out.put("ignored", "payment already " + payment.getStatus());
+                        out.put("paymentId", payment.getId());
+                        out.put("status", payment.getStatus());
+                        return out;
+                    }
                     enrichAndMarkPaid(tenant, payment, session);
                 } else {
                     // FPX/e-wallet can complete before funds settle; async event follows.
@@ -1060,7 +1290,8 @@ public class CustomerPaymentService {
                     payment.setUpdatedAt(Instant.now());
                     payments.save(payment);
                 }
-            } else if ("checkout.session.async_payment_failed".equals(type)) {
+            } else if ("checkout.session.async_payment_failed".equals(type)
+                    && CustomerPayment.PENDING.equals(payment.getStatus())) {
                 payment.setStatus(CustomerPayment.FAILED);
                 payment.setUpdatedAt(Instant.now());
                 payments.save(payment);
@@ -1077,6 +1308,7 @@ public class CustomerPaymentService {
             CustomerPayment payment = charge.getPaymentIntent() == null ? null
                     : payments.findFirstByStripePaymentIntentId(charge.getPaymentIntent()).orElse(null);
             if (payment != null && tenant.getId().equals(payment.getTenantId())
+                    && !CustomerPayment.FORFEITED.equals(payment.getStatus())
                     && charge.getAmountRefunded() != null) {
                 payment.setRefundedSen(Math.min(payment.getAmountSen(), charge.getAmountRefunded().longValue()));
                 if (payment.getRefundedSen() > 0) {
@@ -1185,6 +1417,7 @@ public class CustomerPaymentService {
         out.put("payments", rows);
         out.put("revenue", revenueSummary(tenant));
         out.put("config", configStatus(tenant));
+        out.put("riskFlags", riskFlags(tenant));
         return out;
     }
 

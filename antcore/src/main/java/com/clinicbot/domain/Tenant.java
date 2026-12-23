@@ -472,6 +472,21 @@ public class Tenant {
     @Column(name = "payments_deposit_release_hours")
     private Integer paymentsDepositReleaseHours;
 
+    @Column(name = "payments_deposit_pay_within_minutes")
+    private Integer paymentsDepositPayWithinMinutes;
+
+    @Column(name = "payments_deposit_free_cancel_hours")
+    private Integer paymentsDepositFreeCancelHours;
+
+    @Column(name = "payments_deposit_attendance_mode", length = 20)
+    private String paymentsDepositAttendanceMode;
+
+    @Column(name = "payments_deposit_first_booking_free")
+    private Boolean paymentsDepositFirstBookingFree;
+
+    @Column(name = "payments_deposit_repeat_noshow_required")
+    private Boolean paymentsDepositRepeatNoShowRequired;
+
     /** Embeddable website chat widget + public booking page. Null/false = off (opt-in). */
     @Column(name = "widget_enabled")
     private Boolean widgetEnabled;

@@ -29,6 +29,8 @@ type Rule = {
   type: string; fixedRm: string; percent: string;
   sendAfterConfirm: boolean; autoRefund24h: boolean;
   releaseUnpaid: boolean; releaseHours: string;
+  payWithinMinutes: string; freeCancelHours: string; attendanceMode: string;
+  firstBookingFree: boolean; repeatNoShowRequired: boolean;
 };
 
 export function PaymentsPage({ company, lang }: { company: string; lang: Lang }) {
@@ -53,7 +55,9 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   // deposit rule form
   const [rule, setRule] = useState<Rule>({
     type: "NONE", fixedRm: "50", percent: "30",
-    sendAfterConfirm: true, autoRefund24h: false, releaseUnpaid: false, releaseHours: "3"
+    sendAfterConfirm: true, autoRefund24h: false, releaseUnpaid: false, releaseHours: "3",
+    payWithinMinutes: "60", freeCancelHours: "24", attendanceMode: "REFUND",
+    firstBookingFree: false, repeatNoShowRequired: true
   });
   const [ruleSaved, setRuleSaved] = useState<Rule | null>(null);
   // create form
@@ -92,7 +96,12 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
         sendAfterConfirm: r.sendAfterConfirm !== false,
         autoRefund24h: r.autoRefund24h === true,
         releaseUnpaid: r.releaseUnpaid === true,
-        releaseHours: String(r.releaseHours ?? 3)
+        releaseHours: String(r.releaseHours ?? 3),
+        payWithinMinutes: String(r.payWithinMinutes ?? 60),
+        freeCancelHours: String(r.freeCancelHours ?? 24),
+        attendanceMode: r.attendanceMode || "REFUND",
+        firstBookingFree: r.firstBookingFree === true,
+        repeatNoShowRequired: r.repeatNoShowRequired !== false
       };
       setRule(next);
       setRuleSaved(next);
@@ -301,8 +310,16 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
                           )}
                           {(p.status === "PAID" || p.status === "PARTIALLY_REFUNDED") && canManage && p.kind === "DEPOSIT" && (
                             <button type="button" className={ghostBtn} disabled={busy !== ""}
-                              onClick={() => run("noshow" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/no-show", { method: "POST" }))}>
+                              onClick={() => { if (window.confirm("Mark no-show? The paid deposit will be forfeited.")) void run("noshow" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/no-show", { method: "POST" })); }}>
                               {s.markNoShow}
+                            </button>
+                          )}
+                          {(p.status === "PAID" || p.status === "PARTIALLY_REFUNDED") && canManage && p.kind === "DEPOSIT" && (
+                            <button type="button" className={ghostBtn} disabled={busy !== ""}
+                              onClick={() => run("attended" + p.id, () => api("/api/payments/" + company + "/" + p.id + "/attended", {
+                                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+                              }))}>
+                              Attended → refund / apply
                             </button>
                           )}
                           {(p.status === "PAID" || p.status === "PARTIALLY_REFUNDED") && canManage && (
@@ -402,6 +419,42 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
               </button>
             </div>
           </div>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <label className="text-sm text-slate-300">Deposit amount (RM)
+              <input type="number" min={0} className={inputCls + " mt-1"} disabled={!canManage}
+                value={rule.fixedRm} onChange={(e) => setRule({ ...rule, fixedRm: e.target.value, type: rule.type === "NONE" ? "FIXED" : rule.type })} />
+            </label>
+            <label className="text-sm text-slate-300">Pay within (minutes)
+              <input type="number" min={5} className={inputCls + " mt-1"} disabled={!canManage}
+                value={rule.payWithinMinutes} onChange={(e) => setRule({ ...rule, payWithinMinutes: e.target.value })} />
+            </label>
+            <label className="text-sm text-slate-300">Free cancel before (hours)
+              <input type="number" min={0} className={inputCls + " mt-1"} disabled={!canManage}
+                value={rule.freeCancelHours} onChange={(e) => setRule({ ...rule, freeCancelHours: e.target.value })} />
+            </label>
+            <label className="text-sm text-slate-300">On attendance
+              <select className={inputCls + " mt-1"} disabled={!canManage} value={rule.attendanceMode}
+                onChange={(e) => setRule({ ...rule, attendanceMode: e.target.value })}>
+                <option value="REFUND">Refund to original payment method</option>
+                <option value="APPLY">Apply to final bill</option>
+                <option value="CHOICE">Customer chooses</option>
+              </select>
+            </label>
+          </div>
+          <label className="mt-3 flex items-center gap-2 text-sm text-slate-200">
+            <input type="checkbox" className="accent-[#d8b46a]" disabled={!canManage} checked={rule.firstBookingFree}
+              onChange={(e) => setRule({ ...rule, firstBookingFree: e.target.checked })} />
+            First booking free — deposit only from the 2nd booking
+          </label>
+          <label className="mt-2 flex items-center gap-2 text-sm text-slate-200">
+            <input type="checkbox" className="accent-[#d8b46a]" disabled={!canManage} checked={rule.repeatNoShowRequired}
+              onChange={(e) => setRule({ ...rule, repeatNoShowRequired: e.target.checked })} />
+            Require deposit from repeat no-shows (even if deposit is normally off)
+          </label>
+          <div className="mt-4 rounded-xl border border-dashed border-[rgba(216,180,106,.45)] px-4 py-3 text-sm text-slate-200">
+            <div className="text-xs font-bold uppercase tracking-wide text-[#e6c96a]">Customer message preview</div>
+            <p className="mt-2">Your slot is confirmed by our team 🎉 To lock it in, please pay the RM{Number(rule.fixedRm) || 50} deposit within {Number(rule.payWithinMinutes) || 60} minutes: [payment link]. Cancel at least {Number(rule.freeCancelHours) || 24} hours before and it’s fully refunded. When you attend, it’s {rule.attendanceMode === "APPLY" ? "applied to your final bill" : rule.attendanceMode === "CHOICE" ? "refunded or applied to your bill — your choice" : "refunded to your original payment method"}.</p>
+          </div>
           {!canManage && <p className="mt-2 text-xs text-slate-400">{s.ownerOnly}</p>}
           {canManage && (
             <button type="button" className={goldBtn + " mt-4"}
@@ -419,12 +472,74 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
                   sendAfterConfirm: rule.sendAfterConfirm,
                   autoRefund24h: rule.autoRefund24h,
                   releaseUnpaid: rule.releaseUnpaid,
-                  releaseHours: Number(rule.releaseHours)
+                  releaseHours: Number(rule.releaseHours),
+                  payWithinMinutes: Number(rule.payWithinMinutes),
+                  freeCancelHours: Number(rule.freeCancelHours),
+                  attendanceMode: rule.attendanceMode,
+                  firstBookingFree: rule.firstBookingFree,
+                  repeatNoShowRequired: rule.repeatNoShowRequired
                 })
               }), s.saveRule)}>
               {s.saveRule}
             </button>
           )}
+        </section>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className={cardCls}>
+          <h2 className="text-lg text-slate-100">Deposit lifecycle</h2>
+          <p className="mt-1 text-xs text-slate-400">Latest deposit booking — bot holds → team confirms → deposit link. The bot never takes money for an unconfirmed slot.</p>
+          {(() => {
+            const latest = payments.find((p: any) => p.kind === "DEPOSIT");
+            if (!latest) return <p className="mt-4 text-sm text-slate-400">No deposit yet. Confirm a booking with the deposit rule on and the lifecycle appears here.</p>;
+            const tag = latest.status === "PENDING" ? "AWAITING PAYMENT"
+              : latest.status === "PAID" ? "PAID · HELD"
+              : latest.status === "EXPIRED" ? "RELEASED"
+              : latest.status === "REFUNDED" ? "REFUNDED"
+              : latest.status === "APPLIED" ? "COMPLETED"
+              : latest.status === "FORFEITED" ? "FORFEITED" : latest.status;
+            return (
+              <div className="mt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(216,180,106,.3)] bg-[rgba(6,11,22,.5)] px-4 py-3">
+                  <div>
+                    <div className="font-semibold text-slate-100">{latest.customerName || "Customer"} — {latest.title}</div>
+                    <div className="text-xs text-slate-400">{rm(latest.amountRm)} · {when(latest.createdAt)}{latest.expiresAt && latest.status === "PENDING" ? " · pay by " + when(latest.expiresAt) : ""}</div>
+                  </div>
+                  <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + statusChip(latest.status)}>{tag}</span>
+                </div>
+                <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-slate-300">
+                  <li>Booking request held by bot — pending team confirm</li>
+                  <li>Team confirms → deposit link sent ({rule.payWithinMinutes} minutes to pay)</li>
+                  <li>Customer pays → slot locked · unpaid → release countdown, then slot freed for the waitlist</li>
+                  <li>Cancel &gt;{rule.freeCancelHours}h → refund · cancel &lt;{rule.freeCancelHours}h / no-show → forfeit</li>
+                  <li>Attended → {rule.attendanceMode === "APPLY" ? "applied to final bill" : rule.attendanceMode === "CHOICE" ? "refund or apply — customer chooses" : "refunded"}</li>
+                </ol>
+              </div>
+            );
+          })()}
+        </section>
+        <section className={cardCls}>
+          <h2 className="text-lg text-slate-100">Repeat no-show risk flag</h2>
+          <p className="mt-1 text-xs text-slate-400">CRM deposit history, shown before staff confirm the next booking.</p>
+          <div className="mt-3 space-y-2">
+            {((data?.riskFlags || []) as any[]).length === 0 && <p className="text-sm text-slate-400">No booking history yet.</p>}
+            {((data?.riskFlags || []) as any[]).slice(0, 8).map((row: any, i: number) => (
+              <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 px-3 py-2 text-sm">
+                <span className="text-slate-200">{row.name} · {row.bookings} bookings · {row.noShows} no-shows{row.forfeited ? " · " + row.forfeited + " forfeited" : ""}{row.refunded ? " · " + row.refunded + " refunded" : ""}</span>
+                <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (row.tone === "red" ? "bg-rose-500/20 text-rose-300" : row.tone === "green" ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-700 text-slate-300")}>
+                  {row.tone === "red" ? "⚠ " : ""}{row.level}
+                </span>
+              </div>
+            ))}
+          </div>
+          <h3 className="mt-5 text-sm font-semibold text-slate-100">Customer messages</h3>
+          <ul className="mt-2 space-y-2 text-sm text-slate-300">
+            <li>✓ Paid &amp; held — “Deposit received, your slot is locked in.”</li>
+            <li>⏰ Unpaid reminder — “Your slot is held for {rule.payWithinMinutes} minutes. Pay to keep it, or it will be released.”</li>
+            <li>↩ Refund — “Thanks for coming / cancelling early. RM{Number(rule.fixedRm) || 50} is on its way back (3–5 working days).”</li>
+            <li>✕ Forfeit — “We missed you. The deposit covers the reserved slot — reply to rebook.”</li>
+          </ul>
         </section>
       </div>
 

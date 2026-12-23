@@ -122,6 +122,7 @@ class CustomerPaymentTest {
             b.setName("Mei Ling");
             b.setTreatment("Skin Booster");
             b.setLeadId(11L);
+            b.setStatus(BookingRequest.CONFIRMED);
             return Optional.of(b);
         });
         when(bookingRepo.findByTenantIdOrderByCreatedAtDesc(7L))

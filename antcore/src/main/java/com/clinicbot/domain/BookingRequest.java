@@ -25,6 +25,7 @@ public class BookingRequest {
     public static final String SENT_TO_RECEPTIONIST = "SENT_TO_RECEPTIONIST";
     /** Bot reserved a free clinic slot (live booking confirm). */
     public static final String CONFIRMED = "CONFIRMED";
+    public static final String COMPLETED = "COMPLETED";
     /** Team declined a waiting request. A later booking can open a new row. */
     public static final String REJECTED = "REJECTED";
     public static final String CANCELLED = "CANCELLED";

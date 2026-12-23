@@ -122,6 +122,24 @@ public class CustomerPaymentController {
         }
     }
 
+    /** Customer attended: refund or apply deposit per rule/choice. */
+    @PostMapping("/{tenantCode}/{id}/attended")
+    public ResponseEntity<Map<String, Object>> attended(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode, @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        if (!canManage(authorization)) {
+            throw new PortalForbiddenException("Only the company owner or admin can settle a deposit on attendance.");
+        }
+        try {
+            return ResponseEntity.ok(payments.markAttended(tenant, id,
+                    body == null ? null : str(body.get("choice"))));
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
     @PostMapping("/{tenantCode}/config/clear")
     public Map<String, Object> clearConfig(@RequestHeader(value = "Authorization", required = false) String authorization,
                                            @PathVariable String tenantCode) {

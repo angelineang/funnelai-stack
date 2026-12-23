@@ -34,6 +34,7 @@ public class CustomerPayment {
     public static final String PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED";
     /** Paid deposit kept after a no-show / late cancel, per deposit policy. */
     public static final String FORFEITED = "FORFEITED";
+    public static final String APPLIED = "APPLIED";
 
     public static final String DEPOSIT = "DEPOSIT";
     public static final String FULL = "FULL";
