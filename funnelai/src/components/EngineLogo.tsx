@@ -59,6 +59,14 @@ export function engineLogoKey(id?: string, name?: string): string {
   return "";
 }
 
+/** Monochrome (black) brand marks — invisible on the navy theme, so they sit
+ * on a bright ivory chip. Colour marks keep brand colours with no chip. */
+const DARK_LOGOS = new Set(["openai", "grok", "runway", "elevenlabs", "happyhorse"]);
+
+export function engineLogoNeedsChip(id?: string, name?: string): boolean {
+  return DARK_LOGOS.has(engineLogoKey(id, name));
+}
+
 export function EngineLogo({ id, name, className = "h-5 w-5" }: { id?: string; name?: string; className?: string }) {
   const key = engineLogoKey(id, name);
   if (!key || !PATHS[key]) {
@@ -66,6 +74,15 @@ export function EngineLogo({ id, name, className = "h-5 w-5" }: { id?: string; n
       <svg viewBox="0 0 24 24" className={`${className} shrink-0 text-slate-400`} aria-hidden="true">
         <path fill="currentColor" d="M12 2l2.1 6.2L21 10l-6.9 1.8L12 18l-2.1-6.2L3 10l6.9-1.8z" />
       </svg>
+    );
+  }
+  if (DARK_LOGOS.has(key)) {
+    return (
+      <span className={`${className} inline-flex shrink-0 items-center justify-center rounded-[4px] bg-[#FFF6E3] shadow-[inset_0_0_0_1px_rgba(212,175,55,0.45)]`} aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="h-[78%] w-[78%] text-slate-900">
+          {PATHS[key]}
+        </svg>
+      </span>
     );
   }
   return (
