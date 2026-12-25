@@ -11,7 +11,7 @@ export type BillingInterval = "month" | "year";
 export interface PlanPricing {
   /** RM per month on monthly billing; null = custom (Agency). */
   monthlyRm: number | null;
-  /** RM per month equivalent on yearly billing (~20% off); null = custom. */
+  /** RM per month equivalent on yearly billing (15% off); null = custom. */
   yearlyMonthlyRm: number | null;
   limits: { chatbots: number; knowledgeItems: number; channels: number; tokensPerMonth: number };
 }
@@ -24,12 +24,12 @@ export const PLAN_PRICING: Record<PlanId, PlanPricing> = {
   },
   sprout: {
     monthlyRm: 199,
-    yearlyMonthlyRm: 159,
+    yearlyMonthlyRm: 169,
     limits: { chatbots: 1, knowledgeItems: 200, channels: 3, tokensPerMonth: 500000 }
   },
   grove: {
     monthlyRm: 499,
-    yearlyMonthlyRm: 399,
+    yearlyMonthlyRm: 424,
     limits: { chatbots: 5, knowledgeItems: 2000, channels: 10, tokensPerMonth: 5000000 }
   },
   canopy: {

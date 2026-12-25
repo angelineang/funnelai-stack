@@ -66,9 +66,9 @@ public class StripePriceSyncService {
 
     static final Spec[] SPECS = new Spec[] {
             new Spec("sprout", "month", 19900L, "AntcoreAI Sprout"),
-            new Spec("sprout", "year", 190800L, "AntcoreAI Sprout"),   // RM159/mo billed yearly
+            new Spec("sprout", "year", 202800L, "AntcoreAI Sprout"),   // RM169/mo billed yearly
             new Spec("grove", "month", 49900L, "AntcoreAI Grove"),
-            new Spec("grove", "year", 478800L, "AntcoreAI Grove")      // RM399/mo billed yearly
+            new Spec("grove", "year", 508800L, "AntcoreAI Grove")      // RM424/mo billed yearly
     };
 
     /** Seam over the Stripe API so tests can fake find/create without network or keys. */
@@ -239,8 +239,8 @@ public class StripePriceSyncService {
             out.put("created", created);
             out.put("found", found);
             out.put("source", priceSource());
-            out.put("message", "Stripe MYR prices are ready: Sprout RM199/mo or RM159/mo billed yearly, "
-                    + "Grove RM499/mo or RM399/mo billed yearly. Checkout is live in RM.");
+            out.put("message", "Stripe MYR prices are ready: Sprout RM199/mo or RM169/mo billed yearly, "
+                    + "Grove RM499/mo or RM424/mo billed yearly. Checkout is live in RM.");
             log.info("Stripe MYR price sync complete (created={}, found={})", created, found);
             return out;
         } catch (Exception e) {

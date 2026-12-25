@@ -80,9 +80,9 @@ class StripePriceSyncServiceTest {
         assertEquals(2, gateway.createdProducts.size());
         assertEquals(4, gateway.createdPrices.size());
         assertTrue(gateway.createdPrices.contains("sprout_month:19900:prod_sprout"));
-        assertTrue(gateway.createdPrices.contains("sprout_year:190800:prod_sprout"));
+        assertTrue(gateway.createdPrices.contains("sprout_year:202800:prod_sprout"));
         assertTrue(gateway.createdPrices.contains("grove_month:49900:prod_grove"));
-        assertTrue(gateway.createdPrices.contains("grove_year:478800:prod_grove"));
+        assertTrue(gateway.createdPrices.contains("grove_year:508800:prod_grove"));
         assertTrue(sync.isFullyConfigured());
         assertEquals("db", sync.priceSource());
         assertEquals("price_sprout_month_myr1", sync.resolvedPriceId(SubscriptionPlan.STARTER, "month"));

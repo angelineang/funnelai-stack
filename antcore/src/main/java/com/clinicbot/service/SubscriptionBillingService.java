@@ -395,10 +395,10 @@ public class SubscriptionBillingService {
         return 0L;
     }
 
-    /** RM per month equivalent on yearly billing (~20% off): Sprout 159, Grove 399. */
+    /** RM per month equivalent on yearly billing (15% off): Sprout 169, Grove 424. */
     static long priceRmYearlyMonthly(String colony) {
-        if ("grove".equals(colony)) return 399L;
-        if ("sprout".equals(colony)) return 159L;
+        if ("grove".equals(colony)) return 424L;
+        if ("sprout".equals(colony)) return 169L;
         if ("canopy".equals(colony)) return -1L;
         return 0L;
     }

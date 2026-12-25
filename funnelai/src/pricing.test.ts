@@ -14,12 +14,12 @@ function assert(cond: boolean, message: string) {
 
 assert(PLAN_PRICING.free.monthlyRm === 0, "free RM0");
 assert(PLAN_PRICING.sprout.monthlyRm === 199 && PLAN_PRICING.grove.monthlyRm === 499, "monthly RM199/RM499");
-assert(monthlyEquivalentRm("sprout", "year") === 159, "sprout yearly RM159/mo");
-assert(monthlyEquivalentRm("grove", "year") === 399, "grove yearly RM399/mo");
-assert(chargeRm("sprout", "year") === 1908 && chargeRm("grove", "year") === 4788, "yearly totals billed yearly");
+assert(monthlyEquivalentRm("sprout", "year") === 169, "sprout yearly RM169/mo");
+assert(monthlyEquivalentRm("grove", "year") === 424, "grove yearly RM424/mo");
+assert(chargeRm("sprout", "year") === 2028 && chargeRm("grove", "year") === 5088, "yearly totals billed yearly");
 assert(chargeRm("sprout", "month") === 199 && chargeRm("free", "year") === 0, "monthly/free charges");
 assert(PLAN_PRICING.canopy.monthlyRm === null && chargeRm("canopy", "month") === null, "agency custom");
-assert(yearlySavingPercent("sprout") === 20 && yearlySavingPercent("grove") === 20, "~20% yearly saving");
+assert(yearlySavingPercent("sprout") === 15 && yearlySavingPercent("grove") === 15, "15% yearly saving");
 assert(formatRm(1908) === "RM1,908", "RM formatting");
 assert(historyAmountLabel({ amount: 199, currency: "MYR" }) === "RM199", "new history RM");
 assert(historyAmountLabel({ amount: 49, currency: "USD" }) === "US$49 (USD)", "old history labelled USD");
