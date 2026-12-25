@@ -118,3 +118,19 @@ tbody tr:hover {
     transform: none;
   }
 }
+
+
+/* iOS Safari / installed PWA: viewport-fit=cover + black-translucent puts
+   content under the status bar / Dynamic Island. The app shell pads itself
+   with env(safe-area-inset-*); this keeps any remaining h-screen surfaces
+   (login, expert, modals) on the dynamic viewport height so Safari's
+   collapsing toolbars do not clip the top or bottom. Desktop/Android
+   report 0 insets, so layout there is unchanged. */
+.h-screen {
+  height: 100vh;
+  height: 100dvh;
+}
+.min-h-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
