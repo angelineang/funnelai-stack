@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
+import { EngineLogo } from "../components/EngineLogo";
 import { hoverSlate } from "../lib/hover";
 
 const MODEL_LABELS: Record<string, string> = {
@@ -124,7 +125,7 @@ function ModelOrderList({
             + (dragging === model ? "opacity-50 " : "")
             + (over === model && dragging !== model ? "border-teal-400" : "")}
         >
-          {mi + 1}. {modelLabel(model)}
+          <span className="flex items-center gap-1.5"><span>{mi + 1}.</span><EngineLogo id={model} name={modelLabel(model)} className="h-3.5 w-3.5" /><span>{modelLabel(model)}</span></span>
         </div>
       ))}
     </div>

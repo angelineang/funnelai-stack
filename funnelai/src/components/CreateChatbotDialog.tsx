@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "./Busy";
+import { EngineLogo } from "./EngineLogo";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -216,7 +217,7 @@ export function CreateChatbotDialog({
                 </select>
               </label>
               <label className="block">
-                <span className={labelClass}>{t.chatProvider}</span>
+                <span className={labelClass + " flex items-center gap-1.5"}><EngineLogo id={botProvider} className="h-4 w-4" />{t.chatProvider}</span>
                 <select className={fieldClass} value={botProvider} onChange={(e) => setBotProvider(e.target.value)}>
                   {modelOptions.map((item) => (
                     <option key={item.id} value={item.id}>{item.label}</option>

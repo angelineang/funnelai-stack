@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { BusySpinner, SavingDots } from "../components/Busy";
+import { EngineLogo } from "../components/EngineLogo";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -343,7 +344,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
                     const tip = priceTooltip(selected, row.envDefault);
                     return (
                       <tr key={row.provider} className="border-t border-slate-800 align-top">
-                        <td className="px-3 py-2 text-slate-100">{LABELS[row.provider] || row.provider}</td>
+                        <td className="px-3 py-2 text-slate-100"><span className="flex items-center gap-2"><EngineLogo id={row.provider} name={LABELS[row.provider] || row.provider} className="h-4 w-4" />{LABELS[row.provider] || row.provider}</span></td>
                         <td className="px-3 py-2">
                           <div className="group relative min-w-[16rem]">
                             <select
@@ -469,7 +470,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
                     const tip = videoPriceTooltip(selected, row.envDefault);
                     return (
                       <tr key={row.engine} className="border-t border-slate-800 align-top">
-                        <td className="px-3 py-2 text-slate-100">{row.name}</td>
+                        <td className="px-3 py-2 text-slate-100"><span className="flex items-center gap-2"><EngineLogo id={row.engine} name={row.name} className="h-4 w-4" />{row.name}</span></td>
                         <td className="px-3 py-2">
                           <select
                             className="w-full min-w-[16rem] rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-teal-600"
@@ -588,7 +589,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
                     const tip = voicePriceTooltip(selected, row.envDefault);
                     return (
                       <tr key={row.engine} className="border-t border-slate-800 align-top">
-                        <td className="px-3 py-2 text-slate-100">{row.name}</td>
+                        <td className="px-3 py-2 text-slate-100"><span className="flex items-center gap-2"><EngineLogo id={row.engine} name={row.name} className="h-4 w-4" />{row.name}</span></td>
                         <td className="px-3 py-2">
                           <select
                             className="w-full min-w-[16rem] rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-teal-600"

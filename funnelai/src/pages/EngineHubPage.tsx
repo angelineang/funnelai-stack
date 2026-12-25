@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BusyLine } from "../components/Busy";
+import { EngineLogo } from "../components/EngineLogo";
 import { useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
@@ -283,22 +284,22 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
             <li className="flex items-center gap-3">
               <span className="text-base">📸</span>
               <span className="text-slate-300">Photo message</span>
-              <span className="ml-auto flex items-center gap-1 text-sky-300"><LlmMark id="gemini" /> Gemini</span>
+              <span className="ml-auto flex items-center gap-1 text-sky-300"><EngineLogo id="gemini" /> Gemini</span>
             </li>
             <li className="flex items-center gap-3">
               <span className="text-base">💬</span>
               <span className="text-slate-300">General / short</span>
-              <span className="ml-auto flex items-center gap-1 text-slate-200"><LlmMark id="openai" /> ChatGPT</span>
+              <span className="ml-auto flex items-center gap-1 text-slate-200"><EngineLogo id="openai" /> ChatGPT</span>
             </li>
             <li className="flex items-center gap-3">
               <span className="text-base">🔬</span>
               <span className="text-slate-300">Technical / long</span>
-              <span className="ml-auto flex items-center gap-1 text-orange-300"><LlmMark id="claude" /> Claude</span>
+              <span className="ml-auto flex items-center gap-1 text-orange-300"><EngineLogo id="claude" /> Claude</span>
             </li>
             <li className="flex items-center gap-3">
               <span className="text-base">🀄</span>
               <span className="text-slate-300">Chinese message</span>
-              <span className="ml-auto flex items-center gap-1 text-slate-200"><LlmMark id="openai" /> ChatGPT</span>
+              <span className="ml-auto flex items-center gap-1 text-slate-200"><EngineLogo id="openai" /> ChatGPT</span>
             </li>
           </ul>
 
@@ -363,7 +364,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                 return (
                   <li key={engine.id} className="flex flex-wrap items-center gap-2 text-sm">
                     <div className="flex w-32 shrink-0 items-center gap-1.5 text-slate-200">
-                      <LlmMark id={engine.id} name={engine.name} />
+                      <EngineLogo id={engine.id} name={engine.name} />
                       <span className="truncate">{engine.name}</span>
                     </div>
                     {engine.companyKey ? (
@@ -441,7 +442,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
               <div key={role.id} className="rounded-lg border border-slate-800 bg-[#101626] p-3">
                 <div className="text-xs uppercase tracking-wide text-slate-500">{role.label}</div>
                 <div className="mt-2 flex items-center gap-2 text-emerald-300">
-                  {role.group === "llm" && role.engineId ? <LlmMark id={role.engineId} name={role.engineName} /> : null}
+                  {role.engineId ? <EngineLogo id={role.engineId} name={role.engineName} /> : null}
                   <span>{role.engineName || "None connected"}</span>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{role.blurb}</p>
@@ -502,7 +503,7 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
                     className={"flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-left text-sm transition-colors " + hoverSlate}
                     onClick={() => requestAssign(pickingRole.id, pickingRole.label, engine)}
                   >
-                    {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                    <EngineLogo id={engine.id} name={engine.name} />
                     <span>{engine.name}</span>
                   </button>
                   {engine.group === "llm" ? <TokenPriceTip engineId={engine.id} /> : null}
@@ -530,103 +531,6 @@ function KeyStatusChip({ status }: { status?: string }) {
         : "bg-slate-800 text-slate-400";
   const label = value === "VALID" ? "Valid" : value === "INVALID" ? "Invalid" : value === "QUOTA" ? "Quota" : "Untested";
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${style}`}>{label}</span>;
-}
-
-function llmMarkKind(id?: string, name?: string) {
-  const key = `${id || ""}`.trim().toLowerCase().replace(/_/g, "-");
-  if (key === "openai" || key === "chatgpt") return "openai";
-  if (key === "claude") return "claude";
-  if (key === "gemini") return "gemini";
-  if (key === "deepseek") return "deepseek";
-  if (key === "qwen") return "qwen";
-  if (key === "llama") return "llama";
-  if (key === "grok") return "grok";
-  if (key === "muse-spark" || key === "muse-ember" || key === "spark" || key === "ember" || key.includes("muse")) return "muse";
-  const label = `${name || ""}`.toLowerCase();
-  if (label.includes("chatgpt") || label.includes("gpt-4") || label.includes("openai")) return "openai";
-  if (label.includes("claude")) return "claude";
-  if (label.includes("gemini")) return "gemini";
-  if (label.includes("deepseek")) return "deepseek";
-  if (label.includes("qwen")) return "qwen";
-  if (label.includes("llama")) return "llama";
-  if (label.includes("grok")) return "grok";
-  if (label.includes("muse")) return "muse";
-  return "";
-}
-
-function LlmMark({ id, name }: { id?: string; name?: string }) {
-  const kind = llmMarkKind(id, name);
-  if (!kind) return <span className="h-5 w-5 shrink-0" aria-hidden="true" />;
-  const box = "h-5 w-5 shrink-0";
-  if (kind === "openai") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-slate-100`} aria-hidden="true">
-        {[0, 60, 120, 180, 240, 300].map((angle) => (
-          <path
-            key={angle}
-            fill="currentColor"
-            transform={`rotate(${angle} 12 12)`}
-            d="M12 2.4C13.8 2.8 15.3 4.4 15.1 6.4 14.9 8.2 13.6 9.6 12.4 10.2 12.15 10.35 11.85 10.35 11.6 10.2 10.4 9.6 9.1 8.2 8.9 6.4 8.7 4.4 10.2 2.8 12 2.4Z"
-          />
-        ))}
-      </svg>
-    );
-  }
-  if (kind === "claude") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-orange-300`} aria-hidden="true">
-        <path fill="currentColor" d="M12 1.8 13.2 8.2 19.4 4.8 15.6 10.1 22.2 12 15.6 13.9 19.4 19.2 13.2 15.8 12 22.2 10.8 15.8 4.6 19.2 8.4 13.9 1.8 12 8.4 10.1 4.6 4.8 10.8 8.2z" />
-      </svg>
-    );
-  }
-  if (kind === "gemini") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-sky-300`} aria-hidden="true">
-        <path fill="currentColor" d="M12 2.2c.5 5.8 3 9.4 8.2 9.8-4.8.5-7.8 3-8.2 9.8-.5-5.8-3-9.4-8.2-9.8 4.8-.5 7.8-3 8.2-9.8z" />
-      </svg>
-    );
-  }
-  if (kind === "deepseek") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-cyan-300`} aria-hidden="true">
-        <path fill="currentColor" d="M4.8 13.1 2.1 10.3C3.4 11.4 4.6 12.1 5.8 12.4 6.6 10.2 8.8 8.8 11.6 8.6 14 8.2 16.2 8.8 17.6 10.2 19.4 10.6 21.2 12 20.6 13.6 20 15.4 17.6 17.2 14.2 17.4 10.6 17.6 7.6 16.4 6.2 14.8L2.1 16.4C3.2 15.2 4.2 14.2 4.8 13.1Z" />
-        <path d="M15.2 8.6c.4-1.2 1-2.2 1.5-3M16.8 8.8c.6-1.1 1.5-1.9 2.4-2.6" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-        <circle cx="17.4" cy="12.6" r="0.55" fill="#101626" />
-      </svg>
-    );
-  }
-  if (kind === "grok") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-slate-100`} aria-hidden="true">
-        <path fill="currentColor" d="M4 6.2h2.2l5.8 8.4 5.8-8.4H20L12.6 18h-1.2z" />
-      </svg>
-    );
-  }
-  if (kind === "qwen") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-violet-300`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-        <circle cx="11.5" cy="11.2" r="5.2" />
-        <path d="M15.1 15 18.6 19" />
-      </svg>
-    );
-  }
-  if (kind === "muse") {
-    return (
-      <svg viewBox="0 0 24 24" className={`${box} text-amber-300`} aria-hidden="true">
-        <path fill="currentColor" d="M12 2l1.7 6.1L20 5l-3.4 5.6L22 12l-5.4 1.4L20 19l-6.3-3.1L12 22l-1.7-6.1L4 19l3.4-5.6L2 12l5.4-1.4L4 5l6.3 3.1z" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 24 24" className={`${box} text-amber-200`} aria-hidden="true">
-      <path fill="currentColor" d="M4.6 13.2c.8-.15 1.5.45 1.55 1.15-.7.45-1.6.35-2.15-.25.15-.35.35-.7.6-.9z" />
-      <ellipse cx="10" cy="14.6" rx="5.1" ry="2.9" fill="currentColor" />
-      <path fill="currentColor" d="M11.8 12.8c.8-3.2 2.4-5.2 3.8-6l1.6 1.8c-1.2 1.6-2 3.8-2.4 6.2z" />
-      <ellipse cx="17.1" cy="7.5" rx="3.1" ry="1.85" fill="currentColor" />
-      <path fill="currentColor" d="M15.3 6.3 16.2 2.5 18.1 6.2z" />
-      <path fill="currentColor" d="M6.5 16.2h2.5V20.6H6.5zM11.3 16.4h2.5v4.2h-2.5z" />
-    </svg>
-  );
 }
 
 const TOKEN_PRICES: Record<string, string> = {
@@ -673,7 +577,7 @@ function EngineList({ title, engines, onConnect }: { title: string; engines: any
           <li key={engine.id} className="rounded-lg border border-slate-800 bg-[#101626] px-3 py-2 text-sm">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                {engine.group === "llm" ? <LlmMark id={engine.id} name={engine.name} /> : null}
+                <EngineLogo id={engine.id} name={engine.name} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <span>{engine.name}</span>
