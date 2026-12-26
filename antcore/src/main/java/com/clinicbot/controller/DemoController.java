@@ -41,6 +41,12 @@ public class DemoController {
         out.put("rerankProvider", provider.isEmpty() ? "" : provider);
         out.put("rerankModel", rerankService.resolvedModel());
         out.put("rerankEnabled", Boolean.valueOf(rerankService.enabled() && !appProperties.getMockAi().isEnabled()));
+        // Tiered rerank metering since process start (complex questions only).
+        out.put("rerankCalls", Long.valueOf(rerankService.calls()));
+        out.put("rerankFailures", Long.valueOf(rerankService.failures()));
+        out.put("rerankDocumentsRanked", Long.valueOf(rerankService.documentsRanked()));
+        out.put("rerankEstimatedTokens", Long.valueOf(rerankService.estimatedTokens()));
+        out.put("rerankAverageLatencyMs", Long.valueOf(rerankService.averageLatencyMs()));
         out.put("demo", "http://localhost:8080/");
         out.put("note", "MOCK means mock answers are on. Set OPENAI_API_KEY and APP_MOCK_AI=false to use ChatGPT. Probe ranking at /api/status/rerank.");
         return out;

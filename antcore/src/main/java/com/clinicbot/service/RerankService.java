@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Optional second-stage reranker. RERANK_PROVIDER is dashscope, cohere or jina; blank turns it off.
@@ -52,11 +53,22 @@ public class RerankService {
 
     private volatile String lastError = "";
 
+    // Auxiliary metering since process start. Rerank tokens are estimated from the
+    // text actually sent (providers do not return a consistent usage block), and are
+    // kept out of chat_log.tokens_used so LLM cost reporting is not distorted.
+    private final AtomicLong calls = new AtomicLong();
+    private final AtomicLong failures = new AtomicLong();
+    private final AtomicLong documentsRanked = new AtomicLong();
+    private final AtomicLong estimatedTokens = new AtomicLong();
+    private final AtomicLong totalLatencyMs = new AtomicLong();
+
     public RerankService(QwenProperties qwenProperties, RestTemplateBuilder builder) {
         this.qwenProperties = qwenProperties;
+        // Tiered routing only sends complex questions here, and a slow rerank must
+        // never hold the reply: ~800ms read budget, then caller keeps vector order.
         this.restTemplate = builder
-                .setConnectTimeout(Duration.ofSeconds(3))
-                .setReadTimeout(Duration.ofSeconds(8))
+                .setConnectTimeout(Duration.ofMillis(300))
+                .setReadTimeout(Duration.ofMillis(800))
                 .build();
     }
 
@@ -69,6 +81,27 @@ public class RerankService {
 
     public String lastError() {
         return lastError == null ? "" : lastError;
+    }
+
+    public long calls() { return calls.get(); }
+    public long failures() { return failures.get(); }
+    public long documentsRanked() { return documentsRanked.get(); }
+    public long estimatedTokens() { return estimatedTokens.get(); }
+    public long averageLatencyMs() {
+        long n = calls.get();
+        return n == 0 ? 0L : totalLatencyMs.get() / n;
+    }
+
+    /** Rough token estimate for metering only: ~4 chars per token, CJK counts heavier. */
+    static long estimateTokens(String query, List<String> documents) {
+        long chars = query == null ? 0L : query.length();
+        if (documents != null) {
+            for (int i = 0; i < documents.size(); i++) {
+                String doc = documents.get(i);
+                chars += doc == null ? 0L : doc.length();
+            }
+        }
+        return Math.max(1L, chars / 4L);
     }
 
     public String resolvedModel() {
@@ -96,6 +129,10 @@ public class RerankService {
             return null;
         }
         String p = provider();
+        long startedMs = System.currentTimeMillis();
+        calls.incrementAndGet();
+        documentsRanked.addAndGet(documents.size());
+        estimatedTokens.addAndGet(estimateTokens(query, documents));
         try {
             Map<String, Object> body = new LinkedHashMap<String, Object>();
             String endpoint;
@@ -128,22 +165,28 @@ public class RerankService {
                     endpoint, new HttpEntity<Map<String, Object>>(body, headers), Map.class);
             if (response != null && response.get("code") != null) {
                 lastError = String.valueOf(response.get("code")) + ": " + String.valueOf(response.get("message"));
+                failures.incrementAndGet();
                 log.warn("rerank via {} rejected: {}", p, lastError);
                 return null;
             }
             List<Integer> indexes = readIndexes(response, documents.size());
             if (indexes == null) {
                 lastError = "empty or unreadable results";
+                failures.incrementAndGet();
             }
             return indexes;
         } catch (RestClientResponseException ex) {
+            failures.incrementAndGet();
             lastError = "HTTP " + ex.getRawStatusCode() + " " + clip(ex.getResponseBodyAsString(), 240);
             log.warn("rerank via {} failed: {}", p, lastError);
             return null;
         } catch (RuntimeException ex) {
+            failures.incrementAndGet();
             lastError = ex.getClass().getSimpleName() + ": " + String.valueOf(ex.getMessage());
             log.warn("rerank via {} failed: {}", p, lastError);
             return null;
+        } finally {
+            totalLatencyMs.addAndGet(Math.max(0L, System.currentTimeMillis() - startedMs));
         }
     }
 

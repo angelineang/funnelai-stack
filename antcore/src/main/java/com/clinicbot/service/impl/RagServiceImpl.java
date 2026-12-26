@@ -58,6 +58,14 @@ public class RagServiceImpl implements RagService {
     private static final double BM25_WEIGHT = 0.25d;
     /** HNSW candidate pool. BM25 still re-ranks this set down to topK. */
     private static final int HNSW_LIMIT = 20;
+    /** Tiered rerank: simple questions answer from vector/BM25 Top3 with no rerank call;
+     *  complex questions rerank a pool capped at Top30 down to Top3 (TopK for price/detail
+     *  asks, whose prompt keeps the wider set). Rerank is never paid for on simple asks. */
+    static final int RERANK_POOL_LIMIT = 30;
+    static final int SIMPLE_TOP_K = 3;
+    /** Best cosine at/above this with a clear margin counts as high-confidence retrieval. */
+    static final double RERANK_CONFIDENT_COSINE = 0.55d;
+    static final double RERANK_CONFIDENT_MARGIN = 0.08d;
     /** Keyword retriever: skip companies with more chunks than this, so a message never scans a huge corpus. */
     private static final int KEYWORD_MAX_CHUNKS = 3000;
     private static final int KEYWORD_LIMIT = 10;
@@ -950,26 +958,125 @@ public class RagServiceImpl implements RagService {
         return null;
     }
 
-    /** Cross-encoder pass over the whole candidate pool. Any failure keeps the incoming order. */
+    /**
+     * Tiered rerank routing. Simple/high-confidence: vector/BM25 Top3 direct, no rerank
+     * call and no rerank latency. Complex/low-confidence/multi-condition: pool capped at
+     * Top30, cross-encoder rerank down to Top3 — price/detail asks keep TopK because
+     * their prompt uses the wider set. Any rerank failure keeps the incoming order.
+     */
     private List<RagPassage> rerankTop(String question, List<Candidate> pool, int topK) {
-        List<Candidate> chosen = new ArrayList<Candidate>();
-        if (pool.size() > 1 && !appProperties.getMockAi().isEnabled() && rerankService.enabled()) {
-            List<String> texts = new ArrayList<String>();
-            for (int i = 0; i < pool.size(); i++) {
-                texts.add(pool.get(i).content == null ? "" : pool.get(i).content);
-            }
-            List<Integer> order = rerankService.rank(question, texts, topK);
-            if (order != null) {
-                for (int i = 0; i < order.size() && chosen.size() < topK; i++) {
-                    Candidate c = pool.get(order.get(i).intValue());
-                    if (c.admitted()) {
-                        chosen.add(c);
-                    }
-                }
-                return toPassages(chosen);
+        int finalK = rerankFinalK(question, topK);
+        if (pool == null || pool.isEmpty()) {
+            return toPassages(new ArrayList<Candidate>());
+        }
+        double best = 0.0d;
+        double second = 0.0d;
+        for (int i = 0; i < pool.size(); i++) {
+            double cosine = pool.get(i).cosine;
+            if (cosine > best) {
+                second = best;
+                best = cosine;
+            } else if (cosine > second) {
+                second = cosine;
             }
         }
-        return toPassages(takeTop(pool, topK));
+        if (!needsRerank(question, best, second, pool.size(), finalK)
+                || appProperties.getMockAi().isEnabled() || !rerankService.enabled()) {
+            return toPassages(takeTop(pool, finalK));
+        }
+        List<Candidate> capped = pool.size() > RERANK_POOL_LIMIT
+                ? new ArrayList<Candidate>(pool.subList(0, RERANK_POOL_LIMIT)) : pool;
+        List<String> texts = new ArrayList<String>();
+        for (int i = 0; i < capped.size(); i++) {
+            texts.add(capped.get(i).content == null ? "" : capped.get(i).content);
+        }
+        List<Integer> order = rerankService.rank(question, texts, finalK);
+        if (order == null) {
+            return toPassages(takeTop(pool, finalK));
+        }
+        List<Candidate> chosen = new ArrayList<Candidate>();
+        for (int i = 0; i < order.size() && chosen.size() < finalK; i++) {
+            int index = order.get(i).intValue();
+            if (index < 0 || index >= capped.size()) {
+                continue;
+            }
+            Candidate c = capped.get(index);
+            if (c.admitted() && !chosen.contains(c)) {
+                chosen.add(c);
+            }
+        }
+        // Rerank returned too little (duplicates/non-admitted): top up in incoming order
+        // rather than answering from a thinner context than vector search already had.
+        for (int i = 0; i < pool.size() && chosen.size() < finalK; i++) {
+            Candidate c = pool.get(i);
+            if (c.admitted() && !chosen.contains(c)) {
+                chosen.add(c);
+            }
+        }
+        return toPassages(chosen);
+    }
+
+    /** Final passages for this tier: Top3, except price/detail asks keep the configured TopK. */
+    public static int rerankFinalK(String question, int topK) {
+        if (looksLikePriceAsk(question) || OfferDetailAsk.isDetailAsk(question)) {
+            return Math.max(SIMPLE_TOP_K, topK);
+        }
+        return SIMPLE_TOP_K;
+    }
+
+    /**
+     * True only when rerank can plausibly change the answer: a pool wider than the final
+     * set, and either a complex/multi-condition question or retrieval that is not
+     * clearly confident (weak best cosine, or top hits too close to call).
+     */
+    public static boolean needsRerank(String question, double bestCosine, double secondCosine,
+                               int poolSize, int finalK) {
+        if (poolSize <= Math.max(1, finalK)) {
+            return false;
+        }
+        if (isComplexQuestion(question)) {
+            return true;
+        }
+        boolean confident = bestCosine >= RERANK_CONFIDENT_COSINE
+                && bestCosine - secondCosine >= RERANK_CONFIDENT_MARGIN;
+        return !confident;
+    }
+
+    /** Multi-condition / comparison / detail wording, reusing the existing classifiers. */
+    public static boolean isComplexQuestion(String question) {
+        if (question == null || question.trim().isEmpty()) {
+            return false;
+        }
+        if (question.trim().length() > 240) {
+            return true;
+        }
+        if (OfferDetailAsk.isDetailAsk(question) || FollowUpSearch.needsPlanner(question)) {
+            return true;
+        }
+        String t = " " + question.toLowerCase(Locale.ROOT).trim() + " ";
+        int questionMarks = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char ch = t.charAt(i);
+            if (ch == '?' || ch == '？') {
+                questionMarks++;
+            }
+        }
+        if (questionMarks > 1) {
+            return true;
+        }
+        String[] markers = {
+                " compare ", " comparison ", " versus ", " vs ", " difference ", " between ",
+                " include ", " includes ", " included ", " including ", " what about ",
+                " how about ", " and also ", " as well as ", " both ", " either ",
+                " 比较 ", "对比", "区别", "包含", "包括", "还有", "以及", "同时", "哪个更", "还是",
+                " banding ", " perbezaan ", " termasuk ", " dan juga "
+        };
+        for (int i = 0; i < markers.length; i++) {
+            if (t.contains(markers[i])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<RagPassage> toPassages(List<Candidate> chosen) {
