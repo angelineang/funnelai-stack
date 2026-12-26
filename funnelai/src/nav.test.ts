@@ -5,9 +5,8 @@ import {
   isMarketingPage,
   canOpenOutsideServerPages,
   isCompanyAdminPage,
-  isMobilePage,
+  isTabVisibleOnFormFactor,
   isSuperuserPage,
-  MOBILE_PAGE_IDS,
   SUPERUSER_PAGE_IDS,
   nav
 } from "./lib/nav";
@@ -61,11 +60,12 @@ assert(initialMarketingOpen("0", "dashboard") === false, "remembered closed");
 assert(initialMarketingOpen("0", "campaigns") === true, "active item auto-expands");
 assert(initialMarketingOpen(null, "social") === true, "active social auto-expands");
 
-// Phone/PWA tabs: Mobile + Chatbot + Dashboard only.
-assert(MOBILE_PAGE_IDS.join(",") === "dashboard,mobile,child", "mobile tab set");
-assert(isMobilePage("dashboard") && isMobilePage("mobile") && isMobilePage("child"), "mobile tabs allowed");
-for (const id of ["crm", "billing", "support", "onboarding", "market", "calendar", "analytics"] as const) {
-  assert(!isMobilePage(id), id + " hidden on mobile/PWA");
+// Tabs synced PWA/browser (2026-12-26): phone/PWA shows every tab incl.
+// Mobile; desktop browser shows every tab except Mobile.
+for (const item of nav) {
+  assert(isTabVisibleOnFormFactor(item.id, true), item.id + " visible on phone/PWA");
+  assert(isTabVisibleOnFormFactor(item.id, false) === (item.id !== "mobile"),
+    item.id + " desktop visibility");
 }
 
 console.log("nav tests passed");

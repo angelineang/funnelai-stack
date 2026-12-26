@@ -9,7 +9,7 @@ import {
   initialMarketingOpen,
   isMarketingPage,
   canOpenOutsideServerPages,
-  isMobilePage,
+  isTabVisibleOnFormFactor,
   isSuperuserPage,
   nav,
   type NavItem
@@ -3432,8 +3432,8 @@ export default function App() {
 
   function choosePage(id: Page) {
     if (id === "mobile" && !currentMobileViewport()) id = "dashboard";
-    // Phone/PWA: Mobile + Chatbot + Dashboard only (superuser exempt).
-    if (!isSiteSuperuser(roles, email, username) && currentMobileViewport() && !isMobilePage(id)) id = "dashboard";
+    // Tabs synced PWA/browser: phone/PWA opens every tab; only the
+    // Mobile tab is desktop-hidden (guard above).
     setAccountOpen(false);
     setCrmInitialTab("requests");
     setCrmInitialSource("");
@@ -3487,10 +3487,6 @@ export default function App() {
       setPage("dashboard");
       return;
     }
-    if (mobileViewport && !isMobilePage(page)) {
-      setPage("dashboard");
-      return;
-    }
     if (!canOpenOutsideServerPages(page, canChangePhoto(roles)) && pages.length > 0 && pages.indexOf(page) < 0) {
       setPage(pages[0]);
     }
@@ -3535,7 +3531,7 @@ export default function App() {
   const visibleNav = siteSuperuser
     ? nav.filter((item) => isSuperuserPage(item.id))
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
-        && (mobileViewport ? isMobilePage(item.id) : item.id !== "mobile")
+        && isTabVisibleOnFormFactor(item.id, mobileViewport)
         && (item.id === "mobile" || item.id === "support" || item.id === "wallet" || item.id === "waba" || item.id === "branches" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
         && !(item.id === "wallet" && !companyAdmin)
@@ -3544,8 +3540,7 @@ export default function App() {
   const screen: Page = siteSuperuser
     ? (isSuperuserPage(page) ? page : "users")
     : ((page === "market" && !companyAdmin) || (page === "wallet" && !companyAdmin) || (page === "waba" && !companyAdmin) || page === "expertApprovals"
-        || (page === "mobile" && !mobileViewport)
-        || (mobileViewport && !isMobilePage(page)) ? "dashboard" : page);
+        || (page === "mobile" && !mobileViewport) ? "dashboard" : page);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
   // The Antcore tenant keeps an empty photo until someone uploads one.
@@ -3899,7 +3894,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
+    <div className="flex h-screen overflow-hidden">
       {navOpen && (
         <button
           type="button"
@@ -3911,8 +3906,8 @@ export default function App() {
       <aside
         className={
           navOpen
-            ? "fixed inset-y-0 left-0 z-40 flex h-full w-60 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] md:static md:z-auto md:pb-4 md:pt-4"
-            : "sticky top-0 z-20 flex h-full w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] py-3"
+            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] p-4 md:static md:z-auto"
+            : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] py-3"
         }
       >
         {navOpen ? (
