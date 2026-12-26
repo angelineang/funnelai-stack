@@ -61,6 +61,26 @@ public class ChatLog {
     @Column(name = "tokens_used", nullable = false)
     private int tokensUsed;
 
+    /**
+     * Auxiliary rerank usage for this reply (complex questions only, tiered routing).
+     * Estimated tokens, kept OUT of tokens_used so LLM cost is not distorted.
+     * Default 0 so pre-existing rows migrate and load as "no rerank recorded".
+     */
+    @Column(name = "rerank_calls", nullable = false, columnDefinition = "integer not null default 0")
+    private int rerankCalls;
+
+    @Column(name = "rerank_failures", nullable = false, columnDefinition = "integer not null default 0")
+    private int rerankFailures;
+
+    @Column(name = "rerank_documents", nullable = false, columnDefinition = "integer not null default 0")
+    private int rerankDocuments;
+
+    @Column(name = "rerank_estimated_tokens", nullable = false, columnDefinition = "integer not null default 0")
+    private int rerankEstimatedTokens;
+
+    @Column(name = "rerank_latency_ms", nullable = false, columnDefinition = "integer not null default 0")
+    private int rerankLatencyMs;
+
     /** Staff thumbs on this reply: up, down, or null when not rated. */
     @Column(length = 16)
     private String rating;

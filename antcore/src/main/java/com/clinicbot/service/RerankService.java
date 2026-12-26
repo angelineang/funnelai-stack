@@ -62,6 +62,44 @@ public class RerankService {
     private final AtomicLong estimatedTokens = new AtomicLong();
     private final AtomicLong totalLatencyMs = new AtomicLong();
 
+    /** Per-reply rerank usage accumulated on the calling thread until consumed at save. */
+    public static class TurnUsage {
+        public int calls;
+        public int failures;
+        public int documents;
+        public long estimatedTokens;
+        public long latencyMs;
+    }
+
+    private final ThreadLocal<TurnUsage> turnUsage = new ThreadLocal<TurnUsage>();
+
+    /** Drop any unconsumed usage (new turn, draft, or probe) so it is never misattributed. */
+    public void clearTurnUsage() {
+        turnUsage.remove();
+    }
+
+    /** Take and clear this thread's accumulated rerank usage for persisting on the reply row. */
+    public TurnUsage consumeTurnUsage() {
+        TurnUsage usage = turnUsage.get();
+        turnUsage.remove();
+        return usage == null ? new TurnUsage() : usage;
+    }
+
+    private void recordTurnUsage(int documents, long estimated, long latency, boolean failed) {
+        TurnUsage usage = turnUsage.get();
+        if (usage == null) {
+            usage = new TurnUsage();
+            turnUsage.set(usage);
+        }
+        usage.calls++;
+        if (failed) {
+            usage.failures++;
+        }
+        usage.documents += Math.max(0, documents);
+        usage.estimatedTokens += Math.max(0L, estimated);
+        usage.latencyMs += Math.max(0L, latency);
+    }
+
     public RerankService(QwenProperties qwenProperties, RestTemplateBuilder builder) {
         this.qwenProperties = qwenProperties;
         // Tiered routing only sends complex questions here, and a slow rerank must
@@ -130,9 +168,11 @@ public class RerankService {
         }
         String p = provider();
         long startedMs = System.currentTimeMillis();
+        boolean failed = false;
+        long estimated = estimateTokens(query, documents);
         calls.incrementAndGet();
         documentsRanked.addAndGet(documents.size());
-        estimatedTokens.addAndGet(estimateTokens(query, documents));
+        estimatedTokens.addAndGet(estimated);
         try {
             Map<String, Object> body = new LinkedHashMap<String, Object>();
             String endpoint;
@@ -166,6 +206,7 @@ public class RerankService {
             if (response != null && response.get("code") != null) {
                 lastError = String.valueOf(response.get("code")) + ": " + String.valueOf(response.get("message"));
                 failures.incrementAndGet();
+                failed = true;
                 log.warn("rerank via {} rejected: {}", p, lastError);
                 return null;
             }
@@ -173,20 +214,25 @@ public class RerankService {
             if (indexes == null) {
                 lastError = "empty or unreadable results";
                 failures.incrementAndGet();
+                failed = true;
             }
             return indexes;
         } catch (RestClientResponseException ex) {
             failures.incrementAndGet();
+            failed = true;
             lastError = "HTTP " + ex.getRawStatusCode() + " " + clip(ex.getResponseBodyAsString(), 240);
             log.warn("rerank via {} failed: {}", p, lastError);
             return null;
         } catch (RuntimeException ex) {
             failures.incrementAndGet();
+            failed = true;
             lastError = ex.getClass().getSimpleName() + ": " + String.valueOf(ex.getMessage());
             log.warn("rerank via {} failed: {}", p, lastError);
             return null;
         } finally {
-            totalLatencyMs.addAndGet(Math.max(0L, System.currentTimeMillis() - startedMs));
+            long latency = Math.max(0L, System.currentTimeMillis() - startedMs);
+            totalLatencyMs.addAndGet(latency);
+            recordTurnUsage(documents.size(), estimated, latency, failed);
         }
     }
 

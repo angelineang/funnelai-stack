@@ -105,6 +105,8 @@ public class TokenUsageService {
             point.put("replies", agg == null ? 0 : agg.replies);
             point.put("tokensPerReply", agg == null ? 0d : round1(agg.tokensPerReply()));
             point.put("estimatedCostRm", agg == null ? 0d : round4(agg.costRm));
+            point.put("rerankCalls", agg == null ? 0L : agg.rerankCalls);
+            point.put("rerankEstimatedTokens", agg == null ? 0L : agg.rerankEstimatedTokens);
             daily.add(point);
         }
 
@@ -129,6 +131,9 @@ public class TokenUsageService {
         out.put("alert", alert);
         out.put("alertThresholdPercent", Math.round(threshold * 100));
         out.put("costIsEstimate", true);
+        // Auxiliary rerank split: estimated, excluded from tokens/cost above.
+        out.put("rerank", rerankView(total));
+        out.put("rerankToday", rerankView(todayAgg));
         out.put("pricePer1kRm", prices == null ? new LinkedHashMap<String, Double>() : prices.getPricePer1kRm());
         return out;
     }
@@ -198,6 +203,29 @@ public class TokenUsageService {
         }
         double price = prices == null ? 0.01d : prices.priceFor(modelOf(row));
         agg.costRm += Math.max(0, row.getTokensUsed()) / 1000.0d * price;
+        // Auxiliary rerank: aggregated separately, never added to LLM tokens or cost.
+        agg.rerankCalls += Math.max(0, row.getRerankCalls());
+        agg.rerankFailures += Math.max(0, row.getRerankFailures());
+        agg.rerankDocuments += Math.max(0, row.getRerankDocuments());
+        agg.rerankEstimatedTokens += Math.max(0, row.getRerankEstimatedTokens());
+        agg.rerankLatencyMs += Math.max(0, row.getRerankLatencyMs());
+        if (row.getRerankCalls() > 0) {
+            agg.repliesWithRerank++;
+        }
+    }
+
+    private static Map<String, Object> rerankView(Agg agg) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("calls", agg.rerankCalls);
+        out.put("failures", agg.rerankFailures);
+        out.put("documentsRanked", agg.rerankDocuments);
+        out.put("estimatedTokens", agg.rerankEstimatedTokens);
+        out.put("averageLatencyMs", agg.rerankCalls == 0 ? 0L
+                : Math.round((double) agg.rerankLatencyMs / agg.rerankCalls));
+        out.put("repliesWithRerank", agg.repliesWithRerank);
+        out.put("repliesWithRerankPercent", percent(agg.repliesWithRerank, agg.replies));
+        out.put("estimated", true);
+        return out;
     }
 
     private static Map<String, Object> view(Agg agg) {
@@ -211,6 +239,10 @@ public class TokenUsageService {
         out.put("handoverPercent", percent(agg.handover, agg.replies));
         out.put("lowConfidencePercent", percent(agg.lowConfidence, agg.replies));
         out.put("estimatedCostRm", round4(agg.costRm));
+        out.put("rerankCalls", agg.rerankCalls);
+        out.put("rerankEstimatedTokens", agg.rerankEstimatedTokens);
+        out.put("rerankAverageLatencyMs", agg.rerankCalls == 0 ? 0L
+                : Math.round((double) agg.rerankLatencyMs / agg.rerankCalls));
         return out;
     }
 
@@ -247,6 +279,12 @@ public class TokenUsageService {
         int handover;
         int lowConfidence;
         double costRm;
+        long rerankCalls;
+        long rerankFailures;
+        long rerankDocuments;
+        long rerankEstimatedTokens;
+        long rerankLatencyMs;
+        int repliesWithRerank;
 
         double tokensPerReply() {
             return replies == 0 ? 0 : (double) tokens / replies;

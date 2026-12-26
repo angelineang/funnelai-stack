@@ -200,6 +200,8 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
   }, [company, days]);
   const total = usage?.total || {};
   const today = usage?.today || {};
+  const rerank = usage?.rerank || {};
+  const rerankToday = usage?.rerankToday || {};
   const daily: any[] = Array.isArray(usage?.daily) ? usage.daily : [];
   const maxTokens = Math.max(1, ...daily.map((d: any) => finiteNumber(d.tokens) ?? 0));
   const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
@@ -279,6 +281,26 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
               ))}
               {rows(usage.byKeySource).filter((row: any) => row.key !== "none").length === 0 && <li className="text-slate-500">—</li>}
             </ul>
+          </div>
+          <div className="mt-4 rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] px-3 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-medium text-white">Rerank (complex questions only)</h3>
+              <span className="text-[11px] uppercase tracking-wider text-slate-500">Auxiliary · estimated · not in LLM tokens/cost</span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Rerank calls</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{num(rerank.calls)}</div>
+                <div className="text-xs text-slate-400">Today: {num(rerankToday.calls)} · {pct(rerank.repliesWithRerankPercent)} of replies</div></div>
+              <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Est. rerank tokens</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{num(rerank.estimatedTokens)}</div>
+                <div className="text-xs text-slate-400">Today: {num(rerankToday.estimatedTokens)}</div></div>
+              <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Avg rerank latency</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{num(rerank.averageLatencyMs)} ms</div>
+                <div className="text-xs text-slate-400">Today: {num(rerankToday.averageLatencyMs)} ms</div></div>
+              <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Documents ranked</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{num(rerank.documentsRanked)}</div>
+                <div className="text-xs text-slate-400">Failures: {num(rerank.failures)} (fallback keeps vector order)</div></div>
+            </div>
           </div>
           <p className="mt-3 text-xs text-slate-500">{t.tokenUsageEstimateNote || "Cost is an estimate from configurable per-provider prices, not billing."}</p>
         </>

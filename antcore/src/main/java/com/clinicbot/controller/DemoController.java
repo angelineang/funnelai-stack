@@ -74,6 +74,8 @@ public class DemoController {
                 "The weather in Kuala Lumpur is sunny today."
         );
         List<Integer> order = rerankService.rank(query, docs, 2);
+        // Probe usage is not a customer reply; never attribute it to the next turn.
+        rerankService.clearTurnUsage();
         out.put("order", order);
         out.put("error", rerankService.lastError());
         if (order == null || order.isEmpty()) {

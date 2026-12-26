@@ -251,6 +251,7 @@ public class RagServiceImpl implements RagService {
                     intent, deterministic, outcome, keySource);
             return;
         }
+        applyRerankUsage(row);
         row.setAnswer(answer == null ? "" : answer);
         if (emotion != null && !emotion.trim().isEmpty()) {
             row.setEmotion(emotion);
@@ -281,6 +282,8 @@ public class RagServiceImpl implements RagService {
     private AskResult complete(Tenant tenant, String waUser, String question, String extraInstructions,
                                boolean allowCache, ChatbotAgent agent, boolean persist, boolean introduce,
                                ChatLog openTurn) {
+        // Rerank usage is per-turn: never carry a previous turn/draft/probe into this reply.
+        rerankService.clearTurnUsage();
         String emotion = emotionOf(tenant, question);
         // Semantic greetings skip knowledge retrieval — "Halo" alone is hello, not Halo laser.
         if (semanticGreeting.isGreeting(question)) {
@@ -1560,6 +1563,7 @@ public class RagServiceImpl implements RagService {
         log.setCacheHit(cacheHit);
         log.setTokensUsed(tokens);
         log.setLowConfidence(lowConfidence);
+        applyRerankUsage(log);
         applyMeta(log, intent, deterministic, outcome, cacheHit, tokens);
         if (model != null && !model.trim().isEmpty()) {
             String name = model.trim();
@@ -1578,6 +1582,22 @@ public class RagServiceImpl implements RagService {
             }
         }
         chatLogRepository.save(log);
+    }
+
+    /**
+     * Persist this turn's auxiliary rerank usage on the reply row. Consuming clears it,
+     * and an empty consume never wipes usage already stored on the row.
+     */
+    private void applyRerankUsage(ChatLog row) {
+        RerankService.TurnUsage usage = rerankService.consumeTurnUsage();
+        if (usage == null || usage.calls <= 0) {
+            return;
+        }
+        row.setRerankCalls(usage.calls);
+        row.setRerankFailures(usage.failures);
+        row.setRerankDocuments(usage.documents);
+        row.setRerankEstimatedTokens((int) Math.min(Integer.MAX_VALUE, usage.estimatedTokens));
+        row.setRerankLatencyMs((int) Math.min(Integer.MAX_VALUE, usage.latencyMs));
     }
 
     /** Chat rows must always carry an identity; blank becomes a visible unknown bucket. */

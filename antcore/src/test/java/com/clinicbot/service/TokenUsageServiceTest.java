@@ -53,6 +53,44 @@ public class TokenUsageServiceTest {
     }
 
     @Test
+    public void rerankSplitIsAuxiliaryAndOldRowsAreZero() {
+        LocalDate today = LocalDate.of(2026, 12, 27);
+        ChatLog complex = row(today, 2000, false, false, "general", "openai", "answered");
+        complex.setRerankCalls(2);
+        complex.setRerankFailures(1);
+        complex.setRerankDocuments(45);
+        complex.setRerankEstimatedTokens(900);
+        complex.setRerankLatencyMs(800);
+        // Old/history row: rerank columns default 0, must still aggregate normally.
+        ChatLog history = row(today.minusDays(1), 1000, false, false, "price", "openai", "answered");
+        // Duplicate-sized rerank on a second reply sums, never double-counts LLM tokens.
+        ChatLog complex2 = row(today, 500, false, false, "general", "openai", "answered");
+        complex2.setRerankCalls(1);
+        complex2.setRerankDocuments(30);
+        complex2.setRerankEstimatedTokens(600);
+        complex2.setRerankLatencyMs(400);
+        Map<String, Object> out = TokenUsageService.summarize(
+                Arrays.asList(complex, history, complex2), today, 7, new AppProperties.TokenUsage());
+        Map<?, ?> total = (Map<?, ?>) out.get("total");
+        assertEquals(3500L, total.get("tokens"));
+        Map<?, ?> rerank = (Map<?, ?>) out.get("rerank");
+        assertEquals(3L, rerank.get("calls"));
+        assertEquals(1L, rerank.get("failures"));
+        assertEquals(75L, rerank.get("documentsRanked"));
+        assertEquals(1500L, rerank.get("estimatedTokens"));
+        assertEquals(400L, rerank.get("averageLatencyMs"));
+        assertEquals(2, rerank.get("repliesWithRerank"));
+        Map<?, ?> rerankToday = (Map<?, ?>) out.get("rerankToday");
+        assertEquals(3L, rerankToday.get("calls"));
+        // Empty state: no rows -> rerank zeros, no divide-by-zero.
+        Map<String, Object> empty = TokenUsageService.summarize(
+                Arrays.<ChatLog>asList(), today, 7, new AppProperties.TokenUsage());
+        Map<?, ?> emptyRerank = (Map<?, ?>) empty.get("rerank");
+        assertEquals(0L, emptyRerank.get("calls"));
+        assertEquals(0L, emptyRerank.get("averageLatencyMs"));
+    }
+
+    @Test
     public void klDayBoundaryAndSpikeAlert() {
         LocalDate today = LocalDate.of(2026, 12, 21);
         java.util.List<ChatLog> rows = new java.util.ArrayList<ChatLog>();
