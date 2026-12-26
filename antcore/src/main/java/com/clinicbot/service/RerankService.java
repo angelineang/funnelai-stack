@@ -65,10 +65,10 @@ public class RerankService {
     public RerankService(QwenProperties qwenProperties, RestTemplateBuilder builder) {
         this.qwenProperties = qwenProperties;
         // Tiered routing only sends complex questions here, and a slow rerank must
-        // never hold the reply: ~800ms read budget, then caller keeps vector order.
+        // never hold the reply: 2s read budget, then caller keeps vector order.
         this.restTemplate = builder
-                .setConnectTimeout(Duration.ofMillis(300))
-                .setReadTimeout(Duration.ofMillis(800))
+                .setConnectTimeout(Duration.ofSeconds(1))
+                .setReadTimeout(Duration.ofSeconds(2))
                 .build();
     }
 
