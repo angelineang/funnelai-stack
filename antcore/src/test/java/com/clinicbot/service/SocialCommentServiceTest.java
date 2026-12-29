@@ -68,12 +68,31 @@ class SocialCommentServiceTest {
         String json = "{\"id\":\"page1_post1\",\"message\":\"Laser promo\",\"created_time\":\"2026-12-22T01:00:00+0000\","
                 + "\"permalink_url\":\"https://facebook.com/page1/posts/post1\","
                 + "\"full_picture\":\"https://cdn.example/p.jpg\","
+                + "\"reactions\":{\"summary\":{\"total_count\":34},\"data\":[]},"
                 + "\"comments\":{\"summary\":{\"total_count\":21},\"data\":[]}}";
         assertTrue(service.upsertFeedPost(tenant, mapper.readTree(json)));
         assertEquals("facebook-feed", stored.get().getSource());
         assertEquals("https://facebook.com/page1/posts/post1", stored.get().getPermalink());
         assertEquals("https://cdn.example/p.jpg", stored.get().getMediaUrl());
         assertEquals(Integer.valueOf(21), stored.get().getCommentCount());
+        assertEquals(Integer.valueOf(34), stored.get().getLikeCount());
+    }
+
+    @Test
+    void feedPostWithoutReactionsSummaryKeepsLikeCountNullAndHistoryPreserved() throws Exception {
+        SocialPost existing = new SocialPost();
+        existing.setTenantId(7L);
+        existing.setExternalPostId("page1_post1");
+        existing.setCaption("Laser promo");
+        existing.setLikeCount(Integer.valueOf(34));
+        existing.setCommentCount(Integer.valueOf(21));
+        when(posts.findByTenantIdAndExternalPostId(eq(7L), eq("page1_post1")))
+                .thenReturn(Optional.of(existing));
+        String json = "{\"id\":\"page1_post1\",\"message\":\"Laser promo\","
+                + "\"created_time\":\"2026-12-22T01:00:00+0000\"}";
+        assertFalse(service.upsertFeedPost(tenant, mapper.readTree(json)));
+        assertEquals(Integer.valueOf(34), existing.getLikeCount());
+        assertEquals(Integer.valueOf(21), existing.getCommentCount());
     }
 
     @Test

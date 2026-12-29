@@ -232,7 +232,7 @@ public class InstagramSyncService {
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + igId + "/media")
                 .queryParam("fields", "id,caption,timestamp,permalink,media_url,thumbnail_url,media_type,"
-                        + "comments_count,comments.limit(" + MAX_COMMENTS_PER_MEDIA
+                        + "comments_count,like_count,comments.limit(" + MAX_COMMENTS_PER_MEDIA
                         + "){id,text,username,timestamp}")
                 .queryParam("limit", String.valueOf(MAX_MEDIA))
                 .queryParam("access_token", token)
@@ -352,6 +352,9 @@ public class InstagramSyncService {
         row.setStatus(SocialPostStatus.POSTED);
         if (media.has("comments_count")) {
             row.setCommentCount(Integer.valueOf(media.path("comments_count").asInt()));
+        }
+        if (media.has("like_count") && !media.path("like_count").isNull()) {
+            row.setLikeCount(Integer.valueOf(media.path("like_count").asInt()));
         }
         socialPosts.save(row);
         return created;

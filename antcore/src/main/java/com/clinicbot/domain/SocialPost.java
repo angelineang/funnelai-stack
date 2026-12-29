@@ -65,6 +65,10 @@ public class SocialPost {
     @Column(name = "comment_count")
     private Integer commentCount;
 
+    /** Real reactions total from Graph (FB reactions summary / IG like_count); null = not fetched yet (old rows). */
+    @Column(name = "like_count")
+    private Integer likeCount;
+
     @Column(name = "error_message", length = 512)
     private String errorMessage;
 

@@ -907,6 +907,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                         <span className="rounded-full border border-gold-500/40 px-2 py-0.5 text-[11px] text-gold-200">{post.source}</span>
                       )}
                       <span className="text-xs text-slate-500">{postWhen(post.postedAt || post.scheduledAt)}</span>
+                      {typeof post.likeCount === "number" && (
+                        <span className="text-xs text-slate-400">♥ {post.likeCount} likes</span>
+                      )}
                       {typeof post.commentCount === "number" && (
                         <span className="text-xs text-slate-400">{post.commentCount} comments</span>
                       )}

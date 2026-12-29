@@ -6,6 +6,7 @@ import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.SocialComment;
 import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.CompanyChannelRepository;
@@ -34,6 +35,7 @@ class InstagramSyncServiceTest {
     private LeadRepository leads;
     private ChatLogRepository chatLogs;
     private SocialCommentRepository comments;
+    private SocialPostRepository socialPosts;
     private InstagramSyncService service;
     private Tenant tenant;
     private CompanyChannel channel;
@@ -46,7 +48,7 @@ class InstagramSyncServiceTest {
         comments = mock(SocialCommentRepository.class);
         service = new InstagramSyncService(
                 mock(CompanyChannelRepository.class), leads, chatLogs, comments,
-                mock(SocialPostRepository.class),
+                socialPosts = mock(SocialPostRepository.class),
                 mock(TenantRepository.class), mock(CustomerMessageService.class),
                 new AppProperties(), new RestTemplate());
         tenant = new Tenant();
@@ -107,6 +109,24 @@ class InstagramSyncServiceTest {
         assertEquals(0, second[1]);
         assertEquals("instagram", stored.get().getChannel());
         assertEquals("Instagram DM", stored.get().getReferralSource());
+    }
+
+    @Test
+    void mediaPostStoresRealLikeAndCommentCounts() throws Exception {
+        AtomicReference<SocialPost> stored = new AtomicReference<SocialPost>();
+        when(socialPosts.findByTenantIdAndExternalPostId(eq(7L), any(String.class)))
+                .thenReturn(Optional.empty());
+        when(socialPosts.save(any(SocialPost.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String json = "{\"id\":\"ig-media-1\",\"caption\":\"Glow\","
+                + "\"timestamp\":\"2026-12-22T01:00:00+0000\","
+                + "\"permalink\":\"https://instagram.com/p/abc\","
+                + "\"comments_count\":5,\"like_count\":128}";
+        assertTrue(service.upsertMediaPost(tenant, mapper.readTree(json)));
+        assertEquals(Integer.valueOf(5), stored.get().getCommentCount());
+        assertEquals(Integer.valueOf(128), stored.get().getLikeCount());
     }
 
     @Test

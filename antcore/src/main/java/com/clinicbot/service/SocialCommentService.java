@@ -427,7 +427,7 @@ public class SocialCommentService {
                 .queryParam("fields",
                         "id,message,story,created_time,permalink_url,full_picture,picture,"
                                 + "attachments{type,url,media{image{src}},subattachments{data{type,media{image{src}}}}},"
-                                + "comments.summary(true).limit(40){id,from{id,name,picture{url}},message,created_time,"
+                                + "reactions.summary(true).limit(0),comments.summary(true).limit(40){id,from{id,name,picture{url}},message,created_time,"
                                 + "attachment{type,title,url,media{image{src}}},"
                                 + "comments.limit(5){id,from{id,name,picture{url}},message,created_time}}")
                 .queryParam("limit", "20")
@@ -973,6 +973,10 @@ public class SocialCommentService {
         JsonNode summary = post.path("comments").path("summary");
         if (summary.has("total_count")) {
             row.setCommentCount(Integer.valueOf(summary.path("total_count").asInt()));
+        }
+        JsonNode reactions = post.path("reactions").path("summary");
+        if (reactions.has("total_count")) {
+            row.setLikeCount(Integer.valueOf(reactions.path("total_count").asInt()));
         }
         socialPostRepository.save(row);
         return created;
