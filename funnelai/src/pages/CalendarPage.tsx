@@ -91,6 +91,12 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   }
   useEffect(() => { load(); }, [company, anchor, view, slotService, slotResource]);
 
+  function shiftPeriod(dir: 1 | -1) {
+    const d = new Date(anchor + "T00:00:00");
+    d.setDate(d.getDate() + dir * (view === "week" ? 7 : 1));
+    setAnchor(isoDate(d));
+  }
+
   async function run(fn: () => Promise<any>, okMsg: string) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -131,7 +137,13 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           <button className={view === "week" ? goldBtn : ghostBtn} onClick={() => setView("week")}>Week</button>
           <input type="date" className={input} value={anchor} onChange={(e) => setAnchor(e.target.value)} />
           <button className={ghostBtn} onClick={() => setAnchor(isoDate(new Date()))}>Today</button>
-          <span className="ml-auto text-sm text-slate-400">{events.length} booking(s) · amber = held, waiting team confirm</span>
+          <span className="ml-auto flex items-center gap-2">
+            <button className={ghostBtn + " px-3"} aria-label={view === "week" ? "Previous week" : "Previous day"}
+              title={view === "week" ? "Previous week" : "Previous day"} onClick={() => shiftPeriod(-1)}>‹</button>
+            <button className={ghostBtn + " px-3"} aria-label={view === "week" ? "Next week" : "Next day"}
+              title={view === "week" ? "Next week" : "Next day"} onClick={() => shiftPeriod(1)}>›</button>
+            <span className="text-sm text-slate-400">{events.length} booking(s) · amber = held, waiting team confirm</span>
+          </span>
         </div>
         <div className={"mt-4 grid gap-3 " + (view === "week" ? "md:grid-cols-7" : "md:grid-cols-1")}>
           {range.map((day) => (
