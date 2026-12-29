@@ -15,7 +15,7 @@ function rm(v: unknown) {
   return "RM " + Number(v || 0).toLocaleString("en-MY", { maximumFractionDigits: 0 });
 }
 
-export function BranchesPage({ company, lang }: { company: string; lang: Lang }) {
+export function BranchesPage({ company, lang, onNavigate }: { company: string; lang: Lang; onNavigate?: (target: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -54,10 +54,10 @@ export function BranchesPage({ company, lang }: { company: string; lang: Lang })
   const maxBookings = Math.max(1, ...(data?.reports || []).map((r: any) => Number(r.bookingsConfirmed || 0)));
 
   const kpiCards = [
-    { label: "Chats", value: Number(kpis.chats || 0).toLocaleString(), sub: selectedName },
-    { label: "Bookings confirmed", value: Number(kpis.bookingsConfirmed || 0).toLocaleString(), sub: "after team confirm" },
-    { label: "Revenue", value: rm(kpis.revenueRm), sub: "paid bookings only" },
-    { label: "No-show rate", value: kpis.noShowRate === null || kpis.noShowRate === undefined ? "—" : kpis.noShowRate + "%", sub: (kpis.noShows || 0) + " no-shows" }
+    { label: "Chats", value: Number(kpis.chats || 0).toLocaleString(), sub: selectedName, target: "child" },
+    { label: "Bookings confirmed", value: Number(kpis.bookingsConfirmed || 0).toLocaleString(), sub: "after team confirm", target: "calendar" },
+    { label: "Revenue", value: rm(kpis.revenueRm), sub: "paid bookings only", target: "payments" },
+    { label: "No-show rate", value: kpis.noShowRate === null || kpis.noShowRate === undefined ? "—" : kpis.noShowRate + "%", sub: (kpis.noShows || 0) + " no-shows", target: "payments" }
   ];
 
   return (
@@ -90,11 +90,15 @@ export function BranchesPage({ company, lang }: { company: string; lang: Lang })
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
           {kpiCards.map((k) => (
-            <div key={k.label} className="rounded-[16px] border border-[rgba(216,180,106,.25)] bg-[linear-gradient(135deg,#071224,#0b1e3a)] p-4">
-              <div className="text-xs uppercase tracking-wide text-[#e6c96a]">{k.label}</div>
+            <button key={k.label} type="button" onClick={() => onNavigate && onNavigate(k.target)}
+              className="group cursor-pointer rounded-[16px] border border-[rgba(216,180,106,.25)] bg-[linear-gradient(135deg,#071224,#0b1e3a)] p-4 text-left transition hover:border-[rgba(216,180,106,.55)] hover:bg-[#12203c] focus:outline-none focus:ring-2 focus:ring-gold-500/60">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-xs uppercase tracking-wide text-[#e6c96a]">{k.label}</div>
+                <span className="shrink-0 text-[11px] font-medium text-gold-200/70 transition group-hover:text-gold-200">View →</span>
+              </div>
               <div className="mt-1 font-mono text-2xl text-white">{k.value}</div>
               <div className="mt-1 text-xs text-slate-400">{k.sub}</div>
-            </div>
+            </button>
           ))}
         </div>
       </section>

@@ -4016,7 +4016,7 @@ export default function App() {
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
-        {screen === "branches" && <BranchesPage company={company} lang={lang} />}
+        {screen === "branches" && <BranchesPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}
         {(screen === "expertApprovals" && siteSuperuser) && <ExpertApprovals lang={lang} />}
         {screen === "analytics" && <Analytics company={company} t={t} />}
