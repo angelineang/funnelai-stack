@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
 const input = "rounded-lg border border-slate-700 bg-[#0d1424] px-3 py-2 text-sm text-slate-100";
+const timeInput = "w-full min-w-0 rounded-lg border border-slate-700 bg-[#0d1424] px-1.5 py-1.5 text-[13px] text-slate-100";
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold disabled:opacity-50";
 const ghostBtn = "rounded-full border border-[rgba(216,180,106,.45)] px-4 py-2 text-sm font-semibold text-amber-100 disabled:opacity-50";
 
@@ -120,7 +121,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const google = data.google || {};
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-7xl space-y-5">
       <div>
         <h1 className="font-display text-3xl text-ivory">{t.calendar || "Booking calendar"}</h1>
         <p className="mt-1 text-sm text-slate-400">
@@ -179,7 +180,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-[1.2fr_1fr]">
         <div className={card}>
           <h2 className="font-display text-xl text-ivory">Settings</h2>
           <label className="mt-3 flex items-center gap-2 text-sm text-slate-200">
@@ -212,24 +213,24 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           <p className="mt-1 text-xs text-slate-400">Rest hour is optional per day — leave both empty for no break. The bot will not offer slots during rest; team manual bookings can still be added then.</p>
           <div className="mt-2 space-y-2">
             {hoursDraft.map((h: any, i: number) => (
-              <div key={h.dayOfWeek} className="flex flex-wrap items-center gap-2 text-sm text-slate-200">
-                <span className="w-10">{DAYS[h.dayOfWeek - 1]}</span>
-                <input type="time" className={input} value={h.openTime || ""} disabled={h.closed}
+              <div key={h.dayOfWeek} className="grid grid-cols-[32px_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)_14px_auto] items-center gap-1.5 text-[13px] text-slate-200">
+                <span>{DAYS[h.dayOfWeek - 1]}</span>
+                <input type="time" className={timeInput} value={h.openTime || ""} disabled={h.closed}
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, openTime: e.target.value } : x))} />
-                <span>–</span>
-                <input type="time" className={input} value={h.closeTime || ""} disabled={h.closed}
+                <span className="text-slate-500">–</span>
+                <input type="time" className={timeInput} value={h.closeTime || ""} disabled={h.closed}
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, closeTime: e.target.value } : x))} />
-                <span className="ml-2 text-slate-400">Rest</span>
-                <input type="time" className={input} value={h.breakStartTime || ""} disabled={h.closed} title="Rest start (empty = no break)"
+                <span className="pl-1 text-slate-400">Rest</span>
+                <input type="time" className={timeInput} value={h.breakStartTime || ""} disabled={h.closed} title="Rest start (empty = no break)"
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, breakStartTime: e.target.value } : x))} />
-                <span>–</span>
-                <input type="time" className={input} value={h.breakEndTime || ""} disabled={h.closed} title="Rest end"
+                <span className="text-slate-500">–</span>
+                <input type="time" className={timeInput} value={h.breakEndTime || ""} disabled={h.closed} title="Rest end"
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, breakEndTime: e.target.value } : x))} />
-                {(h.breakStartTime || h.breakEndTime) && !h.closed && (
+                {(h.breakStartTime || h.breakEndTime) && !h.closed ? (
                   <button type="button" className="text-slate-400 hover:text-amber-100" title="Clear rest hour"
                     onClick={() => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, breakStartTime: "", breakEndTime: "" } : x))}>×</button>
-                )}
-                <label className="flex items-center gap-1"><input type="checkbox" checked={!!h.closed}
+                ) : <span />}
+                <label className="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={!!h.closed}
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, closed: e.target.checked } : x))} /> Closed</label>
               </div>
             ))}
