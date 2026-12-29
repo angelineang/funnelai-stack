@@ -67,7 +67,8 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
         ? (overview.hours || []) : null;
       if (biz) {
       const bizRows = biz.filter((h: any) => !h.resourceId)
-        .map((h: any) => ({ dayOfWeek: h.dayOfWeek, openTime: h.openTime, closeTime: h.closeTime, closed: !!h.closed }));
+        .map((h: any) => ({ dayOfWeek: h.dayOfWeek, openTime: h.openTime, closeTime: h.closeTime, closed: !!h.closed,
+          breakStartTime: h.breakStartTime || "", breakEndTime: h.breakEndTime || "" }));
       setHoursDraft(bizRows);
       setHoursSaved(JSON.parse(JSON.stringify(bizRows)));
       const settings = { slotMinutes: overview.slotMinutes, bufferMinutes: overview.bufferMinutes,
@@ -208,15 +209,26 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
               method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settingsDraft)
             }), "Settings saved")}>Save settings</button>
           <h3 className="mt-5 font-semibold text-amber-100">Working hours</h3>
+          <p className="mt-1 text-xs text-slate-400">Rest hour is optional per day — leave both empty for no break. The bot will not offer slots during rest; team manual bookings can still be added then.</p>
           <div className="mt-2 space-y-2">
             {hoursDraft.map((h: any, i: number) => (
-              <div key={h.dayOfWeek} className="flex items-center gap-2 text-sm text-slate-200">
+              <div key={h.dayOfWeek} className="flex flex-wrap items-center gap-2 text-sm text-slate-200">
                 <span className="w-10">{DAYS[h.dayOfWeek - 1]}</span>
                 <input type="time" className={input} value={h.openTime || ""} disabled={h.closed}
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, openTime: e.target.value } : x))} />
                 <span>–</span>
                 <input type="time" className={input} value={h.closeTime || ""} disabled={h.closed}
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, closeTime: e.target.value } : x))} />
+                <span className="ml-2 text-slate-400">Rest</span>
+                <input type="time" className={input} value={h.breakStartTime || ""} disabled={h.closed} title="Rest start (empty = no break)"
+                  onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, breakStartTime: e.target.value } : x))} />
+                <span>–</span>
+                <input type="time" className={input} value={h.breakEndTime || ""} disabled={h.closed} title="Rest end"
+                  onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, breakEndTime: e.target.value } : x))} />
+                {(h.breakStartTime || h.breakEndTime) && !h.closed && (
+                  <button type="button" className="text-slate-400 hover:text-amber-100" title="Clear rest hour"
+                    onClick={() => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, breakStartTime: "", breakEndTime: "" } : x))}>×</button>
+                )}
                 <label className="flex items-center gap-1"><input type="checkbox" checked={!!h.closed}
                   onChange={(e) => setHoursDraft(hoursDraft.map((x, j) => j === i ? { ...x, closed: e.target.checked } : x))} /> Closed</label>
               </div>
@@ -224,7 +236,10 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           </div>
           <button className={goldBtn + " mt-3"} title={!isDirty(hoursSaved, hoursDraft) ? "No changes" : undefined}
             disabled={submitDisabled({ busy, dirty: isDirty(hoursSaved, hoursDraft),
-              valid: hoursDraft.length > 0 && hoursDraft.every((h: any) => h.closed || (h.openTime && h.closeTime && h.openTime < h.closeTime)) })}
+              valid: hoursDraft.length > 0 && hoursDraft.every((h: any) => h.closed || (h.openTime && h.closeTime && h.openTime < h.closeTime
+                && ((!h.breakStartTime && !h.breakEndTime)
+                  || (h.breakStartTime && h.breakEndTime && h.openTime <= h.breakStartTime
+                    && h.breakStartTime < h.breakEndTime && h.breakEndTime <= h.closeTime)))) })}
             onClick={() => run(() => api("/api/calendar/" + company + "/hours", {
               method: "PUT", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ hours: hoursDraft })

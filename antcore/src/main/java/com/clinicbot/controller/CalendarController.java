@@ -185,6 +185,10 @@ public class CalendarController {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
         Object rowsObj = body.get("hours");
         if (rowsObj instanceof List) {
+            // Validate every row first so an invalid rest hour saves nothing.
+            for (Object rowObj : (List<?>) rowsObj) {
+                if (rowObj instanceof Map) validateHoursRow((Map<?, ?>) rowObj);
+            }
             for (Object rowObj : (List<?>) rowsObj) {
                 if (!(rowObj instanceof Map)) continue;
                 Map<?, ?> row = (Map<?, ?>) rowObj;
@@ -199,6 +203,14 @@ public class CalendarController {
                 if (h == null) { h = new WorkingHours(); h.setTenantId(tenant.getId()); h.setDayOfWeek(dow); h.setResourceId(resourceId); }
                 h.setOpenTime(text(row.get("openTime"), "10:00"));
                 h.setCloseTime(text(row.get("closeTime"), "18:00"));
+                // Rest hour: both empty = no break. Only touch when the client
+                // sends the fields, so older clients cannot wipe a set break.
+                if (row.containsKey("breakStartTime") || row.containsKey("breakEndTime")) {
+                    String bs = text(row.get("breakStartTime"), "");
+                    String be = text(row.get("breakEndTime"), "");
+                    h.setBreakStartTime(bs.isEmpty() ? null : bs);
+                    h.setBreakEndTime(be.isEmpty() ? null : be);
+                }
                 h.setClosed(bool(row.get("closed")));
                 hoursRepo.save(h);
             }
@@ -442,6 +454,7 @@ public class CalendarController {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("id", h.getId()); m.put("resourceId", h.getResourceId()); m.put("dayOfWeek", h.getDayOfWeek());
         m.put("openTime", h.getOpenTime()); m.put("closeTime", h.getCloseTime()); m.put("closed", h.isClosed());
+        m.put("breakStartTime", h.getBreakStartTime()); m.put("breakEndTime", h.getBreakEndTime());
         return m;
     }
 
@@ -477,6 +490,41 @@ public class CalendarController {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("ok", true);
         return m;
+    }
+
+    private static java.time.LocalTime parseClock(String s, String label) {
+        try {
+            String[] p = s.trim().split(":");
+            return java.time.LocalTime.of(Integer.parseInt(p[0]), p.length > 1 ? Integer.parseInt(p[1]) : 0);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(label + " must be a time like 13:00.");
+        }
+    }
+
+    private static void validateHoursRow(Map<?, ?> row) {
+        String[] dayNames = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        int dow = clamp(intVal(row.get("dayOfWeek"), 1), 1, 7);
+        String day = dayNames[dow - 1];
+        java.time.LocalTime open = parseClock(text(row.get("openTime"), "10:00"), day + " open time");
+        java.time.LocalTime close = parseClock(text(row.get("closeTime"), "18:00"), day + " close time");
+        boolean closed = bool(row.get("closed"));
+        if (!closed && !open.isBefore(close)) {
+            throw new IllegalArgumentException(day + ": open time must be before close time.");
+        }
+        String bs = text(row.get("breakStartTime"), "");
+        String be = text(row.get("breakEndTime"), "");
+        if (bs.isEmpty() && be.isEmpty()) return;
+        if (bs.isEmpty() || be.isEmpty()) {
+            throw new IllegalArgumentException(day + ": rest hour needs both a start and an end, or leave both empty for no break.");
+        }
+        java.time.LocalTime breakStart = parseClock(bs, day + " rest start");
+        java.time.LocalTime breakEnd = parseClock(be, day + " rest end");
+        if (!breakStart.isBefore(breakEnd)) {
+            throw new IllegalArgumentException(day + ": rest hour start must be before rest hour end.");
+        }
+        if (!closed && (breakStart.isBefore(open) || breakEnd.isAfter(close))) {
+            throw new IllegalArgumentException(day + ": rest hour must be within working hours (" + open + "–" + close + ").");
+        }
     }
 
     private static boolean bool(Object v) { return Boolean.TRUE.equals(v) || "true".equalsIgnoreCase(String.valueOf(v)); }

@@ -58,6 +58,8 @@ public class BookingCalendarTest {
         return d;
     }
 
+    private List<WorkingHours> stubbedHours;
+
     private void stubHours() {
         List<WorkingHours> hours = new ArrayList<WorkingHours>();
         for (int dow = 1; dow <= 7; dow++) {
@@ -69,6 +71,7 @@ public class BookingCalendarTest {
             h.setClosed(dow == 7);
             hours.add(h);
         }
+        stubbedHours = hours;
         when(hoursRepo.findByTenantIdOrderByDayOfWeekAsc(7L)).thenReturn(hours);
         when(resourceRepo.findByTenantIdOrderByNameAsc(7L)).thenReturn(Collections.emptyList());
         when(serviceRepo.findByTenantIdOrderByNameAsc(7L)).thenReturn(Collections.emptyList());
@@ -143,6 +146,78 @@ public class BookingCalendarTest {
         when(bookingRepo.findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
                 eq(7L), any(), any(), any())).thenReturn(Collections.singletonList(held));
         assertTrue(calendar.availableSlots(tenant(true), monday, null, null).contains(at(monday, 10, 0)));
+    }
+
+    private void setBreak(int dow, String open, String close, String breakStart, String breakEnd) {
+        for (WorkingHours h : stubbedHours) {
+            if (h.getDayOfWeek() == dow) {
+                h.setOpenTime(open); h.setCloseTime(close);
+                h.setBreakStartTime(breakStart); h.setBreakEndTime(breakEnd);
+            }
+        }
+    }
+
+    @Test
+    public void restHourExcludesOverlappingSlotsButNotExactEdges() {
+        stubHours();
+        // Mon 10:00-14:00, rest 11:00-12:00, 30m step + 30m duration.
+        setBreak(1, "10:00", "14:00", "11:00", "12:00");
+        List<Instant> slots = calendar.availableSlots(tenant(true), nextMonday(), null, null);
+        // 10:00, 10:30 (ends exactly at rest start = free), 12:00 (starts at rest end),
+        // 12:30, 13:00, 13:30. 11:00 and 11:30 are inside rest.
+        assertEquals(6, slots.size());
+        assertTrue(slots.contains(at(nextMonday(), 10, 30)));
+        assertFalse(slots.contains(at(nextMonday(), 11, 0)));
+        assertFalse(slots.contains(at(nextMonday(), 11, 30)));
+        assertTrue(slots.contains(at(nextMonday(), 12, 0)));
+    }
+
+    @Test
+    public void slotCrossingIntoRestIsNotFree() {
+        stubHours();
+        // 60m service: 10:30 slot would end 11:30, crossing rest start 11:00.
+        setBreak(1, "10:00", "14:00", "11:00", "12:00");
+        BookingServiceItem svc = new BookingServiceItem();
+        svc.setId(3L); svc.setTenantId(7L); svc.setName("Facial"); svc.setDurationMinutes(60);
+        when(serviceRepo.findById(3L)).thenReturn(java.util.Optional.of(svc));
+        List<Instant> slots = calendar.availableSlots(tenant(true), nextMonday(), 3L, null);
+        assertTrue(slots.contains(at(nextMonday(), 10, 0)));   // ends exactly 11:00
+        assertFalse(slots.contains(at(nextMonday(), 10, 30))); // crosses into rest
+        assertFalse(slots.contains(at(nextMonday(), 11, 0)));
+        assertTrue(slots.contains(at(nextMonday(), 12, 0)));
+    }
+
+    @Test
+    public void restAtOpenAndCloseEdges() {
+        stubHours();
+        setBreak(1, "10:00", "12:00", "10:00", "10:30");
+        List<Instant> slots = calendar.availableSlots(tenant(true), nextMonday(), null, null);
+        assertFalse(slots.contains(at(nextMonday(), 10, 0)));
+        assertTrue(slots.contains(at(nextMonday(), 10, 30)));
+        setBreak(1, "10:00", "12:00", "11:30", "12:00");
+        slots = calendar.availableSlots(tenant(true), nextMonday(), null, null);
+        assertTrue(slots.contains(at(nextMonday(), 11, 0)));  // ends exactly at rest start
+        assertFalse(slots.contains(at(nextMonday(), 11, 30)));
+    }
+
+    @Test
+    public void closedDayWithRestSetOffersNothingAndNoBreakHistoryUnchanged() {
+        stubHours();
+        LocalDate sunday = nextMonday().plusDays(6);
+        setBreak(7, "10:00", "18:00", "13:00", "14:00");
+        assertTrue(calendar.availableSlots(tenant(true), sunday, null, null).isEmpty());
+        // History: rows with null break (pre-feature) behave exactly as before.
+        assertEquals(4, calendar.availableSlots(tenant(true), nextMonday(), null, null).size());
+    }
+
+    @Test
+    public void teamManualHoldDuringRestStillAllowed() {
+        stubHours();
+        setBreak(1, "10:00", "14:00", "11:00", "12:00");
+        BookingRequest booking = new BookingRequest();
+        booking.setTenantId(7L);
+        // holdSlot is the team manual path; rest only gates bot-offered slots.
+        assertTrue(calendar.holdSlot(tenant(true), booking, at(nextMonday(), 11, 0), null, null));
     }
 
     @Test

@@ -13,5 +13,8 @@ public class WorkingHours {
  @Column(name="day_of_week", nullable=false) private int dayOfWeek; // 1 Mon .. 7 Sun
  @Column(name="open_time", length=5) private String openTime="10:00";
  @Column(name="close_time", length=5) private String closeTime="18:00";
+ // Optional daily rest/break interval "HH:mm"; both null = no break (old rows migrate as null).
+ @Column(name="break_start_time", length=5) private String breakStartTime;
+ @Column(name="break_end_time", length=5) private String breakEndTime;
  @Column(nullable=false) private boolean closed=false;
 }

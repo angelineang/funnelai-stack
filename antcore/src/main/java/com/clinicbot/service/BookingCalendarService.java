@@ -151,8 +151,17 @@ public class BookingCalendarService {
             if (h == null || h.isClosed()) continue;
             LocalTime open = parseTime(h.getOpenTime(), LocalTime.of(10, 0));
             LocalTime close = parseTime(h.getCloseTime(), LocalTime.of(18, 0));
+            LocalTime breakStart = parseTimeOrNull(h.getBreakStartTime());
+            LocalTime breakEnd = parseTimeOrNull(h.getBreakEndTime());
+            boolean hasBreak = breakStart != null && breakEnd != null && breakStart.isBefore(breakEnd);
             LocalTime t = open;
             while (!t.plusMinutes(duration).isAfter(close)) {
+                // Rest hour: slot overlapping the break is not free; ending exactly
+                // at break start or starting exactly at break end is free.
+                if (hasBreak && t.isBefore(breakEnd) && t.plusMinutes(duration).isAfter(breakStart)) {
+                    t = t.plusMinutes(step);
+                    continue;
+                }
                 Instant start = LocalDateTime.of(date, t).atZone(ZONE).toInstant();
                 Instant end = start.plusSeconds(duration * 60L);
                 Instant blockedUntil = end.plusSeconds(buffer * 60L);
@@ -284,6 +293,16 @@ public class BookingCalendarService {
             if (b.getStartAt().isBefore(end) && start.isBefore(b.getEndAt())) return true;
         }
         return false;
+    }
+
+    static LocalTime parseTimeOrNull(String s) {
+        if (s == null || s.trim().isEmpty()) return null;
+        try {
+            String[] p = s.trim().split(":");
+            return LocalTime.of(Integer.parseInt(p[0]), p.length > 1 ? Integer.parseInt(p[1]) : 0);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     static LocalTime parseTime(String s, LocalTime dflt) {
