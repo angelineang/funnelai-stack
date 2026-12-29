@@ -3894,7 +3894,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-screen overflow-hidden pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
       {navOpen && (
         <button
           type="button"
@@ -3906,7 +3906,7 @@ export default function App() {
       <aside
         className={
           navOpen
-            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] p-4 md:static md:z-auto"
+            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:static md:z-auto md:pt-4 md:pb-4"
             : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] py-3"
         }
       >
@@ -4048,7 +4048,7 @@ export default function App() {
       </main>
       {accountOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-8 sm:pt-[calc(2rem+env(safe-area-inset-top,0px))] sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))]"
           onClick={() => setAccountOpen(false)}
         >
           <div
@@ -4092,7 +4092,7 @@ export default function App() {
         </div>
       )}
       {subscriptionExpired && !siteSuperuser && screen !== "billing" && (
-        <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-950/70 p-4">
+        <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-950/70 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
           <div role="dialog" aria-modal="true" aria-labelledby="resubscribe-title" className="mt-24 w-full max-w-md rounded-[20px] border border-amber-700/60 bg-card-grad p-5 shadow-lift">
             <h2 id="resubscribe-title" className="text-lg text-white">Your monthly subscription has ended</h2>
             <p className="mt-2 text-sm text-slate-300">Resubscribe to keep using Antcore for this company.</p>
@@ -4107,7 +4107,7 @@ export default function App() {
         </div>
       )}
       {colonyOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setColonyOpen("")}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))]" onClick={() => setColonyOpen("")}>
           <div className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-4 shadow-lift" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg">{colonyPlan(t, colonyOpen).title}</h2>

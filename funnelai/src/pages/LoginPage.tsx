@@ -181,8 +181,8 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[#03060c]/80 p-4 backdrop-blur-md" onClick={(event) => { if (event.target === event.currentTarget) closeSignIn(); }}>
-      <form onSubmit={submit} className="relative max-h-[calc(100vh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-3xl border border-[#d8b46a]/20 bg-gradient-to-b from-[#101c35] to-[#081022] px-8 py-9 shadow-[0_40px_80px_-20px_rgba(0,0,0,.7)]">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#03060c]/80 p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-md" onClick={(event) => { if (event.target === event.currentTarget) closeSignIn(); }}>
+      <form onSubmit={submit} className="relative max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full max-w-[420px] overflow-y-auto rounded-3xl border border-[#d8b46a]/20 bg-gradient-to-b from-[#101c35] to-[#081022] px-8 py-9 shadow-[0_40px_80px_-20px_rgba(0,0,0,.7)]">
         <button type="button" aria-label="Close" className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-2xl leading-none text-[#a9b0bf] transition hover:bg-white/5 hover:text-[#f1dba4]" onClick={closeSignIn}>×</button>
         <img src="/antcore-wordmark.webp" alt="Antcore. Ai" className="mx-auto mb-6 h-8" />
         <h1 className="text-center font-serif text-3xl font-medium text-[#f4eee2]">{mode === "reset" ? "New password" : mode === "forgot" ? "Forgot password" : "Welcome back"}</h1>

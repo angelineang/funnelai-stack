@@ -121,11 +121,15 @@ tbody tr:hover {
 
 
 /* iOS Safari / installed PWA: viewport-fit=cover + black-translucent puts
-   content under the status bar / Dynamic Island. The app shell pads itself
-   with env(safe-area-inset-*); this keeps any remaining h-screen surfaces
-   (login, expert, modals) on the dynamic viewport height so Safari's
-   collapsing toolbars do not clip the top or bottom. Desktop/Android
-   report 0 insets, so layout there is unchanged. */
+   content under the status bar / Dynamic Island, so every top-anchored
+   surface must pad by env(safe-area-inset-top) (app shell root and fixed
+   sidebar/modals in App.tsx, login overlay in LoginPage.tsx, landing
+   header/modal in landing.html) and bottom-anchored content by
+   env(safe-area-inset-bottom) for the home indicator. NOTE: the earlier
+   b0a37f4 fix only added viewport-fit/dvh and claimed the shell padded
+   itself — it never did, which is why the top stayed covered/tap-blocked
+   on iOS. h-screen/min-h-screen use dvh so Safari's collapsing toolbars
+   do not clip top/bottom. Desktop/Android report 0 insets: unchanged. */
 .h-screen {
   height: 100vh;
   height: 100dvh;
@@ -134,3 +138,10 @@ tbody tr:hover {
   min-height: 100vh;
   min-height: 100dvh;
 }
+
+/* Reusable safe-area padding for fixed/sticky surfaces (add on top of the
+   element's normal padding via the calc variants). */
+.safe-pt { padding-top: env(safe-area-inset-top,0px); }
+.safe-pb { padding-bottom: env(safe-area-inset-bottom,0px); }
+.safe-pt-4 { padding-top: calc(1rem + env(safe-area-inset-top,0px)); }
+.safe-pb-4 { padding-bottom: calc(1rem + env(safe-area-inset-bottom,0px)); }
