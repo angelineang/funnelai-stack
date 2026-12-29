@@ -14,6 +14,7 @@ import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.repository.WaCampaignRecipientRepository;
 import com.clinicbot.repository.WaCampaignRepository;
 import com.clinicbot.repository.WaTemplateRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -262,6 +263,85 @@ public class CampaignServiceTest {
         campaigns.noteInboundReply(tenant(), "60121111111");
         assertEquals(WaCampaignRecipient.REPLIED, recipient.getStatus());
         assertNotNull(recipient.getRepliedAt());
+    }
+
+    private WaTemplate reminderTemplate(String status) {
+        WaTemplate t = new WaTemplate();
+        t.setId(5L); t.setTenantId(7L); t.setName("appointment_reminder");
+        t.setLanguage("en"); t.setCategory("UTILITY"); t.setStatus(status);
+        t.setBodyText(CampaignService.REMINDER_TEMPLATE_BODY);
+        return t;
+    }
+
+    private void emptyMetaTemplates() throws Exception {
+        when(meta.listTemplates(any(), any())).thenReturn(new ObjectMapper().readTree("[]"));
+        when(templateRepo.save(any(WaTemplate.class))).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    @Test
+    void ensureReminderTemplateEmptySubmitsUtilityToMeta() throws Exception {
+        emptyMetaTemplates();
+        when(templateRepo.findByTenantIdOrderByNameAsc(7L)).thenReturn(Collections.<WaTemplate>emptyList());
+        when(templateRepo.findByTenantIdAndNameAndLanguage(7L, "appointment_reminder", "en"))
+                .thenReturn(Optional.empty(), Optional.of(reminderTemplate(WaTemplate.PENDING)));
+        when(meta.createTemplate(any(), any(), eq("appointment_reminder"), eq("en"), eq("UTILITY"),
+                eq(CampaignService.REMINDER_TEMPLATE_BODY), anyList())).thenReturn("meta-1");
+
+        CampaignService.ReminderTemplateResult r =
+                campaigns.ensureReminderTemplate(tenant(), "appointment_reminder");
+
+        assertEquals(WaTemplate.PENDING, r.status);
+        assertTrue(r.message.contains("submitted to Meta"), r.message);
+        verify(meta).createTemplate(any(), any(), eq("appointment_reminder"), eq("en"),
+                eq("UTILITY"), eq(CampaignService.REMINDER_TEMPLATE_BODY), anyList());
+    }
+
+    @Test
+    void ensureReminderTemplatePendingDoesNotResubmit() throws Exception {
+        emptyMetaTemplates();
+        when(templateRepo.findByTenantIdOrderByNameAsc(7L))
+                .thenReturn(Collections.singletonList(reminderTemplate(WaTemplate.PENDING)));
+
+        CampaignService.ReminderTemplateResult r =
+                campaigns.ensureReminderTemplate(tenant(), "appointment_reminder");
+
+        assertEquals(WaTemplate.PENDING, r.status);
+        verify(meta, never()).createTemplate(any(), any(), anyString(), anyString(), anyString(), anyString(), anyList());
+    }
+
+    @Test
+    void ensureReminderTemplateRejectedDoesNotAutoResubmit() throws Exception {
+        emptyMetaTemplates();
+        WaTemplate rejected = reminderTemplate(WaTemplate.REJECTED);
+        rejected.setRejectionReason("INVALID_FORMAT");
+        when(templateRepo.findByTenantIdOrderByNameAsc(7L))
+                .thenReturn(Collections.singletonList(rejected));
+
+        CampaignService.ReminderTemplateResult r =
+                campaigns.ensureReminderTemplate(tenant(), "appointment_reminder");
+
+        assertEquals(WaTemplate.REJECTED, r.status);
+        assertTrue(r.message.contains("INVALID_FORMAT"), r.message);
+        verify(meta, never()).createTemplate(any(), any(), anyString(), anyString(), anyString(), anyString(), anyList());
+    }
+
+    @Test
+    void ensureReminderTemplateApprovedAfterSyncIsUsed() throws Exception {
+        when(meta.listTemplates(any(), any())).thenReturn(new ObjectMapper().readTree(
+                "[{\"name\":\"appointment_reminder\",\"language\":\"en\",\"category\":\"UTILITY\","
+                + "\"status\":\"APPROVED\",\"id\":\"m1\",\"components\":[{\"type\":\"BODY\","
+                + "\"text\":\"Reminder: your appointment is {{1}}. See you then.\"}]}]"));
+        when(templateRepo.findByTenantIdAndNameAndLanguage(7L, "appointment_reminder", "en"))
+                .thenReturn(Optional.empty());
+        when(templateRepo.save(any(WaTemplate.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(templateRepo.findByTenantIdOrderByNameAsc(7L))
+                .thenReturn(Collections.singletonList(reminderTemplate(WaTemplate.APPROVED)));
+
+        CampaignService.ReminderTemplateResult r =
+                campaigns.ensureReminderTemplate(tenant(), "appointment_reminder");
+
+        assertTrue(r.approved());
+        verify(meta, never()).createTemplate(any(), any(), anyString(), anyString(), anyString(), anyString(), anyList());
     }
 
     @Test

@@ -58,6 +58,7 @@ public class BookingReminderService {
     private final TelegramInboundService telegramInboundService;
     private final WaTemplateRepository waTemplateRepository;
     private final MetaProperties metaProperties;
+    private final CampaignService campaignService;
 
     public BookingReminderService(BookingRequestRepository bookingRequestRepository,
                                   TenantRepository tenantRepository,
@@ -70,7 +71,8 @@ public class BookingReminderService {
                                   FacebookMessengerService facebookMessengerService,
                                   TelegramInboundService telegramInboundService,
                                   WaTemplateRepository waTemplateRepository,
-                                  MetaProperties metaProperties) {
+                                  MetaProperties metaProperties,
+                                  CampaignService campaignService) {
         this.bookingRequestRepository = bookingRequestRepository;
         this.tenantRepository = tenantRepository;
         this.leadRepository = leadRepository;
@@ -83,6 +85,7 @@ public class BookingReminderService {
         this.telegramInboundService = telegramInboundService;
         this.waTemplateRepository = waTemplateRepository;
         this.metaProperties = metaProperties;
+        this.campaignService = campaignService;
     }
 
     @Scheduled(cron = "0 */15 * * * *")
@@ -226,10 +229,17 @@ public class BookingReminderService {
         // Outside the 24h window Meta only delivers approved templates.
         WaTemplate template = approvedReminderTemplate(tenant);
         if (template == null) {
-            return Outcome.failed("Outside the 24h WhatsApp window (customer has not messaged "
-                    + "in 24h) and no approved reminder template exists. Create + sync an approved "
-                    + "UTILITY template named \"" + reminderTemplateName() + "\" in WhatsApp "
-                    + "Campaigns, then retry — free-form text cannot be delivered now.");
+            // Self-heal: sync/submit the reminder template instead of asking
+            // staff to create it by hand, then recheck for an approved one.
+            CampaignService.ReminderTemplateResult ensured =
+                    campaignService.ensureReminderTemplate(tenant, reminderTemplateName());
+            template = ensured.approved() ? ensured.template : approvedReminderTemplate(tenant);
+            if (template == null) {
+                return Outcome.failed("Outside the 24h WhatsApp window (customer has not messaged "
+                        + "in 24h) and no approved reminder template exists yet: "
+                        + ensured.message + " Free-form text cannot be delivered now; "
+                        + "this retries automatically.");
+            }
         }
         List<String> variables = templateVariables(template, lead, slot);
         String wamid = metaWhatsAppService.sendTemplate(phoneNumberId, recipient,

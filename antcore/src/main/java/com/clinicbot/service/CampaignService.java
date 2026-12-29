@@ -332,9 +332,122 @@ public class CampaignService {
         return meta.fallbackWabaId();
     }
 
-    /** Pulls templates + approval status from Meta. Throws with Meta's reason. */
+    public static final String REMINDER_TEMPLATE_NAME = "appointment_reminder";
+    public static final String REMINDER_TEMPLATE_BODY =
+            "Reminder: your appointment is {{1}}. See you then.";
+
+    /** Outcome of ensuring the reminder template; message is bubble-ready. */
+    public static class ReminderTemplateResult {
+        public final WaTemplate template; // null when none usable/known
+        public final String status;       // APPROVED/PENDING/REJECTED/PAUSED/FAILED...
+        public final String message;
+        ReminderTemplateResult(WaTemplate template, String status, String message) {
+            this.template = template; this.status = status; this.message = message;
+        }
+        public boolean approved() { return template != null && template.isApproved(); }
+    }
+
+    /**
+     * Idempotently ensures the appointment reminder UTILITY template exists:
+     * syncs from Meta first (it may already be approved), reuses APPROVED,
+     * leaves PENDING alone (no duplicate submit), never auto-resubmits
+     * REJECTED/PAUSED/DISABLED (Meta name cooldown), and submits a fresh
+     * template when missing or only a LOCAL_DRAFT. Approval is Meta's call.
+     */
+    @Transactional
+    public ReminderTemplateResult ensureReminderTemplate(Tenant tenant, String name) {
+        return ensureReminderTemplate(tenant, name, false);
+    }
+
+    private ReminderTemplateResult ensureReminderTemplate(Tenant tenant, String name, boolean alreadySynced) {
+        String templateName = name == null || name.trim().isEmpty()
+                ? REMINDER_TEMPLATE_NAME : name.trim().toLowerCase();
+        String syncError = null;
+        try {
+            if (!alreadySynced) {
+                syncFromMeta(tenant);
+            }
+        } catch (RuntimeException ex) {
+            syncError = ex.getMessage();
+            log.warn("Reminder template sync failed tenant={}: {}", tenant.getCode(), syncError);
+        }
+        WaTemplate existing = null;
+        for (WaTemplate t : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
+            if (templateName.equalsIgnoreCase(String.valueOf(t.getName()))) {
+                if (t.isApproved()) {
+                    return new ReminderTemplateResult(t, WaTemplate.APPROVED, null);
+                }
+                if ("en".equalsIgnoreCase(String.valueOf(t.getLanguage())) || existing == null) {
+                    existing = t;
+                }
+            }
+        }
+        if (existing != null) {
+            String status = String.valueOf(existing.getStatus()).toUpperCase();
+            if (WaTemplate.PENDING.equals(status)) {
+                return new ReminderTemplateResult(existing, status,
+                        "reminder template \"" + templateName + "\" is PENDING Meta approval; "
+                        + "it will send automatically once approved.");
+            }
+            if (WaTemplate.REJECTED.equals(status) || WaTemplate.PAUSED.equals(status)
+                    || WaTemplate.DISABLED.equals(status)) {
+                String reason = existing.getRejectionReason();
+                return new ReminderTemplateResult(existing, status,
+                        "reminder template \"" + templateName + "\" is " + status + " at Meta"
+                        + (reason == null || reason.trim().isEmpty() ? "" : " (" + reason.trim() + ")")
+                        + "; fix it in WhatsApp Campaigns / Meta Business Suite — it is not auto-resubmitted.");
+            }
+            if (!WaTemplate.LOCAL_DRAFT.equals(status)) {
+                return new ReminderTemplateResult(existing, status,
+                        "reminder template \"" + templateName + "\" status is " + status
+                        + " at Meta; it cannot send until APPROVED.");
+            }
+        }
+        // Missing or LOCAL_DRAFT: submit to Meta now.
+        Map<String, Object> body = new HashMap<String, Object>();
+        body.put("name", templateName);
+        body.put("language", "en");
+        body.put("category", "UTILITY");
+        body.put("bodyText", REMINDER_TEMPLATE_BODY);
+        try {
+            Map<String, Object> out = createTemplate(tenant, body);
+            WaTemplate created = templateRepo
+                    .findByTenantIdAndNameAndLanguage(tenant.getId(), templateName, "en")
+                    .orElse(existing);
+            String status = created == null ? "FAILED" : String.valueOf(created.getStatus()).toUpperCase();
+            if (WaTemplate.PENDING.equals(status)) {
+                return new ReminderTemplateResult(created, status,
+                        "reminder template \"" + templateName + "\" was submitted to Meta and is "
+                        + "PENDING approval; it will send automatically once approved.");
+            }
+            Object note = out.get("note");
+            return new ReminderTemplateResult(created, status,
+                    "reminder template \"" + templateName + "\" could not be submitted to Meta"
+                    + (note == null ? "" : ": " + note)
+                    + (syncError == null ? "" : " (sync: " + syncError + ")"));
+        } catch (RuntimeException ex) {
+            return new ReminderTemplateResult(existing, "FAILED",
+                    "reminder template \"" + templateName + "\" could not be submitted to Meta: "
+                    + ex.getMessage());
+        }
+    }
+
+    /** Pulls templates + approval status from Meta, then ensures the reminder template. */
     @Transactional
     public int syncTemplates(Tenant tenant) {
+        int count = syncFromMeta(tenant);
+        try {
+            ensureReminderTemplate(tenant, REMINDER_TEMPLATE_NAME, true);
+        } catch (RuntimeException ex) {
+            // Sync itself succeeded; reminder ensure retries on next sync/reminder.
+            log.warn("Reminder template ensure after sync failed tenant={}: {}",
+                    tenant.getCode(), ex.getMessage());
+        }
+        return count;
+    }
+
+    @Transactional
+    int syncFromMeta(Tenant tenant) {
         JsonNode data = meta.listTemplates(tenant, wabaId(tenant));
         int count = 0;
         if (data != null && data.isArray()) {

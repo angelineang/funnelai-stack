@@ -48,6 +48,7 @@ class BookingReminderServiceTest {
     private LocaleService locale;
     private MetaWhatsAppService whatsapp;
     private WaTemplateRepository templates;
+    private CampaignService campaigns;
     private BookingReminderService service;
     private Tenant tenant;
     private BookingRequest booking;
@@ -64,9 +65,13 @@ class BookingReminderServiceTest {
         locale = mock(LocaleService.class);
         whatsapp = mock(MetaWhatsAppService.class);
         templates = mock(WaTemplateRepository.class);
+        campaigns = mock(CampaignService.class);
         service = new BookingReminderService(bookings, tenants, leads, chatLogs, conversation,
                 availability, locale, whatsapp, mock(FacebookMessengerService.class),
-                mock(TelegramInboundService.class), templates, new MetaProperties());
+                mock(TelegramInboundService.class), templates, new MetaProperties(), campaigns);
+        when(campaigns.ensureReminderTemplate(any(), eq("appointment_reminder")))
+                .thenReturn(new CampaignService.ReminderTemplateResult(null, WaTemplate.PENDING,
+                        "reminder template \"appointment_reminder\" was submitted to Meta and is PENDING approval; it will send automatically once approved."));
 
         tenant = new Tenant();
         tenant.setId(1L);
@@ -141,6 +146,8 @@ class BookingReminderServiceTest {
         assertEquals("failed", bubble.getDeliveryStatus());
         assertTrue(bubble.getDeliveryError().contains("24h WhatsApp window"), bubble.getDeliveryError());
         assertTrue(bubble.getDeliveryError().contains("appointment_reminder"), bubble.getDeliveryError());
+        assertTrue(bubble.getDeliveryError().contains("PENDING"), bubble.getDeliveryError());
+        verify(campaigns).ensureReminderTemplate(any(), eq("appointment_reminder"));
         assertNull(booking.getRemindedAt()); // retries once a template is approved
     }
 
@@ -169,6 +176,40 @@ class BookingReminderServiceTest {
         assertEquals("Thu 24 Dec, 10:00 AM", vars.getValue().get(1));
         assertEquals("sent", savedBubble().getDeliveryStatus());
         assertEquals(now, booking.getRemindedAt());
+    }
+
+    @Test
+    void outsideWindowSendsWhenEnsureFindsApprovedAfterSync() {
+        lastInbound(now.minus(Duration.ofHours(30)));
+        WaTemplate template = new WaTemplate();
+        template.setTenantId(1L);
+        template.setName("appointment_reminder");
+        template.setLanguage("en");
+        template.setCategory("UTILITY");
+        template.setStatus(WaTemplate.APPROVED);
+        template.setBodyText("Reminder: your appointment is {{1}}. See you then.");
+        when(campaigns.ensureReminderTemplate(any(), eq("appointment_reminder")))
+                .thenReturn(new CampaignService.ReminderTemplateResult(template, WaTemplate.APPROVED, null));
+        when(whatsapp.sendTemplate(eq("pnid"), eq("60123456789"), eq("appointment_reminder"),
+                eq("en"), any())).thenReturn("wamid.3");
+
+        assertTrue(service.sendOne(booking, now));
+        assertEquals("sent", savedBubble().getDeliveryStatus());
+        assertEquals(now, booking.getRemindedAt());
+    }
+
+    @Test
+    void outsideWindowRejectedTemplateBubbleShowsReason() {
+        lastInbound(now.minus(Duration.ofHours(30)));
+        when(campaigns.ensureReminderTemplate(any(), eq("appointment_reminder")))
+                .thenReturn(new CampaignService.ReminderTemplateResult(null, WaTemplate.REJECTED,
+                        "reminder template \"appointment_reminder\" is REJECTED at Meta (INVALID_FORMAT); fix it in WhatsApp Campaigns / Meta Business Suite — it is not auto-resubmitted."));
+
+        assertFalse(service.sendOne(booking, now));
+        ChatLog bubble = savedBubble();
+        assertTrue(bubble.getDeliveryError().contains("REJECTED"), bubble.getDeliveryError());
+        assertTrue(bubble.getDeliveryError().contains("INVALID_FORMAT"), bubble.getDeliveryError());
+        assertNull(booking.getRemindedAt());
     }
 
     @Test
