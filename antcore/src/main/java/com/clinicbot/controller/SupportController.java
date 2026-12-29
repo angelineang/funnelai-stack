@@ -28,7 +28,8 @@ import java.util.Map;
 /**
  * Support & SLA: tickets (tenant + superuser admin queue), SLA plans,
  * data export, audit viewer, backup status, incident management.
- * Export/audit/backup are owner/admin (or superuser) only.
+ * Export/audit/backup are superuser-only (Angeline, 2026-12-30): tenant
+ * owner/admin/staff cannot export data or see backup ops info, at API level too.
  */
 @RestController
 @RequestMapping("/api/support")
@@ -60,7 +61,8 @@ public class SupportController {
         out.put("sla", support.slaPlans(tenant.getColony()));
         out.put("tickets", support.listTickets(tenant, admin, null));
         out.put("status", status.publicStatus());
-        if (canManage(auth)) {
+        // Superuser only: tenants get no export counts or backup ops info.
+        if (admin) {
             out.put("export", support.exportCounts(tenant));
             out.put("backup", support.backupStatus(tenant));
         }
@@ -151,7 +153,7 @@ public class SupportController {
                                          @PathVariable String tenantCode,
                                          @RequestParam(defaultValue = "all") String dataset,
                                          @RequestParam(defaultValue = "json") String format) {
-        Tenant tenant = requireManager(auth, tenantCode);
+        Tenant tenant = requireAdmin(auth, tenantCode);
         String cleanDataset = dataset == null ? "all" : dataset.trim().toLowerCase();
         String cleanFormat = format == null ? "json" : format.trim().toLowerCase();
         String filename = "antcore-" + tenant.getCode() + "-" + cleanDataset + "-" + LocalDate.now();
@@ -169,7 +171,7 @@ public class SupportController {
     @GetMapping("/{tenantCode}/backup")
     public Map<String, Object> backup(@RequestHeader(value = "Authorization", required = false) String auth,
                                       @PathVariable String tenantCode) {
-        Tenant tenant = requireManager(auth, tenantCode);
+        Tenant tenant = requireAdmin(auth, tenantCode);
         return support.backupStatus(tenant);
     }
 
@@ -204,13 +206,6 @@ public class SupportController {
                 .body(content.getBytes(StandardCharsets.UTF_8));
     }
 
-    private Tenant requireManager(String auth, String tenantCode) {
-        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
-        if (!canManage(auth)) {
-            throw new PortalForbiddenException("Only the company owner/admin can do this.");
-        }
-        return tenant;
-    }
 
     private Tenant requireAdmin(String auth, String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);

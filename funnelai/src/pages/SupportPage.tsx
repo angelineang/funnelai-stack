@@ -246,7 +246,6 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
 
   if (!data && !error) return <div className="p-6 text-slate-300">…</div>;
   const isAdmin = !!(data && data.isAdmin);
-  const canManage = !!(data && data.canManage);
   const tickets: any[] = (data && data.tickets) || [];
   const ownTickets = isAdmin ? tickets.filter((t) => t.tenantCode === company) : tickets;
   const shownTickets = statusFilter ? ownTickets.filter((t) => t.status === statusFilter) : ownTickets;
@@ -260,8 +259,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
     ? [["tickets", s.tabTickets], ["queue", s.tabQueue + (queueBadge > 0 ? " (" + queueBadge + ")" : "")],
        ["help", s.tabHelp], ["status", s.tabStatus],
        ["export", s.tabExport], ["audit", s.tabAudit]]
-    : [["tickets", s.tabTickets], ["help", s.tabHelp], ["status", s.tabStatus],
-       ["export", s.tabExport]];
+    : [["tickets", s.tabTickets], ["help", s.tabHelp], ["status", s.tabStatus]];
 
   function renderTicket(t: any, showTenant: boolean) {
     return (
@@ -677,7 +675,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
       )}
 
       {tab === "export" && (
-        !canManage ? <section className={cardCls}><p className="text-sm text-slate-300">{s.ownerOnly}</p></section> : (
+        !isAdmin ? <section className={cardCls}><p className="text-sm text-slate-300">{s.exportOnRequest}</p></section> : (
           <div className="grid gap-5 lg:grid-cols-2">
             <section className={cardCls}>
               <h2 className="text-base font-bold text-[#f5eedd]">{s.exportTitle}</h2>
