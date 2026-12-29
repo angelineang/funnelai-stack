@@ -123,11 +123,15 @@ function readSeo(data: any): { connected: boolean; rows: SeoKeyword[] } {
   return { connected: true, rows };
 }
 
-function AnalyticsMetric({ label, value, change }: { label: string; value: number; change: number | null }) {
+function AnalyticsMetric({ label, value, change }: { label: string; value: number | null; change: number | null }) {
   return (
     <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0f1a31] px-4 py-4">
       <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
-      <div className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</div>
+      {value == null ? (
+        <div className="mt-3 h-9 w-20 animate-pulse rounded-lg bg-slate-800" aria-label="Loading" />
+      ) : (
+        <div className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</div>
+      )}
       {change != null && (
         <div className={`mt-2 text-sm font-medium ${change < 0 ? "text-rose-400" : "text-emerald-400"}`}>{formatChange(change)}</div>
       )}
@@ -471,8 +475,14 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
       .catch(() => setGoogleConnected(false));
 
   useEffect(() => {
-    api("/api/analytics/" + company).then(setData).catch((err) => setError(String(err.message || err)));
+    let live = true;
+    setData(null);
+    setError("");
+    api("/api/analytics/" + company)
+      .then((res: any) => { if (live) setData(res); })
+      .catch((err: any) => { if (live) setError(String(err.message || err)); });
     checkGoogleStatus();
+    return () => { live = false; };
   }, [company]);
 
   const handleConnectGoogle = () => {
@@ -503,17 +513,25 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
       setGoogleBusy(false);
     }
   };
-  if (error) return <p className="text-red-300">{error}</p>;
-  if (!data) return <p>Loading…</p>;
-
-  const impressions = finiteNumber(data.impressions) ?? 0;
-  const clicks = finiteNumber(data.clicks) ?? 0;
-  const conversions = finiteNumber(data.conversionNumerator) ?? finiteNumber(data.funnel?.counts?.CONVERTED) ?? 0;
-  const revenue = data.revenueStored === true ? (finiteNumber(data.revenue) ?? 0) : 0;
-  const savings = finiteNumber(data.aiCostSavings) ?? finiteNumber(data.costSavings) ?? finiteNumber(data.savings) ?? 0;
-  const points = readRevenuePoints(data, grain);
-  const reports = readReports(data);
-  const seo = readSeo(data);
+  // Page shell renders immediately; sections fill in as their data arrives.
+  // TokenUsageCard and GeoCard fetch independently in parallel.
+  const loading = !data && !error;
+  const impressions = data ? (finiteNumber(data.impressions) ?? 0) : null;
+  const clicks = data ? (finiteNumber(data.clicks) ?? 0) : null;
+  const conversions = data ? (finiteNumber(data.conversionNumerator) ?? finiteNumber(data.funnel?.counts?.CONVERTED) ?? 0) : null;
+  const revenue = data ? (data.revenueStored === true ? (finiteNumber(data.revenue) ?? 0) : 0) : null;
+  const savings = data ? (finiteNumber(data.aiCostSavings) ?? finiteNumber(data.costSavings) ?? finiteNumber(data.savings) ?? 0) : null;
+  const points = data ? readRevenuePoints(data, grain) : null;
+  const reports = data ? readReports(data) : [];
+  const seo = data ? readSeo(data) : { connected: false, rows: [] as SeoKeyword[] };
+  const sectionState = error ? (
+    <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-rose-300">{error}</p>
+  ) : (
+    <div className="mt-4 space-y-2" aria-label="Loading">
+      <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
+      <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
+    </div>
+  );
   const grains: { id: RevenueGrain; label: string }[] = [
     { id: "week", label: t.analyticsWeekly },
     { id: "month", label: t.analyticsMonthly },
@@ -552,7 +570,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
             ))}
           </div>
         </div>
-        <RevenueChart points={points} emptyLabel={t.analyticsNoRevenue} />
+        {loading || error ? sectionState : <RevenueChart points={points} emptyLabel={t.analyticsNoRevenue} />}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
@@ -601,7 +619,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
               )}
             </div>
           </div>
-          {reports.length === 0 ? (
+          {loading || error ? sectionState : reports.length === 0 ? (
             <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
           ) : (
             <ul className="mt-4 space-y-2">
@@ -637,7 +655,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
               ))}
             </div>
           </div>
-          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : (<>
+          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : loading || error ? sectionState : (<>
           {seo.connected && seo.rows.length > 0 ? (
             <ul className="mt-4 space-y-2">
               {seo.rows.map((row) => (
