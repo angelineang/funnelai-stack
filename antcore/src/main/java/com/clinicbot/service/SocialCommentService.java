@@ -189,6 +189,72 @@ public class SocialCommentService {
         return out;
     }
 
+    /**
+     * One post's comments + replies already sent, for the Social Publisher
+     * post pop-out. Matched by the post's external id + platform so comments
+     * beyond the first comments page still show. A post that was never
+     * published externally (no external id) honestly has no comments yet.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> commentsForPost(Tenant tenant, Long postId) {
+        SocialPost post = socialPostRepository.findById(postId)
+                .filter(p -> tenant != null && tenant.getId() != null
+                        && tenant.getId().equals(p.getTenantId()))
+                .orElseThrow(() -> new IllegalArgumentException("Post not found."));
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        long pending = 0L;
+        if (!blank(post.getExternalPostId())) {
+            List<SocialComment> found = socialCommentRepository.findForPost(
+                    tenant.getId(), post.getPlatform(), post.getExternalPostId().trim(),
+                    PageRequest.of(0, 200));
+            java.util.Set<String> seen = new java.util.HashSet<String>();
+            List<SocialComment> thread = new ArrayList<SocialComment>();
+            for (SocialComment row : found) {
+                if (isTrulyEmpty(row)) {
+                    continue;
+                }
+                String key = !blank(row.getExternalCommentId())
+                        ? "ext:" + row.getExternalCommentId()
+                        : "id:" + row.getId();
+                if (!seen.add(key)) {
+                    continue;
+                }
+                thread.add(row);
+            }
+            thread.sort((a, b) -> {
+                Instant ta = a.getCommentedAt();
+                Instant tb = b.getCommentedAt();
+                if (ta == null && tb == null) {
+                    return Long.compare(a.getId() == null ? 0L : a.getId(),
+                            b.getId() == null ? 0L : b.getId());
+                }
+                if (ta == null) {
+                    return 1;
+                }
+                if (tb == null) {
+                    return -1;
+                }
+                int byTime = ta.compareTo(tb);
+                return byTime != 0 ? byTime
+                        : Long.compare(a.getId() == null ? 0L : a.getId(),
+                                b.getId() == null ? 0L : b.getId());
+            });
+            for (SocialComment row : thread) {
+                if (!row.isFromPage()
+                        && (row.getReplyStatus() == SocialCommentStatus.PENDING
+                                || row.getReplyStatus() == SocialCommentStatus.FAILED)) {
+                    pending++;
+                }
+                rows.add(toMap(row));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("comments", rows);
+        out.put("total", Integer.valueOf(rows.size()));
+        out.put("pending", Long.valueOf(pending));
+        return out;
+    }
+
     @Transactional
     public Map<String, Object> setAutoReply(Tenant tenant, boolean enabled) {
         if (enabled && !facebookConnected(tenant)) {

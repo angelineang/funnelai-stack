@@ -125,6 +125,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [error, setError] = useState("");
   const [openMenu, setOpenMenu] = useState("");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
+  const [postComments, setPostComments] = useState<any[]>([]);
+  const [postCommentsLoading, setPostCommentsLoading] = useState(false);
+  const [postCommentsError, setPostCommentsError] = useState("");
   const [enlargedImage, setEnlargedImage] = useState("");
   const [replyOpen, setReplyOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -688,6 +691,37 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setFacebookConnected(body?.facebookConnected === true);
   }
 
+  // Post pop-out thread: fetch this post's comments + replies already sent.
+  // Seed instantly from already-loaded comments, then replace with the
+  // per-post fetch (the comments list is paged, so it may not hold them all).
+  async function loadPostComments(post: any) {
+    if (!post || post.id == null) return;
+    setPostCommentsLoading(true);
+    setPostCommentsError("");
+    try {
+      const body = await api("/api/social/" + company + "/posts/" + post.id + "/comments");
+      setPostComments(Array.isArray(body?.comments) ? body.comments : []);
+    } catch (err) {
+      setPostCommentsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPostCommentsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedPost) {
+      setPostComments([]);
+      setPostCommentsError("");
+      return;
+    }
+    const seeded = comments.filter((c) => selectedPost.externalPostId
+      && String(c.externalPostId || "") === String(selectedPost.externalPostId));
+    setPostComments(seeded);
+    loadPostComments(selectedPost).catch(() => undefined);
+    // Only refetch when a different post opens; comments seed is best-effort.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPost?.id]);
+
   async function replyToComment(commentId: number, manualText?: string) {
     if (!action.start("commentReply-" + commentId)) return;
     setError("");
@@ -699,6 +733,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       });
       setCommentDrafts((d) => ({ ...d, [commentId]: "" }));
       await load();
+      if (selectedPost?.id != null) await loadPostComments(selectedPost);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Comment reply failed");
     } finally {
@@ -1568,7 +1603,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             role="dialog"
             aria-modal="true"
             aria-labelledby="social-post-detail-title"
-            className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
+            className="mt-16 w-full max-w-2xl rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -1661,6 +1696,113 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 </div>
               </div>
             </dl>
+            <div className="mt-5 border-t border-slate-800 pt-4">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h4 className="text-sm font-medium text-slate-100">
+                  {t.socialTabComments || "Comments"}
+                  {postComments.length > 0 ? " · " + postComments.length : ""}
+                </h4>
+                {typeof selectedPost.likeCount === "number" && (
+                  <span className="text-xs text-slate-400">♥ {selectedPost.likeCount} likes</span>
+                )}
+                {typeof selectedPost.commentCount === "number" && (
+                  <span className="text-xs text-slate-400">{selectedPost.commentCount} comments</span>
+                )}
+                {postCommentsLoading && <BusySpinner onDark />}
+              </div>
+              {postCommentsError && <p className="mt-2 text-xs text-red-300">{postCommentsError}</p>}
+              {!postCommentsLoading && postComments.length === 0 && !postCommentsError && (
+                <p className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-4 text-center text-sm text-slate-500">
+                  {t.noCommentsYet || "No comments yet"}
+                </p>
+              )}
+              {postComments.length > 0 && (
+                <ul className="mt-3 max-h-[45vh] divide-y divide-slate-800 overflow-y-auto rounded-xl border border-slate-800">
+                  {postComments.map((row: any) => {
+                    const status = String(row.replyStatus || "PENDING");
+                    const pending = !row.fromPage && (status === "PENDING" || status === "FAILED");
+                    const tone = row.fromPage
+                      ? "bg-slate-800 text-slate-300"
+                      : status === "REPLIED"
+                        ? "bg-emerald-950 text-emerald-200"
+                        : status === "FAILED"
+                          ? "bg-red-950/70 text-red-200"
+                          : status === "SKIPPED"
+                            ? "bg-slate-800 text-slate-400"
+                            : "bg-amber-950/80 text-amber-200";
+                    const busyKey = "commentReply-" + row.id;
+                    const plat = String(row.platform || selectedPost.platform || "FACEBOOK").toUpperCase();
+                    const draft = commentDrafts[Number(row.id)] || "";
+                    return (
+                      <li key={row.id} className={"bg-[#0b1426] px-4 py-3" + (pending ? " border-l-2 border-l-amber-400" : "")}>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          {row.authorAvatarUrl && /^https?:\/\//i.test(String(row.authorAvatarUrl)) && (
+                            <img src={String(row.authorAvatarUrl)} alt="" referrerPolicy="no-referrer"
+                              className="h-7 w-7 rounded-full object-cover" loading="lazy"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                          )}
+                          <span className="text-sm text-slate-100">{row.authorName || row.authorId || (plat === "INSTAGRAM" ? (t.instagramUser || "Instagram user") : (t.facebookUser || "Facebook user"))}</span>
+                          <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + tone}>
+                            {row.fromPage ? (t.pageLabel || "Page") : pending ? (t.pendingReply || "Pending reply") : status.toLowerCase()}
+                          </span>
+                          <span className="text-xs text-slate-500">{postWhen(row.commentedAt)}</span>
+                        </div>
+                        {row.attachmentUrl && /^https?:\/\//i.test(String(row.attachmentUrl)) ? (
+                          <div className="mt-2 flex items-start gap-3">
+                            <SafeThumb src={String(row.attachmentUrl)} alt={String(row.message || "[Sticker]")}
+                              platform={plat} className="h-24 w-24 rounded-xl bg-[#0b1220]"
+                              onClick={() => setEnlargedImage(String(row.attachmentUrl))} />
+                            {!/^\[(Sticker|Photo attachment|GIF attachment|Attachment)\]/.test(String(row.message || "")) && (
+                              <p className="text-sm leading-6 text-slate-300">{row.message}</p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-sm leading-6 text-slate-300">{row.message || t.attachmentOnlyComment || "[Attachment]"}</p>
+                        )}
+                        {row.replyText && (
+                          <div className="mt-2 rounded-lg border border-teal-800/60 bg-teal-950/40 px-3 py-2">
+                            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-teal-300">
+                              {t.replyLabel || "Reply"}{row.repliedAt ? " · " + postWhen(row.repliedAt) : ""}
+                            </p>
+                            <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-teal-100">{row.replyText}</p>
+                          </div>
+                        )}
+                        {row.errorMessage && <p className="mt-1 text-xs text-red-300">{row.errorMessage}</p>}
+                        {pending && (
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <input
+                              className="min-w-[200px] flex-1 rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-700"
+                              placeholder={t.commentReplyPlaceholder || "Write a reply…"}
+                              value={draft}
+                              onChange={(e) => setCommentDrafts((d) => ({ ...d, [Number(row.id)]: e.target.value }))}
+                              onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) replyToComment(Number(row.id), draft.trim()); }}
+                            />
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-2 rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-bold text-[#1a1206] disabled:opacity-60"
+                              disabled={action.busy !== "" || !draft.trim()}
+                              onClick={() => replyToComment(Number(row.id), draft.trim())}
+                            >
+                              {action.busy === busyKey && <BusySpinner onDark />}
+                              {t.sendReply || "Send reply"}
+                            </button>
+                            <button
+                              type="button"
+                              className={"inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white disabled:opacity-60 " + hoverTeal}
+                              disabled={action.busy !== ""}
+                              onClick={() => replyToComment(Number(row.id))}
+                            >
+                              {action.busy === busyKey && <BusySpinner onDark />}
+                              {action.busy === busyKey ? t.actionWorking : (t.aiReply || "AI reply")}
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
             <button
               type="button"
               className={"mt-5 rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate}

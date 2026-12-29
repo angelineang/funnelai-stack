@@ -4,6 +4,7 @@ import com.clinicbot.config.AppProperties;
 import com.clinicbot.config.MetaProperties;
 import com.clinicbot.domain.SocialComment;
 import com.clinicbot.domain.SocialCommentStatus;
+import com.clinicbot.domain.SocialPlatform;
 import com.clinicbot.domain.SocialPost;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.CompanyChannelRepository;
@@ -26,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -237,6 +239,74 @@ class SocialCommentServiceTest {
         List<Map<String, Object>> out = service.listComments(tenant, 50);
         assertEquals(1, out.size());
         assertEquals("Facebook user", out.get(0).get("authorName"));
+    }
+
+    @Test
+    void commentsForPostShowsThreadWithReplyAndPendingCount() {
+        SocialPost post = new SocialPost();
+        post.setId(99L);
+        post.setTenantId(7L);
+        post.setPlatform(SocialPlatform.FACEBOOK);
+        post.setExternalPostId("page1_post1");
+        when(posts.findById(99L)).thenReturn(Optional.of(post));
+        SocialComment replied = row(21L, SocialCommentStatus.REPLIED, false, "2026-12-09T06:00:00Z");
+        replied.setExternalPostId("page1_post1");
+        replied.setMessage("Price?");
+        replied.setReplyText("PM sent, thank you!");
+        replied.setRepliedAt(Instant.parse("2026-12-09T07:00:00Z"));
+        SocialComment pending = row(22L, SocialCommentStatus.PENDING, false, "2026-12-09T08:00:00Z");
+        pending.setExternalPostId("page1_post1");
+        pending.setAuthorName("");
+        // Duplicate of the replied row (same external id) must not double-show.
+        SocialComment duplicate = row(23L, SocialCommentStatus.REPLIED, false, "2026-12-09T06:00:00Z");
+        duplicate.setExternalCommentId(replied.getExternalCommentId());
+        duplicate.setExternalPostId("page1_post1");
+        when(comments.findForPost(eq(7L), eq(SocialPlatform.FACEBOOK), eq("page1_post1"),
+                any(Pageable.class)))
+                .thenReturn(new ArrayList<SocialComment>(Arrays.asList(pending, replied, duplicate)));
+        Map<String, Object> out = service.commentsForPost(tenant, 99L);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> thread = (List<Map<String, Object>>) out.get("comments");
+        assertEquals(2, thread.size());
+        assertEquals(Long.valueOf(21L), thread.get(0).get("id"));
+        assertEquals("PM sent, thank you!", thread.get(0).get("replyText"));
+        assertEquals("REPLIED", thread.get(0).get("replyStatus"));
+        assertEquals(Long.valueOf(22L), thread.get(1).get("id"));
+        assertEquals("Facebook user", thread.get(1).get("authorName"));
+        assertEquals(Long.valueOf(1L), out.get("pending"));
+    }
+
+    @Test
+    void commentsForPostEmptyWhenNoExternalIdOrNoComments() {
+        SocialPost draft = new SocialPost();
+        draft.setId(100L);
+        draft.setTenantId(7L);
+        draft.setPlatform(SocialPlatform.FACEBOOK);
+        when(posts.findById(100L)).thenReturn(Optional.of(draft));
+        Map<String, Object> out = service.commentsForPost(tenant, 100L);
+        assertEquals(Integer.valueOf(0), out.get("total"));
+
+        SocialPost posted = new SocialPost();
+        posted.setId(101L);
+        posted.setTenantId(7L);
+        posted.setPlatform(SocialPlatform.FACEBOOK);
+        posted.setExternalPostId("page1_post9");
+        when(posts.findById(101L)).thenReturn(Optional.of(posted));
+        when(comments.findForPost(eq(7L), eq(SocialPlatform.FACEBOOK), eq("page1_post9"),
+                any(Pageable.class)))
+                .thenReturn(new ArrayList<SocialComment>());
+        assertEquals(Integer.valueOf(0), service.commentsForPost(tenant, 101L).get("total"));
+    }
+
+    @Test
+    void commentsForPostRejectsOtherTenantPost() {
+        SocialPost other = new SocialPost();
+        other.setId(102L);
+        other.setTenantId(8L);
+        other.setPlatform(SocialPlatform.FACEBOOK);
+        other.setExternalPostId("page1_post1");
+        when(posts.findById(102L)).thenReturn(Optional.of(other));
+        assertThrows(IllegalArgumentException.class, () -> service.commentsForPost(tenant, 102L));
     }
 
     private SocialComment row(Long id, SocialCommentStatus status, boolean fromPage, String at) {

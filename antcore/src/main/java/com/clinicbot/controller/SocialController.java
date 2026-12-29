@@ -182,6 +182,19 @@ public class SocialController {
         return socialCommentService.commentsPage(tenant, page, size, platform);
     }
 
+    /** One post's comments + replies already sent, for the post pop-out. */
+    @GetMapping("/{tenantCode}/posts/{postId}/comments")
+    public ResponseEntity<?> postComments(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @PathVariable Long postId) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(socialCommentService.commentsForPost(tenant, postId));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
     @PutMapping("/{tenantCode}/auto-post")
     public ResponseEntity<?> setAutoPost(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode,

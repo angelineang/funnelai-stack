@@ -36,6 +36,21 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
     List<SocialComment> findByTenantIdAndReplyStatusOrderByCommentedAtAsc(Long tenantId, SocialCommentStatus replyStatus,
                                                                          Pageable pageable);
 
+    /** One post's comment thread for the Social Publisher post pop-out,
+     *  oldest first. Truly-empty legacy rows excluded like the comments page. */
+    @Query("select c from SocialComment c where c.tenantId = :tenantId "
+            + "and (:platform is null or c.platform = :platform) "
+            + "and c.externalPostId = :externalPostId "
+            + "and not ((c.authorId is null or trim(c.authorId) = '') "
+            + "and (c.authorName is null or trim(c.authorName) = '') "
+            + "and (c.message is null or trim(c.message) = '') "
+            + "and (c.attachmentUrl is null or trim(c.attachmentUrl) = '')) "
+            + "order by c.commentedAt asc, c.id asc")
+    List<SocialComment> findForPost(@Param("tenantId") Long tenantId,
+                                    @Param("platform") SocialPlatform platform,
+                                    @Param("externalPostId") String externalPostId,
+                                    Pageable pageable);
+
     Optional<SocialComment> findByIdAndTenantId(Long id, Long tenantId);
 
     List<SocialComment> findByTenantIdAndReplyStatusInOrderByCommentedAtAsc(
