@@ -7,4 +7,5 @@ import java.util.Optional;
 
 public interface CustomerMemoryRepository extends JpaRepository<CustomerMemory, Long> {
     Optional<CustomerMemory> findByTenantIdAndWaUser(Long tenantId, String waUser);
+    Optional<CustomerMemory> findFirstByTenantIdAndCustomerId(Long tenantId, Long customerId);
 }

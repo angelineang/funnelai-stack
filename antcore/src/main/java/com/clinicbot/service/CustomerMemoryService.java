@@ -25,9 +25,38 @@ import java.util.Map;
 public class CustomerMemoryService {
 
     private final CustomerMemoryRepository repository;
+    private com.clinicbot.repository.LeadRepository leadRepository;
 
     public CustomerMemoryService(CustomerMemoryRepository repository) {
         this.repository = repository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLeadRepository(com.clinicbot.repository.LeadRepository leadRepository) {
+        this.leadRepository = leadRepository;
+    }
+
+    /** Merged customer memory is shared: resolve via customer identity. */
+    private CustomerMemory findShared(Tenant tenant, String waUser, Long customerId) {
+        if (customerId != null) {
+            CustomerMemory byCustomer = repository
+                    .findFirstByTenantIdAndCustomerId(tenant.getId(), customerId).orElse(null);
+            if (byCustomer != null) return byCustomer;
+        }
+        if (leadRepository != null && waUser != null) {
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+            if (lead != null && lead.getCustomerId() != null) {
+                CustomerMemory byCustomer = repository
+                        .findFirstByTenantIdAndCustomerId(tenant.getId(), lead.getCustomerId()).orElse(null);
+                if (byCustomer != null) return byCustomer;
+                for (Lead sibling : leadRepository.findByTenantIdAndCustomerId(tenant.getId(), lead.getCustomerId())) {
+                    CustomerMemory m = repository.findByTenantIdAndWaUser(tenant.getId(), sibling.getWaUser()).orElse(null);
+                    if (m != null) return m;
+                }
+            }
+        }
+        return waUser == null ? null
+                : repository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
     }
 
     /** Prompt block for this customer, or empty when nothing is remembered yet. */
@@ -36,7 +65,7 @@ public class CustomerMemoryService {
         if (tenant == null || tenant.getId() == null || waUser == null) {
             return "";
         }
-        CustomerMemory memory = repository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        CustomerMemory memory = findShared(tenant, waUser, null);
         if (memory == null) {
             return "";
         }
@@ -84,13 +113,13 @@ public class CustomerMemoryService {
         if (tenant == null || tenant.getId() == null || lead == null || blank(lead.getWaUser())) {
             return null;
         }
-        CustomerMemory memory = repository.findByTenantIdAndWaUser(tenant.getId(), lead.getWaUser())
-                .orElseGet(() -> {
-                    CustomerMemory m = new CustomerMemory();
-                    m.setTenantId(tenant.getId());
-                    m.setWaUser(lead.getWaUser());
-                    return m;
-                });
+        CustomerMemory found = findShared(tenant, lead.getWaUser(), lead.getCustomerId());
+        CustomerMemory memory = found != null ? found : new CustomerMemory();
+        if (found == null) {
+            memory.setTenantId(tenant.getId());
+            memory.setWaUser(lead.getWaUser());
+        }
+        if (lead.getCustomerId() != null) memory.setCustomerId(lead.getCustomerId());
         Map<String, String> facts = parseFacts(memory.getFacts());
         put(facts, "Name", lead.getName());
         put(facts, "Interest", lead.getInterestTreatment());

@@ -637,6 +637,11 @@ export function Child({
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
   const [messengerStatus, setMessengerStatus] = useState<any>(null);
   const [sessionSearch, setSessionSearch] = useState("");
+  const [customerInfo, setCustomerInfo] = useState<any>(null);
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [mergeSearch, setMergeSearch] = useState("");
+  const [mergeResults, setMergeResults] = useState<any[]>([]);
+  const [mergeNote, setMergeNote] = useState("");
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
   const [threadError, setThreadError] = useState("");
@@ -979,7 +984,27 @@ export function Child({
       if (pa !== pb) return pa - pb;
       return String(b.time || "").localeCompare(String(a.time || ""));
     });
-  const selected = visibleSessions.find((row) => row.key === sessionKey) || visibleSessions[0] || null;
+  // Merged customer: one list row per person in All view, channel badges for
+  // every linked channel; channel tabs in the header switch conversations.
+  const groupedSessions = (() => {
+    if (channelFilter !== "All") return visibleSessions;
+    const seenCustomer = new Set<string>();
+    const out: any[] = [];
+    visibleSessions.forEach((row) => {
+      const cid = row.facts && row.facts.customerId != null ? String(row.facts.customerId) : "";
+      if (cid && seenCustomer.has(cid)) return;
+      if (cid) seenCustomer.add(cid);
+      const siblings = cid
+        ? sessions.filter((s) => s.facts && String(s.facts.customerId) === cid)
+        : [row];
+      out.push({ ...row, channels: siblings.map((s) => sessionChannel(s)), siblingKeys: siblings.map((s) => s.key) });
+    });
+    return out;
+  })();
+  const selected = sessions.find((row) => row.key === sessionKey) || visibleSessions[0] || null;
+  const selectedSiblings = selected && selected.facts && selected.facts.customerId != null
+    ? sessions.filter((s) => s.facts && String(s.facts.customerId) === String(selected.facts.customerId))
+    : selected ? [selected] : [];
   const channelCounts: Record<string, number> = { All: sessions.length, WhatsApp: 0, Facebook: 0, Instagram: 0, Website: 0 };
   const pendingCounts: Record<string, number> = { All: 0, WhatsApp: 0, Facebook: 0, Instagram: 0, Website: 0 };
   sessions.forEach((row) => {
@@ -1005,6 +1030,37 @@ export function Child({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelFilter, sessionSearch, activity]);
+  const selectedLeadId = selected && selected.facts
+    ? (selected.facts.leadId || selected.facts.id || null) : null;
+  useEffect(() => {
+    if (!selectedLeadId || !company) { setCustomerInfo(null); return; }
+    let cancelled = false;
+    api("/api/customers/" + company + "/for-lead?leadId=" + encodeURIComponent(String(selectedLeadId)))
+      .then((body: any) => { if (!cancelled) setCustomerInfo(body); })
+      .catch(() => { if (!cancelled) setCustomerInfo(null); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company, selectedLeadId]);
+  async function customerAction(path: string, body: any) {
+    setMergeBusy(true); setMergeNote("");
+    try {
+      const result = await api("/api/customers/" + company + path, {
+        method: "POST", body: JSON.stringify(body)
+      });
+      if (result && result.customerId) setCustomerInfo(result);
+      setMergeResults([]); setMergeSearch("");
+      const fresh = await loadDashboard(company).catch(() => null);
+      if (fresh) applyDashboard(fresh);
+    } catch (err: any) {
+      setMergeNote(String((err && err.message) || err));
+    } finally { setMergeBusy(false); }
+  }
+  const mergeLabels: Record<string, Record<string, string>> = {
+    en: { same: "Possible same person?", merge: "Merge", notSame: "Not same", linked: "Linked channels", unmerge: "Unmerge", mergeWith: "Merge with\u2026", search: "Search name or phone", oneCard: "One stamp card, shared memory" },
+    ms: { same: "Mungkin orang yang sama?", merge: "Gabung", notSame: "Bukan orang sama", linked: "Saluran terhubung", unmerge: "Pisahkan", mergeWith: "Gabung dengan\u2026", search: "Cari nama atau telefon", oneCard: "Satu kad setem, memori dikongsi" },
+    zh: { same: "可能是同一个人？", merge: "合并", notSame: "不是同一人", linked: "已关联渠道", unmerge: "拆分", mergeWith: "合并到\u2026", search: "搜索姓名或电话", oneCard: "一张印章卡，共享记忆" }
+  };
+  const ml = mergeLabels[String(lang || "en")] || mergeLabels.en;
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
   const waitingForBot = threadWaitingForBot(threadMessages, selected ? selected.handover === true : false);
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
@@ -1439,19 +1495,19 @@ export function Child({
                 {String(socialCounts.instagramSyncError || socialCounts.instagramLastSyncNote)}
               </div>
             )}
-            {visibleSessions.length === 0 && (
+            {groupedSessions.length === 0 && (
               <div className="mt-3 rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
                 {t.noSessionsMatch || "No sessions match this filter."}
               </div>
             )}
             {<div className="mt-2 space-y-2">
-              {visibleSessions.map((row) => {
+              {groupedSessions.map((row) => {
                 const awaitingStaff = sessionAwaitingStaff(row);
                 return (
                 <button
                   key={row.key}
                   type="button"
-                  className={`w-full rounded-2xl border px-3 py-2.5 text-left ${selected && selected.key === row.key ? `border-[#d8b46a] bg-[rgba(216,180,106,.09)] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}` : `border-transparent bg-[rgba(6,11,22,.35)] hover:border-[rgba(216,180,106,.3)] ${hoverSlate}`}`}
+                  className={`w-full rounded-2xl border px-3 py-2.5 text-left ${selected && (selected.key === row.key || (row.siblingKeys || []).indexOf(selected.key) >= 0) ? `border-[#d8b46a] bg-[rgba(216,180,106,.09)] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}` : `border-transparent bg-[rgba(6,11,22,.35)] hover:border-[rgba(216,180,106,.3)] ${hoverSlate}`}`}
                   onClick={() => {
                     if (!selected || row.key !== selected.key) {
                       setReplyText("");
@@ -1476,7 +1532,11 @@ export function Child({
                         <span className={"mt-0.5 block truncate text-xs " + (awaitingStaff ? "font-semibold text-amber-100" : "text-slate-400")}>{lastPreview(row)}</span>
                       )}
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <ChannelBadge channel={sessionChannel(row)} />
+                        {(row.channels && row.channels.length > 1
+                          ? Array.from(new Set(row.channels as string[]))
+                          : [sessionChannel(row)]).map((ch: string) => (
+                          <ChannelBadge key={ch} channel={ch} />
+                        ))}
                         {usernameHandle(row.facts) && usernameHandle(row.facts) !== shown(row.name) && (
                           <span className="truncate text-[10px] text-slate-400">{usernameHandle(row.facts)}</span>
                         )}
@@ -1566,6 +1626,68 @@ export function Child({
             )}
             </div>
             <CapturedFacts session={selected} t={t} company={company} />
+            {selectedSiblings.length > 1 && (
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-4 pt-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[#d8b46a]">{ml.linked}</span>
+                {selectedSiblings.map((sib) => (
+                  <button key={sib.key} type="button"
+                    className={"rounded-full border px-2.5 py-1 text-xs font-semibold " + (sib.key === selected.key
+                      ? "border-[#d8b46a] bg-[rgba(216,180,106,.15)] text-[#f1dba4]"
+                      : "border-slate-700 text-slate-300 hover:border-[#d8b46a]")}
+                    onClick={() => setSessionKey(sib.key)}>
+                    {sessionChannel(sib)}
+                  </button>
+                ))}
+                <span className="text-[11px] text-slate-500">{ml.oneCard}</span>
+              </div>
+            )}
+            {customerInfo && Array.isArray(customerInfo.suggestions) && customerInfo.suggestions.length > 0 && (
+              <div className="shrink-0 px-4 pt-2">
+                {customerInfo.suggestions.map((sug: any) => (
+                  <div key={String(sug.leadId)} className="mb-1.5 flex flex-wrap items-center gap-2 rounded-2xl border border-[rgba(216,180,106,.4)] bg-[rgba(216,180,106,.07)] px-3.5 py-2.5">
+                    <span className="text-sm text-amber-100">{ml.same} <b>{shown(sug.name) || shown(sug.username) || ""}</b> ({shown(sug.channel)})</span>
+                    <button type="button" disabled={mergeBusy}
+                      className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
+                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: sug.leadId })}>{ml.merge}</button>
+                    <button type="button" disabled={mergeBusy}
+                      className="rounded-full border border-slate-600 px-3 py-1 text-xs font-semibold text-slate-300 disabled:opacity-60"
+                      onClick={() => customerAction("/dismiss", { leadId: selectedLeadId, otherLeadId: sug.leadId })
+                        .then(() => setCustomerInfo((cur: any) => cur ? { ...cur, suggestions: (cur.suggestions || []).filter((x: any) => x.leadId !== sug.leadId) } : cur))}>{ml.notSame}</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-2">
+              <input value={mergeSearch} placeholder={ml.search}
+                className="min-w-0 flex-1 rounded-full border border-slate-700 bg-[rgba(6,11,22,.6)] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-[#d8b46a]"
+                onChange={(e) => {
+                  const q = e.target.value; setMergeSearch(q);
+                  if (q.trim().length < 2) { setMergeResults([]); return; }
+                  api("/api/customers/" + company + "/search?q=" + encodeURIComponent(q)
+                    + (selectedLeadId ? "&excludeLeadId=" + encodeURIComponent(String(selectedLeadId)) : ""))
+                    .then((body: any) => setMergeResults(Array.isArray(body.customers) ? body.customers : []))
+                    .catch(() => setMergeResults([]));
+                }} />
+              {customerInfo && customerInfo.merged && customerInfo.lastMergeAuditId && (
+                <button type="button" disabled={mergeBusy}
+                  className="rounded-full border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-300 disabled:opacity-60"
+                  onClick={() => customerAction("/unmerge", { auditId: customerInfo.lastMergeAuditId, leadId: selectedLeadId })}>{ml.unmerge}</button>
+              )}
+              {mergeNote && <span className="text-xs text-rose-300">{mergeNote}</span>}
+            </div>
+            {mergeResults.length > 0 && (
+              <div className="shrink-0 px-4 pt-1.5">
+                {mergeResults.map((r: any) => (
+                  <div key={String(r.leadId)} className="mb-1 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[rgba(6,11,22,.5)] px-3 py-2">
+                    <span className="text-sm text-slate-100">{shown(r.name) || shown(r.username) || shown(r.phone)}</span>
+                    <ChannelBadge channel={r.channel === "facebook" ? "Facebook" : r.channel === "instagram" ? "Instagram" : r.channel === "website" ? "Website" : "WhatsApp"} />
+                    <button type="button" disabled={mergeBusy}
+                      className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
+                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: r.leadId })}>{ml.mergeWith}</button>
+                  </div>
+                ))}
+              </div>
+            )}
             {selected.facts?.bookingStatus === "CONFIRMED" && selected.facts?.bookedSlot && (
               <div className="shrink-0 px-4 pt-2">
                 <span className="inline-flex rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-300">{t.bookedChip} · {selected.facts.bookedSlot}</span>

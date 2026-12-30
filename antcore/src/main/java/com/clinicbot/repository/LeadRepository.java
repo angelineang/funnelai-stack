@@ -20,6 +20,7 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
     List<Lead> findByWaUserStartingWith(String waUserPrefix);
     List<Lead> findByTenantIdAndStatus(Long tenantId, LeadStatus status);
     List<Lead> findByTenantIdOrderByLastMessageAtDesc(Long tenantId);
+    List<Lead> findByTenantIdAndCustomerId(Long tenantId, Long customerId);
     long countByTenantIdAndChannel(Long tenantId, String channel);
     long countByTenantId(Long tenantId);
     long countByTenantIdAndWaOptInTrue(Long tenantId);

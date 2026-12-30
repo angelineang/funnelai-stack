@@ -28,6 +28,9 @@ public class LoyaltyStamp {
     @Column(name = "wa_user", nullable = false, length = 64)
     private String waUser;
 
+    @Column(name = "customer_id")
+    private Long customerId;
+
     @Column(name = "stamps_after", nullable = false)
     private int stampsAfter;
 

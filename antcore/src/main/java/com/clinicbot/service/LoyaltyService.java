@@ -296,6 +296,7 @@ public class LoyaltyService {
 
     /** Every stamp card on this customer: active first, then redeemed/expired history, newest first. */
     public List<Map<String, Object>> cards(Tenant tenant, Lead lead) {
+        lead = effectiveLead(tenant, lead);
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         List<LoyaltyPrograms.Program> programs = savedPrograms(tenant);
         List<LoyaltyCard> storedAll = lead == null || lead.getWaUser() == null || tenant == null
@@ -446,7 +447,7 @@ public class LoyaltyService {
 
     /** Puts one existing stamp event on a customer. A second apply leaves the stamps as they are. */
     public Map<String, Object> apply(Tenant tenant, String waUser, String programId) {
-        Lead lead = requireLead(tenant, waUser);
+        Lead lead = effectiveLead(tenant, requireLead(tenant, waUser));
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         LoyaltyPrograms.Program program = savedProgram(tenant, programId);
         if (program == null) {
@@ -478,7 +479,7 @@ public class LoyaltyService {
      */
     public Map<String, Object> removeCard(Tenant tenant, String waUser, Long cardId,
                                           String programId, String month) {
-        Lead lead = requireLead(tenant, waUser);
+        Lead lead = effectiveLead(tenant, requireLead(tenant, waUser));
         List<LoyaltyCard> stored = loyaltyCardRepository
                 .findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser());
         LoyaltyCard target = null;
@@ -556,6 +557,7 @@ public class LoyaltyService {
     }
 
     public Map<String, Object> card(Tenant tenant, Lead lead, String programId) {
+        lead = effectiveLead(tenant, lead);
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
         int stamps = balance(tenant, lead, program, month);
@@ -590,7 +592,8 @@ public class LoyaltyService {
      * so a WhatsApp failure cannot roll the stamp back or turn into a 500.
      */
     public Map<String, Object> stamp(Tenant tenant, String waUser, String programId, boolean notify) {
-        Lead lead = requireLead(tenant, waUser);
+        Lead requested = requireLead(tenant, waUser);
+        Lead lead = effectiveLead(tenant, requested);
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
         requireOpen(program, month);
@@ -611,6 +614,7 @@ public class LoyaltyService {
             LoyaltyStamp event = new LoyaltyStamp();
             event.setTenantId(tenant.getId());
             event.setWaUser(lead.getWaUser());
+            event.setCustomerId(lead.getCustomerId());
             event.setStampsAfter(updated);
             event.setProgramId(program.id);
             event.setYearMonth(card.getYearMonth());
@@ -620,7 +624,7 @@ public class LoyaltyService {
         }).intValue();
         syncWallet(tenant, lead, program.id);
         String message = stampMessage(label(program), next, program.goal, program.reward);
-        return finish(tenant, lead, program.id, message, notify);
+        return finish(tenant, requested, program.id, message, notify);
     }
 
     public Map<String, Object> redeem(Tenant tenant, String waUser, String programId, boolean notify) {
@@ -628,7 +632,8 @@ public class LoyaltyService {
     }
 
     public Map<String, Object> redeem(Tenant tenant, String waUser, String programId, boolean notify, String source) {
-        Lead lead = requireLead(tenant, waUser);
+        Lead requested = requireLead(tenant, waUser);
+        Lead lead = effectiveLead(tenant, requested);
         String month = LoyaltyPrograms.thisMonth(Instant.now());
         LoyaltyPrograms.Program program = requireProgram(tenant, programId, month);
         requireOpen(program, month);
@@ -659,7 +664,7 @@ public class LoyaltyService {
         });
         syncWallet(tenant, lead, program.id);
         String message = label(program) + (already[0] ? " is already redeemed." : " is redeemed.");
-        return finish(tenant, lead, program.id, message, notify);
+        return finish(tenant, requested, program.id, message, notify);
     }
 
     /** The customer asked to redeem. A full active card becomes redeemed and moves to history. */
@@ -776,6 +781,7 @@ public class LoyaltyService {
     }
 
     public List<Map<String, Object>> history(Tenant tenant, Lead lead) {
+        lead = effectiveLead(tenant, lead);
         if (tenant == null || lead == null || lead.getWaUser() == null) {
             return new ArrayList<Map<String, Object>>();
         }
@@ -1204,6 +1210,19 @@ public class LoyaltyService {
             return 0;
         }
         return Math.max(0, lead.getLoyaltyStamps().intValue());
+    }
+
+    /** Merged customer: stamp card lives on the primary (lowest-id) lead,
+     *  whichever channel the customer writes from. One person, one card. */
+    Lead effectiveLead(Tenant tenant, Lead lead) {
+        if (tenant == null || lead == null || lead.getCustomerId() == null) return lead;
+        Lead best = lead;
+        for (Lead sibling : leadRepository.findByTenantIdAndCustomerId(tenant.getId(), lead.getCustomerId())) {
+            if (sibling.getId() != null && (best.getId() == null || sibling.getId().longValue() < best.getId().longValue())) {
+                best = sibling;
+            }
+        }
+        return best;
     }
 
     private Lead requireLead(Tenant tenant, String waUser) {

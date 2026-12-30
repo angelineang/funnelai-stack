@@ -1429,7 +1429,27 @@ public class CustomerPaymentService {
         }
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         long paidSen = 0L;
-        for (CustomerPayment payment : payments.findByTenantIdAndLeadIdOrderByCreatedAtDesc(tenant.getId(), leadId)) {
+        // Merged customer: payment history spans every channel lead.
+        java.util.List<Long> leadIds = new ArrayList<Long>();
+        leadIds.add(leadId);
+        if (lead.getCustomerId() != null) {
+            for (Lead sibling : leads.findByTenantIdAndCustomerId(tenant.getId(), lead.getCustomerId())) {
+                if (!leadIds.contains(sibling.getId())) leadIds.add(sibling.getId());
+            }
+        }
+        java.util.List<CustomerPayment> all = new ArrayList<CustomerPayment>();
+        for (Long id : leadIds) {
+            all.addAll(payments.findByTenantIdAndLeadIdOrderByCreatedAtDesc(tenant.getId(), id));
+        }
+        java.util.Collections.sort(all, new java.util.Comparator<CustomerPayment>() {
+            public int compare(CustomerPayment x, CustomerPayment y) {
+                java.time.Instant a = x.getCreatedAt(), b = y.getCreatedAt();
+                if (a == null) return 1;
+                if (b == null) return -1;
+                return b.compareTo(a);
+            }
+        });
+        for (CustomerPayment payment : all) {
             rows.add(view(payment));
             paidSen += payment.netSen();
         }

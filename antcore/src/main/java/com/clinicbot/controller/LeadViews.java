@@ -30,6 +30,7 @@ final class LeadViews {
             return row;
         }
         row.put("id", lead.getId());
+        row.put("customerId", lead.getCustomerId());
         row.put("waUser", lead.getWaUser());
         row.put("channel", channelOf(lead));
         row.put("contact", displayContact(lead, lead.getWaUser()));
@@ -135,6 +136,7 @@ final class LeadViews {
         row.put("contact", contact);
         row.put("username", lead == null || !"whatsapp".equals(channelOf(lead)) ? null : lead.getWaUsername());
         row.put("leadId", lead == null ? null : lead.getId());
+        row.put("customerId", lead == null ? null : lead.getCustomerId());
         row.put("waUser", chat.getWaUser());
         row.put("answer", chat.getAnswer());
         row.put("question", chat.getQuestion());

@@ -30,6 +30,10 @@ public class CustomerMemory {
     @Column(name = "wa_user", nullable = false, length = 64)
     private String waUser;
 
+    /** Shared customer identity across channels. Null on older rows. */
+    @Column(name = "customer_id")
+    private Long customerId;
+
     /** Preferred reply language: en, ms, or zh. */
     @Column(length = 8)
     private String language;

@@ -33,6 +33,10 @@ public class LoyaltyCard {
     @Column(name = "wa_user", nullable = false, length = 64)
     private String waUser;
 
+    /** Shared customer identity; wa_user stays the primary lead's key. */
+    @Column(name = "customer_id")
+    private Long customerId;
+
     @Column(name = "program_id", nullable = false, length = 32)
     private String programId;
 

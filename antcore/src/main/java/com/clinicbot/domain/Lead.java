@@ -23,6 +23,13 @@ public class Lead {
     @Column(name = "branch_id")
     private Long branchId;
 
+    /** Cross-channel customer identity. Null on rows from before merging. */
+    @Column(name = "customer_id")
+    private Long customerId;
+
+    @Column(length = 191)
+    private String email;
+
     @Column(name = "wa_user", nullable = false, length = 191)
     private String waUser;
 
