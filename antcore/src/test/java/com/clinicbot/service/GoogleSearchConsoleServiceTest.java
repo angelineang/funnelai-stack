@@ -111,7 +111,7 @@ class GoogleSearchConsoleServiceTest {
                         rows.add(row(null, 141, 2814, 0.05, 8.1));
                     } else {
                         String dim = String.valueOf(((List<?>) dims).get(0));
-                        rows.add(row("query".equals(dim) ? "nuvo clinic" : "https://nuvoclinic.com.my/",
+                        rows.add(row("query".equals(dim) ? "nuvo clinic" : "date".equals(dim) ? "2026-12-27" : "https://nuvoclinic.com.my/",
                                 32, 123, 0.26, 1.4));
                     }
                     body.put("rows", rows);
@@ -142,6 +142,7 @@ class GoogleSearchConsoleServiceTest {
         Map<String, Object> view = service.view(tenant);
         assertEquals(Boolean.FALSE, view.get("connected"));
         assertTrue(((List<?>) view.get("topQueries")).isEmpty());
+        assertTrue(((List<?>) view.get("dailySeries")).isEmpty());
         assertNull(view.get("range28"));
     }
 
@@ -158,6 +159,9 @@ class GoogleSearchConsoleServiceTest {
         assertEquals(5.0d, ((Number) range90.get("ctrPercent")).doubleValue(), 0.001);
         List<Map<String, Object>> queries = (List<Map<String, Object>>) view.get("topQueries");
         assertEquals("nuvo clinic", queries.get(0).get("query"));
+        List<Map<String, Object>> daily = (List<Map<String, Object>>) view.get("dailySeries");
+        assertEquals("2026-12-27", daily.get(0).get("date"));
+        assertEquals(32L, ((Number) daily.get(0).get("clicks")).longValue());
         List<Map<String, Object>> sitemaps = (List<Map<String, Object>>) view.get("sitemaps");
         assertEquals(8L, ((Number) sitemaps.get(0).get("indexed")).longValue());
         assertTrue(tenant.getGscLastSyncAt() != null);

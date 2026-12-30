@@ -307,6 +307,91 @@ function ConnectedAccountLine({ email, name, t }: { email: unknown; name: unknow
   );
 }
 
+type TrendPoint = { date: string; primary: number; secondary: number; extra?: string };
+
+/** Dual-series daily trend (SVG, same hand-rolled approach as RevenueChart). */
+function TrendChart({ title, points, primaryLabel, secondaryLabel, emptyLabel, ranges }: {
+  title: string; points: TrendPoint[]; primaryLabel: string; secondaryLabel: string;
+  emptyLabel: string; ranges?: number[];
+}) {
+  const [days, setDays] = useState(ranges && ranges.length > 0 ? ranges[ranges.length - 1] : 0);
+  const [hover, setHover] = useState<number | null>(null);
+  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+  const series = days > 0 ? sorted.slice(-days) : sorted;
+  const W = 640, H = 200, PAD = 8, TOP = 14, BOTTOM = 22;
+  const maxP = Math.max(1, ...series.map((d) => d.primary));
+  const maxS = Math.max(1, ...series.map((d) => d.secondary));
+  const x = (i: number) => PAD + (series.length <= 1 ? (W - PAD * 2) / 2 : (i / (series.length - 1)) * (W - PAD * 2));
+  const yP = (v: number) => TOP + (1 - v / maxP) * (H - TOP - BOTTOM);
+  const yS = (v: number) => TOP + (1 - v / maxS) * (H - TOP - BOTTOM);
+  const line = (get: (d: TrendPoint) => number, y: (v: number) => number) =>
+    series.map((d, i) => (i === 0 ? "M" : "L") + x(i).toFixed(1) + "," + y(get(d)).toFixed(1)).join(" ");
+  const area = series.length > 0
+    ? line((d) => d.primary, yP) + " L" + x(series.length - 1).toFixed(1) + "," + (H - BOTTOM) + " L" + x(0).toFixed(1) + "," + (H - BOTTOM) + " Z"
+    : "";
+  const hovered = hover != null && series[hover] ? series[hover] : null;
+  return (
+    <div className="mt-4 rounded-xl bg-[#0b1020] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-white">{title}</h3>
+        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#d8b46a]" aria-hidden="true" />{primaryLabel} (max {maxP.toLocaleString()}/day)</span>
+          <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-teal-300" aria-hidden="true" />{secondaryLabel} (max {maxS.toLocaleString()}/day)</span>
+          {ranges && ranges.length > 1 && (
+            <span className="flex rounded-lg bg-[#0f1a31] p-0.5" role="group" aria-label={title}>
+              {ranges.map((d) => (
+                <button key={d} type="button" aria-pressed={days === d} onClick={() => { setDays(d); setHover(null); }}
+                  className={`rounded-md px-2 py-0.5 ${days === d ? "bg-gold-grad font-semibold text-[#1a1206]" : "text-slate-400"}`}>{d}d</button>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+      {series.length === 0 ? (
+        <p className="py-8 text-center text-sm text-slate-500">{emptyLabel}</p>
+      ) : (
+        <div className="relative mt-2">
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={title}
+            onMouseLeave={() => setHover(null)}
+            onMouseMove={(e) => {
+              const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+              const ratio = (e.clientX - rect.left) / rect.width;
+              const idx = Math.round(((ratio * W - PAD) / (W - PAD * 2)) * (series.length - 1));
+              setHover(Math.max(0, Math.min(series.length - 1, idx)));
+            }}>
+            {[0.25, 0.5, 0.75].map((f) => (
+              <line key={f} x1={PAD} x2={W - PAD} y1={TOP + f * (H - TOP - BOTTOM)} y2={TOP + f * (H - TOP - BOTTOM)} stroke="#1e293b" strokeWidth="1" />
+            ))}
+            <line x1={PAD} x2={W - PAD} y1={H - BOTTOM} y2={H - BOTTOM} stroke="#334155" strokeWidth="1" />
+            <path d={area} fill="rgba(216,180,106,0.16)" />
+            <path d={line((d) => d.secondary, yS)} fill="none" stroke="#5eead4" strokeWidth="1.8" strokeLinejoin="round" />
+            <path d={line((d) => d.primary, yP)} fill="none" stroke="#d8b46a" strokeWidth="2.2" strokeLinejoin="round" />
+            {hovered && hover != null && (
+              <>
+                <line x1={x(hover)} x2={x(hover)} y1={TOP} y2={H - BOTTOM} stroke="#64748b" strokeDasharray="3 3" />
+                <circle cx={x(hover)} cy={yP(hovered.primary)} r="3.5" fill="#d8b46a" />
+                <circle cx={x(hover)} cy={yS(hovered.secondary)} r="3.5" fill="#5eead4" />
+              </>
+            )}
+            <text x={PAD} y={H - 6} fill="#64748b" fontSize="10">{series[0].date}</text>
+            <text x={W - PAD} y={H - 6} fill="#64748b" fontSize="10" textAnchor="end">{series[series.length - 1].date}</text>
+          </svg>
+          {hovered && hover != null && (
+            <div className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-lg border border-slate-700 bg-[#0f1a31] px-3 py-2 text-[11px] leading-5 text-slate-200 shadow-card"
+              style={{ left: Math.max(12, Math.min(88, (x(hover) / W) * 100)) + "%" }}>
+              <div className="font-medium text-white">{hovered.date}</div>
+              <div>{primaryLabel}: {hovered.primary.toLocaleString()}</div>
+              <div>{secondaryLabel}: {hovered.secondary.toLocaleString()}</div>
+              {hovered.extra && <div className="text-slate-400">{hovered.extra}</div>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
 function SeoCard({ company, t }: { company: string; t: Record<string, string> }) {
   const [seo, setSeo] = useState<any>(null);
   const [seoError, setSeoError] = useState("");
@@ -456,6 +541,17 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
           </div>
           {!seo.range28 && !seo.needsPropertyPick && (
             <p className="mt-3 text-sm text-slate-500">No Search Console data synced yet — click Refresh.</p>
+          )}
+          {seo.range28 && (
+            <TrendChart title="Clicks & impressions trend" primaryLabel="Clicks" secondaryLabel="Impressions"
+              ranges={[28, 90]}
+              emptyLabel="No daily trend yet — click Refresh to sync it."
+              points={(Array.isArray(seo.dailySeries) ? seo.dailySeries : []).map((d: any) => ({
+                date: String(d.date || ""),
+                primary: finiteNumber(d.clicks) ?? 0,
+                secondary: finiteNumber(d.impressions) ?? 0,
+                extra: "CTR " + (finiteNumber(d.ctrPercent) ?? 0) + "%" + (d.position != null ? " · avg position " + d.position : "")
+              })).filter((d: TrendPoint) => d.date)} />
           )}
           {rows(t.analyticsSeoKeywords || "Top keywords (3 months)", seo.topQueries, "query")}
           {rows("Top pages (3 months)", seo.topPages, "page")}
@@ -643,6 +739,16 @@ function GbpCard({ company }: { company: string }) {
                 </div>
               ))}
             </div>
+          )}
+          {gbp.performance && (
+            <TrendChart title="Views & calls trend (28 days)" primaryLabel="Views" secondaryLabel="Calls"
+              emptyLabel="No daily trend yet — click Refresh to sync it."
+              points={(Array.isArray(gbp.performance.dailySeries) ? gbp.performance.dailySeries : []).map((d: any) => ({
+                date: String(d.date || ""),
+                primary: finiteNumber(d.views) ?? 0,
+                secondary: finiteNumber(d.calls) ?? 0,
+                extra: "Website clicks " + (finiteNumber(d.websiteClicks) ?? 0) + " · directions " + (finiteNumber(d.directionRequests) ?? 0)
+              })).filter((d: TrendPoint) => d.date)} />
           )}
           {!gbp.rating && !gbp.needsLocationPick && gbp.needsApproval !== true && gbp.noAccess !== true && (
             <p className="mt-3 text-sm text-slate-500">No Business Profile data synced yet — click Refresh.</p>

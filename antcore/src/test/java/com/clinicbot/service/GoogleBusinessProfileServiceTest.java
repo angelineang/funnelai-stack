@@ -129,9 +129,15 @@ class GoogleBusinessProfileServiceTest {
 
     private Map<String, Object> metricSeries(String metric, String... values) {
         List<Map<String, Object>> dated = new ArrayList<Map<String, Object>>();
+        int day = 1;
         for (String value : values) {
             Map<String, Object> dv = new LinkedHashMap<String, Object>();
             dv.put("value", value);
+            Map<String, Object> date = new LinkedHashMap<String, Object>();
+            date.put("year", 2026);
+            date.put("month", 12);
+            date.put("day", day++);
+            dv.put("date", date);
             dated.add(dv);
         }
         Map<String, Object> timeSeries = new LinkedHashMap<String, Object>();
@@ -194,6 +200,12 @@ class GoogleBusinessProfileServiceTest {
         assertEquals(150L, ((Number) performance.get("impressionsTotal")).longValue());
         Map<String, Object> metrics = (Map<String, Object>) performance.get("metrics");
         assertEquals(12L, ((Number) metrics.get("WEBSITE_CLICKS")).longValue());
+        List<Map<String, Object>> daily = (List<Map<String, Object>>) performance.get("dailySeries");
+        assertEquals(2, daily.size());
+        assertEquals("2026-12-01", daily.get(0).get("date"));
+        assertEquals(100L, ((Number) daily.get(0).get("views")).longValue());
+        assertEquals(3L, ((Number) daily.get(0).get("calls")).longValue());
+        assertEquals(50L, ((Number) daily.get(1).get("views")).longValue());
         List<Map<String, Object>> keywords = (List<Map<String, Object>>) view.get("keywords");
         assertEquals("nuvo clinic", keywords.get(0).get("keyword"));
         assertEquals(120L, ((Number) keywords.get(0).get("impressions")).longValue());

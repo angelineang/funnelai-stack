@@ -221,9 +221,11 @@ public class GoogleSearchConsoleService {
                     () -> dimensionRows(token, property, end.minusDays(27), end, "device", "device", 5));
             putSection(cache, old, failures, "sitemaps",
                     () -> sitemaps(token, property));
+            putSection(cache, old, failures, "dailySeries",
+                    () -> dimensionRows(token, property, end.minusDays(89), end, "date", "date", 90));
             cache.put("indexNote", "Index coverage totals are not available via the Search Console API; "
                     + "sitemap submitted/indexed counts are from the API. See Search Console for full coverage.");
-            if (failures.size() == 7) {
+            if (failures.size() == 8) {
                 // Nothing loaded: keep the old cache untouched, surface the detail.
                 if (failures.get(0).contains("HTTP 401")) {
                     throw new IllegalStateException(RECONNECT_MESSAGE);
@@ -281,10 +283,12 @@ public class GoogleSearchConsoleService {
             out.put("siteUrl", tenant.getGscProperty());
             out.put("keywords", cache.get("topQueries") == null
                     ? Collections.emptyList() : cache.get("topQueries"));
+            if (cache.get("dailySeries") == null) out.put("dailySeries", Collections.emptyList());
         } else {
             out.put("keywords", Collections.emptyList());
             out.put("topQueries", Collections.emptyList());
             out.put("topPages", Collections.emptyList());
+            out.put("dailySeries", Collections.emptyList());
         }
         out.put("connected", connected(tenant));
         out.put("searchConsoleConnected", connected(tenant));

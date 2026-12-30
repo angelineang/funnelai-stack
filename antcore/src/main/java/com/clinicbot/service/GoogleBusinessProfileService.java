@@ -424,6 +424,9 @@ public class GoogleBusinessProfileService {
                 .append("&dailyRange.end_date.day=").append(end.getDayOfMonth());
         Map<String, Object> body = exchange(url.toString(), token);
         Map<String, Object> metrics = new LinkedHashMap<String, Object>();
+        // Per-day series for the trend graph, aggregated from the same
+        // datedValues already fetched (no extra API call).
+        Map<String, long[]> byDay = new java.util.TreeMap<String, long[]>();
         for (String metric : METRICS) metrics.put(metric, 0L);
         Object multi = body == null ? null : body.get("multiDailyMetricTimeSeries");
         if (multi instanceof List) {
@@ -443,7 +446,17 @@ public class GoogleBusinessProfileService {
                     if (dated instanceof List) {
                         for (Object dv : (List<Object>) dated) {
                             if (dv instanceof Map) {
-                                total += roundLong(((Map<String, Object>) dv).get("value"));
+                                long value = roundLong(((Map<String, Object>) dv).get("value"));
+                                total += value;
+                                String day = datedValueDate(((Map<String, Object>) dv).get("date"));
+                                if (day != null) {
+                                    long[] bucket = byDay.get(day);
+                                    if (bucket == null) { bucket = new long[4]; byDay.put(day, bucket); }
+                                    if (metric.startsWith("BUSINESS_IMPRESSIONS_")) bucket[0] += value;
+                                    else if ("CALL_CLICKS".equals(metric)) bucket[1] += value;
+                                    else if ("WEBSITE_CLICKS".equals(metric)) bucket[2] += value;
+                                    else if ("BUSINESS_DIRECTION_REQUESTS".equals(metric)) bucket[3] += value;
+                                }
                             }
                         }
                     }
@@ -462,7 +475,34 @@ public class GoogleBusinessProfileService {
         out.put("endDate", end.toString());
         out.put("metrics", metrics);
         out.put("impressionsTotal", impressions);
+        List<Map<String, Object>> dailySeries = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, long[]> e : byDay.entrySet()) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("date", e.getKey());
+            row.put("views", e.getValue()[0]);
+            row.put("calls", e.getValue()[1]);
+            row.put("websiteClicks", e.getValue()[2]);
+            row.put("directionRequests", e.getValue()[3]);
+            dailySeries.add(row);
+        }
+        out.put("dailySeries", dailySeries);
         return out;
+    }
+
+    /** GBP datedValue date {year,month,day} -> ISO date, or null if absent. */
+    @SuppressWarnings("unchecked")
+    static String datedValueDate(Object date) {
+        if (!(date instanceof Map)) return null;
+        Map<String, Object> d = (Map<String, Object>) date;
+        if (!(d.get("year") instanceof Number) || !(d.get("month") instanceof Number)
+                || !(d.get("day") instanceof Number)) return null;
+        try {
+            return LocalDate.of(((Number) d.get("year")).intValue(),
+                    ((Number) d.get("month")).intValue(),
+                    ((Number) d.get("day")).intValue()).toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")
