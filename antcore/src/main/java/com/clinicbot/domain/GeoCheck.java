@@ -8,10 +8,11 @@ import javax.persistence.*;
 import java.time.Instant;
 
 /**
- * One recorded GEO (Generative Engine Optimization) check: a staff member asked
- * an AI engine (ChatGPT / Gemini / Perplexity / other) a tracked query and
- * recorded whether this business was mentioned / cited. Manual or CSV-imported
- * only — Antcore never fabricates AI visibility data.
+ * One recorded GEO (Generative Engine Optimization) check: an AI engine
+ * (ChatGPT / Gemini / Perplexity / other) was asked a tracked query and the
+ * business mention / citation was recorded. Manual, CSV-imported, or AUTO
+ * (Antcore queried the engine API itself; model + excerpt kept as evidence).
+ * Antcore never fabricates AI visibility data.
  */
 @Entity
 @Table(name = "geo_check", indexes = {
@@ -51,6 +52,23 @@ public class GeoCheck {
     @Type(type = "text")
     @Column(name = "note")
     private String note;
+
+    /** MANUAL, CSV or AUTO. Null on rows recorded before auto checks = manual. */
+    @Column(name = "source", length = 16)
+    private String source;
+
+    /** API model that answered an AUTO check (e.g. gpt-4o-mini, sonar). */
+    @Column(name = "model", length = 128)
+    private String model;
+
+    /** Truncated answer excerpt for AUTO checks, so the result is auditable. */
+    @Type(type = "text")
+    @Column(name = "excerpt")
+    private String excerpt;
+
+    /** Tokens the engine reported for an AUTO check, when available. */
+    @Column(name = "tokens")
+    private Integer tokens;
 
     @Column(name = "checked_at", nullable = false)
     private Instant checkedAt = Instant.now();

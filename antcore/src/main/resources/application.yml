@@ -63,6 +63,11 @@ gemini:
   model: ${GEMINI_MODEL:gemini-3.8-flash}
   max-tokens: ${GEMINI_MAX_TOKENS:1024}
 
+# Perplexity: GEO auto checks only. Empty key = engine shows not-configured.
+perplexity:
+  api-key: ${PERPLEXITY_API_KEY:}
+  model: ${PERPLEXITY_MODEL:sonar}
+
 # Muse Spark (strong) + Muse Ember (cheap) via Meta Model API. One platform
 # key serves both; set MODEL_API_KEY in the server .env only.
 meta-model:

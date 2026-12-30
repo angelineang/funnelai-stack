@@ -805,8 +805,30 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   const [cited, setCited] = useState(false);
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = () => api("/api/analytics/" + company + "/geo").then(setGeo).catch((err: any) => setGeoError(String(err.message || err)));
+  const [queriesText, setQueriesText] = useState("");
+  const [runMsg, setRunMsg] = useState("");
+  const load = () => api("/api/analytics/" + company + "/geo").then((data: any) => {
+    setGeo(data);
+    if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
+  }).catch((err: any) => setGeoError(String(err.message || err)));
   useEffect(() => { load(); }, [company]);
+  const postGeo = async (path: string, body?: any) => {
+    if (busy) return;
+    setBusy(true); setGeoError(""); setRunMsg("");
+    try {
+      const data = await api("/api/analytics/" + company + "/geo" + path, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {})
+      });
+      setGeo(data);
+      if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
+      if (data?.runResult) {
+        const r = data.runResult;
+        setRunMsg("Recorded " + r.recorded + " checks · " + r.mentioned + " mentioned · " + r.cited + " cited"
+          + (r.error ? " · " + r.error : ""));
+      }
+    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
+  };
   const saveCheck = async () => {
     if (!query.trim() || busy) return;
     setBusy(true); setGeoError("");
@@ -881,6 +903,75 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
                 </li>
               ))}
             </ul>
+          )}
+
+          {geo.auto?.available && (
+            <div className="rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <h3 className="text-sm font-medium text-white">{t.analyticsGeoAuto || "Automatic checks (API)"}</h3>
+                <span className="text-xs text-slate-500">
+                  {geo.autoChecks ?? 0} auto · {geo.manualChecks ?? 0} manual
+                  {geo.auto.lastAutoRunAt ? " · " + (t.analyticsGeoLastRun || "Last run") + " " + new Date(geo.auto.lastAutoRunAt).toLocaleString() : ""}
+                </span>
+                <button type="button" disabled={busy} onClick={() => postGeo("/run")}
+                  className="ml-auto rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
+                  {busy ? "…" : (t.analyticsGeoRunNow || "Run checks now")}
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                {t.analyticsGeoAutoNote || "Antcore asks ChatGPT / Gemini / Perplexity APIs your tracked queries and records mentioned/cited from the real answer (model + date shown). API answers can differ from the consumer apps — manual checks stay the ground truth."}
+              </p>
+              <ul className="mt-3 space-y-1 text-sm">
+                {(geo.auto.engines || []).map((row: any) => (
+                  <li key={String(row.engine)} className="flex flex-wrap items-center gap-2">
+                    <span className={row.configured ? "text-emerald-400" : "text-amber-300"}>{row.configured ? "●" : "○"}</span>
+                    <span className="text-slate-200">{engineLabel(String(row.engine))}</span>
+                    <span className="text-xs text-slate-500">{String(row.model || "")}{row.configured ? "" : " — " + String(row.note || "not configured")}</span>
+                  </li>
+                ))}
+              </ul>
+              {geo.auto.estimate && (
+                <p className="mt-2 text-xs tabular-nums text-slate-500">
+                  {geo.auto.estimate.calls} calls/run · ~{geo.auto.estimate.estTokens} tokens · est. RM{Number(geo.auto.estimate.estCostRm || 0).toFixed(2)}/run
+                </p>
+              )}
+              {runMsg && <p className="mt-2 text-sm text-gold-200">{runMsg}</p>}
+              {geo.auto.lastAutoError && <p className="mt-2 text-sm text-amber-300">{String(geo.auto.lastAutoError)}</p>}
+              <label className="mt-3 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                {t.analyticsGeoTrackedQueries || "Tracked queries (one per line, max 10)"}
+              </label>
+              <textarea value={queriesText} onChange={(e) => setQueriesText(e.target.value)} rows={5}
+                className={inputCls + " mt-1 w-full"} />
+              <div className="mt-2 flex flex-wrap items-center gap-4">
+                <button type="button" disabled={busy || !queriesText.trim()}
+                  onClick={() => postGeo("/queries", { queries: queriesText.split("\n") })}
+                  className="rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-40">
+                  {t.analyticsGeoSaveQueries || "Save queries"}
+                </button>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-300">
+                  <input type="checkbox" checked={Boolean(geo.auto.autoEnabled)} disabled={busy}
+                    onChange={(e) => postGeo("/auto", { enabled: e.target.checked })} />
+                  {t.analyticsGeoWeekly || "Run weekly automatically (Mon 04:15)"}
+                </label>
+              </div>
+              {Array.isArray(geo.trend) && geo.trend.length > 0 && (
+                <div className="mt-4">
+                  <h4 className="text-xs font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoTrend || "Mention trend (by week)"}</h4>
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {geo.trend.slice(-12).map((row: any, i: number) => (
+                      <li key={i} className="flex items-center gap-3">
+                        <span className="w-24 shrink-0 tabular-nums text-slate-500">{String(row.week)}</span>
+                        <span className="w-24 shrink-0 text-slate-300">{engineLabel(String(row.engine))}</span>
+                        <span className="h-2 min-w-0 flex-1 overflow-hidden rounded bg-slate-800">
+                          <span className="block h-full bg-gold-grad" style={{ width: Math.min(100, Number(row.mentionRate || 0)) + "%" }} />
+                        </span>
+                        <span className="shrink-0 tabular-nums text-slate-400">{row.mentioned}/{row.checks} · {row.mentionRate}%</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           )}
           <div>
             <h3 className="text-sm font-medium text-white">{t.analyticsGeoReadiness || "Entity / FAQ / schema readiness"}</h3>

@@ -22,4 +22,6 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     List<Tenant> findByGscRefreshTokenIsNotNull();
 
     List<Tenant> findByGbpRefreshTokenIsNotNull();
+
+    List<Tenant> findByGeoAutoEnabledTrue();
 }

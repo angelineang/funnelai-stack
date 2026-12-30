@@ -1,25 +1,43 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.domain.PortalUser;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.service.GeoAutoCheckService;
 import com.clinicbot.service.GeoReportService;
+import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PortalForbiddenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
-/** GEO (AI visibility) report under Analytics, beside the SEO report. */
+/**
+ * GEO (AI visibility) report under Analytics, beside the SEO report.
+ * Viewing + manual recording need a company session; tracked queries,
+ * Run now and weekly auto opt-in are owner/admin (or superuser) only,
+ * same gate as SEO/GBP — auto runs spend API credits.
+ */
 @RestController
 @RequestMapping("/api/analytics/{tenantCode}/geo")
 public class GeoController {
 
     private final PortalAuthService portalAuthService;
+    private final PortalAccessService portalAccessService;
     private final GeoReportService geoReportService;
+    private final GeoAutoCheckService geoAutoCheckService;
 
-    public GeoController(PortalAuthService portalAuthService, GeoReportService geoReportService) {
+    public GeoController(PortalAuthService portalAuthService,
+                         PortalAccessService portalAccessService,
+                         GeoReportService geoReportService,
+                         GeoAutoCheckService geoAutoCheckService) {
         this.portalAuthService = portalAuthService;
+        this.portalAccessService = portalAccessService;
         this.geoReportService = geoReportService;
+        this.geoAutoCheckService = geoAutoCheckService;
     }
 
     @GetMapping
@@ -48,5 +66,65 @@ public class GeoController {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
         Object csv = body == null ? null : body.get("csv");
         return geoReportService.importCsv(tenant, csv == null ? null : String.valueOf(csv));
+    }
+
+    /** Save tracked queries (list, or newline text). Max 10, deduped. */
+    @PostMapping("/queries")
+    public Map<String, Object> saveQueries(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                           @PathVariable String tenantCode,
+                                           @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = requireManager(authorization, tenantCode);
+        List<String> queries = new ArrayList<String>();
+        Object raw = body == null ? null : body.get("queries");
+        if (raw instanceof List) {
+            for (Object item : (List<?>) raw) {
+                if (item != null) queries.add(String.valueOf(item));
+            }
+        } else if (raw != null) {
+            queries.add(String.valueOf(raw));
+        }
+        try {
+            geoAutoCheckService.saveQueries(tenant, queries);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+        return geoReportService.report(tenant);
+    }
+
+    /** Run auto checks now (once a day per company). */
+    @PostMapping("/run")
+    public Map<String, Object> run(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                   @PathVariable String tenantCode) {
+        Tenant tenant = requireManager(authorization, tenantCode);
+        try {
+            Map<String, Object> result = geoAutoCheckService.runNow(tenant);
+            Map<String, Object> out = geoReportService.report(tenant);
+            out.put("runResult", result);
+            return out;
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    /** Weekly auto-check opt-in toggle. */
+    @PostMapping("/auto")
+    public Map<String, Object> auto(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable String tenantCode,
+                                    @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = requireManager(authorization, tenantCode);
+        Object enabled = body == null ? null : body.get("enabled");
+        geoAutoCheckService.setAutoEnabled(tenant, Boolean.TRUE.equals(enabled)
+                || "true".equalsIgnoreCase(String.valueOf(enabled)));
+        return geoReportService.report(tenant);
+    }
+
+    private Tenant requireManager(String auth, String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        PortalUser user = portalAuthService.findSessionUser(auth);
+        if (user == null || !(portalAccessService.isSuperuser(user)
+                || portalAccessService.canManageUsers(user))) {
+            throw new PortalForbiddenException("Only the company owner/admin can manage GEO auto checks.");
+        }
+        return tenant;
     }
 }

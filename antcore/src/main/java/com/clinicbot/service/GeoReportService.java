@@ -19,8 +19,9 @@ import java.util.Set;
 
 /**
  * GEO (Generative Engine Optimization) report: how visible this business is in
- * AI answers (ChatGPT / Gemini / Perplexity). Data is only what staff recorded
- * manually or imported by CSV — no score is shown until real checks exist.
+ * AI answers (ChatGPT / Gemini / Perplexity). Data is staff-recorded manual /
+ * CSV checks plus AUTO checks Antcore ran against the engine APIs — no score
+ * is shown until real checks exist, and nothing is invented.
  */
 @Service
 public class GeoReportService {
@@ -29,11 +30,17 @@ public class GeoReportService {
 
     private final GeoCheckRepository geoCheckRepository;
     private final KnowledgeDocumentRepository knowledgeDocumentRepository;
+    private GeoAutoCheckService geoAutoCheckService;
 
     public GeoReportService(GeoCheckRepository geoCheckRepository,
                             KnowledgeDocumentRepository knowledgeDocumentRepository) {
         this.geoCheckRepository = geoCheckRepository;
         this.knowledgeDocumentRepository = knowledgeDocumentRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGeoAutoCheckService(GeoAutoCheckService geoAutoCheckService) {
+        this.geoAutoCheckService = geoAutoCheckService;
     }
 
     public Map<String, Object> report(Tenant tenant) {
@@ -46,6 +53,9 @@ public class GeoReportService {
         int mentioned = 0;
         int cited = 0;
         int top3 = 0;
+        int autoChecks = 0;
+        int manualChecks = 0;
+        Map<String, int[]> trendByWeekEngine = new LinkedHashMap<String, int[]>();
         Set<String> queries = new LinkedHashSet<String>();
         Map<String, int[]> byEngine = new LinkedHashMap<String, int[]>();
         for (String engine : ENGINES) {
@@ -79,6 +89,26 @@ public class GeoReportService {
                 cited++;
                 engineCounts[2]++;
                 queryCounts[2]++;
+            }
+            if ("AUTO".equals(check.getSource())) {
+                autoChecks++;
+            } else {
+                manualChecks++;
+            }
+            if (check.getCheckedAt() != null) {
+                java.time.LocalDate day = check.getCheckedAt()
+                        .atZone(java.time.ZoneId.of("Asia/Kuala_Lumpur")).toLocalDate();
+                java.time.LocalDate week = day.minusDays(day.getDayOfWeek().getValue() - 1L);
+                String key = week + "|" + check.getEngine();
+                int[] trend = trendByWeekEngine.get(key);
+                if (trend == null) {
+                    trend = new int[]{0, 0};
+                    trendByWeekEngine.put(key, trend);
+                }
+                trend[0]++;
+                if (check.isMentioned()) {
+                    trend[1]++;
+                }
             }
             if (rows.size() < 100) {
                 rows.add(row(check));
@@ -125,11 +155,51 @@ public class GeoReportService {
         }
         out.put("byQuery", queryRows);
         out.put("checks", rows);
+        out.put("autoChecks", autoChecks);
+        out.put("manualChecks", manualChecks);
+
+        List<Map<String, Object>> trendRows = new ArrayList<Map<String, Object>>();
+        List<String> trendKeys = new ArrayList<String>(trendByWeekEngine.keySet());
+        java.util.Collections.sort(trendKeys);
+        for (String key : trendKeys) {
+            int[] trend = trendByWeekEngine.get(key);
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("week", key.split("\\|")[0]);
+            row.put("engine", key.split("\\|")[1]);
+            row.put("checks", trend[0]);
+            row.put("mentioned", trend[1]);
+            row.put("mentionRate", trend[0] == 0 ? 0 : Math.round(trend[1] * 100.0 / trend[0]));
+            trendRows.add(row);
+        }
+        if (trendRows.size() > 36) {
+            trendRows = trendRows.subList(trendRows.size() - 36, trendRows.size());
+        }
+        out.put("trend", trendRows);
+        out.put("auto", autoSection(tenant));
         out.put("readiness", readiness(tenant));
         out.put("recommendations", recommendations(tenant, checks, mentioned, cited));
-        out.put("note", "GEO data is recorded by your team (manual checks or CSV import). "
-                + "Antcore does not query ChatGPT/Gemini/Perplexity for you and never invents mentions.");
+        out.put("note", "Auto checks query the ChatGPT/Gemini/Perplexity APIs with your tracked queries "
+                + "(model + date shown; API answers can differ from the consumer apps). "
+                + "Manual checks remain the ground truth. Antcore never invents mentions.");
         return out;
+    }
+
+    private Map<String, Object> autoSection(Tenant tenant) {
+        Map<String, Object> auto = new LinkedHashMap<String, Object>();
+        if (geoAutoCheckService == null) {
+            auto.put("available", false);
+            return auto;
+        }
+        auto.put("available", true);
+        auto.put("queries", geoAutoCheckService.queries(tenant));
+        auto.put("queriesCustomised", geoAutoCheckService.queriesCustomised(tenant));
+        auto.put("maxQueries", GeoAutoCheckService.MAX_QUERIES);
+        auto.put("engines", geoAutoCheckService.engineStatus(tenant));
+        auto.put("estimate", geoAutoCheckService.estimate(tenant));
+        auto.put("autoEnabled", Boolean.TRUE.equals(tenant.getGeoAutoEnabled()));
+        auto.put("lastAutoRunAt", tenant.getGeoLastAutoRunAt() == null ? null : tenant.getGeoLastAutoRunAt().toString());
+        auto.put("lastAutoError", tenant.getGeoLastAutoError());
+        return auto;
     }
 
     /** Entity/FAQ/schema readiness from real tenant data only. */
@@ -212,6 +282,7 @@ public class GeoReportService {
         check.setPosition(position(body.get("position")));
         check.setSourceUrl(blankToNull(text(body.get("sourceUrl"))));
         check.setNote(blankToNull(text(body.get("note"))));
+        check.setSource("MANUAL");
         check.setCheckedAt(Instant.now());
         return geoCheckRepository.save(check);
     }
@@ -250,6 +321,7 @@ public class GeoReportService {
                 check.setCited(parts.length > 3 && truthy(parts[3]));
                 check.setPosition(parts.length > 4 ? position(parts[4]) : null);
                 check.setSourceUrl(parts.length > 5 ? blankToNull(parts[5].trim()) : null);
+                check.setSource("CSV");
                 check.setCheckedAt(Instant.now());
                 geoCheckRepository.save(check);
                 imported++;
@@ -271,6 +343,10 @@ public class GeoReportService {
         row.put("position", check.getPosition());
         row.put("sourceUrl", check.getSourceUrl());
         row.put("note", check.getNote());
+        row.put("source", check.getSource() == null ? "MANUAL" : check.getSource());
+        row.put("model", check.getModel());
+        row.put("excerpt", check.getExcerpt());
+        row.put("tokens", check.getTokens());
         row.put("checkedAt", check.getCheckedAt() == null ? null : check.getCheckedAt().toString());
         return row;
     }

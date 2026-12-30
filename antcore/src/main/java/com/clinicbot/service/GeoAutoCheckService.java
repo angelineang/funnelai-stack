@@ -1,0 +1,532 @@
+package com.clinicbot.service;
+
+import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.GeminiProperties;
+import com.clinicbot.config.OpenAiProperties;
+import com.clinicbot.config.PerplexityProperties;
+import com.clinicbot.domain.GeoCheck;
+import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.GeoCheckRepository;
+import com.clinicbot.repository.TenantRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * GEO automatic checks (Angeline, 2026-12-30): Antcore asks the AI engines
+ * itself — ChatGPT (OpenAI API), Gemini, Perplexity — the company's tracked
+ * queries and records mentioned/cited from the real answer, with model +
+ * excerpt as evidence. API answers are not identical to the consumer apps,
+ * so results are labelled API checks; manual recording stays as ground truth.
+ *
+ * Keys: ChatGPT/Gemini reuse the AI Engine keys (platform OPENAI_API_KEY /
+ * GEMINI_API_KEY in Smart Routing, company BYOK key in BYOK mode).
+ * Perplexity needs platform PERPLEXITY_API_KEY. No key = that engine is
+ * not-configured and is skipped — never faked.
+ */
+@Service
+public class GeoAutoCheckService {
+
+    private static final Logger log = LoggerFactory.getLogger(GeoAutoCheckService.class);
+
+    public static final int MAX_QUERIES = 10;
+    public static final List<String> AUTO_ENGINES = Arrays.asList("CHATGPT", "GEMINI", "PERPLEXITY");
+    /** Manual Run now at most once per day per company (cost guard). */
+    static final Duration MANUAL_MIN_INTERVAL = Duration.ofHours(20);
+    static final Duration WEEKLY_MIN_INTERVAL = Duration.ofDays(6);
+
+    private static final String SYSTEM_PROMPT =
+            "You are a helpful assistant answering a customer looking for a local business in Malaysia. "
+                    + "Recommend specific real businesses by name where you can, in a ranked list, "
+                    + "and include their website links when you know them. Be concise.";
+
+    private static final List<String> KNOWN_CITIES = Arrays.asList(
+            "Kuala Lumpur", "Johor Bahru", "Petaling Jaya", "Shah Alam", "Subang Jaya",
+            "Penang", "George Town", "Ipoh", "Kuching", "Kota Kinabalu", "Melaka",
+            "Seremban", "Kuantan", "Klang", "Putrajaya", "Cyberjaya", "TTDI", "Bangsar",
+            "Sri Petaling", "Kuchai Lama", "Cheras", "Ampang", "Mont Kiara", "KL");
+
+    private final GeoCheckRepository geoCheckRepository;
+    private final TenantRepository tenantRepository;
+    private final LlmChatService llmChatService;
+    private final CompanyModelKeyService companyModelKeyService;
+    private final OpenAiProperties openAiProperties;
+    private final GeminiProperties geminiProperties;
+    private final PerplexityProperties perplexityProperties;
+    private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private AppProperties appProperties;
+
+    public GeoAutoCheckService(GeoCheckRepository geoCheckRepository,
+                               TenantRepository tenantRepository,
+                               LlmChatService llmChatService,
+                               CompanyModelKeyService companyModelKeyService,
+                               OpenAiProperties openAiProperties,
+                               GeminiProperties geminiProperties,
+                               PerplexityProperties perplexityProperties,
+                               RestTemplate restTemplate) {
+        this.geoCheckRepository = geoCheckRepository;
+        this.tenantRepository = tenantRepository;
+        this.llmChatService = llmChatService;
+        this.companyModelKeyService = companyModelKeyService;
+        this.openAiProperties = openAiProperties;
+        this.geminiProperties = geminiProperties;
+        this.perplexityProperties = perplexityProperties;
+        this.restTemplate = restTemplate;
+    }
+
+    @Autowired(required = false)
+    public void setAppProperties(AppProperties appProperties) {
+        this.appProperties = appProperties;
+    }
+
+    // ---------------------------------------------------------------- queries
+
+    /** Stored queries, or auto-generated defaults when the company never edited them. */
+    public List<String> queries(Tenant tenant) {
+        List<String> stored = parseQueries(tenant == null ? null : tenant.getGeoQueries());
+        return stored.isEmpty() ? defaultQueries(tenant) : stored;
+    }
+
+    public boolean queriesCustomised(Tenant tenant) {
+        return !parseQueries(tenant == null ? null : tenant.getGeoQueries()).isEmpty();
+    }
+
+    static List<String> parseQueries(String raw) {
+        List<String> out = new ArrayList<String>();
+        if (raw == null) {
+            return out;
+        }
+        Set<String> seen = new LinkedHashSet<String>();
+        for (String line : raw.split("\\r?\\n")) {
+            String q = line.trim();
+            if (q.isEmpty() || q.length() > 512) {
+                continue;
+            }
+            if (seen.add(q.toLowerCase(Locale.ROOT)) && out.size() < MAX_QUERIES) {
+                out.add(q);
+            }
+        }
+        return out;
+    }
+
+    /** Defaults from industry + city in the business address. No business name in
+     *  the query — that would bias the mention test. */
+    public List<String> defaultQueries(Tenant tenant) {
+        String industry = industryLabel(tenant);
+        String city = cityOf(tenant);
+        List<String> out = new ArrayList<String>();
+        out.add("best " + industry + " in " + city);
+        out.add(industry + " near " + city);
+        out.add("top rated " + industry + " in " + city);
+        out.add("recommended " + industry + " in Malaysia");
+        out.add("where can I find a good " + industry + " in " + city + "?");
+        return out;
+    }
+
+    static String industryLabel(Tenant tenant) {
+        String raw = tenant == null ? null : tenant.getIndustryTemplate();
+        if (raw == null || raw.trim().isEmpty()) {
+            return "business";
+        }
+        return raw.replace('_', ' ').replace('-', ' ').trim().toLowerCase(Locale.ROOT);
+    }
+
+    static String cityOf(Tenant tenant) {
+        String address = tenant == null ? null : tenant.getBusinessAddress();
+        if (address != null) {
+            for (String city : KNOWN_CITIES) {
+                if (address.toLowerCase(Locale.ROOT).contains(city.toLowerCase(Locale.ROOT))) {
+                    return "KL".equals(city) ? "Kuala Lumpur" : city;
+                }
+            }
+        }
+        return "Kuala Lumpur";
+    }
+
+    public List<String> saveQueries(Tenant tenant, List<String> raw) {
+        List<String> cleaned = parseQueries(raw == null ? null : String.join("\n", raw));
+        if (cleaned.isEmpty()) {
+            throw new IllegalArgumentException("Add at least one tracked query (one per line, max " + MAX_QUERIES + ").");
+        }
+        tenant.setGeoQueries(String.join("\n", cleaned));
+        tenantRepository.save(tenant);
+        return cleaned;
+    }
+
+    public void setAutoEnabled(Tenant tenant, boolean enabled) {
+        tenant.setGeoAutoEnabled(enabled);
+        tenantRepository.save(tenant);
+    }
+
+    // ---------------------------------------------------------------- engines
+
+    /** Per-engine configured state + model + why not, for the UI. Never fakes. */
+    public List<Map<String, Object>> engineStatus(Tenant tenant) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (String engine : AUTO_ENGINES) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("engine", engine);
+            row.put("configured", configured(tenant, engine));
+            row.put("model", modelOf(engine));
+            row.put("note", configured(tenant, engine) ? "" : notConfiguredNote(tenant, engine));
+            out.add(row);
+        }
+        return out;
+    }
+
+    boolean configured(Tenant tenant, String engine) {
+        if (appProperties != null && appProperties.getMockAi().isEnabled()) {
+            return false;
+        }
+        if ("PERPLEXITY".equals(engine)) {
+            return notBlank(perplexityProperties.getApiKey());
+        }
+        String provider = "CHATGPT".equals(engine) ? "openai" : "gemini";
+        if (LlmChatService.isByok(tenant)) {
+            return companyModelKeyService != null && tenant.getId() != null
+                    && companyModelKeyService.has(tenant.getId(), provider);
+        }
+        return "openai".equals(provider)
+                ? notBlank(openAiProperties.getApiKey())
+                : notBlank(geminiProperties.getApiKey());
+    }
+
+    private String notConfiguredNote(Tenant tenant, String engine) {
+        if ("PERPLEXITY".equals(engine)) {
+            return "Set PERPLEXITY_API_KEY in the server .env to enable Perplexity checks.";
+        }
+        String provider = "CHATGPT".equals(engine) ? "openai" : "gemini";
+        if (LlmChatService.isByok(tenant)) {
+            return "BYOK mode: add a " + provider + " key in AI Engine Hub.";
+        }
+        return "Set " + ("openai".equals(provider) ? "OPENAI_API_KEY" : "GEMINI_API_KEY")
+                + " in the server .env (Smart Routing).";
+    }
+
+    String modelOf(String engine) {
+        if ("CHATGPT".equals(engine)) {
+            return blankDefault(openAiProperties.getChatModel(), "gpt-4o-mini");
+        }
+        if ("GEMINI".equals(engine)) {
+            return blankDefault(geminiProperties.getModel(), "gemini-3.8-flash");
+        }
+        return blankDefault(perplexityProperties.getModel(), "sonar");
+    }
+
+    /** Rough per-run estimate so the owner sees cost before pressing Run. */
+    public Map<String, Object> estimate(Tenant tenant) {
+        int queryCount = queries(tenant).size();
+        int engines = 0;
+        double rm = 0;
+        for (String engine : AUTO_ENGINES) {
+            if (!configured(tenant, engine)) {
+                continue;
+            }
+            engines++;
+            // ~800 tokens/call: gpt-4o-mini / gemini-flash ≈ RM0.005, sonar ≈ RM0.03
+            rm += queryCount * ("PERPLEXITY".equals(engine) ? 0.03 : 0.005);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("queries", queryCount);
+        out.put("engines", engines);
+        out.put("calls", queryCount * engines);
+        out.put("estTokens", queryCount * engines * 800);
+        out.put("estCostRm", Math.round(rm * 100.0) / 100.0);
+        return out;
+    }
+
+    // ---------------------------------------------------------------- running
+
+    /** Manual Run now: owner/admin gate is in the controller; rate limit here. */
+    public Map<String, Object> runNow(Tenant tenant) {
+        Instant last = tenant.getGeoLastAutoRunAt();
+        if (last != null && Duration.between(last, Instant.now()).compareTo(MANUAL_MIN_INTERVAL) < 0) {
+            throw new IllegalArgumentException("GEO auto checks already ran today (last run "
+                    + last + "). Manual run is once a day to control cost; weekly auto run continues.");
+        }
+        return run(tenant);
+    }
+
+    /** Weekly run for opted-in companies only. Monday 04:15 KL. */
+    @Scheduled(cron = "0 15 4 * * MON", zone = "Asia/Kuala_Lumpur")
+    public void weeklyRun() {
+        for (Tenant tenant : tenantRepository.findByGeoAutoEnabledTrue()) {
+            Instant last = tenant.getGeoLastAutoRunAt();
+            if (last != null && Duration.between(last, Instant.now()).compareTo(WEEKLY_MIN_INTERVAL) < 0) {
+                continue;
+            }
+            try {
+                run(tenant);
+            } catch (Exception e) {
+                log.warn("GEO weekly run failed for tenant {}: {}", tenant.getCode(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /**
+     * One run: every tracked query × every configured engine. Partial engine
+     * failure keeps the checks that succeeded and names the failure.
+     */
+    public Map<String, Object> run(Tenant tenant) {
+        List<String> queries = queries(tenant);
+        List<String> failures = new ArrayList<String>();
+        int recorded = 0;
+        int mentioned = 0;
+        int cited = 0;
+        int tokens = 0;
+        for (String engine : AUTO_ENGINES) {
+            if (!configured(tenant, engine)) {
+                continue;
+            }
+            for (String query : queries) {
+                try {
+                    EngineAnswer answer = ask(tenant, engine, query);
+                    if (answer == null || answer.error != null) {
+                        failures.add(engine + ": " + (answer == null ? "no answer" : answer.error));
+                        continue;
+                    }
+                    GeoCheck check = new GeoCheck();
+                    check.setTenantId(tenant.getId());
+                    check.setEngine(engine);
+                    check.setQuery(query);
+                    check.setSource("AUTO");
+                    check.setModel(modelOf(engine));
+                    check.setMentioned(isMentioned(tenant, answer.text));
+                    check.setCited(isCited(tenant, answer.text));
+                    check.setPosition(positionOf(tenant, answer.text));
+                    check.setSourceUrl(check.isCited() ? websiteOf(tenant) : null);
+                    check.setExcerpt(clip(answer.text, 500));
+                    check.setTokens(answer.tokens > 0 ? answer.tokens : null);
+                    check.setCheckedAt(Instant.now());
+                    geoCheckRepository.save(check);
+                    recorded++;
+                    tokens += Math.max(0, answer.tokens);
+                    if (check.isMentioned()) mentioned++;
+                    if (check.isCited()) cited++;
+                } catch (Exception e) {
+                    failures.add(engine + ": " + e.getClass().getSimpleName());
+                }
+            }
+        }
+        if (recorded > 0) {
+            tenant.setGeoLastAutoRunAt(Instant.now());
+        }
+        tenant.setGeoLastAutoError(failures.isEmpty() ? null
+                : clip("Some GEO checks failed (" + failures.get(0) + ")"
+                        + (recorded > 0 ? " — the rest were recorded." : " — nothing was recorded."), 500));
+        tenantRepository.save(tenant);
+
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("recorded", recorded);
+        out.put("mentioned", mentioned);
+        out.put("cited", cited);
+        out.put("tokens", tokens);
+        out.put("failures", failures);
+        out.put("lastAutoRunAt", tenant.getGeoLastAutoRunAt() == null ? null : tenant.getGeoLastAutoRunAt().toString());
+        out.put("error", tenant.getGeoLastAutoError());
+        return out;
+    }
+
+    static class EngineAnswer {
+        String text;
+        int tokens;
+        String error;
+    }
+
+    EngineAnswer ask(Tenant tenant, String engine, String query) {
+        EngineAnswer out = new EngineAnswer();
+        if ("PERPLEXITY".equals(engine)) {
+            return askPerplexity(query);
+        }
+        String provider = "CHATGPT".equals(engine) ? "openai" : "gemini";
+        OpenAiClientService.LlmResult result = llmChatService.chat(tenant, SYSTEM_PROMPT, query, provider);
+        if (result == null || result.isError() || !notBlank(result.getContent())
+                || result.getContent().contains("temporarily unavailable")
+                || result.getContent().contains("chat failed")) {
+            out.error = result == null ? "no answer" : clip(result.getContent(), 160);
+            return out;
+        }
+        out.text = result.getContent();
+        out.tokens = result.getTokens();
+        return out;
+    }
+
+    private EngineAnswer askPerplexity(String query) {
+        EngineAnswer out = new EngineAnswer();
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", modelOf("PERPLEXITY"));
+            ArrayNode messages = body.putArray("messages");
+            messages.addObject().put("role", "system").put("content", SYSTEM_PROMPT);
+            messages.addObject().put("role", "user").put("content", query);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(perplexityProperties.getApiKey().trim());
+            ResponseEntity<String> response = restTemplate.exchange(
+                    "https://api.perplexity.ai/chat/completions", HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            String text = root.path("choices").path(0).path("message").path("content").asText("");
+            // Perplexity returns citations separately; append so cited-detection sees them.
+            JsonNode citations = root.path("citations");
+            if (citations.isArray()) {
+                StringBuilder sb = new StringBuilder(text);
+                for (JsonNode c : citations) {
+                    sb.append("\n").append(c.asText(""));
+                }
+                text = sb.toString();
+            }
+            if (!notBlank(text)) {
+                out.error = "Perplexity returned no text.";
+                return out;
+            }
+            out.text = text;
+            out.tokens = root.path("usage").path("total_tokens").asInt(0);
+            return out;
+        } catch (Exception e) {
+            out.error = "Perplexity call failed (" + e.getClass().getSimpleName() + ").";
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------- detection
+
+    /** Name variants worth matching: full name, name minus legal suffix, domain root. */
+    static List<String> aliases(Tenant tenant) {
+        Set<String> out = new LinkedHashSet<String>();
+        String name = tenant == null ? null : tenant.getName();
+        if (notBlank(name)) {
+            out.add(normalize(name));
+            String stripped = name.replaceAll("(?i)\\b(sdn\\.?\\s*bhd\\.?|berhad|plt|llp|inc\\.?|ltd\\.?|enterprise|holdings?)\\b", "")
+                    .replaceAll("\\s+", " ").trim();
+            if (stripped.length() >= 3) {
+                out.add(normalize(stripped));
+            }
+        }
+        String domain = domainOf(websiteOf(tenant));
+        if (domain != null) {
+            String root = domain.split("\\.")[0];
+            if (root.length() >= 3) {
+                out.add(normalize(root));
+            }
+        }
+        out.remove("");
+        return new ArrayList<String>(out);
+    }
+
+    static boolean isMentioned(Tenant tenant, String answer) {
+        if (!notBlank(answer)) {
+            return false;
+        }
+        String text = normalize(answer);
+        for (String alias : aliases(tenant)) {
+            if (!alias.isEmpty() && text.contains(alias)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isCited(Tenant tenant, String answer) {
+        String domain = domainOf(websiteOf(tenant));
+        return domain != null && notBlank(answer)
+                && answer.toLowerCase(Locale.ROOT).contains(domain);
+    }
+
+    /** Rank among numbered/bulleted list items when the business is in one. */
+    static Integer positionOf(Tenant tenant, String answer) {
+        if (!notBlank(answer) || !isMentioned(tenant, answer)) {
+            return null;
+        }
+        Pattern item = Pattern.compile("^\\s*(?:\\d{1,2}[.)]|[-*•])\\s+(.*)$");
+        int rank = 0;
+        for (String line : answer.split("\\r?\\n")) {
+            Matcher m = item.matcher(line);
+            if (!m.matches()) {
+                continue;
+            }
+            rank++;
+            String text = normalize(m.group(1));
+            for (String alias : aliases(tenant)) {
+                if (!alias.isEmpty() && text.contains(alias)) {
+                    return rank;
+                }
+            }
+        }
+        return null;
+    }
+
+    static String websiteOf(Tenant tenant) {
+        if (tenant == null) {
+            return null;
+        }
+        if (notBlank(tenant.getBusinessWebsite())) {
+            return tenant.getBusinessWebsite().trim();
+        }
+        return notBlank(tenant.getGscProperty()) ? tenant.getGscProperty().trim() : null;
+    }
+
+    static String domainOf(String url) {
+        if (!notBlank(url)) {
+            return null;
+        }
+        String host = url.trim().toLowerCase(Locale.ROOT)
+                .replaceFirst("^https?://", "")
+                .replaceFirst("^sc-domain:", "")
+                .split("/")[0]
+                .replaceFirst("^www\\.", "");
+        return host.contains(".") ? host : null;
+    }
+
+    static String normalize(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static String blankDefault(String value, String fallback) {
+        return notBlank(value) ? value.trim() : fallback;
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        String v = value.trim();
+        return v.length() > max ? v.substring(0, max) : v;
+    }
+}

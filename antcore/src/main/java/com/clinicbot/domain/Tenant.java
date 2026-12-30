@@ -463,6 +463,17 @@ public class Tenant {
     @Type(type = "text") @Column(name = "gbp_cache_json")
     private String gbpCacheJson;
 
+    /** GEO auto-check tracked queries, one per line (max 10). Null = auto-generated defaults. */
+    @Type(type = "text") @Column(name = "geo_queries")
+    private String geoQueries;
+    /** Weekly GEO auto-check opt-in. Null/false = off (never spend without opt-in). */
+    @Column(name = "geo_auto_enabled")
+    private Boolean geoAutoEnabled;
+    @Column(name = "geo_last_auto_run_at")
+    private Instant geoLastAutoRunAt;
+    @Column(name = "geo_last_auto_error", length = 500)
+    private String geoLastAutoError;
+
     /** Business profile captured in the onboarding wizard (step 1). */
     @Type(type = "text")
     @Column(name = "business_description")
