@@ -19,13 +19,20 @@ import type { Colony, Lang } from "../lib/types";
 import { PwaPanel } from "../components/PwaPanel";
 import { WalletSetupPanel } from "../components/WalletSetupPanel";
 
-function GoogleIntegration({ company }: { company: string }) {
+function GoogleIntegration({ company, t }: { company: string; t: Record<string, string> }) {
   const [connected, setConnected] = useState<boolean | null>(null);
+  const [account, setAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
   const [disconnecting, setDisconnecting] = useState(false);
 
   const checkStatus = () =>
     api("/api/oauth/google/status?company=" + company)
-      .then((res: any) => setConnected(res.connected === true))
+      .then((res: any) => {
+        setConnected(res.connected === true);
+        setAccount({
+          email: typeof res.connectedEmail === "string" ? res.connectedEmail : "",
+          name: typeof res.connectedName === "string" ? res.connectedName : ""
+        });
+      })
       .catch(() => setConnected(false));
 
   useEffect(() => { checkStatus(); }, [company]);
@@ -47,6 +54,7 @@ function GoogleIntegration({ company }: { company: string }) {
     try {
       await api("/api/oauth/google/disconnect?company=" + company, { method: "POST" });
       setConnected(false);
+      setAccount({ email: "", name: "" });
     } catch {
       // ignore
     } finally {
@@ -62,15 +70,18 @@ function GoogleIntegration({ company }: { company: string }) {
         </svg>
         <h2 className="font-display text-2xl text-[#f4eee2]">Google Integration</h2>
         {connected === true && (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />Connected</span>
+          <span className="ml-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" /><span className="min-w-0 break-all">{account.email ? ((t.analyticsConnectedAs || "Connected as") + " " + (account.name ? account.name + " \u00b7 " : "") + account.email) : (t.analyticsGoogleConnected || "Google connected")}</span></span>
         )}
         {connected === false && (
           <span className="ml-auto rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">Not connected</span>
         )}
       </div>
       <p className="mt-1 text-sm text-slate-400">
-        Connect your Google account to enable Search Console keyword tracking in Analytics.
+        {t.googleIntegrationSubtitle || "Original Google link (Search Console and YouTube read-only). Analytics SEO and Business Profile now have their own connections."}
       </p>
+      {connected === true && !account.email && (
+        <p className="mt-1 text-[11px] text-amber-300">{t.analyticsAccountUnknown || "Connected \u2014 account unknown. Reconnect to show which Google account this is."}</p>
+      )}
       <div className="mt-4 flex flex-wrap gap-3">
         {connected === false && (
           <button
@@ -595,7 +606,7 @@ export function Billing({
       <div className="mt-6">
         <PwaPanel company={company} lang={lang || "en"} />
       </div>
-      <GoogleIntegration company={company} />
+      <GoogleIntegration company={company} t={t} />
     </section>
   );
 }
