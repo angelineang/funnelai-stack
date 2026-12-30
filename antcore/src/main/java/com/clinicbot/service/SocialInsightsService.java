@@ -159,7 +159,8 @@ public class SocialInsightsService {
 
     // ---- sync -----------------------------------------------------------
 
-    @Transactional
+    // Not @Transactional: each channel save must commit on its own, so a
+    // slow Instagram sync cannot hold back (or roll back) Facebook results.
     public Map<String, Object> sync(Tenant tenant) {
         for (String platform : new String[]{"facebook", "instagram"}) {
             CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), platform).orElse(null);
@@ -286,6 +287,28 @@ public class SocialInsightsService {
                     + "demographics refresh did not return data.");
             demographics = kept;
         }
+        // Persist metrics + demographics now, before the slow per-post
+        // insights pass, so Refresh shows Audience even if post sync is
+        // slow or the request times out. Final cache below overwrites this.
+        try {
+            Map<String, Object> interim = new LinkedHashMap<String, Object>();
+            interim.put("platform", platform);
+            interim.put("accountName", row.getAccountName());
+            interim.put("syncedAt", Instant.now().toString());
+            interim.put("windowDays", WINDOW_DAYS);
+            interim.put("metrics", metrics);
+            interim.put("errors", errors);
+            interim.put("followersTotal", followersTotal);
+            interim.put("demographics", demographics);
+            interim.put("topPosts", oldCache == null ? Collections.emptyList()
+                    : oldCache.get("topPosts"));
+            interim.put("postInsights", oldCache == null ? null : oldCache.get("postInsights"));
+            row.setInsightsCacheJson(mapper.writeValueAsString(interim));
+            row.setInsightsStatus(errors.isEmpty() ? "ok" : "partial");
+            channels.save(row);
+        } catch (Exception e) {
+            log.warn("Social insights interim cache write failed platform={}", platform);
+        }
         Map<String, Object> postInsights;
         try {
             postInsights = syncPostInsights(row, id, token, errors);
@@ -391,6 +414,9 @@ public class SocialInsightsService {
         }
         if (hasDemographicsData(out)) {
             out.put("status", demoErrors.isEmpty() ? "ok" : "partial");
+        } else if (out.get("ageGenderNote") != null && demoErrors.isEmpty()) {
+            out.put("status", "partial");
+            out.put("note", String.valueOf(out.get("ageGenderNote")));
         } else if (!demoErrors.isEmpty()) {
             out.put("status", "error");
             out.put("note", "Meta did not return audience demographics for this account. "
@@ -403,7 +429,7 @@ public class SocialInsightsService {
                                       Map<String, Object> demoErrors) {
         try {
             Map<String, Long> values = lifetimeObject(id, token,
-                    new String[]{"page_followers_gender_age", "page_fans_gender_age"});
+                    new String[]{"page_follows_gender_age", "page_followers_gender_age", "page_fans_gender_age"});
             List<Map<String, Object>> ageGender = new ArrayList<Map<String, Object>>();
             Map<String, Long> byGender = new LinkedHashMap<String, Long>();
             Map<String, Long> byAge = new LinkedHashMap<String, Long>();
@@ -434,18 +460,23 @@ public class SocialInsightsService {
             out.put("age", demographicRows(byAge, 10, true));
             out.put("total", Long.valueOf(total));
         } catch (RuntimeException e) {
-            demoErrors.put("demographicsAgeGender", describe(e));
+            // Meta removed Page age/gender demographics from the Graph API
+            // (Nov 2025, no replacement); Business Suite still shows them.
+            // Honest note, not a sync error. City/country below still work.
+            out.put("ageGenderNote", "Meta no longer provides Facebook age/gender "
+                    + "demographics via the API (removed Nov 2025); city/country "
+                    + "are shown below, and Instagram age/gender is in its panel.");
         }
         try {
             Map<String, Long> cities = lifetimeObject(id, token,
-                    new String[]{"page_followers_city", "page_fans_city"});
+                    new String[]{"page_follows_city", "page_followers_city", "page_fans_city"});
             out.put("cities", demographicRows(cities, 10, false));
         } catch (RuntimeException e) {
             demoErrors.put("demographicsCities", describe(e));
         }
         try {
             Map<String, Long> countries = lifetimeObject(id, token,
-                    new String[]{"page_followers_country", "page_fans_country"});
+                    new String[]{"page_follows_country", "page_followers_country", "page_fans_country"});
             out.put("countries", demographicRows(countries, 10, false));
         } catch (RuntimeException e) {
             demoErrors.put("demographicsCountries", describe(e));
@@ -483,9 +514,10 @@ public class SocialInsightsService {
     private Map<String, Long> lifetimeObject(String id, String token, String[] candidates) {
         RuntimeException last = null;
         for (String metric : candidates) {
+          for (String period : new String[]{"lifetime", "day"}) {
             try {
                 String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
-                        + "&period=lifetime&access_token=" + enc(token);
+                        + "&period=" + period + "&access_token=" + enc(token);
                 JsonNode data = graphGet(url).path("data");
                 if (data.isArray()) {
                     for (JsonNode entry : data) {
@@ -498,6 +530,7 @@ public class SocialInsightsService {
             } catch (RuntimeException e) {
                 last = e;
             }
+          }
         }
         throw last == null ? new IllegalStateException("Meta returned no demographics") : last;
     }
@@ -505,7 +538,7 @@ public class SocialInsightsService {
     private Map<String, Long> instagramDemographicBreakdown(String id, String token,
                                                             String breakdown) {
         RuntimeException last = null;
-        String[] extras = {"", "&timeframe=last_30_days"};
+        String[] extras = {"&timeframe=this_month", "&timeframe=this_week", ""};
         for (String extra : extras) {
             try {
                 String url = GRAPH + enc(id)

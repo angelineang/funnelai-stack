@@ -1138,8 +1138,16 @@ function SocialBarRow({ label, value, percent, tone }: { label: string; value: n
   );
 }
 
-function SocialAudience({ demographics, t }: { demographics: any; t: Record<string, string> }) {
-  if (!demographics || typeof demographics !== "object") return null;
+function SocialAudience({ demographics, connected, t }: { demographics: any; connected?: boolean; t: Record<string, string> }) {
+  if (!demographics || typeof demographics !== "object") {
+    if (!connected) return null;
+    return (
+      <div className="mt-4 border-t border-slate-800 pt-3">
+        <h4 className="text-sm font-medium text-white">{t.analyticsSocialAudience || "Audience"}</h4>
+        <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics synced yet — click Refresh above. If it stays empty, reconnect Facebook granting the insights permission."}</p>
+      </div>
+    );
+  }
   const gender = Array.isArray(demographics.gender) ? demographics.gender : [];
   const age = Array.isArray(demographics.age) ? demographics.age : [];
   const ageGender = Array.isArray(demographics.ageGender) ? demographics.ageGender : [];
@@ -1147,8 +1155,7 @@ function SocialAudience({ demographics, t }: { demographics: any; t: Record<stri
   const countries = Array.isArray(demographics.countries) ? demographics.countries : [];
   const errors = demographics.errors && typeof demographics.errors === "object"
     ? Object.values(demographics.errors).map(String) : [];
-  if (gender.length === 0 && age.length === 0 && cities.length === 0 && countries.length === 0
-      && !demographics.note && errors.length === 0) return null;
+  const noData = gender.length === 0 && age.length === 0 && cities.length === 0 && countries.length === 0;
   const ages: string[] = [];
   ageGender.forEach((row: any) => { if (row.age && !ages.includes(String(row.age))) ages.push(String(row.age)); });
   return (
@@ -1159,6 +1166,8 @@ function SocialAudience({ demographics, t }: { demographics: any; t: Record<stri
         {demographics.stale === true && <span className="rounded-full bg-amber-950 px-2 py-0.5 text-[11px] text-amber-300">{t.analyticsSocialStale || "Last synced snapshot"}</span>}
       </div>
       {demographics.note && <p className="mt-2 text-xs leading-5 text-amber-300">{String(demographics.note)}</p>}
+      {demographics.ageGenderNote && demographics.ageGenderNote !== demographics.note && <p className="mt-2 text-xs leading-5 text-slate-500">{String(demographics.ageGenderNote)}</p>}
+      {noData && !demographics.note && errors.length === 0 && <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics returned by Meta yet — click Refresh above. If it stays empty, reconnect Facebook granting the insights permission."}</p>}
       {errors.length > 0 && <p className="mt-2 break-words text-xs leading-5 text-amber-300">{errors[0]}</p>}
       {(gender.length > 0 || age.length > 0 || ageGender.length > 0) && (
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -1336,7 +1345,7 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
             }))} />
         </>
       )}
-      <SocialAudience demographics={data.demographics} t={t} />
+      <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />
       <SocialTopPosts posts={data.topPosts} summary={data.postInsights} t={t} />
     </div>
   );
