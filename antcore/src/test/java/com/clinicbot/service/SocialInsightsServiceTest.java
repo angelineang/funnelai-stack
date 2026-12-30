@@ -40,8 +40,19 @@ class SocialInsightsServiceTest {
                                 + "{\"dimension_values\":[\"FOLLOWER\"],\"value\":35},"
                                 + "{\"dimension_values\":[\"NON_FOLLOWER\"],\"value\":3}]}]}}]}");
                     }
+                    if (url.contains("metric=views,reach")) {
+                        if (!url.contains("metric_type=total_value")) {
+                            throw new IllegalStateException("(#100) The following metrics (views)"
+                                    + " should be specified with parameter metric_type=total_value");
+                        }
+                        return mapper.readTree("{\"data\":[{\"name\":\"views\","
+                                + "\"total_value\":{\"value\":100}},"
+                                + "{\"name\":\"reach\",\"total_value\":{\"value\":40}}]}");
+                    }
                     if (url.contains("metric_type=total_value")) {
-                        String name = url.contains("total_interactions") ? "total_interactions"
+                        String name = url.contains("metric=views") ? "views"
+                                : url.contains("metric=reach") ? "reach"
+                                : url.contains("total_interactions") ? "total_interactions"
                                 : url.contains("accounts_engaged") ? "accounts_engaged"
                                 : "profile_links_taps";
                         return mapper.readTree("{\"data\":[{\"name\":\"" + name
@@ -142,6 +153,29 @@ class SocialInsightsServiceTest {
         assertEquals(35, ((Number) follows.get("current")).intValue());
         Map<String, Object> interactions = (Map<String, Object>) metrics.get("interactions");
         assertEquals(327, ((Number) interactions.get("current")).intValue());
+        // views/reach come from total_value windows; trend has 30 daily points.
+        Map<String, Object> views = (Map<String, Object>) metrics.get("views");
+        assertEquals(100, ((Number) views.get("current")).intValue());
+        assertEquals(30, ((java.util.List<?>) views.get("series")).size());
+        Map<String, Object> reach = (Map<String, Object>) metrics.get("reach");
+        assertEquals(40, ((Number) reach.get("current")).intValue());
+        assertEquals(30, ((java.util.List<?>) reach.get("series")).size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void instagramViewsFailureKeepsReachAndOtherMetrics() throws Exception {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        CompanyChannel row = channel("instagram");
+        service(channels, "views").syncChannel(row);
+        assertEquals("partial", row.getInsightsStatus());
+        assertTrue(row.getInsightsError().contains("views"));
+        Map<String, Object> cache = mapper.readValue(row.getInsightsCacheJson(), Map.class);
+        Map<String, Object> metrics = (Map<String, Object>) cache.get("metrics");
+        assertFalse(metrics.containsKey("views"));
+        Map<String, Object> reach = (Map<String, Object>) metrics.get("reach");
+        assertEquals(327, ((Number) reach.get("current")).intValue());
+        assertTrue(metrics.containsKey("interactions"));
     }
 
     @Test

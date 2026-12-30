@@ -63,10 +63,8 @@ public class SocialInsightsService {
     /** Snapshot metric (total followers per day), handled separately. */
     private static final String FACEBOOK_FOLLOWERS_METRIC = "page_follows";
 
-    private static final String[][] INSTAGRAM_SERIES_METRICS = {
-            {"views", "views"},
-            {"reach", "reach"},
-    };
+    /** IG views/reach are total_value-only; see instagramViewsReach. */
+    private static final String[] INSTAGRAM_VIEWS_REACH = {"views", "reach"};
     /** total_value-only metrics: fetched per window, no daily series. */
     private static final String[][] INSTAGRAM_TOTAL_METRICS = {
             {"interactions", "total_interactions"},
@@ -209,14 +207,7 @@ public class SocialInsightsService {
                 errors.put("followers", describe(e));
             }
         } else {
-            for (String[] spec : INSTAGRAM_SERIES_METRICS) {
-                try {
-                    TreeMap<LocalDate, Long> series = dailySeries(id, token, spec[1], since, until, null);
-                    metrics.put(spec[0], summarise(series, today));
-                } catch (RuntimeException e) {
-                    errors.put(spec[0], describe(e));
-                }
-            }
+            instagramViewsReach(id, token, today, until, metrics, errors);
             for (String[] spec : INSTAGRAM_TOTAL_METRICS) {
                 try {
                     long current = totalValue(id, token, spec[1],
@@ -318,6 +309,131 @@ public class SocialInsightsService {
                     out.put(date, Long.valueOf((existing == null ? 0L : existing.longValue()) + amount));
                 }
             }
+        }
+        return out;
+    }
+
+    /**
+     * IG views/reach: Meta rejects the default time_series type ("The
+     * following metrics (views) should be specified with parameter
+     * metric_type=total_value") and caps since/until windows at 30 days, so
+     * the old 62-day dailySeries call could never succeed. Totals come from
+     * two 30-day total_value windows (period-unique reach, matching Business
+     * Suite); the daily trend from one combined views,reach total_value call
+     * per day for the last 30 days. That is ~32 Graph calls, but sync is
+     * cached (daily + manual Refresh), never on page load. A combined-call
+     * failure or a missing metric falls back to per-metric calls so one bad
+     * metric does not sink the other; failures stay in errors (partial).
+     */
+    private void instagramViewsReach(String id, String token, LocalDate today, long until,
+                                     Map<String, Object> metrics, Map<String, Object> errors) {
+        long daySeconds = 24L * 3600L;
+        Map<String, Long> current = new LinkedHashMap<String, Long>();
+        Map<String, Long> previous = new LinkedHashMap<String, Long>();
+        Map<String, String> failures = new LinkedHashMap<String, String>();
+        collectViewsReachWindow(id, token, until - WINDOW_DAYS * daySeconds, until,
+                current, failures);
+        collectViewsReachWindow(id, token, until - WINDOW_DAYS * 2L * daySeconds,
+                until - WINDOW_DAYS * daySeconds, previous, failures);
+
+        Map<String, TreeMap<LocalDate, Long>> series =
+                new LinkedHashMap<String, TreeMap<LocalDate, Long>>();
+        for (String metric : INSTAGRAM_VIEWS_REACH) {
+            series.put(metric, new TreeMap<LocalDate, Long>());
+        }
+        ZoneId kl = ZoneId.of("Asia/Kuala_Lumpur");
+        int failedDays = 0;
+        String firstDayError = null;
+        for (int i = WINDOW_DAYS - 1; i >= 0; i--) {
+            LocalDate date = today.minusDays(i);
+            long start = date.atStartOfDay(kl).toEpochSecond();
+            long end = Math.min(start + daySeconds, until);
+            if (end <= start) continue;
+            try {
+                Map<String, Long> values = totalValues(id, token, "views,reach", start, end);
+                for (String metric : INSTAGRAM_VIEWS_REACH) {
+                    Long value = values.get(metric);
+                    if (value != null) series.get(metric).put(date, value);
+                }
+            } catch (RuntimeException e) {
+                failedDays++;
+                if (firstDayError == null) firstDayError = describe(e);
+            }
+        }
+
+        for (String metric : INSTAGRAM_VIEWS_REACH) {
+            Long currentValue = current.get(metric);
+            if (currentValue == null) {
+                errors.put(metric, failures.containsKey(metric)
+                        ? failures.get(metric) : "Meta returned no " + metric + " value");
+            } else {
+                Long previousValue = previous.get(metric);
+                metrics.put(metric, summary(currentValue.longValue(),
+                        previousValue == null ? 0L : previousValue.longValue(),
+                        points(series.get(metric))));
+            }
+        }
+        if (failedDays >= WINDOW_DAYS && firstDayError != null
+                && (metrics.containsKey("views") || metrics.containsKey("reach"))) {
+            errors.put("viewsTrend", "Daily trend unavailable: " + firstDayError);
+        }
+    }
+
+    /** One 30-day views,reach total_value window, per-metric fallback. */
+    private void collectViewsReachWindow(String id, String token, long since, long until,
+                                         Map<String, Long> out, Map<String, String> failures) {
+        try {
+            out.putAll(totalValues(id, token, "views,reach", since, until));
+        } catch (RuntimeException combined) {
+            // Fall through: isolate per metric below.
+        }
+        for (String metric : INSTAGRAM_VIEWS_REACH) {
+            if (out.containsKey(metric)) continue;
+            try {
+                out.put(metric, Long.valueOf(totalValue(id, token, metric, since, until)));
+            } catch (RuntimeException e) {
+                if (!failures.containsKey(metric)) failures.put(metric, describe(e));
+            }
+        }
+    }
+
+    /** total_value.value per metric name for a combined-metric call. */
+    private Map<String, Long> totalValues(String id, String token, String metricsCsv,
+                                          long since, long until) {
+        String url = GRAPH + enc(id) + "/insights?metric=" + metricsCsv
+                + "&period=day&metric_type=total_value&since=" + since + "&until=" + until
+                + "&access_token=" + enc(token);
+        JsonNode data = graphGet(url).path("data");
+        Map<String, Long> out = new LinkedHashMap<String, Long>();
+        if (data.isArray()) {
+            for (JsonNode entry : data) {
+                String name = entry.path("name").asText("");
+                if (name.isEmpty()) continue;
+                JsonNode total = entry.path("total_value").path("value");
+                if (total.isNumber()) {
+                    out.put(name, Long.valueOf(total.asLong(0)));
+                    continue;
+                }
+                JsonNode values = entry.path("values");
+                if (values.isArray()) {
+                    long sum = 0;
+                    for (JsonNode value : values) {
+                        sum += value.path("value").isNumber() ? value.path("value").asLong(0) : 0L;
+                    }
+                    out.put(name, Long.valueOf(sum));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<Map<String, Object>> points(TreeMap<LocalDate, Long> series) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<LocalDate, Long> entry : series.entrySet()) {
+            Map<String, Object> point = new LinkedHashMap<String, Object>();
+            point.put("date", entry.getKey().toString());
+            point.put("value", entry.getValue());
+            out.add(point);
         }
         return out;
     }
