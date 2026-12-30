@@ -116,6 +116,26 @@ public class WhatsAppInboundService {
                 for (JsonNode change : changes) {
                     JsonNode value = change.path("value");
                     String phoneNumberId = value.path("metadata").path("phone_number_id").asText(null);
+                    String field = change.path("field").asText("");
+                    if ("smb_message_echoes".equals(field)) {
+                        handleSmbEchoes(phoneNumberId, value);
+                        continue;
+                    }
+                    if ("history".equals(field)) {
+                        handleHistory(phoneNumberId, value);
+                        continue;
+                    }
+                    if ("smb_app_state_sync".equals(field)) {
+                        handleStateSync(phoneNumberId, value);
+                        continue;
+                    }
+                    if ("account_update".equals(field)) {
+                        log.warn("WhatsApp account_update waba={} event={} phone={}",
+                                entry.path("id").asText(""),
+                                value.path("event").asText(""),
+                                value.path("phone_number").asText(""));
+                        continue;
+                    }
                     handleStatuses(phoneNumberId, value.path("statuses"));
                     JsonNode messages = value.path("messages");
                     if (!messages.isArray() || messages.size() == 0) {
@@ -496,6 +516,147 @@ public class WhatsAppInboundService {
             out.append(" \u2014 ").append(details);
         }
         return out.toString().trim();
+    }
+
+    // ---- Coexistence (WhatsApp Business app + Cloud API, same number) ----
+
+    /** Staff replied from the phone app: mirror into Chatbot, pause bot. Never reply. */
+    void handleSmbEchoes(String phoneNumberId, JsonNode value) {
+        Tenant tenant = tenantOrNull(phoneNumberId);
+        if (tenant == null) return;
+        for (JsonNode echo : value.path("message_echoes")) {
+            String to = com.clinicbot.util.WhatsAppIdentity.first(
+                    echo.path("to").asText(null), echo.path("to_user_id").asText(null));
+            String body = echoBody(echo);
+            if (to == null || body == null) continue;
+            Lead lead = ensureLead(tenant, to, null);
+            storeCoexistenceLine(tenant, to, true, body, echo.path("id").asText(null),
+                    echo.path("timestamp").asText(null));
+            // Staff stepped in from the app: bot pauses until handback in portal.
+            lead.setHandover(Boolean.TRUE);
+            lead.setHandoverReason("whatsapp_app");
+            lead.setHandoverAt(java.time.Instant.now());
+            lead.setLastMessageAt(java.time.Instant.now());
+            if (leadRepository != null) leadRepository.save(lead);
+        }
+    }
+
+    /** One-time history import (up to ~6 months). Store only, never reply. */
+    void handleHistory(String phoneNumberId, JsonNode value) {
+        Tenant tenant = tenantOrNull(phoneNumberId);
+        if (tenant == null) return;
+        String business = value.path("metadata").path("display_phone_number").asText("");
+        int stored = 0;
+        for (JsonNode thread : value.path("history")) {
+            String customer = com.clinicbot.util.WhatsAppIdentity.first(
+                    thread.path("id").asText(null),
+                    thread.path("wa_id").asText(null));
+            for (JsonNode msg : thread.path("messages")) {
+                if (stored >= 500) break;
+                String from = msg.path("from").asText("");
+                String to = msg.path("to").asText("");
+                boolean staff = !business.isEmpty() && business.replaceAll("[^0-9]", "")
+                        .equals(from.replaceAll("[^0-9]", ""));
+                String peer = customer != null ? customer : (staff ? to : from);
+                String body = echoBody(msg);
+                if (peer == null || peer.isEmpty() || body == null) continue;
+                ensureLead(tenant, peer, null);
+                if (storeCoexistenceLine(tenant, peer, staff, body,
+                        msg.path("id").asText(null), msg.path("timestamp").asText(null))) {
+                    stored++;
+                }
+            }
+        }
+        log.info("Coexistence history import tenant={} stored={}", tenant.getCode(), stored);
+    }
+
+    /** Contacts from the phone app. Create/name leads only, never message them. */
+    void handleStateSync(String phoneNumberId, JsonNode value) {
+        Tenant tenant = tenantOrNull(phoneNumberId);
+        if (tenant == null) return;
+        for (JsonNode item : value.path("state_sync")) {
+            JsonNode contact = item.path("contact");
+            String phone = com.clinicbot.util.WhatsAppIdentity.first(
+                    contact.path("phone_number").asText(null),
+                    contact.path("wa_id").asText(null));
+            if (phone == null) continue;
+            String name = contact.path("full_name").asText(null);
+            ensureLead(tenant, phone, name);
+        }
+    }
+
+    private Tenant tenantOrNull(String phoneNumberId) {
+        try {
+            return tenantService.requireByWhatsappTo(phoneNumberId);
+        } catch (RuntimeException ex) {
+            log.warn("Coexistence webhook for unknown phoneNumberId={}", phoneNumberId);
+            return null;
+        }
+    }
+
+    private Lead ensureLead(Tenant tenant, String waUser, String name) {
+        Lead lead = leadRepository == null ? null
+                : leadRepository.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        if (lead == null) {
+            lead = new Lead();
+            lead.setTenantId(tenant.getId());
+            lead.setWaUser(waUser);
+            lead.setChannel("whatsapp");
+            if (com.clinicbot.util.PhoneNumbers.canonical(waUser) != null) {
+                lead.setPhone(waUser);
+            }
+        }
+        if (name != null && !name.trim().isEmpty()
+                && (lead.getName() == null || lead.getName().trim().isEmpty())) {
+            lead.setName(name.trim());
+        }
+        if (leadRepository != null) lead = leadRepository.save(lead);
+        return lead;
+    }
+
+    /** Dedupe by wamid (external + outbound). Returns true when stored. */
+    boolean storeCoexistenceLine(Tenant tenant, String waUser, boolean staff,
+                                 String body, String wamid, String timestamp) {
+        if (chatLogRepository == null || body == null || body.trim().isEmpty()) return false;
+        if (wamid != null && !wamid.isEmpty()
+                && (chatLogRepository.existsByTenantIdAndExternalId(tenant.getId(), wamid)
+                    || chatLogRepository.findFirstByOutboundExternalId(wamid).isPresent())) {
+            return false;
+        }
+        ChatLog row = new ChatLog();
+        row.setTenantId(tenant.getId());
+        row.setWaUser(waUser);
+        if (staff) {
+            row.setQuestion("[staff]");
+            row.setAnswer("[staff] " + body.trim());
+            row.setEmotion("staff");
+            row.setDeliveryStatus("sent");
+            if (wamid != null && !wamid.isEmpty()) row.setOutboundExternalId(wamid);
+        } else {
+            row.setQuestion(body.trim());
+            row.setAnswer("[held]");
+            row.setEmotion("neutral");
+            if (wamid != null && !wamid.isEmpty()) row.setExternalId(wamid);
+        }
+        row.setOutcome("coexistence");
+        try {
+            if (timestamp != null && !timestamp.isEmpty()) {
+                row.setCreatedAt(java.time.Instant.ofEpochSecond(Long.parseLong(timestamp)));
+            }
+        } catch (RuntimeException ignored) { }
+        chatLogRepository.save(row);
+        return true;
+    }
+
+    static String echoBody(JsonNode msg) {
+        String type = msg.path("type").asText("");
+        if ("text".equals(type)) {
+            String body = msg.path("text").path("body").asText("");
+            return body.trim().isEmpty() ? null : body;
+        }
+        if (type.isEmpty()) return null;
+        String caption = msg.path(type).path("caption").asText("");
+        return "[" + type + "]" + (caption.trim().isEmpty() ? "" : " " + caption.trim());
     }
 
     private static String safe(String value) {

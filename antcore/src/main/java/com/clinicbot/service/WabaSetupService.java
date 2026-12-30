@@ -88,6 +88,9 @@ public class WabaSetupService {
         out.put("templatesCount", tenant.getMetaTemplatesCount());
         out.put("testSentAt", text(tenant.getMetaTestSentAt()));
         out.put("lastError", tenant.getMetaLastError());
+        out.put("coexistence", Boolean.valueOf(Boolean.TRUE.equals(tenant.getMetaCoexistence())));
+        out.put("coexistenceAt", text(tenant.getMetaCoexistenceAt()));
+        out.put("smbSyncRequestedAt", text(tenant.getMetaSmbSyncRequestedAt()));
         out.put("mockMeta", Boolean.valueOf(meta.mockEnabled()));
         Map<String, Object> embedded = new LinkedHashMap<String, Object>();
         embedded.put("appId", channels.getFacebookAppId());
@@ -169,6 +172,8 @@ public class WabaSetupService {
         String code = str(body == null ? null : body.get("code"));
         String wabaId = str(body == null ? null : body.get("wabaId"));
         String phoneNumberId = str(body == null ? null : body.get("phoneNumberId"));
+        boolean coexistenceFlow = body != null && (Boolean.TRUE.equals(body.get("coexistence"))
+                || "whatsapp_business_app_onboarding".equals(str(body.get("featureType"))));
         if (!notBlank(code)) {
             throw new IllegalArgumentException("Embedded Signup did not return a code. Try again.");
         }
@@ -238,8 +243,20 @@ public class WabaSetupService {
         // Only register/profile a number from this signup — never the stale
         // platform test number that may still sit on the tenant row.
         if (discoveredPhone || notBlank(str(body == null ? null : body.get("phoneNumberId")))) {
-            registerPhoneIfNeeded(tenant);
-            refreshPhoneProfile(tenant);
+            refreshPhoneProfile(tenant); // also detects is_on_biz_app
+            if (coexistenceFlow || Boolean.TRUE.equals(tenant.getMetaCoexistence())) {
+                // Coexistence: the Business app keeps the number registered.
+                // Calling /register would break the app side — never do it.
+                tenant.setMetaCoexistence(Boolean.TRUE);
+                if (tenant.getMetaCoexistenceAt() == null) {
+                    tenant.setMetaCoexistenceAt(Instant.now());
+                }
+                tenant.setMetaWabaSource("embedded_signup_coexistence");
+                tenants.save(tenant);
+                requestSmbSync(tenant);
+            } else {
+                registerPhoneIfNeeded(tenant);
+            }
         }
         // Best-effort template sync so Campaigns works immediately after connect.
         try {
@@ -428,8 +445,20 @@ public class WabaSetupService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             String url = metaProperties.getWhatsapp().getApiBase() + "/"
                     + tenant.getMetaWabaId().trim() + "/subscribed_apps";
-            restTemplate.exchange(url, HttpMethod.POST,
-                    new HttpEntity<String>("{}", headers), String.class);
+            // Coexistence fields included for every WABA: harmless on a plain
+            // Cloud API number, required when the number also lives in the
+            // WhatsApp Business app (echoes/history/contacts/account_update).
+            String fieldsBody = "{\"subscribed_fields\":[\"messages\",\"smb_message_echoes\","
+                    + "\"history\",\"smb_app_state_sync\",\"account_update\"]}";
+            try {
+                restTemplate.exchange(url, HttpMethod.POST,
+                        new HttpEntity<String>(fieldsBody, headers), String.class);
+            } catch (RestClientResponseException fieldsEx) {
+                log.warn("subscribed_apps with coexistence fields failed, retrying plain: {}",
+                        graphError(fieldsEx));
+                restTemplate.exchange(url, HttpMethod.POST,
+                        new HttpEntity<String>("{}", headers), String.class);
+            }
         } catch (RestClientResponseException ex) {
             String message = "Webhook subscribe failed: " + graphError(ex);
             tenant.setMetaLastError(clip(message));
@@ -511,7 +540,7 @@ public class WabaSetupService {
             headers.setBearerAuth(token);
             String url = metaProperties.getWhatsapp().getApiBase() + "/"
                     + tenant.getMetaPhoneNumberId().trim()
-                    + "?fields=display_phone_number,verified_name";
+                    + "?fields=display_phone_number,verified_name,is_on_biz_app,platform_type";
             ResponseEntity<String> response = restTemplate.exchange(
                     url, HttpMethod.GET, new HttpEntity<String>(headers), String.class);
             JsonNode node = json.readTree(response.getBody());
@@ -519,10 +548,50 @@ public class WabaSetupService {
             String verified = node.path("verified_name").asText("");
             if (notBlank(display)) tenant.setMetaDisplayPhone(display);
             if (notBlank(verified)) tenant.setMetaVerifiedName(verified);
+            if (node.path("is_on_biz_app").asBoolean(false)) {
+                tenant.setMetaCoexistence(Boolean.TRUE);
+                if (tenant.getMetaCoexistenceAt() == null) {
+                    tenant.setMetaCoexistenceAt(Instant.now());
+                }
+            }
             tenants.save(tenant);
         } catch (Exception ex) {
             log.warn("WhatsApp phone profile refresh failed tenant={}: {}",
                     tenant.getCode(), ex.getMessage());
+        }
+    }
+
+    /**
+     * Coexistence one-time sync: contacts + chat history can each be
+     * requested once, within 24h of onboarding. Best-effort; results arrive
+     * as smb_app_state_sync / history webhooks.
+     */
+    void requestSmbSync(Tenant tenant) {
+        if (!notBlank(tenant.getMetaPhoneNumberId()) || meta.mockEnabled()) return;
+        if (tenant.getMetaSmbSyncRequestedAt() != null) return;
+        String token = meta.tokenFor(tenant);
+        if (!notBlank(token)) return;
+        boolean any = false;
+        for (String syncType : new String[]{"smb_app_state_sync", "history"}) {
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                headers.setBearerAuth(token);
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                String url = metaProperties.getWhatsapp().getApiBase() + "/"
+                        + tenant.getMetaPhoneNumberId().trim() + "/smb_app_data";
+                String body = "{\"messaging_product\":\"whatsapp\",\"sync_type\":\""
+                        + syncType + "\"}";
+                restTemplate.exchange(url, HttpMethod.POST,
+                        new HttpEntity<String>(body, headers), String.class);
+                any = true;
+            } catch (Exception ex) {
+                log.warn("smb_app_data {} request failed tenant={}: {}", syncType,
+                        tenant.getCode(), graphDetail(ex));
+            }
+        }
+        if (any) {
+            tenant.setMetaSmbSyncRequestedAt(Instant.now());
+            tenants.save(tenant);
         }
     }
 

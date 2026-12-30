@@ -71,6 +71,15 @@ public class Tenant {
     @Column(name = "meta_register_pin_enc")
     private String metaRegisterPinEnc;
 
+    /** Coexistence: number also lives in WhatsApp Business app (is_on_biz_app). */
+    @Column(name = "meta_coexistence")
+    private Boolean metaCoexistence;
+    @Column(name = "meta_coexistence_at")
+    private java.time.Instant metaCoexistenceAt;
+    /** When contacts/history smb_app_data sync was requested (24h window). */
+    @Column(name = "meta_smb_sync_requested_at")
+    private java.time.Instant metaSmbSyncRequestedAt;
+
     @Column(name = "voice_transcription_enabled")
     private Boolean voiceTranscriptionEnabled;
     @Column(name = "bot_voice_enabled")

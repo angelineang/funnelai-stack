@@ -86,7 +86,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
     }
   }
 
-  function startEmbedded() {
+  function startEmbedded(coexistence = false) {
     const embedded = status?.embeddedSignup || {};
     if (!embedded.ready || busy) return;
     setBusy("embedded");
@@ -119,15 +119,18 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
           setBusy("");
           void run("embedded", "/setup/embedded", {
             code,
-            wabaId: session.waba_id || "",
+            wabaId: session.waba_id || (session.messaging_account_ids || [])[0] || "",
             phoneNumberId: session.phone_number_id || "",
+            coexistence: coexistence || session.is_on_biz_app === true
+              || String(session.event || "").includes("WHATSAPP_BUSINESS_APP"),
+            featureType: coexistence ? "whatsapp_business_app_onboarding" : "",
           });
         },
         {
           config_id: embedded.configId,
           response_type: "code",
           override_default_response_type: true,
-          extras: { setup: {}, featureType: "", sessionInfoVersion: "3" },
+          extras: { setup: {}, featureType: coexistence ? "whatsapp_business_app_onboarding" : "", sessionInfoVersion: "3" },
         }
       );
     };
@@ -222,10 +225,19 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
             {((s as any).embeddedSteps || []).map((step: string) => <li key={step}>{step}</li>)}
           </ol>
         )}
-        <button type="button" className={goldBtn + " mt-4 inline-flex items-center gap-2 px-6 py-2.5 text-base"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={startEmbedded}>
+        <button type="button" className={goldBtn + " mt-4 inline-flex items-center gap-2 px-6 py-2.5 text-base"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={() => startEmbedded(false)}>
           {busy === "embedded" && <BusySpinner />}
           {busy === "embedded" ? s.connecting + "…" : s.embeddedStart}
         </button>
+        {embeddedReady && (
+          <>
+            <p className="mt-4 text-sm text-slate-400">{(s as any).coexistenceHint}</p>
+            <button type="button" className={slateBtn + " mt-2 px-5 py-2"} disabled={busy !== ""} onClick={() => startEmbedded(true)}>
+              {(s as any).coexistenceStart}
+            </button>
+          </>
+        )}
+        {status?.coexistence && <p className="mt-2 text-xs font-semibold text-emerald-300">{(s as any).coexistenceBadge}</p>}
         {busy === "embedded" && <BusyLine label={s.connecting} />}
         {busy === "embedded" && <p className="mt-2 text-xs text-slate-400">{s.connectingHint}</p>}
         {!embeddedReady && status?.embeddedSignup?.viewerSuperuser && (
