@@ -134,8 +134,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [likersError, setLikersError] = useState("");
   const [likersMeta, setLikersMeta] = useState<any>(null);
   const [postInsights, setPostInsights] = useState<any>(null);
+  const [postInsightsOpen, setPostInsightsOpen] = useState(false);
   const [postInsightsLoading, setPostInsightsLoading] = useState(false);
   const [postInsightsError, setPostInsightsError] = useState("");
+  const postInsightsCache = useRef<Map<string, any>>(new Map());
   const [enlargedImage, setEnlargedImage] = useState("");
   const [replyOpen, setReplyOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -724,8 +726,15 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
   }
 
+  // Insights load lazily on button click only (Meta call can be slow), so the
+  // pop-out itself opens instantly. Cached per post for reopen.
   async function loadPostInsights(post: any) {
     if (!post || post.id == null) return;
+    const cached = postInsightsCache.current.get(String(post.id));
+    if (cached) {
+      setPostInsights(cached);
+      return;
+    }
     if (post.insightsJson) {
       try { setPostInsights({ available: true, ...JSON.parse(String(post.insightsJson)) }); } catch { /* live fetch below */ }
     }
@@ -734,11 +743,22 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     try {
       const body = await api("/api/social/" + company + "/posts/" + post.id + "/insights");
       setPostInsights(body || null);
+      if (body) postInsightsCache.current.set(String(post.id), body);
     } catch (err) {
       setPostInsightsError(err instanceof Error ? err.message : String(err));
     } finally {
       setPostInsightsLoading(false);
     }
+  }
+
+  function togglePostInsights() {
+    if (!selectedPost || selectedPost.id == null) return;
+    if (postInsightsOpen) {
+      setPostInsightsOpen(false);
+      return;
+    }
+    setPostInsightsOpen(true);
+    loadPostInsights(selectedPost).catch(() => undefined);
   }
 
   // Likers are fetched on click only (FB reactions; IG API has no liker list).
@@ -769,6 +789,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setLikersError("");
     setLikersMeta(null);
     setPostInsights(null);
+    setPostInsightsOpen(false);
     setPostInsightsError("");
     if (!selectedPost) {
       setPostComments([]);
@@ -779,7 +800,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       && String(c.externalPostId || "") === String(selectedPost.externalPostId));
     setPostComments(seeded);
     loadPostComments(selectedPost).catch(() => undefined);
-    loadPostInsights(selectedPost).catch(() => undefined);
+    // Post insights intentionally not fetched here: top-right button loads lazily.
     // Only refetch when a different post opens; comments seed is best-effort.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPost?.id]);
@@ -1684,14 +1705,26 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                     + (String(selectedPost.status || "").toLowerCase() || "—")}
                 </p>
               </div>
-              <button
-                type="button"
-                className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate}
-                aria-label={t.close || "Close"}
-                onClick={() => setSelectedPost(null)}
-              >
-                ×
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => togglePostInsights()}
+                  aria-expanded={postInsightsOpen}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(216,180,106,.55)] px-3 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"
+                >
+                  {postInsightsLoading && <BusySpinner onDark />}
+                  {lang === "zh" ? "帖子数据" : lang === "ms" ? "Insights pos" : "Post insights"}
+                  <span aria-hidden="true">{postInsightsOpen ? "▴" : "▾"}</span>
+                </button>
+                <button
+                  type="button"
+                  className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate}
+                  aria-label={t.close || "Close"}
+                  onClick={() => setSelectedPost(null)}
+                >
+                  ×
+                </button>
+              </div>
             </div>
             <dl className="mt-4 space-y-3 text-sm">
               <div>
@@ -1755,6 +1788,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 )}
               </div>
             )}
+            {postInsightsOpen && (
             <div className="mt-5 border-t border-slate-800 pt-4">
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="text-sm font-medium text-slate-100">
@@ -1802,7 +1836,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                     + Object.keys(postInsights.metricErrors).join(", ")}
                 </p>
               )}
+              {postInsightsLoading && !postInsights?.metrics && (
+                <p className="mt-2 flex items-center gap-2 text-sm text-slate-400">
+                  <BusySpinner onDark />
+                  {lang === "zh" ? "正在加载帖子数据…" : lang === "ms" ? "Memuatkan insights pos…" : "Loading post insights…"}
+                </p>
+              )}
             </div>
+            )}
             <div className="mt-5 border-t border-slate-800 pt-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h4 className="text-sm font-medium text-slate-100">
