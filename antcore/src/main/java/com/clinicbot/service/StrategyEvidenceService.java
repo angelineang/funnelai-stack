@@ -432,8 +432,17 @@ public class StrategyEvidenceService {
                 Map<String, Object> row = map(view.get(platform));
                 if (row == null) continue;
                 Map<String, Object> metrics = map(row.get("metrics"));
-                if (metrics == null || metrics.isEmpty()) continue;
+                Map<String, Object> demographics = map(row.get("demographics"));
+                List<Map<String, Object>> topPosts = maps(row.get("topPosts"));
+                boolean hasMetrics = metrics != null && !metrics.isEmpty();
+                boolean hasAudience = demographics != null
+                        && (!maps(demographics.get("gender")).isEmpty()
+                        || !maps(demographics.get("age")).isEmpty()
+                        || !maps(demographics.get("cities")).isEmpty()
+                        || !maps(demographics.get("countries")).isEmpty());
+                if (!hasMetrics && !hasAudience && topPosts.isEmpty()) continue;
                 String label = "facebook".equals(platform) ? "Facebook" : "Instagram";
+                if (hasMetrics) {
                 lines.append("- ").append(label);
                 if (!str(row.get("accountName")).isEmpty()) {
                     lines.append(" (").append(str(row.get("accountName"))).append(")");
@@ -465,6 +474,18 @@ public class StrategyEvidenceService {
                         detail = label + " views " + num(views.get("current")) + " (30d)";
                     }
                 }
+                }
+                if (hasAudience) {
+                    String audience = audienceLine(label, demographics);
+                    if (!audience.isEmpty()) {
+                        lines.append("- ").append(audience).append("\n");
+                        if (detail.isEmpty()) detail = label + " audience synced";
+                    }
+                }
+                if (!topPosts.isEmpty()) {
+                    lines.append("- ").append(bestPostLine(label, topPosts)).append("\n");
+                    if (detail.isEmpty()) detail = label + " top post synced";
+                }
             }
             if (lines.length() == 0) {
                 Map<String, Object> fb = map(view.get("facebook"));
@@ -477,13 +498,78 @@ public class StrategyEvidenceService {
                 return;
             }
             source(evidence, "social", "Social", true, "available", detail, "");
-            prompt.append("Social evidence (Meta Graph API insights, daily totals; "
-                    + "cite the % changes when recommending content cadence/format):\n");
+            prompt.append("Social evidence (Meta Graph API insights; cite the % changes, "
+                    + "audience demographics and best-post/platform signal when recommending "
+                    + "target audience, content cadence, format, language and location):\n");
             prompt.append(lines);
         } catch (RuntimeException e) {
             source(evidence, "social", "Social", false, "error", "",
                     "Social insights could not be read — check Analytics \u2192 Social Insights.");
         }
+    }
+
+    private static String audienceLine(String label, Map<String, Object> demographics) {
+        List<String> parts = new ArrayList<String>();
+        addTopDemographic(parts, "gender", maps(demographics.get("gender")));
+        addTopDemographic(parts, "age", maps(demographics.get("age")));
+        addTopDemographic(parts, "city", maps(demographics.get("cities")));
+        addTopDemographic(parts, "country", maps(demographics.get("countries")));
+        if (parts.isEmpty()) return "";
+        return label + " audience demographics: " + join(parts);
+    }
+
+    private static void addTopDemographic(List<String> parts, String kind,
+                                          List<Map<String, Object>> rows) {
+        if (rows.isEmpty()) return;
+        Map<String, Object> top = rows.get(0);
+        // Age rows are age-ordered for display; pick the largest for evidence.
+        if ("age".equals(kind)) {
+            for (Map<String, Object> row : rows) {
+                if (longOf(row.get("value")) > longOf(top.get("value"))) top = row;
+            }
+        }
+        String part = "top " + kind + " " + str(top.get("label"))
+                + " " + num(top.get("value"));
+        if (top.get("percent") instanceof Number) {
+            part += " (" + String.format(Locale.US, "%.1f",
+                    ((Number) top.get("percent")).doubleValue()) + "%)";
+        }
+        parts.add(part);
+    }
+
+    private static String bestPostLine(String label, List<Map<String, Object>> topPosts) {
+        Map<String, Object> best = topPosts.get(0);
+        Map<String, Object> metrics = map(best.get("metrics"));
+        StringBuilder line = new StringBuilder();
+        line.append(label).append(" best recent content");
+        String mediaType = str(best.get("mediaType"));
+        if (!mediaType.isEmpty()) line.append(" (").append(mediaType).append(")");
+        line.append(": ");
+        List<String> values = new ArrayList<String>();
+        if (metrics != null) {
+            for (String key : new String[]{"views", "reach", "interactions", "clicks",
+                    "saved", "shares", "replies"}) {
+                if (metrics.get(key) instanceof Number) {
+                    values.add(key + " " + num(metrics.get(key)));
+                }
+            }
+        }
+        line.append(values.isEmpty() ? "insights synced" : join(values));
+        String caption = truncate(str(best.get("caption")).replaceAll("\\s+", " "), 120);
+        if (!caption.isEmpty()) line.append(" — \"").append(caption).append("\"");
+        long totalViews = 0;
+        long totalInteractions = 0;
+        for (Map<String, Object> post : topPosts) {
+            Map<String, Object> postMetrics = map(post.get("metrics"));
+            if (postMetrics != null) {
+                totalViews += longOf(postMetrics.get("views"));
+                totalInteractions += longOf(postMetrics.get("interactions"));
+            }
+        }
+        line.append("; top ").append(topPosts.size()).append(" posts/stories total views ")
+                .append(num(Long.valueOf(totalViews))).append(", interactions ")
+                .append(num(Long.valueOf(totalInteractions)));
+        return line.toString();
     }
 
     // ---- Chat insights (learning digest) --------------------------------

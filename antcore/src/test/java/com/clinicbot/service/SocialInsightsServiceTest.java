@@ -1,13 +1,21 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.CompanyChannel;
+import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.SocialPost;
+import com.clinicbot.domain.SocialPostStatus;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.CompanyChannelRepository;
+import com.clinicbot.repository.SocialPostRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -16,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -26,13 +36,89 @@ class SocialInsightsServiceTest {
     /** Fake Graph: returns daily values; one metric can be made to fail. */
     private SocialInsightsService service(CompanyChannelRepository channels,
                                           final String failMetric) {
-        return new SocialInsightsService(channels, mapper) {
+        return service(channels, null, failMetric);
+    }
+
+    private SocialInsightsService service(CompanyChannelRepository channels,
+                                          SocialPostRepository posts,
+                                          final String failMetric) {
+        return new SocialInsightsService(channels, posts, mapper) {
             @Override
             protected JsonNode graphGet(String url) {
                 try {
                     if (failMetric != null && url.contains("metric=" + failMetric)) {
                         throw new IllegalStateException(
                                 "(#100) The value must be a valid insights metric");
+                    }
+                    if (url.contains("fields=followers_count")) {
+                        return mapper.readTree("{\"followers_count\":704,\"username\":\"nuvo_clinic\"}");
+                    }
+                    if (url.contains("/stories?")) {
+                        return mapper.readTree("{\"data\":[{\"id\":\"story1\",\"caption\":\"POV story\","
+                                + "\"media_type\":\"IMAGE\",\"media_product_type\":\"STORY\","
+                                + "\"permalink\":\"https://instagram.example/story1\",\"timestamp\":\""
+                                + Instant.now().toString() + "\"}]}");
+                    }
+                    if (url.contains("page_followers_gender_age") || url.contains("page_fans_gender_age")) {
+                        String name = url.contains("page_followers_gender_age")
+                                ? "page_followers_gender_age" : "page_fans_gender_age";
+                        return mapper.readTree("{\"data\":[{\"name\":\"" + name + "\",\"values\":[{\"value\":"
+                                + "{\"F.35-44\":270,\"M.35-44\":140,\"F.45-54\":130,\"M.45-54\":56,"
+                                + "\"F.25-34\":67,\"M.25-34\":20,\"F.55-64\":13,\"M.55-64\":8}}]}]}");
+                    }
+                    if (url.contains("page_followers_city") || url.contains("page_fans_city")) {
+                        String name = url.contains("page_followers_city") ? "page_followers_city" : "page_fans_city";
+                        return mapper.readTree("{\"data\":[{\"name\":\"" + name + "\",\"values\":[{\"value\":"
+                                + "{\"Kuala Lumpur, Malaysia\":185,\"Petaling Jaya, Selangor, Malaysia\":56}}]}]}");
+                    }
+                    if (url.contains("page_followers_country") || url.contains("page_fans_country")) {
+                        String name = url.contains("page_followers_country") ? "page_followers_country" : "page_fans_country";
+                        return mapper.readTree("{\"data\":[{\"name\":\"" + name + "\",\"values\":[{\"value\":"
+                                + "{\"Malaysia\":636,\"Taiwan\":15}}]}]}");
+                    }
+                    if (url.contains("follower_demographics")) {
+                        String[][] rows = url.contains("breakdown=age")
+                                ? new String[][]{{"35-44", "410"}, {"45-54", "186"}, {"25-34", "87"}}
+                                : url.contains("breakdown=gender")
+                                ? new String[][]{{"F", "482"}, {"M", "222"}}
+                                : url.contains("breakdown=city")
+                                ? new String[][]{{"Kuala Lumpur, Malaysia", "185"}, {"Petaling Jaya, Selangor, Malaysia", "56"}}
+                                : new String[][]{{"Malaysia", "636"}, {"Taiwan", "15"}};
+                        StringBuilder results = new StringBuilder();
+                        for (String[] row : rows) {
+                            if (results.length() > 0) results.append(",");
+                            results.append("{\"dimension_values\":[\"").append(row[0])
+                                    .append("\"],\"value\":").append(row[1]).append("}");
+                        }
+                        return mapper.readTree("{\"data\":[{\"name\":\"follower_demographics\","
+                                + "\"total_value\":{\"breakdowns\":[{\"results\":[" + results + "]}]}}]}");
+                    }
+                    if (url.contains("/fbpost1/insights")) {
+                        return mapper.readTree("{\"data\":["
+                                + "{\"name\":\"post_media_view\",\"values\":[{\"value\":1200}]},"
+                                + "{\"name\":\"post_media_view_unique\",\"values\":[{\"value\":900}]},"
+                                + "{\"name\":\"post_engaged_users\",\"values\":[{\"value\":80}]},"
+                                + "{\"name\":\"post_clicks\",\"values\":[{\"value\":25}]},"
+                                + "{\"name\":\"post_reactions_by_type_total\",\"values\":[{\"value\":{\"like\":40,\"love\":10}}]},"
+                                + "{\"name\":\"post_activity_by_action_type\",\"values\":[{\"value\":{\"share\":5,\"comment\":7}}]}]}");
+                    }
+                    if (url.contains("/igpost1/insights")) {
+                        return mapper.readTree("{\"data\":["
+                                + "{\"name\":\"views\",\"values\":[{\"value\":2000}]},"
+                                + "{\"name\":\"reach\",\"values\":[{\"value\":1500}]},"
+                                + "{\"name\":\"total_interactions\",\"values\":[{\"value\":180}]},"
+                                + "{\"name\":\"saved\",\"values\":[{\"value\":30}]},"
+                                + "{\"name\":\"shares\",\"values\":[{\"value\":12}]},"
+                                + "{\"name\":\"likes\",\"values\":[{\"value\":100}]},"
+                                + "{\"name\":\"comments\",\"values\":[{\"value\":9}]}]}");
+                    }
+                    if (url.contains("/story1/insights")) {
+                        return mapper.readTree("{\"data\":["
+                                + "{\"name\":\"views\",\"values\":[{\"value\":72}]},"
+                                + "{\"name\":\"reach\",\"values\":[{\"value\":70}]},"
+                                + "{\"name\":\"replies\",\"values\":[{\"value\":2}]},"
+                                + "{\"name\":\"taps_forward\",\"values\":[{\"value\":20}]},"
+                                + "{\"name\":\"exits\",\"values\":[{\"value\":3}]}]}");
                     }
                     if (url.contains("follows_and_unfollows")) {
                         return mapper.readTree("{\"data\":[{\"name\":\"follows_and_unfollows\","
@@ -213,4 +299,109 @@ class SocialInsightsServiceTest {
         noPrevious.put(today, 10L);
         assertNull(SocialInsightsService.summarise(noPrevious, today).get("changePct"));
     }
+    private SocialPost post(Long id, SocialPlatform platform, String externalId,
+                            String caption, Instant postedAt) {
+        SocialPost post = new SocialPost();
+        post.setId(id);
+        post.setTenantId(7L);
+        post.setPlatform(platform);
+        post.setExternalPostId(externalId);
+        post.setCaption(caption);
+        post.setPostedAt(postedAt);
+        post.setScheduledAt(postedAt);
+        post.setStatus(SocialPostStatus.POSTED);
+        post.setSource(platform == SocialPlatform.FACEBOOK ? "facebook-feed" : "instagram-media");
+        return post;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void facebookDemographicsAndPostInsightsCached() throws Exception {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        SocialPostRepository posts = mock(SocialPostRepository.class);
+        SocialPost fbPost = post(11L, SocialPlatform.FACEBOOK, "fbpost1",
+                "Skin booster promo", Instant.now());
+        when(posts.findByTenantIdAndPlatformAndPostedAtGreaterThanEqualOrderByPostedAtDesc(
+                eq(7L), eq(SocialPlatform.FACEBOOK), any(Instant.class)))
+                .thenReturn(Collections.singletonList(fbPost));
+        when(posts.save(any(SocialPost.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CompanyChannel row = channel("facebook");
+        service(channels, posts, null).syncChannel(row);
+        assertEquals("ok", row.getInsightsStatus());
+        Map<String, Object> cache = mapper.readValue(row.getInsightsCacheJson(), Map.class);
+        Map<String, Object> demographics = (Map<String, Object>) cache.get("demographics");
+        List<Map<String, Object>> gender = (List<Map<String, Object>>) demographics.get("gender");
+        assertEquals("Women", gender.get(0).get("label"));
+        assertEquals(480, ((Number) gender.get(0).get("value")).intValue());
+        List<Map<String, Object>> cities = (List<Map<String, Object>>) demographics.get("cities");
+        assertEquals("Kuala Lumpur, Malaysia", cities.get(0).get("label"));
+        List<Map<String, Object>> topPosts = (List<Map<String, Object>>) cache.get("topPosts");
+        Map<String, Object> metrics = (Map<String, Object>) topPosts.get(0).get("metrics");
+        assertEquals(1200, ((Number) metrics.get("views")).intValue());
+        assertEquals(50, ((Number) metrics.get("likes")).intValue());
+        assertEquals(5, ((Number) metrics.get("shares")).intValue());
+        assertTrue(fbPost.getInsightsJson().contains("\"views\":1200"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void instagramDemographicsStoryAndTopPostsCached() throws Exception {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        SocialPostRepository posts = mock(SocialPostRepository.class);
+        SocialPost igPost = post(12L, SocialPlatform.INSTAGRAM, "igpost1",
+                "Before and after", Instant.now());
+        SocialPost story = post(13L, SocialPlatform.INSTAGRAM, "story1",
+                "POV story", Instant.now());
+        story.setSource("instagram-story");
+        story.setMediaType("STORY");
+        when(posts.findByTenantIdAndExternalPostId(7L, "story1")).thenReturn(Optional.of(story));
+        when(posts.findByTenantIdAndPlatformAndPostedAtGreaterThanEqualOrderByPostedAtDesc(
+                eq(7L), eq(SocialPlatform.INSTAGRAM), any(Instant.class)))
+                .thenReturn(Arrays.asList(igPost, story));
+        when(posts.save(any(SocialPost.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CompanyChannel row = channel("instagram");
+        service(channels, posts, null).syncChannel(row);
+        assertEquals("ok", row.getInsightsStatus());
+        Map<String, Object> cache = mapper.readValue(row.getInsightsCacheJson(), Map.class);
+        assertEquals(704, ((Number) cache.get("followersTotal")).intValue());
+        Map<String, Object> demographics = (Map<String, Object>) cache.get("demographics");
+        List<Map<String, Object>> countries =
+                (List<Map<String, Object>>) demographics.get("countries");
+        assertEquals("Malaysia", countries.get(0).get("label"));
+        List<Map<String, Object>> topPosts = (List<Map<String, Object>>) cache.get("topPosts");
+        assertEquals(2, topPosts.size());
+        assertEquals("igpost1", topPosts.get(0).get("externalPostId"));
+        Map<String, Object> storyMetrics = (Map<String, Object>) topPosts.get(1).get("metrics");
+        assertEquals(72, ((Number) storyMetrics.get("views")).intValue());
+        assertEquals(2, ((Number) storyMetrics.get("replies")).intValue());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void expiredStoryKeepsCapturedInsightsAndDemographicsPartialIsHonest() throws Exception {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        SocialPostRepository posts = mock(SocialPostRepository.class);
+        SocialPost story = post(14L, SocialPlatform.INSTAGRAM, "oldstory",
+                "Old story", Instant.now().minusSeconds(2L * 24L * 3600L));
+        story.setSource("instagram-story");
+        story.setMediaType("STORY");
+        story.setInsightsJson("{\"status\":\"ok\",\"metrics\":{\"views\":72,\"replies\":1}}");
+        when(posts.findByTenantIdAndExternalPostId(7L, "story1")).thenReturn(Optional.empty());
+        when(posts.findByTenantIdAndPlatformAndPostedAtGreaterThanEqualOrderByPostedAtDesc(
+                eq(7L), eq(SocialPlatform.INSTAGRAM), any(Instant.class)))
+                .thenReturn(Collections.singletonList(story));
+        when(posts.save(any(SocialPost.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CompanyChannel row = channel("instagram");
+        service(channels, posts,
+                "follower_demographics&period=lifetime&metric_type=total_value&breakdown=city")
+                .syncChannel(row);
+        assertEquals("partial", row.getInsightsStatus());
+        assertTrue(row.getInsightsError().contains("demographicsCities"));
+        Map<String, Object> cache = mapper.readValue(row.getInsightsCacheJson(), Map.class);
+        List<Map<String, Object>> topPosts = (List<Map<String, Object>>) cache.get("topPosts");
+        assertEquals(Boolean.TRUE, topPosts.get(0).get("expired"));
+        Map<String, Object> metrics = (Map<String, Object>) topPosts.get(0).get("metrics");
+        assertEquals(72, ((Number) metrics.get("views")).intValue());
+    }
+
 }

@@ -12,6 +12,7 @@ import com.clinicbot.service.FacebookLeadSyncService;
 import com.clinicbot.service.InstagramSyncService;
 import com.clinicbot.service.CommentDmService;
 import com.clinicbot.service.SocialCommentService;
+import com.clinicbot.service.SocialInsightsService;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.WeekdayPlanService;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +41,7 @@ public class SocialController {
     private final RagService ragService;
     private final WeekdayPlanService weekdayPlanService;
     private final CommentDmService commentDmService;
+    private final SocialInsightsService socialInsightsService;
 
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
@@ -51,7 +53,8 @@ public class SocialController {
                             SubscriptionBillingService subscriptionBillingService,
                             RagService ragService,
                             WeekdayPlanService weekdayPlanService,
-                            CommentDmService commentDmService) {
+                            CommentDmService commentDmService,
+                            SocialInsightsService socialInsightsService) {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
@@ -63,6 +66,7 @@ public class SocialController {
         this.ragService = ragService;
         this.weekdayPlanService = weekdayPlanService;
         this.commentDmService = commentDmService;
+        this.socialInsightsService = socialInsightsService;
     }
 
     @PostMapping("/{tenantCode}/command")
@@ -203,6 +207,19 @@ public class SocialController {
         try {
             Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
             return ResponseEntity.ok(socialCommentService.likersForPost(tenant, postId));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    /** Per-post/story Meta insights for the post pop-out (cached + live refresh). */
+    @GetMapping("/{tenantCode}/posts/{postId}/insights")
+    public ResponseEntity<?> postInsights(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @PathVariable Long postId) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(socialInsightsService.postInsights(tenant, postId));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }

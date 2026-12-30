@@ -264,6 +264,26 @@ class StrategyEvidenceServiceTest {
         fb.put("connected", Boolean.TRUE);
         fb.put("accountName", "Nuvo Clinic");
         fb.put("metrics", metrics);
+        Map<String, Object> women = new LinkedHashMap<String, Object>();
+        women.put("label", "Women"); women.put("value", 482L); women.put("percent", 68.4d);
+        Map<String, Object> age = new LinkedHashMap<String, Object>();
+        age.put("label", "35-44"); age.put("value", 410L); age.put("percent", 58.2d);
+        Map<String, Object> city = new LinkedHashMap<String, Object>();
+        city.put("label", "Kuala Lumpur, Malaysia"); city.put("value", 185L); city.put("percent", 26.3d);
+        Map<String, Object> country = new LinkedHashMap<String, Object>();
+        country.put("label", "Malaysia"); country.put("value", 636L); country.put("percent", 90.3d);
+        Map<String, Object> demographics = new LinkedHashMap<String, Object>();
+        demographics.put("gender", Collections.singletonList(women));
+        demographics.put("age", Collections.singletonList(age));
+        demographics.put("cities", Collections.singletonList(city));
+        demographics.put("countries", Collections.singletonList(country));
+        fb.put("demographics", demographics);
+        Map<String, Object> postMetrics = new LinkedHashMap<String, Object>();
+        postMetrics.put("views", 2000L); postMetrics.put("interactions", 180L);
+        Map<String, Object> topPost = new LinkedHashMap<String, Object>();
+        topPost.put("mediaType", "REELS"); topPost.put("caption", "Skin booster before and after");
+        topPost.put("metrics", postMetrics);
+        fb.put("topPosts", Collections.singletonList(topPost));
         Map<String, Object> socialView = new HashMap<String, Object>();
         socialView.put("facebook", fb);
         socialView.put("instagram", new HashMap<String, Object>());
@@ -274,6 +294,11 @@ class StrategyEvidenceServiceTest {
         assertTrue(evidence.availableIds.contains("social"));
         assertTrue(evidence.promptSection.contains("views 132,900 (-21.8%)"));
         assertTrue(evidence.promptSection.contains("follows 35 (-38.6%)"));
+        assertTrue(evidence.promptSection.contains("top gender Women 482 (68.4%)"));
+        assertTrue(evidence.promptSection.contains("top age 35-44"));
+        assertTrue(evidence.promptSection.contains("Kuala Lumpur, Malaysia"));
+        assertTrue(evidence.promptSection.contains("best recent content (REELS)"));
+        assertTrue(evidence.promptSection.contains("views 2,000"));
     }
 
     @Test

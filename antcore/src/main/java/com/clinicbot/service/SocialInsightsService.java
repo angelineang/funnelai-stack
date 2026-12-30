@@ -1,13 +1,18 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.CompanyChannel;
+import com.clinicbot.domain.SocialPlatform;
+import com.clinicbot.domain.SocialPost;
+import com.clinicbot.domain.SocialPostStatus;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.CompanyChannelRepository;
+import com.clinicbot.repository.SocialPostRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -21,9 +26,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -72,17 +81,30 @@ public class SocialInsightsService {
             {"profileTaps", "profile_links_taps"},
     };
 
+    /** Recent content refreshed per channel; combined metric call first. */
+    static final int MAX_POSTS_PER_SYNC = 50;
+
     private final CompanyChannelRepository channels;
+    private final SocialPostRepository socialPosts;
     private final ObjectMapper mapper;
     private final RestTemplate http;
 
-    public SocialInsightsService(CompanyChannelRepository channels, ObjectMapper mapper) {
+    @Autowired
+    public SocialInsightsService(CompanyChannelRepository channels,
+                                 SocialPostRepository socialPosts,
+                                 ObjectMapper mapper) {
         this.channels = channels;
+        this.socialPosts = socialPosts;
         this.mapper = mapper;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(8000);
         factory.setReadTimeout(15000);
         this.http = new RestTemplate(factory);
+    }
+
+    /** Test/legacy constructor: account insights only, no post repository. */
+    public SocialInsightsService(CompanyChannelRepository channels, ObjectMapper mapper) {
+        this(channels, null, mapper);
     }
 
     // ---- view -----------------------------------------------------------
@@ -94,7 +116,10 @@ public class SocialInsightsService {
         out.put("windowDays", WINDOW_DAYS);
         out.put("note", "Meta Graph API daily totals for the last 30 days vs the previous 30 days. "
                 + "Daily-unique metrics (viewers/reach) are summed per day, so totals can differ "
-                + "slightly from Meta Business Suite period-unique counts.");
+                + "slightly from Meta Business Suite period-unique counts. Audience demographics "
+                + "are follower snapshots; city/country percentages use the locations Meta returned. "
+                + "Instagram story insights can only be captured while the story is live (24 hours); "
+                + "captured values are kept after expiry.");
         return out;
     }
 
@@ -117,6 +142,10 @@ public class SocialInsightsService {
         out.put("metrics", cache == null ? Collections.emptyMap() : cache.get("metrics"));
         out.put("metricErrors", cache == null ? Collections.emptyMap() : cache.get("errors"));
         out.put("followersTotal", cache == null ? null : cache.get("followersTotal"));
+        out.put("demographics", cache == null ? null : cache.get("demographics"));
+        out.put("topPosts", cache == null || cache.get("topPosts") == null
+                ? Collections.emptyList() : cache.get("topPosts"));
+        out.put("postInsights", cache == null ? null : cache.get("postInsights"));
         return out;
     }
 
@@ -186,6 +215,7 @@ public class SocialInsightsService {
         Map<String, Object> metrics = new LinkedHashMap<String, Object>();
         Map<String, Object> errors = new LinkedHashMap<String, Object>();
         Long followersTotal = null;
+        Map<String, Object> oldCache = readCache(row);
 
         if ("facebook".equals(platform)) {
             for (String[] spec : FACEBOOK_METRICS) {
@@ -207,6 +237,15 @@ public class SocialInsightsService {
                 errors.put("followers", describe(e));
             }
         } else {
+            try {
+                JsonNode account = graphGet(GRAPH + enc(id)
+                        + "?fields=followers_count,username&access_token=" + enc(token));
+                if (account.path("followers_count").isNumber()) {
+                    followersTotal = Long.valueOf(account.path("followers_count").asLong(0));
+                }
+            } catch (RuntimeException e) {
+                errors.put("followersTotal", describe(e));
+            }
             instagramViewsReach(id, token, today, until, metrics, errors);
             for (String[] spec : INSTAGRAM_TOTAL_METRICS) {
                 try {
@@ -234,8 +273,42 @@ public class SocialInsightsService {
             }
         }
 
+        Map<String, Object> demographics = demographics(row, id, token, followersTotal, errors);
+        if (!hasDemographicsData(demographics) && oldCache != null
+                && oldCache.get("demographics") instanceof Map) {
+            // Keep the last good audience snapshot instead of blanking it on
+            // a transient/permission failure; label it stale honestly.
+            @SuppressWarnings("unchecked")
+            Map<String, Object> kept = new LinkedHashMap<String, Object>(
+                    (Map<String, Object>) oldCache.get("demographics"));
+            kept.put("stale", Boolean.TRUE);
+            kept.put("note", "Showing the last synced audience snapshot; the latest "
+                    + "demographics refresh did not return data.");
+            demographics = kept;
+        }
+        Map<String, Object> postInsights;
+        try {
+            postInsights = syncPostInsights(row, id, token, errors);
+        } catch (RuntimeException e) {
+            postInsights = new LinkedHashMap<String, Object>();
+            postInsights.put("status", "error");
+            postInsights.put("topPosts", Collections.emptyList());
+            errors.put("postInsights", describe(e));
+        }
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> topPosts = postInsights.get("topPosts") instanceof List
+                ? (List<Map<String, Object>>) postInsights.get("topPosts")
+                : Collections.<Map<String, Object>>emptyList();
+        if (topPosts.isEmpty() && oldCache != null && oldCache.get("topPosts") instanceof List
+                && errors.containsKey("postInsights")) {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> kept = (List<Map<String, Object>>) oldCache.get("topPosts");
+            topPosts = kept;
+            postInsights.put("stale", Boolean.TRUE);
+        }
+
         row.setSyncedAt(Instant.now());
-        if (metrics.isEmpty()) {
+        if (metrics.isEmpty() && !hasDemographicsData(demographics) && topPosts.isEmpty()) {
             // Keep the old cache untouched; surface the honest reason.
             String first = errors.isEmpty() ? "" : String.valueOf(errors.values().iterator().next());
             row.setInsightsStatus("error");
@@ -251,6 +324,11 @@ public class SocialInsightsService {
         cache.put("metrics", metrics);
         cache.put("errors", errors);
         cache.put("followersTotal", followersTotal);
+        cache.put("demographics", demographics);
+        cache.put("topPosts", topPosts);
+        Map<String, Object> postSummary = new LinkedHashMap<String, Object>(postInsights);
+        postSummary.remove("topPosts");
+        cache.put("postInsights", postSummary);
         try {
             row.setInsightsCacheJson(mapper.writeValueAsString(cache));
         } catch (Exception e) {
@@ -282,6 +360,756 @@ public class SocialInsightsService {
             return row.getPageAccessToken().trim();
         }
         return row.getAccessToken() == null ? "" : row.getAccessToken().trim();
+    }
+
+    // ---- audience demographics -------------------------------------------
+
+    private Map<String, Object> demographics(CompanyChannel row, String id, String token,
+                                             Long followersTotal,
+                                             Map<String, Object> errors) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("status", "unavailable");
+        out.put("ageGender", Collections.emptyList());
+        out.put("age", Collections.emptyList());
+        out.put("gender", Collections.emptyList());
+        out.put("cities", Collections.emptyList());
+        out.put("countries", Collections.emptyList());
+        Map<String, Object> demoErrors = new LinkedHashMap<String, Object>();
+        out.put("errors", demoErrors);
+        if ("facebook".equals(row.getPlatform())) {
+            facebookDemographics(id, token, out, demoErrors);
+        } else {
+            if (followersTotal != null && followersTotal.longValue() < 100L) {
+                out.put("note", "Instagram demographics need at least 100 followers; "
+                        + "this account has " + followersTotal + ".");
+                return out;
+            }
+            instagramDemographics(id, token, out, demoErrors);
+        }
+        for (Map.Entry<String, Object> entry : demoErrors.entrySet()) {
+            errors.put(entry.getKey(), entry.getValue());
+        }
+        if (hasDemographicsData(out)) {
+            out.put("status", demoErrors.isEmpty() ? "ok" : "partial");
+        } else if (!demoErrors.isEmpty()) {
+            out.put("status", "error");
+            out.put("note", "Meta did not return audience demographics for this account. "
+                    + "Check the insights permission / Advanced Access, then Refresh.");
+        }
+        return out;
+    }
+
+    private void facebookDemographics(String id, String token, Map<String, Object> out,
+                                      Map<String, Object> demoErrors) {
+        try {
+            Map<String, Long> values = lifetimeObject(id, token,
+                    new String[]{"page_followers_gender_age", "page_fans_gender_age"});
+            List<Map<String, Object>> ageGender = new ArrayList<Map<String, Object>>();
+            Map<String, Long> byGender = new LinkedHashMap<String, Long>();
+            Map<String, Long> byAge = new LinkedHashMap<String, Long>();
+            long total = sum(values);
+            for (Map.Entry<String, Long> entry : values.entrySet()) {
+                String key = entry.getKey() == null ? "" : entry.getKey().trim();
+                int dot = key.indexOf('.');
+                String gender = dot > 0 ? key.substring(0, dot) : "";
+                String age = dot > 0 && dot + 1 < key.length() ? key.substring(dot + 1) : key;
+                Map<String, Object> row = demographicRow(age, entry.getValue(), total);
+                row.put("age", age);
+                row.put("gender", genderLabel(gender));
+                row.put("genderCode", gender.toUpperCase(Locale.ROOT));
+                ageGender.add(row);
+                addTo(byGender, genderLabel(gender), entry.getValue());
+                addTo(byAge, age, entry.getValue());
+            }
+            Collections.sort(ageGender, new Comparator<Map<String, Object>>() {
+                public int compare(Map<String, Object> a, Map<String, Object> b) {
+                    int age = ageRank(String.valueOf(a.get("age")))
+                            - ageRank(String.valueOf(b.get("age")));
+                    return age != 0 ? age : String.valueOf(a.get("genderCode"))
+                            .compareTo(String.valueOf(b.get("genderCode")));
+                }
+            });
+            out.put("ageGender", ageGender);
+            out.put("gender", demographicRows(byGender, 10, false));
+            out.put("age", demographicRows(byAge, 10, true));
+            out.put("total", Long.valueOf(total));
+        } catch (RuntimeException e) {
+            demoErrors.put("demographicsAgeGender", describe(e));
+        }
+        try {
+            Map<String, Long> cities = lifetimeObject(id, token,
+                    new String[]{"page_followers_city", "page_fans_city"});
+            out.put("cities", demographicRows(cities, 10, false));
+        } catch (RuntimeException e) {
+            demoErrors.put("demographicsCities", describe(e));
+        }
+        try {
+            Map<String, Long> countries = lifetimeObject(id, token,
+                    new String[]{"page_followers_country", "page_fans_country"});
+            out.put("countries", demographicRows(countries, 10, false));
+        } catch (RuntimeException e) {
+            demoErrors.put("demographicsCountries", describe(e));
+        }
+    }
+
+    private void instagramDemographics(String id, String token, Map<String, Object> out,
+                                       Map<String, Object> demoErrors) {
+        String[][] specs = {
+                {"age", "age"}, {"gender", "gender"},
+                {"cities", "city"}, {"countries", "country"}};
+        for (String[] spec : specs) {
+            try {
+                Map<String, Long> values = instagramDemographicBreakdown(id, token, spec[1]);
+                if ("gender".equals(spec[0])) {
+                    Map<String, Long> labelled = new LinkedHashMap<String, Long>();
+                    for (Map.Entry<String, Long> entry : values.entrySet()) {
+                        addTo(labelled, genderLabel(entry.getKey()), entry.getValue());
+                    }
+                    values = labelled;
+                }
+                out.put(spec[0], demographicRows(values, 10, "age".equals(spec[0])));
+                if ("gender".equals(spec[0]) || "age".equals(spec[0])) {
+                    out.put("total", Long.valueOf(sum(values)));
+                }
+            } catch (RuntimeException e) {
+                String key = "demographics" + spec[0].substring(0, 1).toUpperCase(Locale.ROOT)
+                        + spec[0].substring(1);
+                demoErrors.put(key, describe(e));
+            }
+        }
+    }
+
+    /** Latest lifetime object value (FB demographics), candidate metric names. */
+    private Map<String, Long> lifetimeObject(String id, String token, String[] candidates) {
+        RuntimeException last = null;
+        for (String metric : candidates) {
+            try {
+                String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
+                        + "&period=lifetime&access_token=" + enc(token);
+                JsonNode data = graphGet(url).path("data");
+                if (data.isArray()) {
+                    for (JsonNode entry : data) {
+                        if (!metric.equals(entry.path("name").asText(""))) continue;
+                        Map<String, Long> values = objectValues(entry);
+                        if (!values.isEmpty()) return values;
+                    }
+                }
+                last = new IllegalStateException("Meta returned no " + metric + " value");
+            } catch (RuntimeException e) {
+                last = e;
+            }
+        }
+        throw last == null ? new IllegalStateException("Meta returned no demographics") : last;
+    }
+
+    private Map<String, Long> instagramDemographicBreakdown(String id, String token,
+                                                            String breakdown) {
+        RuntimeException last = null;
+        String[] extras = {"", "&timeframe=last_30_days"};
+        for (String extra : extras) {
+            try {
+                String url = GRAPH + enc(id)
+                        + "/insights?metric=follower_demographics&period=lifetime"
+                        + "&metric_type=total_value&breakdown=" + enc(breakdown) + extra
+                        + "&access_token=" + enc(token);
+                JsonNode data = graphGet(url).path("data");
+                Map<String, Long> values = breakdownValues(data, "follower_demographics");
+                if (!values.isEmpty()) return values;
+                last = new IllegalStateException(
+                        "Meta returned no follower_demographics " + breakdown + " value");
+            } catch (RuntimeException e) {
+                last = e;
+            }
+        }
+        throw last == null ? new IllegalStateException("Meta returned no demographics") : last;
+    }
+
+    static Map<String, Long> breakdownValues(JsonNode data, String metric) {
+        Map<String, Long> out = new LinkedHashMap<String, Long>();
+        if (!data.isArray()) return out;
+        for (JsonNode entry : data) {
+            if (!metric.equals(entry.path("name").asText(""))) continue;
+            JsonNode breakdowns = entry.path("total_value").path("breakdowns");
+            if (!breakdowns.isArray()) continue;
+            for (JsonNode breakdown : breakdowns) {
+                JsonNode results = breakdown.path("results");
+                if (!results.isArray()) continue;
+                for (JsonNode result : results) {
+                    JsonNode dims = result.path("dimension_values");
+                    String label = dims.isArray() && dims.size() > 0
+                            ? dims.get(dims.size() - 1).asText("") : "";
+                    if (!label.isEmpty() && result.path("value").isNumber()) {
+                        addTo(out, label, Long.valueOf(result.path("value").asLong(0)));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    static Map<String, Long> objectValues(JsonNode entry) {
+        JsonNode value = entry.path("total_value").path("value");
+        if (!value.isObject()) {
+            JsonNode values = entry.path("values");
+            if (values.isArray()) {
+                for (int i = values.size() - 1; i >= 0; i--) {
+                    JsonNode candidate = values.get(i).path("value");
+                    if (candidate.isObject()) {
+                        value = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        Map<String, Long> out = new LinkedHashMap<String, Long>();
+        if (value.isObject()) {
+            java.util.Iterator<Map.Entry<String, JsonNode>> fields = value.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                if (field.getValue().isNumber()) {
+                    out.put(field.getKey(), Long.valueOf(field.getValue().asLong(0)));
+                }
+            }
+        }
+        return out;
+    }
+
+    static List<Map<String, Object>> demographicRows(Map<String, Long> values, int cap,
+                                                     final boolean ageOrder) {
+        long total = sum(values);
+        List<Map.Entry<String, Long>> entries =
+                new ArrayList<Map.Entry<String, Long>>(values.entrySet());
+        Collections.sort(entries, new Comparator<Map.Entry<String, Long>>() {
+            public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) {
+                if (ageOrder) {
+                    int rank = ageRank(a.getKey()) - ageRank(b.getKey());
+                    if (rank != 0) return rank;
+                }
+                int byValue = Long.compare(b.getValue().longValue(), a.getValue().longValue());
+                return byValue != 0 ? byValue : a.getKey().compareTo(b.getKey());
+            }
+        });
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, Long> entry : entries) {
+            if (out.size() >= cap) break;
+            out.add(demographicRow(entry.getKey(), entry.getValue(), total));
+        }
+        return out;
+    }
+
+    private static Map<String, Object> demographicRow(String label, Long value, long total) {
+        long amount = value == null ? 0L : value.longValue();
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("label", label);
+        row.put("value", Long.valueOf(amount));
+        row.put("percent", total <= 0 ? null
+                : Double.valueOf(Math.round(amount * 1000.0 / total) / 10.0));
+        return row;
+    }
+
+    static boolean hasDemographicsData(Map<String, Object> demographics) {
+        if (demographics == null) return false;
+        for (String key : new String[]{"ageGender", "age", "gender", "cities", "countries"}) {
+            Object value = demographics.get(key);
+            if (value instanceof List && !((List<?>) value).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static String genderLabel(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if ("F".equals(value) || "FEMALE".equals(value) || "WOMEN".equals(value)
+                || "WOMAN".equals(value)) return "Women";
+        if ("M".equals(value) || "MALE".equals(value) || "MEN".equals(value)
+                || "MAN".equals(value)) return "Men";
+        return "Unknown";
+    }
+
+    private static int ageRank(String age) {
+        String[] order = {"13-17", "18-24", "25-34", "35-44", "45-54", "55-64", "65+"};
+        for (int i = 0; i < order.length; i++) {
+            if (order[i].equals(age)) return i;
+        }
+        return order.length;
+    }
+
+    private static long sum(Map<String, Long> values) {
+        long total = 0;
+        for (Long value : values.values()) {
+            if (value != null) total += value.longValue();
+        }
+        return total;
+    }
+
+    private static void addTo(Map<String, Long> values, String key, Long amount) {
+        Long current = values.get(key);
+        values.put(key, Long.valueOf((current == null ? 0L : current.longValue())
+                + (amount == null ? 0L : amount.longValue())));
+    }
+
+    // ---- per-post / story insights ----------------------------------------
+
+    private Map<String, Object> syncPostInsights(CompanyChannel row, String accountId,
+                                                 String token, Map<String, Object> errors) {
+        Map<String, Object> summary = new LinkedHashMap<String, Object>();
+        summary.put("status", "unavailable");
+        summary.put("refreshed", Integer.valueOf(0));
+        summary.put("failed", Integer.valueOf(0));
+        summary.put("skippedExpiredStories", Integer.valueOf(0));
+        summary.put("topPosts", Collections.emptyList());
+        if (socialPosts == null || row.getTenantId() == null) {
+            summary.put("note", "Post insights repository unavailable.");
+            return summary;
+        }
+        String platform = row.getPlatform();
+        if ("instagram".equals(platform)) {
+            try {
+                summary.put("storiesSeen", Integer.valueOf(syncInstagramStories(row, accountId, token)));
+            } catch (RuntimeException e) {
+                errors.put("stories", describe(e));
+                summary.put("storiesError", describe(e));
+            }
+        }
+        SocialPlatform socialPlatform = "facebook".equals(platform)
+                ? SocialPlatform.FACEBOOK : SocialPlatform.INSTAGRAM;
+        Instant since = Instant.now().minusSeconds(WINDOW_DAYS * 24L * 3600L);
+        List<SocialPost> recent = socialPosts
+                .findByTenantIdAndPlatformAndPostedAtGreaterThanEqualOrderByPostedAtDesc(
+                        row.getTenantId(), socialPlatform, since);
+        List<Map<String, Object>> top = new ArrayList<Map<String, Object>>();
+        int refreshed = 0;
+        int failed = 0;
+        int skippedExpired = 0;
+        int considered = 0;
+        String firstError = null;
+        for (SocialPost post : recent) {
+            if (considered >= MAX_POSTS_PER_SYNC) break;
+            if (post.getExternalPostId() == null || post.getExternalPostId().trim().isEmpty()
+                    || post.getExternalPostId().startsWith("mock-")) continue;
+            considered++;
+            if (isExpiredStory(post)) {
+                skippedExpired++;
+                Map<String, Object> cached = parseInsightsJson(post);
+                if (cached != null) {
+                    cached.put("expired", Boolean.TRUE);
+                    top.add(topPostRow(post, cached));
+                } else {
+                    post.setInsightsError("Instagram story expired before insights were captured; "
+                            + "Meta no longer returns story insights after 24 hours.");
+                    socialPosts.save(post);
+                }
+                continue;
+            }
+            try {
+                Map<String, Object> insights = fetchPostInsights(post, token);
+                savePostInsights(post, insights);
+                refreshed++;
+                top.add(topPostRow(post, insights));
+            } catch (RuntimeException e) {
+                failed++;
+                if (firstError == null) firstError = describe(e);
+                post.setInsightsError(describe(e));
+                socialPosts.save(post);
+                Map<String, Object> cached = parseInsightsJson(post);
+                if (cached != null) top.add(topPostRow(post, cached));
+            }
+        }
+        Collections.sort(top, new Comparator<Map<String, Object>>() {
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                int views = Long.compare(metricValue(b, "views"), metricValue(a, "views"));
+                return views != 0 ? views : Long.compare(
+                        metricValue(b, "interactions"), metricValue(a, "interactions"));
+            }
+        });
+        if (top.size() > 10) top = new ArrayList<Map<String, Object>>(top.subList(0, 10));
+        summary.put("considered", Integer.valueOf(considered));
+        summary.put("refreshed", Integer.valueOf(refreshed));
+        summary.put("failed", Integer.valueOf(failed));
+        summary.put("skippedExpiredStories", Integer.valueOf(skippedExpired));
+        summary.put("topPosts", top);
+        if (considered == 0) {
+            summary.put("status", "empty");
+            summary.put("note", "No published " + platform + " posts/stories from the last 30 days "
+                    + "are stored yet. Sync posts first, then Refresh insights.");
+        } else if (failed == 0) {
+            summary.put("status", "ok");
+        } else {
+            summary.put("status", refreshed > 0 || !top.isEmpty() ? "partial" : "error");
+            errors.put("postInsights", failed + " of " + considered
+                    + " recent post/story insight fetch(es) failed: " + firstError);
+        }
+        return summary;
+    }
+
+    private int syncInstagramStories(CompanyChannel row, String igId, String token) {
+        String url = GRAPH + enc(igId) + "/stories?fields="
+                + enc("id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp")
+                + "&access_token=" + enc(token);
+        JsonNode data = graphGet(url).path("data");
+        int seen = 0;
+        if (!data.isArray()) return 0;
+        for (JsonNode story : data) {
+            String externalId = story.path("id").asText("");
+            if (externalId.isEmpty()) continue;
+            seen++;
+            SocialPost post = socialPosts
+                    .findByTenantIdAndExternalPostId(row.getTenantId(), externalId).orElse(null);
+            boolean created = post == null;
+            if (created) {
+                post = new SocialPost();
+                post.setTenantId(row.getTenantId());
+                post.setPlatform(SocialPlatform.INSTAGRAM);
+                post.setExternalPostId(externalId);
+            }
+            post.setSource("instagram-story");
+            post.setMediaType("STORY");
+            String caption = story.path("caption").asText("");
+            if (!caption.trim().isEmpty()) post.setCaption(caption);
+            else if (created || post.getCaption() == null || post.getCaption().trim().isEmpty()) {
+                post.setCaption("(Instagram story)");
+            }
+            String mediaUrl = story.path("thumbnail_url").asText("");
+            if (mediaUrl.isEmpty()) mediaUrl = story.path("media_url").asText("");
+            if (!mediaUrl.isEmpty() && mediaUrl.length() <= 2048) post.setMediaUrl(mediaUrl);
+            String permalink = story.path("permalink").asText("");
+            if (!permalink.isEmpty() && permalink.length() <= 2048) post.setPermalink(permalink);
+            Instant when = FacebookLeadSyncService.parseTime(story.path("timestamp").asText(""));
+            post.setPostedAt(when);
+            if (post.getScheduledAt() == null) post.setScheduledAt(when);
+            post.setStatus(SocialPostStatus.POSTED);
+            socialPosts.save(post);
+        }
+        return seen;
+    }
+
+    /** Live/cached insights for Social Publisher post detail. Never fakes. */
+    @Transactional
+    public Map<String, Object> postInsights(Tenant tenant, Long postId) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("available", Boolean.FALSE);
+        out.put("metrics", Collections.emptyMap());
+        if (socialPosts == null || tenant == null || tenant.getId() == null || postId == null) {
+            out.put("message", "Post insights are unavailable.");
+            return out;
+        }
+        SocialPost post = socialPosts.findById(postId).orElse(null);
+        if (post == null || !tenant.getId().equals(post.getTenantId())) {
+            throw new IllegalArgumentException("Post not found");
+        }
+        out.put("postId", post.getId());
+        out.put("platform", post.getPlatform() == null ? null
+                : post.getPlatform().name().toLowerCase(Locale.ROOT));
+        out.put("mediaType", mediaTypeOf(post));
+        out.put("source", post.getSource());
+        Map<String, Object> cached = parseInsightsJson(post);
+        if (post.getExternalPostId() == null || post.getExternalPostId().trim().isEmpty()
+                || post.getExternalPostId().startsWith("mock-")) {
+            out.put("message", "This post has not been published to Meta yet, so there are no insights.");
+            return out;
+        }
+        if (isExpiredStory(post)) {
+            if (cached != null) {
+                cached.put("expired", Boolean.TRUE);
+                out.putAll(cached);
+                out.put("available", Boolean.TRUE);
+                out.put("message", "Story expired; showing insights captured while it was live.");
+            } else {
+                out.put("expired", Boolean.TRUE);
+                out.put("message", "This Instagram story expired before insights were captured; "
+                        + "Meta no longer returns story insights after 24 hours.");
+            }
+            return out;
+        }
+        String platform = post.getPlatform() == SocialPlatform.FACEBOOK ? "facebook" : "instagram";
+        CompanyChannel channel = channels
+                .findByTenantIdAndPlatform(tenant.getId(), platform).orElse(null);
+        String token = channel == null ? "" : tokenFor(channel);
+        if (token.isEmpty()) {
+            if (cached != null) {
+                out.putAll(cached);
+                out.put("available", Boolean.TRUE);
+            }
+            out.put("message", "Reconnect " + platform + " to refresh post insights.");
+            return out;
+        }
+        try {
+            Map<String, Object> insights = fetchPostInsights(post, token);
+            savePostInsights(post, insights);
+            out.putAll(insights);
+            out.put("available", Boolean.TRUE);
+            return out;
+        } catch (RuntimeException e) {
+            post.setInsightsError(describe(e));
+            socialPosts.save(post);
+            if (cached != null) {
+                out.putAll(cached);
+                out.put("available", Boolean.TRUE);
+                out.put("stale", Boolean.TRUE);
+            }
+            out.put("message", describe(e));
+            return out;
+        }
+    }
+
+    Map<String, Object> fetchPostInsights(SocialPost post, String token) {
+        String[][] specs = postMetricSpecs(post);
+        Map<String, Object> metrics = new LinkedHashMap<String, Object>();
+        Map<String, Object> metricErrors = new LinkedHashMap<String, Object>();
+        Set<String> primary = new LinkedHashSet<String>();
+        for (String[] spec : specs) primary.add(spec[1]);
+        try {
+            Map<String, Object> values = postMetricValues(post.getExternalPostId(), token,
+                    joinCsv(primary));
+            applyPostMetricValues(specs, values, metrics);
+        } catch (RuntimeException combined) {
+            // Isolate below: one deprecated metric must not sink the rest.
+        }
+        for (String[] spec : specs) {
+            if (metrics.containsKey(spec[0])) continue;
+            String lastError = null;
+            for (int i = 1; i < spec.length; i++) {
+                try {
+                    Map<String, Object> values = postMetricValues(
+                            post.getExternalPostId(), token, spec[i]);
+                    Object value = values.get(spec[i]);
+                    if (value != null) {
+                        metrics.put(spec[0], value);
+                        lastError = null;
+                        break;
+                    }
+                    lastError = "Meta returned no " + spec[i] + " value";
+                } catch (RuntimeException e) {
+                    lastError = describe(e);
+                }
+            }
+            if (!metrics.containsKey(spec[0]) && lastError != null) {
+                metricErrors.put(spec[0], lastError);
+            }
+        }
+        derivePostMetrics(post, metrics);
+        if (metrics.isEmpty()) {
+            String first = metricErrors.isEmpty() ? "Meta returned no post insights"
+                    : String.valueOf(metricErrors.values().iterator().next());
+            throw new IllegalStateException(first);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("status", metricErrors.isEmpty() ? "ok" : "partial");
+        out.put("platform", post.getPlatform() == null ? null
+                : post.getPlatform().name().toLowerCase(Locale.ROOT));
+        out.put("mediaType", mediaTypeOf(post));
+        out.put("source", post.getSource());
+        out.put("externalPostId", post.getExternalPostId());
+        out.put("metrics", metrics);
+        out.put("metricErrors", metricErrors);
+        out.put("syncedAt", Instant.now().toString());
+        if (isStory(post) && post.getPostedAt() != null) {
+            out.put("expiresAt", post.getPostedAt().plusSeconds(24L * 3600L).toString());
+        }
+        return out;
+    }
+
+    private static String[][] postMetricSpecs(SocialPost post) {
+        if (post.getPlatform() == SocialPlatform.FACEBOOK) {
+            return new String[][]{
+                    {"views", "post_media_view", "post_impressions"},
+                    {"reach", "post_media_view_unique", "post_impressions_unique"},
+                    {"interactions", "post_engaged_users"},
+                    {"clicks", "post_clicks"},
+                    {"videoViews", "post_video_views"},
+                    {"reactions", "post_reactions_by_type_total"},
+                    {"activity", "post_activity_by_action_type"}};
+        }
+        if (isStory(post)) {
+            return new String[][]{
+                    {"views", "views", "impressions"},
+                    {"reach", "reach"},
+                    {"interactions", "total_interactions"},
+                    {"replies", "replies"},
+                    {"tapsForward", "taps_forward"},
+                    {"tapsBack", "taps_back"},
+                    {"exits", "exits"},
+                    {"follows", "follows"},
+                    {"profileVisits", "profile_visits"}};
+        }
+        return new String[][]{
+                {"views", "views", "impressions"},
+                {"reach", "reach"},
+                {"interactions", "total_interactions"},
+                {"saved", "saved"},
+                {"shares", "shares"},
+                {"likes", "likes"},
+                {"comments", "comments"},
+                {"follows", "follows"},
+                {"profileVisits", "profile_visits"}};
+    }
+
+    private Map<String, Object> postMetricValues(String externalId, String token, String metricsCsv) {
+        String url = GRAPH + enc(externalId) + "/insights?metric=" + metricsCsv
+                + "&access_token=" + enc(token);
+        JsonNode data = graphGet(url).path("data");
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        if (!data.isArray()) return out;
+        for (JsonNode entry : data) {
+            String name = entry.path("name").asText("");
+            if (name.isEmpty()) continue;
+            Object value = insightValue(entry);
+            if (value != null) out.put(name, value);
+        }
+        return out;
+    }
+
+    private static Object insightValue(JsonNode entry) {
+        JsonNode total = entry.path("total_value").path("value");
+        if (total.isNumber()) return Long.valueOf(total.asLong(0));
+        if (total.isObject()) return objectValues(entry);
+        JsonNode values = entry.path("values");
+        if (values.isArray()) {
+            for (int i = values.size() - 1; i >= 0; i--) {
+                JsonNode value = values.get(i).path("value");
+                if (value.isNumber()) return Long.valueOf(value.asLong(0));
+                if (value.isObject()) {
+                    Map<String, Long> object = new LinkedHashMap<String, Long>();
+                    java.util.Iterator<Map.Entry<String, JsonNode>> fields = value.fields();
+                    while (fields.hasNext()) {
+                        Map.Entry<String, JsonNode> field = fields.next();
+                        if (field.getValue().isNumber()) {
+                            object.put(field.getKey(), Long.valueOf(field.getValue().asLong(0)));
+                        }
+                    }
+                    if (!object.isEmpty()) return object;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void applyPostMetricValues(String[][] specs, Map<String, Object> values,
+                                              Map<String, Object> metrics) {
+        for (String[] spec : specs) {
+            for (int i = 1; i < spec.length; i++) {
+                if (values.containsKey(spec[i])) {
+                    metrics.put(spec[0], values.get(spec[i]));
+                    break;
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void derivePostMetrics(SocialPost post, Map<String, Object> metrics) {
+        Object reactions = metrics.get("reactions");
+        if (reactions instanceof Map && !metrics.containsKey("likes")) {
+            metrics.put("likes", Long.valueOf(sum((Map<String, Long>) reactions)));
+        }
+        Object activity = metrics.get("activity");
+        if (activity instanceof Map) {
+            Map<String, Long> actions = (Map<String, Long>) activity;
+            for (Map.Entry<String, Long> entry : actions.entrySet()) {
+                String key = entry.getKey().toLowerCase(Locale.ROOT);
+                if (key.contains("share") && !metrics.containsKey("shares")) {
+                    metrics.put("shares", entry.getValue());
+                }
+                if (key.contains("comment") && !metrics.containsKey("comments")) {
+                    metrics.put("comments", entry.getValue());
+                }
+            }
+        }
+        if (!metrics.containsKey("interactions")) {
+            long total = 0;
+            boolean any = false;
+            for (String key : new String[]{"likes", "comments", "shares", "saved", "replies"}) {
+                Object value = metrics.get(key);
+                if (value instanceof Number) {
+                    total += ((Number) value).longValue();
+                    any = true;
+                }
+            }
+            if (any) metrics.put("interactions", Long.valueOf(total));
+        }
+        if (post.getLikeCount() != null && !metrics.containsKey("likes")) {
+            metrics.put("likes", Long.valueOf(post.getLikeCount().longValue()));
+        }
+        if (post.getCommentCount() != null && !metrics.containsKey("comments")) {
+            metrics.put("comments", Long.valueOf(post.getCommentCount().longValue()));
+        }
+    }
+
+    private void savePostInsights(SocialPost post, Map<String, Object> insights) {
+        try {
+            post.setInsightsJson(mapper.writeValueAsString(insights));
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not cache post insights");
+        }
+        post.setInsightsSyncedAt(Instant.now());
+        Object errors = insights.get("metricErrors");
+        post.setInsightsError(errors instanceof Map && !((Map<?, ?>) errors).isEmpty()
+                ? "Some post metrics could not sync: " + ((Map<?, ?>) errors).keySet()
+                : null);
+        socialPosts.save(post);
+    }
+
+    private Map<String, Object> parseInsightsJson(SocialPost post) {
+        if (post.getInsightsJson() == null || post.getInsightsJson().trim().isEmpty()) return null;
+        try {
+            return mapper.readValue(post.getInsightsJson(),
+                    new TypeReference<Map<String, Object>>() { });
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Map<String, Object> topPostRow(SocialPost post, Map<String, Object> insights) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("postId", post.getId());
+        row.put("externalPostId", post.getExternalPostId());
+        row.put("platform", post.getPlatform() == null ? null
+                : post.getPlatform().name().toLowerCase(Locale.ROOT));
+        row.put("mediaType", mediaTypeOf(post));
+        row.put("source", post.getSource());
+        String caption = post.getCaption() == null ? "" : post.getCaption().trim();
+        row.put("caption", caption.length() > 180 ? caption.substring(0, 177) + "..." : caption);
+        row.put("permalink", post.getPermalink());
+        row.put("mediaUrl", post.getMediaUrl());
+        row.put("postedAt", post.getPostedAt() == null ? null : post.getPostedAt().toString());
+        row.put("metrics", insights.get("metrics"));
+        row.put("metricErrors", insights.get("metricErrors"));
+        row.put("syncedAt", insights.get("syncedAt"));
+        row.put("expired", insights.get("expired"));
+        row.put("expiresAt", insights.get("expiresAt"));
+        return row;
+    }
+
+    private static long metricValue(Map<String, Object> topPost, String key) {
+        Object metrics = topPost.get("metrics");
+        if (metrics instanceof Map) {
+            Object value = ((Map<?, ?>) metrics).get(key);
+            if (value instanceof Number) return ((Number) value).longValue();
+        }
+        return 0L;
+    }
+
+    private static boolean isStory(SocialPost post) {
+        return post != null && ("instagram-story".equals(post.getSource())
+                || "STORY".equalsIgnoreCase(post.getMediaType() == null ? "" : post.getMediaType()));
+    }
+
+    private static boolean isExpiredStory(SocialPost post) {
+        return isStory(post) && post.getPostedAt() != null
+                && post.getPostedAt().plusSeconds(24L * 3600L).isBefore(Instant.now());
+    }
+
+    private static String mediaTypeOf(SocialPost post) {
+        if (isStory(post)) return "STORY";
+        return post.getMediaType();
+    }
+
+    private static String joinCsv(Set<String> values) {
+        StringBuilder out = new StringBuilder();
+        for (String value : values) {
+            if (out.length() > 0) out.append(',');
+            out.append(value);
+        }
+        return out.toString();
     }
 
     // ---- Graph fetching ---------------------------------------------------

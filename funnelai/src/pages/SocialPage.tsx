@@ -133,6 +133,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [likersLoading, setLikersLoading] = useState(false);
   const [likersError, setLikersError] = useState("");
   const [likersMeta, setLikersMeta] = useState<any>(null);
+  const [postInsights, setPostInsights] = useState<any>(null);
+  const [postInsightsLoading, setPostInsightsLoading] = useState(false);
+  const [postInsightsError, setPostInsightsError] = useState("");
   const [enlargedImage, setEnlargedImage] = useState("");
   const [replyOpen, setReplyOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -721,6 +724,23 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
   }
 
+  async function loadPostInsights(post: any) {
+    if (!post || post.id == null) return;
+    if (post.insightsJson) {
+      try { setPostInsights({ available: true, ...JSON.parse(String(post.insightsJson)) }); } catch { /* live fetch below */ }
+    }
+    setPostInsightsLoading(true);
+    setPostInsightsError("");
+    try {
+      const body = await api("/api/social/" + company + "/posts/" + post.id + "/insights");
+      setPostInsights(body || null);
+    } catch (err) {
+      setPostInsightsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPostInsightsLoading(false);
+    }
+  }
+
   // Likers are fetched on click only (FB reactions; IG API has no liker list).
   async function toggleLikers() {
     if (!selectedPost || selectedPost.id == null) return;
@@ -748,6 +768,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setLikers([]);
     setLikersError("");
     setLikersMeta(null);
+    setPostInsights(null);
+    setPostInsightsError("");
     if (!selectedPost) {
       setPostComments([]);
       setPostCommentsError("");
@@ -757,6 +779,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       && String(c.externalPostId || "") === String(selectedPost.externalPostId));
     setPostComments(seeded);
     loadPostComments(selectedPost).catch(() => undefined);
+    loadPostInsights(selectedPost).catch(() => undefined);
     // Only refetch when a different post opens; comments seed is best-effort.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPost?.id]);
@@ -1732,6 +1755,54 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 )}
               </div>
             )}
+            <div className="mt-5 border-t border-slate-800 pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-medium text-slate-100">
+                  {lang === "zh" ? "帖子数据" : lang === "ms" ? "Insights pos" : "Post insights"}
+                </h4>
+                {postInsights?.mediaType && <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-gold-200">{String(postInsights.mediaType)}</span>}
+                {postInsightsLoading && <BusySpinner onDark />}
+                {postInsights?.syncedAt && <span className="text-[11px] text-slate-500">{new Date(String(postInsights.syncedAt)).toLocaleString()}</span>}
+              </div>
+              {postInsightsError && <p className="mt-2 break-words text-xs text-red-300">{postInsightsError}</p>}
+              {postInsights?.message && <p className="mt-2 break-words text-xs leading-5 text-amber-300">{String(postInsights.message)}</p>}
+              {postInsights?.metrics && Object.keys(postInsights.metrics).length > 0 ? (
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {([
+                    ["views", lang === "zh" ? "浏览" : "Views"],
+                    ["reach", lang === "zh" ? "触达" : "Reach"],
+                    ["interactions", lang === "zh" ? "互动" : lang === "ms" ? "Interaksi" : "Interactions"],
+                    ["clicks", lang === "zh" ? "点击" : lang === "ms" ? "Klik" : "Clicks"],
+                    ["saved", lang === "zh" ? "收藏" : lang === "ms" ? "Disimpan" : "Saved"],
+                    ["shares", lang === "zh" ? "分享" : lang === "ms" ? "Kongsi" : "Shares"],
+                    ["likes", lang === "zh" ? "赞" : lang === "ms" ? "Suka" : "Likes"],
+                    ["comments", lang === "zh" ? "评论" : lang === "ms" ? "Komen" : "Comments"],
+                    ["replies", lang === "zh" ? "回复" : lang === "ms" ? "Balasan" : "Replies"],
+                    ["tapsForward", lang === "zh" ? "向前点按" : "Taps forward"],
+                    ["tapsBack", lang === "zh" ? "向后点按" : "Taps back"],
+                    ["exits", lang === "zh" ? "退出" : "Exits"],
+                    ["follows", lang === "zh" ? "关注" : "Follows"],
+                    ["profileVisits", lang === "zh" ? "主页访问" : "Profile visits"],
+                    ["videoViews", lang === "zh" ? "视频浏览" : "Video views"]
+                  ] as [string, string][]).filter(([key]) => typeof postInsights.metrics[key] === "number").map(([key, label]) => (
+                    <div key={key} className="rounded-lg bg-[#0b1426] px-3 py-2">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{label}</div>
+                      <div className="mt-0.5 text-lg font-semibold tabular-nums text-white">{Number(postInsights.metrics[key]).toLocaleString()}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : !postInsightsLoading && !postInsightsError && !postInsights?.message ? (
+                <p className="mt-2 text-sm text-slate-500">
+                  {lang === "zh" ? "还没有帖子数据。" : lang === "ms" ? "Belum ada insights pos." : "No post insights yet."}
+                </p>
+              ) : null}
+              {postInsights?.metricErrors && Object.keys(postInsights.metricErrors).length > 0 && (
+                <p className="mt-2 break-words text-xs leading-5 text-amber-300">
+                  {(lang === "zh" ? "部分指标无法同步：" : lang === "ms" ? "Sebahagian metrik tidak dapat disegerakkan: " : "Some metrics could not sync: ")
+                    + Object.keys(postInsights.metricErrors).join(", ")}
+                </p>
+              )}
+            </div>
             <div className="mt-5 border-t border-slate-800 pt-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h4 className="text-sm font-medium text-slate-100">

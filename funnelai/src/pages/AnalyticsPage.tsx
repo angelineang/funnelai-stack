@@ -1113,6 +1113,148 @@ const SOCIAL_METRIC_LABELS: Record<string, string> = {
   followers: "Net followers"
 };
 
+function SocialBarRow({ label, value, percent, tone }: { label: string; value: number; percent: number | null; tone?: string }) {
+  const width = Math.max(0, Math.min(100, percent ?? 0));
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-xs">
+      <span className="truncate text-slate-300" title={label}>{label}</span>
+      <span className="tabular-nums text-slate-400">{value.toLocaleString()}{percent != null ? " · " + percent.toFixed(1) + "%" : ""}</span>
+      <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
+        <span className={"block h-full rounded-full " + (tone || "bg-gold-grad")} style={{ width: width + "%" }} />
+      </span>
+    </div>
+  );
+}
+
+function SocialAudience({ demographics, t }: { demographics: any; t: Record<string, string> }) {
+  if (!demographics || typeof demographics !== "object") return null;
+  const gender = Array.isArray(demographics.gender) ? demographics.gender : [];
+  const age = Array.isArray(demographics.age) ? demographics.age : [];
+  const ageGender = Array.isArray(demographics.ageGender) ? demographics.ageGender : [];
+  const cities = Array.isArray(demographics.cities) ? demographics.cities : [];
+  const countries = Array.isArray(demographics.countries) ? demographics.countries : [];
+  const errors = demographics.errors && typeof demographics.errors === "object"
+    ? Object.values(demographics.errors).map(String) : [];
+  if (gender.length === 0 && age.length === 0 && cities.length === 0 && countries.length === 0
+      && !demographics.note && errors.length === 0) return null;
+  const ages: string[] = [];
+  ageGender.forEach((row: any) => { if (row.age && !ages.includes(String(row.age))) ages.push(String(row.age)); });
+  return (
+    <div className="mt-4 border-t border-slate-800 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-medium text-white">{t.analyticsSocialAudience || "Audience"}</h4>
+        {demographics.total != null && <span className="text-[11px] text-slate-500">{(finiteNumber(demographics.total) ?? 0).toLocaleString()} {t.analyticsSocialFollowers || "Followers"}</span>}
+        {demographics.stale === true && <span className="rounded-full bg-amber-950 px-2 py-0.5 text-[11px] text-amber-300">{t.analyticsSocialStale || "Last synced snapshot"}</span>}
+      </div>
+      {demographics.note && <p className="mt-2 text-xs leading-5 text-amber-300">{String(demographics.note)}</p>}
+      {errors.length > 0 && <p className="mt-2 break-words text-xs leading-5 text-amber-300">{errors[0]}</p>}
+      {(gender.length > 0 || age.length > 0 || ageGender.length > 0) && (
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          {gender.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialGender || "Gender"}</p>
+              {gender.map((row: any, i: number) => (
+                <SocialBarRow key={String(row.label || i)} label={String(row.label || "—")}
+                  value={finiteNumber(row.value) ?? 0} percent={finiteNumber(row.percent)}
+                  tone={String(row.label).toLowerCase().includes("women") ? "bg-[#d8b46a]" : "bg-teal-500"} />
+              ))}
+            </div>
+          )}
+          <div className="space-y-2">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialAge || "Age"}</p>
+            {ageGender.length > 0 ? ages.map((ageLabel) => {
+              const women = ageGender.find((row: any) => String(row.age) === ageLabel && String(row.genderCode || "").toUpperCase() === "F");
+              const men = ageGender.find((row: any) => String(row.age) === ageLabel && String(row.genderCode || "").toUpperCase() === "M");
+              const womenPct = finiteNumber(women?.percent) ?? 0;
+              const menPct = finiteNumber(men?.percent) ?? 0;
+              const total = (finiteNumber(women?.value) ?? 0) + (finiteNumber(men?.value) ?? 0);
+              return (
+                <div key={ageLabel} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-xs">
+                  <span className="text-slate-300">{ageLabel}</span>
+                  <span className="tabular-nums text-slate-400">{total.toLocaleString()} · {(womenPct + menPct).toFixed(1)}%</span>
+                  <span className="col-span-2 flex h-1.5 overflow-hidden rounded-full bg-slate-800">
+                    <span className="block h-full bg-[#d8b46a]" style={{ width: Math.min(100, womenPct) + "%" }} />
+                    <span className="block h-full bg-teal-500" style={{ width: Math.min(100, menPct) + "%" }} />
+                  </span>
+                </div>
+              );
+            }) : age.map((row: any, i: number) => (
+              <SocialBarRow key={String(row.label || i)} label={String(row.label || "—")}
+                value={finiteNumber(row.value) ?? 0} percent={finiteNumber(row.percent)} />
+            ))}
+            {ageGender.length > 0 && <p className="text-[11px] text-slate-500"><span className="text-[#d8b46a]">■</span> {t.analyticsSocialWomen || "Women"} · <span className="text-teal-400">■</span> {t.analyticsSocialMen || "Men"}</p>}
+          </div>
+        </div>
+      )}
+      {(cities.length > 0 || countries.length > 0) && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {cities.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialTopCities || "Top cities"}</p>
+              {cities.slice(0, 5).map((row: any, i: number) => (
+                <SocialBarRow key={String(row.label || i)} label={String(row.label || "—")}
+                  value={finiteNumber(row.value) ?? 0} percent={finiteNumber(row.percent)} tone="bg-teal-500" />
+              ))}
+            </div>
+          )}
+          {countries.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialTopCountries || "Top countries"}</p>
+              {countries.slice(0, 5).map((row: any, i: number) => (
+                <SocialBarRow key={String(row.label || i)} label={String(row.label || "—")}
+                  value={finiteNumber(row.value) ?? 0} percent={finiteNumber(row.percent)} tone="bg-teal-500" />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SocialTopPosts({ posts, summary, t }: { posts: any; summary: any; t: Record<string, string> }) {
+  const rows = Array.isArray(posts) ? posts : [];
+  if (rows.length === 0 && !summary?.note) return null;
+  const metricLabels: Record<string, string> = {
+    views: t.analyticsSocialViews || "Views", reach: t.analyticsSocialReach || "Reach",
+    interactions: t.analyticsSocialInteractions || "Interactions", clicks: t.analyticsSocialClicks || "Clicks",
+    saved: t.analyticsSocialSaved || "Saved", shares: t.analyticsSocialShares || "Shares",
+    replies: t.analyticsSocialReplies || "Replies"
+  };
+  return (
+    <div className="mt-4 border-t border-slate-800 pt-3">
+      <h4 className="text-sm font-medium text-white">{t.analyticsSocialTopPosts || "Top posts & stories (30d)"}</h4>
+      {summary?.note && rows.length === 0 && <p className="mt-2 text-xs leading-5 text-slate-500">{String(summary.note)}</p>}
+      {rows.length > 0 && (
+        <ul className="mt-2 divide-y divide-slate-800">
+          {rows.slice(0, 5).map((post: any, i: number) => {
+            const metrics = post.metrics && typeof post.metrics === "object" ? post.metrics : {};
+            const shown = Object.keys(metricLabels).filter((key) => finiteNumber(metrics[key]) != null);
+            return (
+              <li key={String(post.postId || post.externalPostId || i)} className="py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-gold-200">{String(post.mediaType || post.source || "POST")}</span>
+                  {post.postedAt && <span className="text-[11px] text-slate-500">{new Date(String(post.postedAt)).toLocaleDateString()}</span>}
+                  {post.expired === true && <span className="text-[11px] text-amber-300">{t.analyticsSocialStoryExpired || "Story expired · captured insights"}</span>}
+                  {post.permalink && /^https?:\/\//i.test(String(post.permalink)) && (
+                    <a className="ml-auto text-[11px] font-medium text-teal-300 hover:text-teal-200" href={String(post.permalink)} target="_blank" rel="noreferrer">
+                      {t.analyticsSocialOpenPost || "Open post"}
+                    </a>
+                  )}
+                </div>
+                <p className="mt-1 line-clamp-2 break-words text-sm leading-5 text-slate-200">{String(post.caption || "—")}</p>
+                <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-slate-400">
+                  {shown.map((key) => <span key={key}>{metricLabels[key]} <strong className="font-semibold text-slate-100">{(finiteNumber(metrics[key]) ?? 0).toLocaleString()}</strong></span>)}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string> }) {
   if (!data) return null;
   const metrics = data.metrics && typeof data.metrics === "object" ? data.metrics : {};
@@ -1122,6 +1264,9 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
   const secondSeries = secondKey && Array.isArray(metrics[secondKey]?.series) ? metrics[secondKey].series : [];
   const secondByDate: Record<string, number> = {};
   secondSeries.forEach((p: any) => { secondByDate[String(p.date)] = finiteNumber(p.value) ?? 0; });
+  const hasAudience = data.demographics && ["gender", "age", "cities", "countries"].some(
+    (key) => Array.isArray(data.demographics[key]) && data.demographics[key].length > 0);
+  const hasTopPosts = Array.isArray(data.topPosts) && data.topPosts.length > 0;
   return (
     <div className="min-w-0 rounded-xl bg-[#0b1020] px-3 py-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -1141,13 +1286,14 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
         </p>
       )}
       {data.error && <p className="mt-2 break-words text-xs text-amber-300">{String(data.error)}</p>}
-      {keys.length === 0 ? (
+      {keys.length === 0 && !hasAudience && !hasTopPosts ? (
         <p className="mt-3 text-sm text-slate-500">
           {data.connected === true
             ? (t.analyticsSocialNoData || "No insights synced yet — click Refresh.")
             : (t.analyticsSocialConnectHint || "Connect Facebook (Instagram connects together) to sync insights.")}
         </p>
-      ) : (
+      ) : null}
+      {keys.length > 0 && (
         <>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {keys.map((key) => {
@@ -1178,6 +1324,8 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
             }))} />
         </>
       )}
+      <SocialAudience demographics={data.demographics} t={t} />
+      <SocialTopPosts posts={data.topPosts} summary={data.postInsights} t={t} />
     </div>
   );
 }

@@ -374,7 +374,7 @@ public class InstagramSyncService {
             return new int[]{0, 0};
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + igId + "/media")
-                .queryParam("fields", "id,caption,timestamp,permalink,media_url,thumbnail_url,media_type,"
+                .queryParam("fields", "id,caption,timestamp,permalink,media_url,thumbnail_url,media_type,media_product_type,"
                         + "comments_count,like_count,comments.limit(" + MAX_COMMENTS_PER_MEDIA
                         + "){id,text,username,timestamp}")
                 .queryParam("limit", String.valueOf(MAX_MEDIA))
@@ -493,6 +493,9 @@ public class InstagramSyncService {
             row.setScheduledAt(when);
         }
         row.setStatus(SocialPostStatus.POSTED);
+        String mediaType = text(media, "media_product_type");
+        if (blank(mediaType)) mediaType = text(media, "media_type");
+        if (!blank(mediaType)) row.setMediaType(mediaType.length() > 32 ? mediaType.substring(0, 32) : mediaType);
         if (media.has("comments_count")) {
             row.setCommentCount(Integer.valueOf(media.path("comments_count").asInt()));
         }

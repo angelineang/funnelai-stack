@@ -639,7 +639,7 @@ public class SocialCommentService {
     static URI feedCommentsUri(String graphBase, String pageId, String accessToken) {
         return UriComponentsBuilder.fromHttpUrl(graphBase + "/" + pageId + "/feed")
                 .queryParam("fields",
-                        "id,message,story,created_time,permalink_url,full_picture,picture,"
+                        "id,message,story,status_type,created_time,permalink_url,full_picture,picture,"
                                 + "attachments{type,url,media{image{src}},subattachments{data{type,media{image{src}}}}},"
                                 + "reactions.summary(true).limit(0),comments.summary(true).limit(40){id,from{id,name,picture{url}},message,created_time,"
                                 + "attachment{type,title,url,media{image{src}}},"
@@ -1183,6 +1183,15 @@ public class SocialCommentService {
         row.setStatus(SocialPostStatus.POSTED);
         if (created || blank(row.getSource()) || "antcore".equals(row.getSource())) {
             row.setSource(created ? "facebook-feed" : row.getSource());
+        }
+        String mediaType = text(post, "status_type");
+        JsonNode attachments = post.path("attachments").path("data");
+        if (attachments.isArray() && attachments.size() > 0) {
+            String attachmentType = text(attachments.get(0), "type");
+            if (!blank(attachmentType)) mediaType = attachmentType;
+        }
+        if (!blank(mediaType)) {
+            row.setMediaType(mediaType.length() > 32 ? mediaType.substring(0, 32) : mediaType);
         }
         JsonNode summary = post.path("comments").path("summary");
         if (summary.has("total_count")) {

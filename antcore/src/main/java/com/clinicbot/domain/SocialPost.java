@@ -58,9 +58,26 @@ public class SocialPost {
     @Column(name = "permalink", length = 2048)
     private String permalink;
 
-    /** antcore (scheduled here) | facebook-feed | instagram-media (fetched real post). */
+    /** antcore (scheduled here) | facebook-feed | instagram-media | instagram-story. */
     @Column(name = "source", length = 32)
     private String source = "antcore";
+
+    /** Graph media type/product type when known (IMAGE, VIDEO, REELS, STORY...). */
+    @Column(name = "media_type", length = 32)
+    private String mediaType;
+
+    /** Cached per-post/story Meta insights JSON. Null = never synced. */
+    @Type(type = "text")
+    @Column(name = "insights_json")
+    private String insightsJson;
+
+    @Column(name = "insights_synced_at")
+    private Instant insightsSyncedAt;
+
+    /** Sanitised per-post insights error/partial note. Never a token. */
+    @Type(type = "text")
+    @Column(name = "insights_error")
+    private String insightsError;
 
     @Column(name = "comment_count")
     private Integer commentCount;
