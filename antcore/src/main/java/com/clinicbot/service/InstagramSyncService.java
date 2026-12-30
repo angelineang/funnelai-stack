@@ -1125,21 +1125,43 @@ public class InstagramSyncService {
         if (!body.isEmpty() || m == null) {
             return body;
         }
-        JsonNode attachments = m.path("attachments").path("data");
-        if (attachments.isArray() && attachments.size() > 0) {
-            String mime = text(attachments.get(0), "mime_type");
-            if (mime.startsWith("image/")) {
+        JsonNode attachments = m.path("attachments");
+        JsonNode list = attachments.isArray() ? attachments : attachments.path("data");
+        if (list.isArray() && list.size() > 0) {
+            JsonNode a = list.get(0);
+            String mime = text(a, "mime_type");
+            String type = text(a, "type").toLowerCase(java.util.Locale.ROOT);
+            String name = text(a, "name");
+            if (mime.startsWith("image/") || "image".equals(type)) {
                 return "[image attachment]";
             }
-            if (mime.startsWith("video/")) {
+            if (mime.startsWith("video/") || "video".equals(type)) {
                 return "[video attachment]";
             }
-            if (mime.startsWith("audio/")) {
+            if (mime.startsWith("audio/") || "audio".equals(type)) {
                 return "[audio attachment]";
+            }
+            if ("template".equals(type)) {
+                return "[template attachment]";
+            }
+            if ("fallback".equals(type) || "share".equals(type)) {
+                return "[shared attachment]";
+            }
+            if (!name.isEmpty()) {
+                return "[file attachment: " + name + "]";
+            }
+            if (!type.isEmpty()) {
+                return "[" + type + " attachment]";
             }
             return "[attachment]";
         }
-        if (m.hasNonNull("attachments") || m.hasNonNull("sticker")) {
+        if (m.hasNonNull("sticker")) {
+            return "[sticker attachment]";
+        }
+        if (m.hasNonNull("shares")) {
+            return "[shared attachment]";
+        }
+        if (m.hasNonNull("attachments")) {
             return "[attachment]";
         }
         return body;

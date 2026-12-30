@@ -76,7 +76,9 @@ public class CustomerProfileExtractor {
      */
     public Map<String, String> extract(Tenant tenant, String text) {
         Map<String, String> out = new LinkedHashMap<String, String>();
-        if (text == null || text.trim().length() < 3) {
+        if (text == null || text.trim().length() < 3 || MetaSystemEvent.isSystemText(text)) {
+            // Meta system/call notices are not customer words; extracting
+            // "within the next 7 days" as a preferred date was the bug.
             return out;
         }
         boolean byok = LlmChatService.isByok(tenant);

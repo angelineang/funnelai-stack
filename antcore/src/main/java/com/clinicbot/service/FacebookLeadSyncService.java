@@ -472,41 +472,61 @@ public class FacebookLeadSyncService {
         Instant updated = parseTime(text(conv, "updated_time"));
         Lead lead = upsertLead(tenant, psid, name, "Facebook Messenger", updated);
         int imported = 0;
+        boolean sawSystem = false;
         JsonNode msgs = conv.path("messages").path("data");
         if (msgs.isArray()) {
             // Graph returns newest first; store oldest first so thread order reads naturally.
             for (int i = msgs.size() - 1; i >= 0; i--) {
                 JsonNode m = msgs.get(i);
                 String mid = text(m, "id");
-                String body = InstagramSyncService.messageBody(m);
+                String systemBody = MetaSystemEvent.systemBody(m);
+                boolean system = systemBody != null;
+                sawSystem = sawSystem || system;
+                String body = system ? systemBody : InstagramSyncService.messageBody(m);
                 String fromId = text(m.path("from"), "id");
                 if (mid.isEmpty() || body.isEmpty()) {
                     continue;
                 }
-                if (chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
-                        || chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), mid)) {
+                java.util.Optional<ChatLog> existing =
+                        chatLogs.findFirstByTenantIdAndExternalId(tenant.getId(), mid);
+                if (existing.isPresent()) {
+                    if (system) {
+                        reclassifySystemRow(existing.get(), systemBody);
+                    }
                     continue;
                 }
-                boolean fromCustomerEarly = !pageId.equals(fromId);
-                if (!fromCustomerEarly && alreadyRecordedReply(tenant.getId(), psid, body,
+                if (chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), mid)) {
+                    continue;
+                }
+                boolean fromCustomer = !pageId.equals(fromId);
+                if (!system && !fromCustomer && claimRecordedReply(tenant.getId(), psid, body, mid,
                         parseTime(text(m, "created_time")))) {
-                    // Page-sent copy of a bot/staff reply already on the turn
-                    // row (one with tokens): importing it showed the reply twice.
+                    // Page-sent copy of ONE bot/staff reply already recorded:
+                    // claim that row with this mid. Further identical sends
+                    // are genuine repeats and import normally.
                     continue;
                 }
                 ChatLog row = new ChatLog();
                 row.setTenantId(tenant.getId());
                 row.setWaUser(psid);
                 row.setExternalId(mid);
-                boolean fromCustomer = !pageId.equals(fromId);
-                row.setQuestion(fromCustomer ? body : "");
-                row.setAnswer(fromCustomer ? "" : body);
+                if (system) {
+                    row.setQuestion(MetaSystemEvent.QUESTION_MARKER);
+                    row.setAnswer(body);
+                    row.setOutcome(MetaSystemEvent.OUTCOME);
+                } else {
+                    row.setQuestion(fromCustomer ? body : "");
+                    row.setAnswer(fromCustomer ? "" : body);
+                    row.setOutcome("imported");
+                }
                 row.setEmotion("neutral");
-                row.setOutcome("imported");
                 row.setCreatedAt(parseTime(text(m, "created_time")));
                 chatLogs.save(row);
                 imported++;
             }
+        }
+        if (sawSystem) {
+            repairSystemCapturedDate(lead);
         }
         if (lead.getLastMessageAt() == null || updated.isAfter(lead.getLastMessageAt())) {
             lead.setLastMessageAt(updated);
@@ -515,15 +535,75 @@ public class FacebookLeadSyncService {
         return new int[]{1, imported};
     }
 
-    /** Identical reply already stored near the message time (bot turn row or staff row). */
-    boolean alreadyRecordedReply(Long tenantId, String psid, String body, Instant at) {
+    /**
+     * Claim one already-recorded bot/staff reply for this Graph copy by
+     * stamping its outbound mid. Returns false when every identical recorded
+     * reply is already claimed — then this send is a genuine repeat.
+     */
+    boolean claimRecordedReply(Long tenantId, String psid, String body, String mid, Instant at) {
         if (body == null || body.trim().isEmpty()) {
             return false;
         }
         Instant when = at == null ? Instant.now() : at;
-        return chatLogs.countIdenticalAnswerInWindow(tenantId, psid,
-                java.util.Arrays.asList(body, "[staff] " + body),
-                when.minusSeconds(900), when.plusSeconds(900)) > 0;
+        java.util.List<ChatLog> candidates = chatLogs.findIdenticalRecordedAnswersInWindow(
+                tenantId, psid, java.util.Arrays.asList(body, "[staff] " + body),
+                when.minusSeconds(900), when.plusSeconds(900));
+        if (candidates == null) {
+            return false;
+        }
+        for (ChatLog candidate : candidates) {
+            if (candidate.getOutboundExternalId() == null
+                    || candidate.getOutboundExternalId().trim().isEmpty()) {
+                candidate.setOutboundExternalId(mid);
+                chatLogs.save(candidate);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Legacy row imported as a customer/bot turn -> centred system line. */
+    void reclassifySystemRow(ChatLog row, String systemBody) {
+        if (row == null || systemBody == null) {
+            return;
+        }
+        boolean changed = !MetaSystemEvent.QUESTION_MARKER.equals(row.getQuestion())
+                || !systemBody.equals(row.getAnswer())
+                || !MetaSystemEvent.OUTCOME.equals(row.getOutcome());
+        if (!changed) {
+            return;
+        }
+        row.setQuestion(MetaSystemEvent.QUESTION_MARKER);
+        // Drops any bot answer wrongly attached to Meta's notice; Business
+        // Suite never showed such a reply in the thread.
+        row.setAnswer(systemBody);
+        row.setOutcome(MetaSystemEvent.OUTCOME);
+        row.setEmotion("neutral");
+        chatLogs.save(row);
+    }
+
+    /** Clear a preferred date extracted from Meta's call-window notice. */
+    void repairSystemCapturedDate(Lead lead) {
+        if (lead == null) {
+            return;
+        }
+        boolean changed = false;
+        if (isSystemDerivedDate(lead.getPreferredDay())) {
+            lead.setPreferredDay(null);
+            changed = true;
+        }
+        if (isSystemDerivedDate(lead.getPreferredSlot())) {
+            lead.setPreferredSlot(null);
+            changed = true;
+        }
+        if (changed) {
+            leads.save(lead);
+        }
+    }
+
+    static boolean isSystemDerivedDate(String value) {
+        return value != null && value.trim().toLowerCase(java.util.Locale.ROOT)
+                .matches("^within the next\\s+\\d+\\s+days?.*");
     }
 
     // --- Comments -> leads ---

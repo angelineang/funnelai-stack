@@ -139,12 +139,16 @@ final class LeadViews {
         row.put("answer", chat.getAnswer());
         row.put("question", chat.getQuestion());
         String answer = chat.getAnswer() == null ? "" : chat.getAnswer().trim();
+        boolean system = com.clinicbot.service.MetaSystemEvent.isSystemRow(
+                chat.getQuestion(), chat.getAnswer(), chat.getOutcome());
+        row.put("system", Boolean.valueOf(system));
+        row.put("outcome", chat.getOutcome());
         // Empty = bot still thinking. [held] was parked for staff — not a typing spinner.
-        boolean pending = answer.isEmpty();
+        boolean pending = !system && answer.isEmpty();
         row.put("pending", Boolean.valueOf(pending));
         // Staff must still answer this customer line (handover park or empty while handed over).
-        boolean unanswered = CustomerMessageService.HELD_ANSWER.equals(answer)
-                || (pending && lead != null && lead.isHandover());
+        boolean unanswered = !system && (CustomerMessageService.HELD_ANSWER.equals(answer)
+                || (pending && lead != null && lead.isHandover()));
         row.put("unanswered", Boolean.valueOf(unanswered));
         boolean staff = (chat.getAnswer() != null && chat.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(chat.getQuestion())

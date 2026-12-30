@@ -111,6 +111,10 @@ public class CustomerMessageService {
      * Used when Facebook delivered a message but this company has no page token.
      */
     public void storeWithoutReply(Tenant tenant, String userId, String text, String channel) {
+        if (MetaSystemEvent.isSystemText(text)) {
+            storeSystemEvent(tenant, userId, text, channel, null);
+            return;
+        }
         userId = requireUserId(userId);
         Lead lead = leadConversionService.touchLead(tenant, userId, text);
         markChannel(lead, userId, channel);
@@ -127,6 +131,24 @@ public class CustomerMessageService {
         }
         conversationService.enrichLead(tenant, lead, text, emotion);
         ragService.logOnly(tenant, userId, text, "", emotion);
+    }
+
+    /**
+     * Meta system/call event (missed call, call prompt): record it in the
+     * thread as a system line and notify the team about a missed call.
+     * Never a bot reply, never profile/intake extraction.
+     */
+    public void storeSystemEvent(Tenant tenant, String userId, String text, String channel,
+                                 String externalMessageId) {
+        userId = requireUserId(userId);
+        Lead lead = leadConversionService.touchLead(tenant, userId, "");
+        markChannel(lead, userId, channel);
+        conversationService.storeSystemEvent(tenant, userId, text, externalMessageId);
+        if (MetaSystemEvent.isMissedCall(text)) {
+            String who = lead.getName() != null && !lead.getName().trim().isEmpty()
+                    ? lead.getName().trim() : userId;
+            conversationService.notifyStaff(tenant, "Missed call from " + who + " on Messenger.");
+        }
     }
 
     /**
@@ -176,6 +198,10 @@ public class CustomerMessageService {
 
     public AskResult handle(Tenant tenant, String userId, String text, ReplySender sender, String channel,
                             String whatsAppProfileName, String externalMessageId) {
+        if (MetaSystemEvent.isSystemText(text)) {
+            storeSystemEvent(tenant, userId, text, channel, externalMessageId);
+            return AskResult.fromLead("", "neutral", false, 0, false, null);
+        }
         userId = requireUserId(userId);
         String replyLocale = localeService.replyLocale(text, tenant.getLocale());
 

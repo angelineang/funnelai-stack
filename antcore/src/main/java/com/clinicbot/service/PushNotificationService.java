@@ -265,8 +265,9 @@ public class PushNotificationService {
                 String answer = turn.getAnswer() == null ? "" : turn.getAnswer().trim();
                 if (isStaffTurn(turn, question, answer)) return false;
                 if (question.isEmpty() || "[promo]".equals(question)
-                        || "[reminder]".equals(question)) {
-                    continue; // outbound-only copy, not a customer turn
+                        || "[reminder]".equals(question)
+                        || MetaSystemEvent.isSystemRow(question, answer, turn.getOutcome())) {
+                    continue; // outbound-only copy / system notice, not a customer turn
                 }
                 if (answer.isEmpty() || CustomerMessageService.HELD_ANSWER.equals(answer)) {
                     return true;
@@ -294,7 +295,8 @@ public class PushNotificationService {
             for (ChatLog turn : turnsDesc) {
                 String question = turn.getQuestion() == null ? "" : turn.getQuestion().trim();
                 if (question.isEmpty() || "[staff]".equals(question)
-                        || "[promo]".equals(question) || "[reminder]".equals(question)) {
+                        || "[promo]".equals(question) || "[reminder]".equals(question)
+                        || MetaSystemEvent.isSystemRow(question, turn.getAnswer(), turn.getOutcome())) {
                     continue;
                 }
                 return clip(question, 140);

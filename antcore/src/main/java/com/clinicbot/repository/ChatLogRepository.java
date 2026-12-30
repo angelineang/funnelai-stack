@@ -16,6 +16,7 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
     List<ChatLog> findByTenantIdAndWaUserAndIdLessThanOrderByIdDesc(Long tenantId, String waUser, Long id, Pageable pageable);
     long countByTenantId(Long tenantId);
     boolean existsByTenantIdAndExternalId(Long tenantId, String externalId);
+    java.util.Optional<ChatLog> findFirstByTenantIdAndExternalId(Long tenantId, String externalId);
     boolean existsByTenantIdAndOutboundExternalId(Long tenantId, String outboundExternalId);
     java.util.Optional<ChatLog> findFirstByOutboundExternalId(String outboundExternalId);
     java.util.Optional<ChatLog> findFirstByTenantIdAndWaUserAndQuestionAndAnswerOrderByIdDesc(
@@ -28,6 +29,13 @@ public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
             + "and c.answer in ?3 and c.createdAt >= ?4 and c.createdAt <= ?5")
     long countIdenticalAnswerInWindow(Long tenantId, String waUser, java.util.Collection<String> answers,
                                       Instant from, Instant to);
+    /** Recorded (non-imported) identical replies in window, oldest first. */
+    @Query("select c from ChatLog c where c.tenantId = ?1 and c.waUser = ?2 "
+            + "and c.answer in ?3 and c.createdAt >= ?4 and c.createdAt <= ?5 "
+            + "and (c.outcome is null or (c.outcome <> 'imported' and c.outcome <> 'system')) "
+            + "order by c.id asc")
+    java.util.List<ChatLog> findIdenticalRecordedAnswersInWindow(Long tenantId, String waUser,
+            java.util.Collection<String> answers, Instant from, Instant to);
     long countByTenantIdAndWaUser(Long tenantId, String waUser);
     boolean existsByTenantIdAndWaUser(Long tenantId, String waUser);
 

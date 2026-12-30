@@ -25,6 +25,37 @@ class FacebookMessengerPayloadTest {
     }
 
     @Test
+    void missedCallAndCallWindowAreSystemEventsNotCustomerText() {
+        String raw = "{\"object\":\"page\",\"entry\":[{\"id\":\"111\",\"messaging\":["
+                + "{\"sender\":{\"id\":\"222\"},\"recipient\":{\"id\":\"111\"},"
+                + "\"message\":{\"mid\":\"sys1\",\"text\":\"You missed a call from Md Badul.\"}},"
+                + "{\"sender\":{\"id\":\"222\"},\"recipient\":{\"id\":\"111\"},"
+                + "\"message\":{\"mid\":\"sys2\",\"text\":\"You can call Md Badul Hassai within the next 7 days.\"}},"
+                + "{\"sender\":{\"id\":\"222\"},\"recipient\":{\"id\":\"111\"},"
+                + "\"message\":{\"mid\":\"m2\",\"text\":\"How much is skin booster?\"}}]}]}";
+        List<Event> events = FacebookMessengerPayload.parse(raw);
+        assertEquals(3, events.size());
+        assertTrue(events.get(0).isSystem());
+        assertTrue(events.get(1).isSystem());
+        assertFalse(events.get(2).isSystem());
+    }
+
+    @Test
+    void callPromptEchoIsSystemEventForTheCustomer() {
+        String raw = "{\"object\":\"page\",\"entry\":[{\"id\":\"111\",\"messaging\":[{"
+                + "\"sender\":{\"id\":\"111\"},\"recipient\":{\"id\":\"222\"},"
+                + "\"message\":{\"mid\":\"cp1\",\"is_echo\":true,"
+                + "\"attachments\":[{\"type\":\"template\",\"payload\":{\"template_type\":\"button\","
+                + "\"text\":\"Call Nuvo Clinic\",\"buttons\":[{\"type\":\"phone_number\"}]}}]}}]}]}";
+        List<Event> events = FacebookMessengerPayload.parse(raw);
+        assertEquals(1, events.size());
+        assertTrue(events.get(0).isSystem());
+        assertEquals("111", events.get(0).getPageId());
+        assertEquals("222", events.get(0).getSenderId());
+        assertTrue(events.get(0).getText().contains("call prompt"));
+    }
+
+    @Test
     void echoesReadsAndWhatsAppAreNotCustomerText() {
         String echo = "{\"object\":\"page\",\"entry\":[{\"id\":\"111\",\"messaging\":[{"
                 + "\"sender\":{\"id\":\"111\"},\"recipient\":{\"id\":\"222\"},"

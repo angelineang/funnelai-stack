@@ -116,6 +116,18 @@ function ChannelBadge({ channel }: { channel: string }) {
   );
 }
 
+function isSystemRow(row: any) {
+  if (!row) return false;
+  if (row.system === true || row.outcome === "system") return true;
+  const question = shown(row.question).trim();
+  if (question === "[system]") return true;
+  // Legacy rows imported before classification stored Meta's notice as the
+  // customer question (sometimes with a bot answer attached).
+  return /\b(missed\s+(audio\s+|video\s+)?call|you missed a call|missed call from)\b/i.test(question)
+    || /\byou can call\b.+\bwithin the next\s+\d+\s+days?\b/i.test(question)
+    || /\bcall prompt was sent\b/i.test(question);
+}
+
 function lastPreview(session: any) {
   const messages = Array.isArray(session && session.messages) ? session.messages : [];
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -152,6 +164,7 @@ function sessionAwaitingStaff(session: any) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const row = messages[i];
+    if (isSystemRow(row)) continue;
     const question = shown(row && row.question).trim();
     const answer = shown(row && row.answer).trim();
     const staff = row && row.staff === true
@@ -170,6 +183,7 @@ function sessionPending(session: any) {
   const messages = Array.isArray(session && session.messages) ? session.messages : [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const row = messages[i];
+    if (isSystemRow(row)) continue;
     const question = shown(row && row.question).trim();
     const answer = shown(row && row.answer).trim();
     if (!question || question === "[staff]" || question === "[promo]" || question === "[reminder]") {
@@ -187,7 +201,7 @@ const HISTORY_PAGE = 30;
 const INBOX_POLL_MS = 1000;
 
 function isPendingBotAnswer(row: any) {
-  if (!row) return false;
+  if (!row || isSystemRow(row)) return false;
   if (row.pending === true) return true;
   const question = shown(row.question).trim();
   if (!question || question === "[staff]") return false;
@@ -340,6 +354,7 @@ type ThreadBubble = {
   unanswered: boolean;
   deliveryStatus: string;
   deliveryError: string;
+  outcome: string;
   voice?: { chatId: number | null; side: "question" | "answer"; transcript?: string; detectedLanguage?: string; fromTranscript?: boolean };
 };
 
@@ -350,9 +365,19 @@ function conversationBubbles(row: any): ThreadBubble[] {
   const hover = instant ? hoverStamp(instant) : "";
   const day = instant ? dayKey(instant) : "";
   const label = instant ? dayLabel(instant) : "";
-  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false, unanswered: false, deliveryStatus: "", deliveryError: "" };
+  const emptyMeta = { id: null as number | null, rating: "", ratingReason: "", lowConfidence: false, rateable: false, unanswered: false, deliveryStatus: "", deliveryError: "", outcome: shown(row.outcome) };
   const question = shown(row.question);
   const rawAnswer = shown(row.answer).trim();
+  if (isSystemRow(row)) {
+    const text = question.trim() === "[system]" ? rawAnswer : question.trim();
+    if (text) {
+      bubbles.push({
+        side: "system", text, agentName: "", cacheHit: false, tokens: 0,
+        time, hover, day, dayLabel: label, ...emptyMeta
+      });
+    }
+    return bubbles;
+  }
   const questionUnanswered = !!question && question !== "[staff]" && (
     row.unanswered === true || rawAnswer === "" || rawAnswer === "[held]"
   );
@@ -398,6 +423,7 @@ function conversationBubbles(row: any): ThreadBubble[] {
       unanswered: false,
       deliveryStatus: shown(row.deliveryStatus),
       deliveryError: shown(row.deliveryError),
+      outcome: shown(row.outcome),
       voice: row.answerMediaKind === "voice" ? {
         chatId: Number(row.id) || null, side: "answer" as const,
         transcript: shown(row.answerTranscript) || answer,
@@ -426,25 +452,29 @@ function ThumbIcon({ kind }: { kind: "up" | "down" }) {
 function threadPieces(messages: any[]) {
   const pieces: Array<{ kind: "date"; key: string; label: string } | { kind: "bubble"; key: string; bubble: ThreadBubble }> = [];
   let lastDay = "";
-  let lastBotText = "";
-  let lastBotTime = "";
+  // Occurrence-aware collapse: one recorded bot/staff bubble hides ONE
+  // imported copy at the same minute. Genuine repeats sent 3x in Business
+  // Suite (all imported, or extra copies beyond the recorded twin) stay.
+  const twinCounts = new Map<string, number>();
+  messages.forEach((row) => {
+    conversationBubbles(row).forEach((bubble) => {
+      if ((bubble.side === "bot" || bubble.side === "staff") && bubble.outcome !== "imported") {
+        const key = bubble.text.replace(/\s+/g, " ").trim() + "|" + bubble.time;
+        twinCounts.set(key, (twinCounts.get(key) || 0) + 1);
+      }
+    });
+  });
+  const hiddenCounts = new Map<string, number>();
   messages.forEach((row, index) => {
     conversationBubbles(row).forEach((bubble, bubbleIndex) => {
-      // Collapse the sync-imported copy of a bot reply: identical bot
-      // bubble repeated at the same minute (one carries tokens, the
-      // imported copy does not). Backend hides these too; this keeps the
-      // thread clean even if an older backend serves the rows.
       const norm = bubble.text.replace(/\s+/g, " ").trim();
-      if ((bubble.side === "bot" || bubble.side === "staff") && norm
-        && norm === lastBotText && bubble.time === lastBotTime) {
-        return;
-      }
-      if (bubble.side === "bot" || bubble.side === "staff") {
-        lastBotText = norm;
-        lastBotTime = bubble.time;
-      } else {
-        lastBotText = "";
-        lastBotTime = "";
+      if ((bubble.side === "bot" || bubble.side === "staff") && bubble.outcome === "imported" && norm) {
+        const key = norm + "|" + bubble.time;
+        const hidden = hiddenCounts.get(key) || 0;
+        if ((twinCounts.get(key) || 0) > hidden) {
+          hiddenCounts.set(key, hidden + 1);
+          return;
+        }
       }
       if (bubble.day && bubble.day !== lastDay) {
         pieces.push({ kind: "date", key: "day-" + index + "-" + bubbleIndex, label: bubble.dayLabel });
@@ -1565,10 +1595,12 @@ export function Child({
                     <span className="rounded-full border border-[rgba(216,180,106,.3)] bg-[rgba(6,11,22,.7)] px-3 py-1 text-[11px] font-semibold tracking-wide text-[#f1dba4]">{piece.label}</span>
                   </div>
                 ) : (
-                  <div key={piece.key} className={piece.bubble.side === "user" ? "flex items-end justify-start gap-2" : "flex items-end justify-end gap-2"}>
+                  <div key={piece.key} className={piece.bubble.side === "system" ? "flex justify-center" : piece.bubble.side === "user" ? "flex items-end justify-start gap-2" : "flex items-end justify-end gap-2"}>
                     {piece.bubble.side === "user" && <Avatar small label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />}
                     <div
-                      className={piece.bubble.side === "user"
+                      className={piece.bubble.side === "system"
+                        ? "max-w-[85%] rounded-full border border-slate-500/30 bg-slate-500/10 px-3.5 py-1.5 text-center text-xs leading-relaxed text-slate-300"
+                        : piece.bubble.side === "user"
                         ? "max-w-[80%] rounded-2xl rounded-bl-md border border-[rgba(216,180,106,.16)] bg-[#16233f] px-3.5 py-2.5 text-sm leading-relaxed text-[#f4eee2] shadow-card sm:max-w-[72%]"
                         : piece.bubble.side === "staff"
                           ? "max-w-[80%] rounded-2xl rounded-br-md border border-emerald-400/40 bg-[linear-gradient(135deg,#0c2b26,#0a1f2e)] px-3.5 py-2.5 text-sm leading-relaxed text-emerald-50 shadow-card sm:max-w-[72%]"
@@ -1657,7 +1689,7 @@ export function Child({
                         <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "bot" ? "font-medium text-[#5c4518]" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
                       )}
                     </div>
-                    {piece.bubble.side !== "user" && <Avatar small label={piece.bubble.side === "staff" ? "S" : "A"} tone={piece.bubble.side === "staff" ? "staff" : "bot"} />}
+                    {piece.bubble.side !== "user" && piece.bubble.side !== "system" && <Avatar small label={piece.bubble.side === "staff" ? "S" : "A"} tone={piece.bubble.side === "staff" ? "staff" : "bot"} />}
                   </div>
                 ))}
                 {waitingForBot && <AwaitingBotBubble label={t.conversationGenerating || "Thinking"} />}

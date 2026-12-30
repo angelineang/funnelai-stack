@@ -265,7 +265,8 @@ public final class AgentCardStats {
         if (log == null || staffLog(log)) {
             return false;
         }
-        if ("[promo]".equals(log.getQuestion())) {
+        if ("[promo]".equals(log.getQuestion())
+                || MetaSystemEvent.isSystemRow(log.getQuestion(), log.getAnswer(), log.getOutcome())) {
             return false;
         }
         return !blank(log.getQuestion());

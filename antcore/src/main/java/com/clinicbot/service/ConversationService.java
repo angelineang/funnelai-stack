@@ -427,7 +427,8 @@ public class ConversationService {
                 continue;
             }
             String trimmed = question.trim();
-            if (trimmed.isEmpty() || "[staff]".equals(trimmed)) {
+            if (trimmed.isEmpty() || "[staff]".equals(trimmed)
+                    || MetaSystemEvent.isSystemRow(question, log.getAnswer(), log.getOutcome())) {
                 continue;
             }
             return log.getCreatedAt();
@@ -468,7 +469,8 @@ public class ConversationService {
                 continue;
             }
             String trimmed = question.trim();
-            if (trimmed.isEmpty() || "[staff]".equals(trimmed)) {
+            if (trimmed.isEmpty() || "[staff]".equals(trimmed)
+                    || MetaSystemEvent.isSystemRow(question, logs.get(i).getAnswer(), logs.get(i).getOutcome())) {
                 continue;
             }
             return trimmed;
@@ -538,6 +540,10 @@ public class ConversationService {
     /** Merge profile fields, CRM tags, and lead type. Does not set handover (inbound does). */
     @Transactional
     public Lead enrichLead(Tenant tenant, Lead lead, String text, String emotion) {
+        if (MetaSystemEvent.isSystemText(text)) {
+            lead.setLastMessageAt(Instant.now());
+            return leadRepository.save(lead);
+        }
         Map<String, String> extracted = customerProfileExtractor.extract(tenant, text);
         mergeProfile(lead, extracted);
         intakeSettings.applyExtracted(lead, extracted);
@@ -619,15 +625,20 @@ public class ConversationService {
             return rows;
         }
         List<ChatLog> out = new ArrayList<ChatLog>();
+        // Occurrence-aware: one recorded bot/staff turn hides ONE imported
+        // copy. Genuine repeats (same text sent 3x in Business Suite) keep
+        // the extra copies instead of collapsing to a single bubble.
+        Map<String, Integer> hiddenByAnswer = new LinkedHashMap<String, Integer>();
         for (ChatLog row : rows) {
             boolean importedCopy = row != null && "imported".equals(row.getOutcome())
                     && (row.getQuestion() == null || row.getQuestion().trim().isEmpty())
                     && row.getAnswer() != null && !row.getAnswer().trim().isEmpty();
             if (importedCopy) {
-                boolean twin = false;
                 String mine = normalizeAnswer(row.getAnswer());
+                int twins = 0;
                 for (ChatLog other : rows) {
-                    if (other == row || other == null || "imported".equals(other.getOutcome())) {
+                    if (other == row || other == null || "imported".equals(other.getOutcome())
+                            || MetaSystemEvent.OUTCOME.equals(other.getOutcome())) {
                         continue;
                     }
                     // Graph body vs stored answer can differ in whitespace /
@@ -638,11 +649,12 @@ public class ConversationService {
                             && row.getCreatedAt() != null && other.getCreatedAt() != null
                             && Math.abs(row.getCreatedAt().getEpochSecond()
                                     - other.getCreatedAt().getEpochSecond()) <= 21600) {
-                        twin = true;
-                        break;
+                        twins++;
                     }
                 }
-                if (twin) {
+                int hidden = hiddenByAnswer.containsKey(mine) ? hiddenByAnswer.get(mine).intValue() : 0;
+                if (twins > hidden) {
+                    hiddenByAnswer.put(mine, Integer.valueOf(hidden + 1));
                     continue;
                 }
             }
@@ -795,7 +807,8 @@ public class ConversationService {
                 continue;
             }
             String q = row.getQuestion();
-            if (q == null || q.trim().isEmpty() || "[staff]".equals(q.trim()) || "[promo]".equals(q.trim())) {
+            if (q == null || q.trim().isEmpty() || "[staff]".equals(q.trim()) || "[promo]".equals(q.trim())
+                    || MetaSystemEvent.isSystemRow(q, row.getAnswer(), row.getOutcome())) {
                 continue;
             }
             String a = row.getAnswer() == null ? "" : row.getAnswer().trim();
@@ -950,6 +963,29 @@ public class ConversationService {
         }
         turn.setExternalId(externalId.trim());
         chatLogRepository.save(turn);
+    }
+
+    /**
+     * Store a Meta system/call event as a centred system line. No bot reply,
+     * no profile extraction, no intake/booking side effects.
+     */
+    public ChatLog storeSystemEvent(Tenant tenant, String waUser, String body, String externalId) {
+        if (tenant == null || waUser == null || waUser.trim().isEmpty()
+                || body == null || body.trim().isEmpty()) {
+            return null;
+        }
+        ChatLog row = new ChatLog();
+        row.setTenantId(tenant.getId());
+        row.setWaUser(waUser.trim());
+        row.setQuestion(MetaSystemEvent.QUESTION_MARKER);
+        row.setAnswer(body.trim());
+        row.setEmotion("neutral");
+        row.setOutcome(MetaSystemEvent.OUTCOME);
+        if (externalId != null && !externalId.trim().isEmpty()) {
+            row.setExternalId(externalId.trim());
+        }
+        row.setCreatedAt(Instant.now());
+        return chatLogRepository.save(row);
     }
 
     public boolean hasExternalMessage(Long tenantId, String externalId) {

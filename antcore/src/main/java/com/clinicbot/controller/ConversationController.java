@@ -884,10 +884,14 @@ public class ConversationController {
         row.put("answer", log.getAnswer());
         row.put("emotion", log.getEmotion());
         String answerText = log.getAnswer() == null ? "" : log.getAnswer().trim();
-        boolean pending = answerText.isEmpty();
+        boolean system = com.clinicbot.service.MetaSystemEvent.isSystemRow(
+                log.getQuestion(), log.getAnswer(), log.getOutcome());
+        row.put("system", Boolean.valueOf(system));
+        row.put("outcome", log.getOutcome());
+        boolean pending = !system && answerText.isEmpty();
         row.put("pending", Boolean.valueOf(pending));
-        row.put("unanswered", Boolean.valueOf(
-                pending || CustomerMessageService.HELD_ANSWER.equals(answerText)));
+        row.put("unanswered", Boolean.valueOf(!system
+                && (pending || CustomerMessageService.HELD_ANSWER.equals(answerText))));
         boolean staff = (log.getAnswer() != null && log.getAnswer().startsWith("[staff]"))
                 || "[staff]".equals(log.getQuestion())
                 || "staff".equals(log.getEmotion());

@@ -79,6 +79,36 @@ class MessengerInboundRoutingTest {
     }
 
     @Test
+    void genuineRepeatsSurviveImportedCopyHiding() {
+        Instant at = Instant.now();
+        ChatLog turn = new ChatLog();
+        turn.setQuestion("call?");
+        turn.setAnswer("Call now to get faster service.");
+        turn.setOutcome("deterministic");
+        turn.setCreatedAt(at);
+        java.util.List<ChatLog> rows = new java.util.ArrayList<ChatLog>();
+        rows.add(turn);
+        for (int i = 0; i < 3; i++) {
+            ChatLog copy = new ChatLog();
+            copy.setQuestion("");
+            copy.setAnswer("Call now to get faster service.");
+            copy.setOutcome("imported");
+            copy.setCreatedAt(at.plusSeconds(30 + i));
+            rows.add(copy);
+        }
+        // One recorded turn hides one imported copy; the other two sends
+        // are genuine repeats and stay (Business Suite showed x3).
+        assertEquals(3, ConversationService.hideImportedReplyDuplicates(rows).size());
+    }
+
+    @Test
+    void systemTextExtractsNoProfile() {
+        CustomerProfileExtractor extractor = new CustomerProfileExtractor(null);
+        assertTrue(extractor.extract(
+                "You can call Md Badul Hassai within the next 7 days.").isEmpty());
+    }
+
+    @Test
     void echoIdsDoNotClaimDedupe() {
         String payload = "{\"object\":\"page\",\"entry\":[{\"id\":\"12345\",\"messaging\":["
                 + "{\"sender\":{\"id\":\"12345\"},\"recipient\":{\"id\":\"999\"},"

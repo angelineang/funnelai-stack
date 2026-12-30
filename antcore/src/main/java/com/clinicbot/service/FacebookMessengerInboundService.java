@@ -93,6 +93,13 @@ public class FacebookMessengerInboundService {
                     log.info("Messenger mid already stored for tenant {}; skipping duplicate", tenant.getCode());
                     return;
                 }
+                if (event.isSystem()) {
+                    // Missed call / call prompt: system line only. The bot
+                    // must not answer Meta's own notices.
+                    customerMessageService.storeSystemEvent(tenant, event.getSenderId(),
+                            event.getText(), "facebook", event.getMessageId());
+                    return;
+                }
                 if (token == null || pageId == null) {
                     customerMessageService.storeWithoutReply(tenant, event.getSenderId(), event.getText(), "facebook");
                     return;

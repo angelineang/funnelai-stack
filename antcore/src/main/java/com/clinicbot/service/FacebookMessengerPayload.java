@@ -22,6 +22,7 @@ public final class FacebookMessengerPayload {
         private final String messageId;
         private final String attachmentType;
         private final String attachmentUrl;
+        private final boolean system;
 
         Event(String pageId, String senderId, String text) {
             this(pageId, senderId, text, null);
@@ -33,13 +34,22 @@ public final class FacebookMessengerPayload {
 
         Event(String pageId, String senderId, String text, String messageId,
               String attachmentType, String attachmentUrl) {
+            this(pageId, senderId, text, messageId, attachmentType, attachmentUrl, false);
+        }
+
+        Event(String pageId, String senderId, String text, String messageId,
+              String attachmentType, String attachmentUrl, boolean system) {
             this.pageId = pageId;
             this.senderId = senderId;
             this.text = text;
             this.messageId = messageId;
             this.attachmentType = attachmentType;
             this.attachmentUrl = attachmentUrl;
+            this.system = system;
         }
+
+        /** Meta system/call event: store as a system line, never bot-reply. */
+        public boolean isSystem() { return system; }
 
         public String getAttachmentType() { return attachmentType; }
         public String getAttachmentUrl() { return attachmentUrl; }
@@ -101,10 +111,18 @@ public final class FacebookMessengerPayload {
                 }
                 for (JsonNode item : messaging) {
                     JsonNode message = item.path("message");
-                    if (!message.isObject() || message.path("is_echo").asBoolean(false)) {
+                    if (!message.isObject()) {
                         continue;
                     }
-                    String body = message.path("text").asText("");
+                    String systemBody = MetaSystemEvent.systemBody(message);
+                    boolean system = systemBody != null;
+                    // Echoes are the Page's own sends — ignored, except Meta
+                    // system/call prompts, which belong in the thread as
+                    // system lines (Business Suite shows them).
+                    if (message.path("is_echo").asBoolean(false) && !system) {
+                        continue;
+                    }
+                    String body = system ? systemBody : message.path("text").asText("");
                     if (body.trim().isEmpty()) {
                         // Sticker/photo/voice-only messages used to vanish:
                         // no text meant no event, so nothing showed in Chatbot.
@@ -118,6 +136,12 @@ public final class FacebookMessengerPayload {
                     if (pageId.isEmpty()) {
                         pageId = entryPage;
                     }
+                    if (system && sender.equals(entryPage)) {
+                        // Page-sent system prompt: customer is the recipient.
+                        String customer = pageId;
+                        pageId = entryPage;
+                        sender = customer;
+                    }
                     if (sender.isEmpty() || pageId.isEmpty() || sender.equals(pageId)) {
                         continue;
                     }
@@ -129,7 +153,7 @@ public final class FacebookMessengerPayload {
                         attUrl = attachments.get(0).path("payload").path("url").asText("").trim();
                         if (attUrl.isEmpty()) attUrl = null;
                     }
-                    events.add(new Event(pageId, sender, body, mid.isEmpty() ? null : mid, attType, attUrl));
+                    events.add(new Event(pageId, sender, body, mid.isEmpty() ? null : mid, attType, attUrl, system));
                 }
             }
             return events;
@@ -148,6 +172,8 @@ public final class FacebookMessengerPayload {
             if ("video".equals(type)) return "[Video]";
             if ("file".equals(type)) return "[File]";
             if ("location".equals(type)) return "[Location]";
+            if ("template".equals(type)) return "[Template attachment]";
+            if ("fallback".equals(type)) return "[Shared attachment]";
             return "[Attachment]";
         }
         String stickerId = message.path("sticker_id").asText("").trim();
