@@ -1120,7 +1120,7 @@ function SocialAudience({ demographics, connected, t }: { demographics: any; con
   const cities = Array.isArray(demographics.cities) ? demographics.cities : [];
   const countries = Array.isArray(demographics.countries) ? demographics.countries : [];
   const errors = demographics.errors && typeof demographics.errors === "object"
-    ? Object.values(demographics.errors).map(String) : [];
+    ? Object.entries(demographics.errors).map(([key, value]) => key + ": " + String(value)) : [];
   const noData = gender.length === 0 && age.length === 0 && cities.length === 0 && countries.length === 0;
   const ages: string[] = [];
   ageGender.forEach((row: any) => { if (row.age && !ages.includes(String(row.age))) ages.push(String(row.age)); });
@@ -1134,7 +1134,7 @@ function SocialAudience({ demographics, connected, t }: { demographics: any; con
       {demographics.note && <p className="mt-2 text-xs leading-5 text-amber-300">{String(demographics.note)}</p>}
       {demographics.ageGenderNote && demographics.ageGenderNote !== demographics.note && <p className="mt-2 text-xs leading-5 text-slate-500">{String(demographics.ageGenderNote)}</p>}
       {noData && !demographics.note && errors.length === 0 && <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics returned by Meta yet — click Refresh above. If it stays empty, reconnect Facebook granting the insights permission."}</p>}
-      {errors.length > 0 && <p className="mt-2 break-words text-xs leading-5 text-amber-300">{errors[0]}</p>}
+      {errors.map((message) => <p key={message} className="mt-2 break-words text-xs leading-5 text-amber-300">{message}</p>)}
       {(gender.length > 0 || age.length > 0 || ageGender.length > 0) && (
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {gender.length > 0 && (
@@ -1302,6 +1302,7 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
               );
             })}
           </div>
+          <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />
           <TrendChart title={(t.analyticsSocialTrend || "Views trend (30d)")}
             primaryLabel="Views" secondaryLabel={secondKey ? SOCIAL_METRIC_LABELS[secondKey] : "—"}
             emptyLabel={t.analyticsSocialNoTrend || "No daily trend yet — click Refresh."}
@@ -1311,7 +1312,7 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
             }))} />
         </>
       )}
-      <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />
+      {keys.length === 0 && <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />}
       <SocialTopPosts posts={data.topPosts} summary={data.postInsights} t={t} />
     </div>
   );
@@ -1320,8 +1321,10 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
 function SocialInsightsCard({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [posting, setPosting] = useState(false);
   const base = "/api/analytics/" + company + "/social-insights";
+  const syncing = data?.syncing === true;
+  const busy = posting || syncing;
   useEffect(() => {
     let live = true;
     setData(null);
@@ -1330,17 +1333,40 @@ function SocialInsightsCard({ company, t }: { company: string; t: Record<string,
       .catch((err: any) => { if (live) setError(String(err.message || err)); });
     return () => { live = false; };
   }, [company]);
+  // Background sync: poll every 3s until done, picking up each
+  // platform's interim cache (Audience first) as it lands.
+  useEffect(() => {
+    if (!syncing) return;
+    let live = true;
+    let polls = 0;
+    const timer = window.setInterval(() => {
+      polls += 1;
+      if (polls > 100) { // ~5 min ceiling, then stop honestly
+        window.clearInterval(timer);
+        if (live) setError(t.analyticsSocialSyncTimeout || "Sync is taking longer than usual — it continues in the background; reopen Analytics shortly.");
+        return;
+      }
+      api(base).then((res: any) => {
+        if (!live) return;
+        setData(res);
+        if (res?.syncing !== true && res?.syncError) setError(String(res.syncError));
+      }).catch((err: any) => { if (live) setError(String(err.message || err)); });
+    }, 3000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [syncing, company]);
   const refresh = async () => {
-    setBusy(true);
+    setPosting(true);
     setError("");
     try {
       setData(await api(base + "/sync", { method: "POST" }));
     } catch (err: any) {
       setError(String(err.message || err));
     } finally {
-      setBusy(false);
+      setPosting(false);
     }
   };
+  const stageLabel = data?.syncStage === "instagram" ? "Instagram"
+    : data?.syncStage === "facebook" ? "Facebook" : "";
   return (
     <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1349,10 +1375,15 @@ function SocialInsightsCard({ company, t }: { company: string; t: Record<string,
           <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
             {t.analyticsSocialExplain || "Views, follows, interactions and visits for the last 30 days vs the previous 30 days, from Meta. Updated daily."}
           </p>
+          {syncing && (
+            <p className="mt-1 flex items-center gap-1.5 text-[11px] text-gold-200" aria-live="polite">
+              <BusySpinner />{(t.analyticsSocialSyncing || "Syncing…") + (stageLabel ? " " + stageLabel : "")}
+            </p>
+          )}
         </div>
         <button type="button" disabled={busy} onClick={refresh} aria-busy={busy}
           className="inline-flex items-center gap-1.5 rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
-          {busy && <BusySpinner />}{busy ? (t.actionWorking || "Working…") : (t.analyticsSocialRefresh || "Refresh")}
+          {busy && <BusySpinner />}{busy ? (t.analyticsSocialSyncing || "Syncing…") : (t.analyticsSocialRefresh || "Refresh")}
         </button>
       </div>
       {error && <p className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{error}</p>}

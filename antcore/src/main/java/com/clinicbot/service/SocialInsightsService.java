@@ -34,6 +34,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Facebook Page + Instagram account insights (Meta Graph API), synced into a
@@ -84,6 +87,25 @@ public class SocialInsightsService {
     /** Recent content refreshed per channel; combined metric call first. */
     static final int MAX_POSTS_PER_SYNC = 50;
 
+    /** Manual Refresh runs here: ~200 sequential Graph calls must never
+     *  sit inside one HTTP request (proxy timeout / deploy restart kills
+     *  it and the cache never updates). */
+    private final ExecutorService executor = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "social-insights-sync");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ConcurrentHashMap<Long, SyncState> syncStates =
+            new ConcurrentHashMap<Long, SyncState>();
+
+    static final class SyncState {
+        volatile boolean running;
+        volatile String stage;
+        volatile String error;
+        volatile long startedAt;
+        volatile long finishedAt;
+    }
+
     private final CompanyChannelRepository channels;
     private final SocialPostRepository socialPosts;
     private final ObjectMapper mapper;
@@ -114,6 +136,15 @@ public class SocialInsightsService {
         out.put("facebook", platformView(tenant, "facebook"));
         out.put("instagram", platformView(tenant, "instagram"));
         out.put("windowDays", WINDOW_DAYS);
+        SyncState state = tenant == null || tenant.getId() == null ? null
+                : syncStates.get(tenant.getId());
+        out.put("syncing", Boolean.valueOf(state != null && state.running));
+        out.put("syncStage", state == null ? null : state.stage);
+        out.put("syncError", state == null ? null : state.error);
+        out.put("syncStartedAt", state == null || state.startedAt == 0 ? null
+                : Instant.ofEpochMilli(state.startedAt).toString());
+        out.put("syncFinishedAt", state == null || state.finishedAt == 0 ? null
+                : Instant.ofEpochMilli(state.finishedAt).toString());
         out.put("note", "Meta Graph API daily totals for the last 30 days vs the previous 30 days. "
                 + "Daily-unique metrics (viewers/reach) are summed per day, so totals can differ "
                 + "slightly from Meta Business Suite period-unique counts. Audience demographics "
@@ -162,13 +193,51 @@ public class SocialInsightsService {
     // Not @Transactional: each channel save must commit on its own, so a
     // slow Instagram sync cannot hold back (or roll back) Facebook results.
     public Map<String, Object> sync(Tenant tenant) {
+        SyncState state = tenant.getId() == null ? null : syncStates.get(tenant.getId());
         for (String platform : new String[]{"facebook", "instagram"}) {
+            if (state != null) state.stage = platform;
             CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), platform).orElse(null);
             if (row != null && row.hasLogin()) {
                 syncChannel(row);
                 channels.save(row);
             }
         }
+        if (state != null) state.stage = null;
+        return view(tenant);
+    }
+
+    /**
+     * Start a background Refresh and return the current view immediately
+     * (syncing=true). Concurrent refreshes for the same tenant dedupe to
+     * the one already running; the frontend polls view() until
+     * syncing=false, picking up each platform's interim cache as it lands.
+     */
+    public Map<String, Object> syncAsync(final Tenant tenant) {
+        if (tenant == null || tenant.getId() == null) return view(tenant);
+        final SyncState state = syncStates.computeIfAbsent(tenant.getId(),
+                id -> new SyncState());
+        synchronized (state) {
+            if (state.running) return view(tenant);
+            state.running = true;
+            state.stage = "facebook";
+            state.error = null;
+            state.startedAt = System.currentTimeMillis();
+            state.finishedAt = 0;
+        }
+        executor.submit(new Runnable() {
+            public void run() {
+                try {
+                    sync(tenant);
+                } catch (RuntimeException e) {
+                    state.error = describe(e);
+                    log.warn("Social insights background sync failed tenant={}", tenant.getId());
+                } finally {
+                    state.stage = null;
+                    state.finishedAt = System.currentTimeMillis();
+                    state.running = false;
+                }
+            }
+        });
         return view(tenant);
     }
 
@@ -218,6 +287,41 @@ public class SocialInsightsService {
         Long followersTotal = null;
         Map<String, Object> oldCache = readCache(row);
 
+        // Demographics FIRST (few calls), interim-persisted immediately,
+        // so Audience lands in seconds even though metrics + per-post
+        // insights below take ~200 Graph calls. IG needs followersTotal
+        // for the 100-follower gate, so fetch that one call first.
+        if (!"facebook".equals(platform)) {
+            try {
+                JsonNode account = graphGet(GRAPH + enc(id)
+                        + "?fields=followers_count,username&access_token=" + enc(token));
+                if (account.path("followers_count").isNumber()) {
+                    followersTotal = Long.valueOf(account.path("followers_count").asLong(0));
+                }
+            } catch (RuntimeException e) {
+                errors.put("followersTotal", describe(e));
+            }
+        }
+        Map<String, Object> demographics = demographics(row, id, token, followersTotal, errors);
+        if (!hasDemographicsData(demographics) && oldCache != null
+                && oldCache.get("demographics") instanceof Map
+                && hasDemographicsData((Map<String, Object>) oldCache.get("demographics"))) {
+            // Keep the last good audience snapshot instead of blanking it on
+            // a transient/permission failure; label it stale honestly.
+            @SuppressWarnings("unchecked")
+            Map<String, Object> kept = new LinkedHashMap<String, Object>(
+                    (Map<String, Object>) oldCache.get("demographics"));
+            kept.put("stale", Boolean.TRUE);
+            kept.put("note", "Showing the last synced audience snapshot; the latest "
+                    + "demographics refresh did not return data.");
+            demographics = kept;
+        }
+        if (hasDemographicsData(demographics)) {
+            // Interim: new Audience + previous metrics/topPosts preserved.
+            persistInterim(row, platform, oldCache == null ? metrics : oldCache.get("metrics"),
+                    errors, followersTotal, demographics, oldCache);
+        }
+
         if ("facebook".equals(platform)) {
             for (String[] spec : FACEBOOK_METRICS) {
                 try {
@@ -238,15 +342,6 @@ public class SocialInsightsService {
                 errors.put("followers", describe(e));
             }
         } else {
-            try {
-                JsonNode account = graphGet(GRAPH + enc(id)
-                        + "?fields=followers_count,username&access_token=" + enc(token));
-                if (account.path("followers_count").isNumber()) {
-                    followersTotal = Long.valueOf(account.path("followers_count").asLong(0));
-                }
-            } catch (RuntimeException e) {
-                errors.put("followersTotal", describe(e));
-            }
             instagramViewsReach(id, token, today, until, metrics, errors);
             for (String[] spec : INSTAGRAM_TOTAL_METRICS) {
                 try {
@@ -273,41 +368,9 @@ public class SocialInsightsService {
                 errors.put("follows", describe(e));
             }
         }
-
-        Map<String, Object> demographics = demographics(row, id, token, followersTotal, errors);
-        if (!hasDemographicsData(demographics) && oldCache != null
-                && oldCache.get("demographics") instanceof Map) {
-            // Keep the last good audience snapshot instead of blanking it on
-            // a transient/permission failure; label it stale honestly.
-            @SuppressWarnings("unchecked")
-            Map<String, Object> kept = new LinkedHashMap<String, Object>(
-                    (Map<String, Object>) oldCache.get("demographics"));
-            kept.put("stale", Boolean.TRUE);
-            kept.put("note", "Showing the last synced audience snapshot; the latest "
-                    + "demographics refresh did not return data.");
-            demographics = kept;
-        }
-        // Persist metrics + demographics now, before the slow per-post
-        // insights pass, so Refresh shows Audience even if post sync is
-        // slow or the request times out. Final cache below overwrites this.
-        try {
-            Map<String, Object> interim = new LinkedHashMap<String, Object>();
-            interim.put("platform", platform);
-            interim.put("accountName", row.getAccountName());
-            interim.put("syncedAt", Instant.now().toString());
-            interim.put("windowDays", WINDOW_DAYS);
-            interim.put("metrics", metrics);
-            interim.put("errors", errors);
-            interim.put("followersTotal", followersTotal);
-            interim.put("demographics", demographics);
-            interim.put("topPosts", oldCache == null ? Collections.emptyList()
-                    : oldCache.get("topPosts"));
-            interim.put("postInsights", oldCache == null ? null : oldCache.get("postInsights"));
-            row.setInsightsCacheJson(mapper.writeValueAsString(interim));
-            row.setInsightsStatus(errors.isEmpty() ? "ok" : "partial");
-            channels.save(row);
-        } catch (Exception e) {
-            log.warn("Social insights interim cache write failed platform={}", platform);
+        // Second interim: fresh metrics + demographics before slow posts.
+        if (!metrics.isEmpty() || hasDemographicsData(demographics)) {
+            persistInterim(row, platform, metrics, errors, followersTotal, demographics, oldCache);
         }
         Map<String, Object> postInsights;
         try {
@@ -366,6 +429,34 @@ public class SocialInsightsService {
         row.setImpressionCount(currentOf(metrics, "views"));
         row.setReachCount(currentOf(metrics, "facebook".equals(platform) ? "viewers" : "reach"));
         row.setClickCount(currentOf(metrics, "interactions"));
+    }
+
+    /** Write interim cache + save now; final cache overwrites it. */
+    private void persistInterim(CompanyChannel row, String platform, Object metrics,
+                                Map<String, Object> errors, Long followersTotal,
+                                Map<String, Object> demographics,
+                                Map<String, Object> oldCache) {
+        try {
+            Map<String, Object> interim = new LinkedHashMap<String, Object>();
+            interim.put("platform", platform);
+            interim.put("accountName", row.getAccountName());
+            interim.put("syncedAt", Instant.now().toString());
+            interim.put("windowDays", WINDOW_DAYS);
+            interim.put("metrics", metrics == null ? Collections.emptyMap() : metrics);
+            interim.put("errors", errors);
+            interim.put("followersTotal", followersTotal != null ? followersTotal
+                    : oldCache == null ? null : oldCache.get("followersTotal"));
+            interim.put("demographics", demographics);
+            interim.put("topPosts", oldCache == null || oldCache.get("topPosts") == null
+                    ? Collections.emptyList() : oldCache.get("topPosts"));
+            interim.put("postInsights", oldCache == null ? null : oldCache.get("postInsights"));
+            row.setInsightsCacheJson(mapper.writeValueAsString(interim));
+            row.setInsightsStatus(errors.isEmpty() ? "ok" : "partial");
+            row.setSyncedAt(Instant.now());
+            channels.save(row);
+        } catch (Exception e) {
+            log.warn("Social insights interim cache write failed platform={}", platform);
+        }
     }
 
     private static Long currentOf(Map<String, Object> metrics, String key) {
@@ -427,56 +518,20 @@ public class SocialInsightsService {
 
     private void facebookDemographics(String id, String token, Map<String, Object> out,
                                       Map<String, Object> demoErrors) {
+        // Meta removed Page age/gender demographics from the Graph API
+        // (Nov 2025, no replacement); Business Suite still shows them.
+        // No probing calls for it — honest note only. City/country work.
+        out.put("ageGenderNote", "Meta no longer provides Facebook age/gender "
+                + "demographics via the API (removed Nov 2025); city/country "
+                + "are shown below, and Instagram age/gender is in its panel.");
         try {
-            Map<String, Long> values = lifetimeObject(id, token,
-                    new String[]{"page_follows_gender_age", "page_followers_gender_age", "page_fans_gender_age"});
-            List<Map<String, Object>> ageGender = new ArrayList<Map<String, Object>>();
-            Map<String, Long> byGender = new LinkedHashMap<String, Long>();
-            Map<String, Long> byAge = new LinkedHashMap<String, Long>();
-            long total = sum(values);
-            for (Map.Entry<String, Long> entry : values.entrySet()) {
-                String key = entry.getKey() == null ? "" : entry.getKey().trim();
-                int dot = key.indexOf('.');
-                String gender = dot > 0 ? key.substring(0, dot) : "";
-                String age = dot > 0 && dot + 1 < key.length() ? key.substring(dot + 1) : key;
-                Map<String, Object> row = demographicRow(age, entry.getValue(), total);
-                row.put("age", age);
-                row.put("gender", genderLabel(gender));
-                row.put("genderCode", gender.toUpperCase(Locale.ROOT));
-                ageGender.add(row);
-                addTo(byGender, genderLabel(gender), entry.getValue());
-                addTo(byAge, age, entry.getValue());
-            }
-            Collections.sort(ageGender, new Comparator<Map<String, Object>>() {
-                public int compare(Map<String, Object> a, Map<String, Object> b) {
-                    int age = ageRank(String.valueOf(a.get("age")))
-                            - ageRank(String.valueOf(b.get("age")));
-                    return age != 0 ? age : String.valueOf(a.get("genderCode"))
-                            .compareTo(String.valueOf(b.get("genderCode")));
-                }
-            });
-            out.put("ageGender", ageGender);
-            out.put("gender", demographicRows(byGender, 10, false));
-            out.put("age", demographicRows(byAge, 10, true));
-            out.put("total", Long.valueOf(total));
-        } catch (RuntimeException e) {
-            // Meta removed Page age/gender demographics from the Graph API
-            // (Nov 2025, no replacement); Business Suite still shows them.
-            // Honest note, not a sync error. City/country below still work.
-            out.put("ageGenderNote", "Meta no longer provides Facebook age/gender "
-                    + "demographics via the API (removed Nov 2025); city/country "
-                    + "are shown below, and Instagram age/gender is in its panel.");
-        }
-        try {
-            Map<String, Long> cities = lifetimeObject(id, token,
-                    new String[]{"page_follows_city", "page_followers_city", "page_fans_city"});
+            Map<String, Long> cities = lifetimeObject(id, token, "page_follows_city");
             out.put("cities", demographicRows(cities, 10, false));
         } catch (RuntimeException e) {
             demoErrors.put("demographicsCities", describe(e));
         }
         try {
-            Map<String, Long> countries = lifetimeObject(id, token,
-                    new String[]{"page_follows_country", "page_followers_country", "page_fans_country"});
+            Map<String, Long> countries = lifetimeObject(id, token, "page_follows_country");
             out.put("countries", demographicRows(countries, 10, false));
         } catch (RuntimeException e) {
             demoErrors.put("demographicsCountries", describe(e));
@@ -510,11 +565,10 @@ public class SocialInsightsService {
         }
     }
 
-    /** Latest lifetime object value (FB demographics), candidate metric names. */
-    private Map<String, Long> lifetimeObject(String id, String token, String[] candidates) {
+    /** Latest lifetime object value; period=lifetime first, day fallback. */
+    private Map<String, Long> lifetimeObject(String id, String token, String metric) {
         RuntimeException last = null;
-        for (String metric : candidates) {
-          for (String period : new String[]{"lifetime", "day"}) {
+        for (String period : new String[]{"lifetime", "day"}) {
             try {
                 String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
                         + "&period=" + period + "&access_token=" + enc(token);
@@ -530,31 +584,23 @@ public class SocialInsightsService {
             } catch (RuntimeException e) {
                 last = e;
             }
-          }
         }
         throw last == null ? new IllegalStateException("Meta returned no demographics") : last;
     }
 
     private Map<String, Long> instagramDemographicBreakdown(String id, String token,
                                                             String breakdown) {
-        RuntimeException last = null;
-        String[] extras = {"&timeframe=this_month", "&timeframe=this_week", ""};
-        for (String extra : extras) {
-            try {
-                String url = GRAPH + enc(id)
-                        + "/insights?metric=follower_demographics&period=lifetime"
-                        + "&metric_type=total_value&breakdown=" + enc(breakdown) + extra
-                        + "&access_token=" + enc(token);
-                JsonNode data = graphGet(url).path("data");
-                Map<String, Long> values = breakdownValues(data, "follower_demographics");
-                if (!values.isEmpty()) return values;
-                last = new IllegalStateException(
-                        "Meta returned no follower_demographics " + breakdown + " value");
-            } catch (RuntimeException e) {
-                last = e;
-            }
+        String url = GRAPH + enc(id)
+                + "/insights?metric=follower_demographics&period=lifetime"
+                + "&metric_type=total_value&breakdown=" + enc(breakdown)
+                + "&timeframe=this_month&access_token=" + enc(token);
+        JsonNode data = graphGet(url).path("data");
+        Map<String, Long> values = breakdownValues(data, "follower_demographics");
+        if (values.isEmpty()) {
+            throw new IllegalStateException(
+                    "Meta returned no follower_demographics " + breakdown + " value");
         }
-        throw last == null ? new IllegalStateException("Meta returned no demographics") : last;
+        return values;
     }
 
     static Map<String, Long> breakdownValues(JsonNode data, String metric) {

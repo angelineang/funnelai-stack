@@ -17,7 +17,7 @@ import java.util.Map;
 
 /**
  * Facebook/Instagram insights for Analytics. Viewing cached data needs a
- * company session; Refresh (sync) is owner/admin (or superuser) only.
+ * company session; Refresh (background sync, polled via GET) is owner/admin (or superuser) only.
  */
 @RestController
 @RequestMapping("/api/analytics/{tenantCode}/social-insights")
@@ -51,6 +51,6 @@ public class SocialInsightsController {
                 || portalAccessService.canManageUsers(user))) {
             throw new PortalForbiddenException("Only the company owner/admin can refresh social insights.");
         }
-        return socialInsights.sync(tenant);
+        return socialInsights.syncAsync(tenant);
     }
 }

@@ -66,13 +66,13 @@ class SocialInsightsServiceTest {
                                 + "{\"F.35-44\":270,\"M.35-44\":140,\"F.45-54\":130,\"M.45-54\":56,"
                                 + "\"F.25-34\":67,\"M.25-34\":20,\"F.55-64\":13,\"M.55-64\":8}}]}]}");
                     }
-                    if (url.contains("page_followers_city") || url.contains("page_fans_city")) {
-                        String name = url.contains("page_followers_city") ? "page_followers_city" : "page_fans_city";
+                    if (url.contains("page_follows_city")) {
+                        String name = "page_follows_city";
                         return mapper.readTree("{\"data\":[{\"name\":\"" + name + "\",\"values\":[{\"value\":"
                                 + "{\"Kuala Lumpur, Malaysia\":185,\"Petaling Jaya, Selangor, Malaysia\":56}}]}]}");
                     }
-                    if (url.contains("page_followers_country") || url.contains("page_fans_country")) {
-                        String name = url.contains("page_followers_country") ? "page_followers_country" : "page_fans_country";
+                    if (url.contains("page_follows_country")) {
+                        String name = "page_follows_country";
                         return mapper.readTree("{\"data\":[{\"name\":\"" + name + "\",\"values\":[{\"value\":"
                                 + "{\"Malaysia\":636,\"Taiwan\":15}}]}]}");
                     }
@@ -330,9 +330,9 @@ class SocialInsightsServiceTest {
         assertEquals("ok", row.getInsightsStatus());
         Map<String, Object> cache = mapper.readValue(row.getInsightsCacheJson(), Map.class);
         Map<String, Object> demographics = (Map<String, Object>) cache.get("demographics");
-        List<Map<String, Object>> gender = (List<Map<String, Object>>) demographics.get("gender");
-        assertEquals("Women", gender.get(0).get("label"));
-        assertEquals(480, ((Number) gender.get(0).get("value")).intValue());
+        // FB age/gender removed by Meta: honest note, no probing, cities land.
+        assertTrue(String.valueOf(demographics.get("ageGenderNote")).contains("no longer provides"));
+        assertTrue(((List<?>) demographics.get("gender")).isEmpty());
         List<Map<String, Object>> cities = (List<Map<String, Object>>) demographics.get("cities");
         assertEquals("Kuala Lumpur, Malaysia", cities.get(0).get("label"));
         List<Map<String, Object>> topPosts = (List<Map<String, Object>>) cache.get("topPosts");
@@ -404,4 +404,28 @@ class SocialInsightsServiceTest {
         assertEquals(72, ((Number) metrics.get("views")).intValue());
     }
 
+    @Test
+    void syncAsyncReturnsImmediatelyAndDedupesConcurrentRefresh() throws Exception {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        CompanyChannel fb = channel("facebook");
+        when(channels.findByTenantIdAndPlatform(7L, "facebook")).thenReturn(Optional.of(fb));
+        when(channels.findByTenantIdAndPlatform(7L, "instagram")).thenReturn(Optional.empty());
+        Tenant tenant = new Tenant();
+        tenant.setId(7L);
+        SocialInsightsService svc = service(channels, null);
+        Map<String, Object> first = svc.syncAsync(tenant);
+        assertEquals(Boolean.TRUE, first.get("syncing"));
+        Map<String, Object> second = svc.syncAsync(tenant);
+        assertEquals(Boolean.TRUE, second.get("syncing"));
+        long deadline = System.currentTimeMillis() + 10000L;
+        Map<String, Object> view = svc.view(tenant);
+        while (Boolean.TRUE.equals(view.get("syncing"))
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50L);
+            view = svc.view(tenant);
+        }
+        assertEquals(Boolean.FALSE, view.get("syncing"));
+        assertNull(view.get("syncError"));
+        assertTrue(fb.getInsightsCacheJson().contains("Kuala Lumpur"));
+    }
 }
