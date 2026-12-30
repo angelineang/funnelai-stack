@@ -1,7 +1,11 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.KnowledgeSuggestion;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.ChatLogRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.clinicbot.service.BotEvalService;
 import com.clinicbot.service.CorrectionLearningService;
 import com.clinicbot.service.CustomerMemoryService;
@@ -28,17 +32,20 @@ public class BotIntelligenceController {
     private final CustomerMemoryService customerMemoryService;
     private final BotEvalService botEvalService;
     private final LearningDigestService learningDigestService;
+    private final ChatLogRepository chatLogRepository;
 
     public BotIntelligenceController(PortalAuthService portalAuthService,
                                      CorrectionLearningService correctionLearningService,
                                      CustomerMemoryService customerMemoryService,
                                      BotEvalService botEvalService,
-                                     LearningDigestService learningDigestService) {
+                                     LearningDigestService learningDigestService,
+                                     ChatLogRepository chatLogRepository) {
         this.portalAuthService = portalAuthService;
         this.correctionLearningService = correctionLearningService;
         this.customerMemoryService = customerMemoryService;
         this.botEvalService = botEvalService;
         this.learningDigestService = learningDigestService;
+        this.chatLogRepository = chatLogRepository;
     }
 
     /** Pending knowledge suggestions + unanswered clusters, most-asked first. */
@@ -140,6 +147,66 @@ public class BotIntelligenceController {
             maxCases = ((Number) body.get("maxCases")).intValue();
         }
         return botEvalService.run(tenant, maxCases);
+    }
+
+    /** Stored eval runs for this tenant, newest first. */
+    @GetMapping("/{tenantCode}/eval/history")
+    public Map<String, Object> evalHistory(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode,
+            @RequestParam(required = false, defaultValue = "10") int limit) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("tenantCode", tenant.getCode());
+        out.put("runs", botEvalService.history(tenant, limit));
+        return out;
+    }
+
+    /**
+     * Staff-only "Why this answer" trace for one bot message: evidence chunks
+     * with scores, model/route, knowledge version and context budget.
+     * Tenant-scoped: another tenant's message id finds nothing. Old messages
+     * (before Stage C) and replies that never retrieved return hasTrace=false
+     * with an honest reason instead of a fabricated trace. Customers never
+     * see this; it is not part of any customer-facing payload.
+     */
+    @GetMapping("/{tenantCode}/trace/{chatLogId}")
+    public Map<String, Object> trace(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode, @PathVariable Long chatLogId) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        ChatLog row = chatLogRepository.findByIdAndTenantId(chatLogId, tenant.getId()).orElse(null);
+        if (row == null) {
+            throw new IllegalArgumentException("Message not found");
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("tenantCode", tenant.getCode());
+        out.put("chatLogId", row.getId());
+        out.put("outcome", row.getOutcome());
+        out.put("model", row.getReplyModel());
+        out.put("route", row.getRouteStage());
+        out.put("contextBudget", row.getContextBudget());
+        String stored = row.getRetrievalTrace();
+        if (stored == null || stored.trim().isEmpty()) {
+            out.put("hasTrace", Boolean.FALSE);
+            out.put("reason", "No retrieval trace was recorded for this message. "
+                    + "Traces are recorded for new bot replies; older messages, staff replies "
+                    + "and fixed/template answers have none.");
+            out.put("trace", null);
+            return out;
+        }
+        try {
+            Map<String, Object> trace = new ObjectMapper().readValue(stored,
+                    new TypeReference<Map<String, Object>>() { });
+            out.put("hasTrace", Boolean.TRUE);
+            out.put("reason", "");
+            out.put("trace", trace);
+        } catch (Exception ex) {
+            out.put("hasTrace", Boolean.FALSE);
+            out.put("reason", "A trace was recorded for this message but could not be read.");
+            out.put("trace", null);
+        }
+        return out;
     }
 
     private static Map<String, Object> view(KnowledgeSuggestion s) {

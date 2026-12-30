@@ -32,6 +32,18 @@ public interface RagService {
 
     AskResult draft(Tenant tenant, String question, String extraInstructions, ChatbotAgent agent);
 
+    /**
+     * Stage C eval probe: ranked retrieval pool for a question (admitted
+     * passages only, best first, at most {@code limit}), without generating
+     * an answer or persisting anything. Used for Recall@k / nDCG; production
+     * answers still trim this pool to the prompt TopK. Rerank is applied
+     * when the production tier would rerank, extended to the probe limit so
+     * Recall@20 measures the same ranking family customers get.
+     */
+    default List<RagPassage> retrieveRanked(Tenant tenant, String question, int limit) {
+        return Collections.emptyList();
+    }
+
     ChatLog openTurn(Tenant tenant, String waUser, String question, String emotion);
 
     void closeTurn(ChatLog openTurn, String answer, String emotion, boolean cacheHit, int tokens);
@@ -73,6 +85,10 @@ public interface RagService {
         private String intent;
         private boolean deterministic;
         private String outcome;
+        /** Stage C staff trace JSON for this reply; null when not recorded. */
+        private String retrievalTrace;
+        /** Evidence passages that entered the prompt, in prompt order. */
+        private List<RagPassage> evidence = Collections.emptyList();
 
         public AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence) {
             this(answer, emotion, cacheHit, tokensUsed, lowConfidence, null, false, Collections.<String>emptyList(), false);
@@ -113,14 +129,16 @@ public interface RagService {
             AskResult base = fromLead(answer, emotion, cacheHit, tokensUsed, lowConfidence, lead, botPaused);
             return new AskResult(base.answer, base.emotion, base.cacheHit, base.tokensUsed, base.lowConfidence,
                     base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand)
-                    .withMeta(intent, deterministic, outcome);
+                    .withMeta(intent, deterministic, outcome)
+                    .withTrace(retrievalTrace, evidence);
         }
 
         public AskResult withLeadAndAnswer(Lead lead, String newAnswer) {
             AskResult base = fromLead(newAnswer, emotion, cacheHit, tokensUsed, lowConfidence, lead, botPaused);
             return new AskResult(base.answer, base.emotion, base.cacheHit, base.tokensUsed, base.lowConfidence,
                     base.leadType, base.handover, base.tags, base.botPaused, confidence, confidenceBand)
-                    .withMeta(intent, deterministic, outcome);
+                    .withMeta(intent, deterministic, outcome)
+                    .withTrace(retrievalTrace, evidence);
         }
 
         private AskResult(String answer, String emotion, boolean cacheHit, int tokensUsed, boolean lowConfidence,
@@ -189,6 +207,15 @@ public interface RagService {
             this.intent = intent;
             this.deterministic = deterministic;
             this.outcome = outcome;
+            return this;
+        }
+
+        public String getRetrievalTrace() { return retrievalTrace; }
+        public List<RagPassage> getEvidence() { return evidence; }
+
+        public AskResult withTrace(String retrievalTrace, List<RagPassage> evidence) {
+            this.retrievalTrace = retrievalTrace;
+            this.evidence = evidence == null ? Collections.<RagPassage>emptyList() : evidence;
             return this;
         }
     }

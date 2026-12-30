@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.util.List;
 
 public interface ChatLogRepository extends JpaRepository<ChatLog, Long> {
+    /** Tenant-scoped lookup for the staff trace view; another tenant's id finds nothing. */
+    java.util.Optional<ChatLog> findByIdAndTenantId(Long id, Long tenantId);
     List<ChatLog> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<ChatLog> findByTenantIdAndWaUserOrderByCreatedAtAsc(Long tenantId, String waUser);
     /** Newest page for one conversation (scroll-up loads older via idLessThan). */

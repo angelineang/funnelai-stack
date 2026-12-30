@@ -303,6 +303,9 @@ public final class RagChunkTrimmer {
         copy.setEffectiveAt(passage.getEffectiveAt());
         copy.setSectionPath(passage.getSectionPath());
         copy.setSuperseded(passage.isSuperseded());
+        copy.setChunkId(passage.getChunkId());
+        copy.setScore(passage.getScore());
+        copy.setRerankScore(passage.getRerankScore());
         return copy;
     }
 }

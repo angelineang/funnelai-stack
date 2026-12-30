@@ -25,6 +25,7 @@ public class AppProperties {
     private final Mail mail = new Mail();
     private final Intelligence intelligence = new Intelligence();
     private final TokenUsage tokenUsage = new TokenUsage();
+    private final Eval eval = new Eval();
 
     /**
      * Bot-intelligence guardrails (app.intelligence.* / APP_INTELLIGENCE_* env).
@@ -116,6 +117,23 @@ public class AppProperties {
             }
             return defaultPricePer1kRm;
         }
+    }
+
+    /**
+     * Stage C bot evaluation (app.eval.* / APP_EVAL_* env). Deterministic
+     * metrics always run offline; the LLM judge is optional, off by default,
+     * and only adds a score — it never gates the run.
+     */
+    @Getter
+    @Setter
+    public static class Eval {
+        /** Optional LLM-as-judge scoring per case. Costs tokens; off by default. */
+        private boolean judgeEnabled = false;
+        /** Gate thresholds shown pass/fail in the portal. */
+        private double recallAt20Target = 0.80d;
+        private double citationPrecisionTarget = 0.90d;
+        private double groundedRateTarget = 0.90d;
+        private double accuracyTarget = 0.80d;
     }
 
     @Getter

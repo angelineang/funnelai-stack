@@ -158,9 +158,37 @@ public class RerankService {
         return "";
     }
 
+    /** One reranked document: original index plus provider relevance score (may be null). */
+    public static final class Scored {
+        public final int index;
+        public final Double score;
+
+        Scored(int index, Double score) {
+            this.index = index;
+            this.score = score;
+        }
+    }
+
     /** Document indexes, best first, at most topN. Null when disabled or the call failed. */
-    @SuppressWarnings("unchecked")
     public List<Integer> rank(String query, List<String> documents, int topN) {
+        List<Scored> scored = rankScored(query, documents, topN);
+        if (scored == null) {
+            return null;
+        }
+        List<Integer> out = new ArrayList<Integer>();
+        for (Scored item : scored) {
+            out.add(Integer.valueOf(item.index));
+        }
+        return out;
+    }
+
+    /**
+     * Same call as {@link #rank}, keeping each provider relevance score so the
+     * staff trace can show why a passage ranked where it did. Null when
+     * disabled or the call failed; scores are null when a provider omits them.
+     */
+    @SuppressWarnings("unchecked")
+    public List<Scored> rankScored(String query, List<String> documents, int topN) {
         lastError = "";
         if (!enabled() || documents == null || documents.isEmpty() || topN < 1) {
             lastError = "disabled or empty documents";
@@ -210,7 +238,7 @@ public class RerankService {
                 log.warn("rerank via {} rejected: {}", p, lastError);
                 return null;
             }
-            List<Integer> indexes = readIndexes(response, documents.size());
+            List<Scored> indexes = readScored(response, documents.size());
             if (indexes == null) {
                 lastError = "empty or unreadable results";
                 failures.incrementAndGet();
@@ -238,7 +266,7 @@ public class RerankService {
 
     /** DashScope nests results under output; Cohere and Jina return them at the top level. */
     @SuppressWarnings("unchecked")
-    private List<Integer> readIndexes(Map<String, Object> response, int documentCount) {
+    static List<Scored> readScored(Map<String, Object> response, int documentCount) {
         if (response == null) {
             return null;
         }
@@ -249,16 +277,21 @@ public class RerankService {
         if (!(results instanceof List)) {
             return null;
         }
-        List<Integer> out = new ArrayList<Integer>();
+        List<Scored> out = new ArrayList<Scored>();
+        List<Integer> seen = new ArrayList<Integer>();
         for (Object item : (List<Object>) results) {
             if (!(item instanceof Map)) {
                 continue;
             }
-            Object index = ((Map<String, Object>) item).get("index");
+            Map<String, Object> row = (Map<String, Object>) item;
+            Object index = row.get("index");
             if (index instanceof Number) {
                 int i = ((Number) index).intValue();
-                if (i >= 0 && i < documentCount && !out.contains(Integer.valueOf(i))) {
-                    out.add(Integer.valueOf(i));
+                if (i >= 0 && i < documentCount && !seen.contains(Integer.valueOf(i))) {
+                    seen.add(Integer.valueOf(i));
+                    Object score = row.get("relevance_score");
+                    out.add(new Scored(i, score instanceof Number
+                            ? Double.valueOf(((Number) score).doubleValue()) : null));
                 }
             }
         }

@@ -29,6 +29,7 @@ import com.clinicbot.service.PromptBuilder;
 import com.clinicbot.service.RagChunkTrimmer;
 import com.clinicbot.service.RagPassage;
 import com.clinicbot.service.RagPassageFilter;
+import com.clinicbot.service.RetrievalTrace;
 import com.clinicbot.service.RagService;
 import com.clinicbot.service.RagService.AskResult;
 import com.clinicbot.service.ReplyIntent;
@@ -97,6 +98,8 @@ public class RagServiceImpl implements RagService {
     private final ChatbotAgentRepository chatbotAgentRepository;
     /** Stage B context-budget record for the reply being built on this thread. */
     private final ThreadLocal<String> contextBudget = new ThreadLocal<String>();
+    /** Stage C staff retrieval trace for the reply being built on this thread. */
+    private final ThreadLocal<String> retrievalTrace = new ThreadLocal<String>();
 
     public RagServiceImpl(OpenAiClientService openAiClientService,
                       LlmChatService llmChatService,
@@ -201,6 +204,8 @@ public class RagServiceImpl implements RagService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ChatLog openTurn(Tenant tenant, String waUser, String question, String emotion) {
+        contextBudget.remove();
+        retrievalTrace.remove();
         ChatLog log = new ChatLog();
         log.setTenantId(tenant.getId());
         log.setWaUser(identityOrUnknown(waUser));
@@ -260,6 +265,7 @@ public class RagServiceImpl implements RagService {
         }
         applyRerankUsage(row);
         applyContextBudget(row);
+        applyRetrievalTrace(row);
         row.setAnswer(answer == null ? "" : answer);
         if (emotion != null && !emotion.trim().isEmpty()) {
             row.setEmotion(emotion);
@@ -293,6 +299,7 @@ public class RagServiceImpl implements RagService {
         // Rerank usage is per-turn: never carry a previous turn/draft/probe into this reply.
         rerankService.clearTurnUsage();
         contextBudget.remove();
+        retrievalTrace.remove();
         String emotion = emotionOf(tenant, question);
         // Semantic greetings skip knowledge retrieval — "Halo" alone is hello, not Halo laser.
         if (semanticGreeting.isGreeting(question)) {
@@ -450,6 +457,13 @@ public class RagServiceImpl implements RagService {
         // Empty KB + allowed general answer is not "low confidence" — do not append bot.fallback.
         boolean lowConfidence = llm.isError() || (emptyKb && !allowGeneral)
                 || ConfidenceScorer.BAND_LOW.equals(confidence.band);
+        // Stage C: record exactly which evidence the model saw, with scores,
+        // for the staff-only "Why this answer" view. Built after escalation so
+        // model/route name the provider that actually wrote the reply.
+        String traceJson = RetrievalTrace.build(kept, llm.getProvider(),
+                llm.isError() ? "" : llm.getRouteStage(), knowledgeVersion(tenant.getId()),
+                budget.summary(), confidence.score, "answered");
+        retrievalTrace.set(traceJson);
         if (persist) {
             if (emptyKb || ConfidenceScorer.BAND_LOW.equals(confidence.band)) {
                 saveUnanswered(tenant.getId(), question);
@@ -462,12 +476,24 @@ public class RagServiceImpl implements RagService {
                     llm.getProvider(), llm.isError() ? "" : llm.getRouteStage(), lowConfidence,
                     intent, false, "answered", llm.getKeySource());
         }
+        if (!persist) {
+            // Draft/eval: nothing was saved, so per-turn records must not leak
+            // into the next reply closed on this thread.
+            contextBudget.remove();
+            retrievalTrace.remove();
+            rerankService.clearTurnUsage();
+        }
         return new AskResult(spoken, emotion, false, llm.getTokens() + plannedTokens + escalatedTokens, lowConfidence,
-                confidence.score, confidence.band).withMeta(intent, false, "answered");
+                confidence.score, confidence.band).withMeta(intent, false, "answered")
+                .withTrace(traceJson, kept);
     }
 
     private AskResult cacheResult(Tenant tenant, String waUser, String question, String emotion,
                                   String intent, ChatLog openTurn, CachedHit cacheHit) {
+        // Honest trace: a cache answer ran no retrieval for this message.
+        String traceJson = RetrievalTrace.build(null, "", "", knowledgeVersion(tenant.getId()),
+                null, cacheHit.score, "cache");
+        retrievalTrace.set(traceJson);
         cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
         qaCacheEntryRepository.save(cacheHit.entry);
         persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
@@ -477,7 +503,8 @@ public class RagServiceImpl implements RagService {
                 appProperties.getIntelligence().getClarifyThreshold(),
                 appProperties.getIntelligence().getHandoverThreshold());
         return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false,
-                cached.score, cached.band).withMeta(intent, false, "cache");
+                cached.score, cached.band).withMeta(intent, false, "cache")
+                .withTrace(traceJson, null);
     }
 
     private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,
@@ -741,6 +768,8 @@ public class RagServiceImpl implements RagService {
     /** Stores a message the bot did not answer with RAG, such as a handover. */
     @Transactional
     public void logOnly(Tenant tenant, String waUser, String question, String answer, String emotion) {
+        contextBudget.remove();
+        retrievalTrace.remove();
         saveLog(tenant.getId(), waUser, question, answer == null ? "" : answer, emotion, false, 0);
     }
 
@@ -963,6 +992,30 @@ public class RagServiceImpl implements RagService {
      */
     private List<RagPassage> topChunks(Long tenantId, Long branchId, float[] vector, String question) {
         int topK = appProperties.getRag().getTopK();
+        return rerankTop(question, retrievalPool(tenantId, branchId, vector, question), topK);
+    }
+
+    /**
+     * Stage C eval probe (see {@link RagService#retrieveRanked}). Never
+     * persists, never answers; rerank mirrors the production tier decision
+     * but extends to the probe limit for Recall@20 measurement.
+     */
+    @Transactional(readOnly = true)
+    public List<RagPassage> retrieveRanked(Tenant tenant, String question, int limit) {
+        if (tenant == null || tenant.getId() == null || question == null || question.trim().isEmpty()) {
+            return new ArrayList<RagPassage>();
+        }
+        int capped = Math.max(1, Math.min(limit, 50));
+        String search = OfferDetailAsk.isDetailAsk(question)
+                ? OfferDetailAsk.searchQuestion(question, null)
+                : priceSearchQuestion(question, null);
+        float[] vector = openAiClientService.embed(search);
+        List<Candidate> pool = retrievalPool(tenant.getId(), null, vector, search);
+        return rerankTop(search, pool, capped, true);
+    }
+
+    /** Fused, graph-expanded, labelled candidate pool before tiered rerank/trim. */
+    private List<Candidate> retrievalPool(Long tenantId, Long branchId, float[] vector, String question) {
         List<Candidate> primary = rankedCandidates(tenantId, branchId, vector, question);
         List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
         lists.add(primary);
@@ -980,7 +1033,7 @@ public class RagServiceImpl implements RagService {
         List<Candidate> pool = lists.size() > 1 ? fuse(lists) : primary;
         pool = expandGraph(tenantId, branchId, pool);
         attachStoredLabels(tenantId, branchId, pool);
-        return rerankTop(question, pool, topK);
+        return pool;
     }
 
     /**
@@ -1105,6 +1158,7 @@ public class RagServiceImpl implements RagService {
                 extra.graphHop = true;
                 extra.lexical = seed.lexical;
                 extra.score = seed.score;
+                extra.chunkId = neighbor.getId();
                 expanded.add(extra);
                 added++;
             }
@@ -1128,7 +1182,15 @@ public class RagServiceImpl implements RagService {
      * their prompt uses the wider set. Any rerank failure keeps the incoming order.
      */
     private List<RagPassage> rerankTop(String question, List<Candidate> pool, int topK) {
-        int finalK = rerankFinalK(question, topK);
+        return rerankTop(question, pool, rerankFinalK(question, topK), false);
+    }
+
+    /**
+     * @param probe eval probe: finalK is the measurement depth (up to 20),
+     *              not the production prompt depth; tier decision is unchanged.
+     */
+    private List<RagPassage> rerankTop(String question, List<Candidate> pool, int finalK, boolean probe) {
+        finalK = Math.max(1, finalK);
         if (pool == null || pool.isEmpty()) {
             return toPassages(new ArrayList<Candidate>());
         }
@@ -1143,7 +1205,7 @@ public class RagServiceImpl implements RagService {
                 second = cosine;
             }
         }
-        if (!needsRerank(question, best, second, pool.size(), finalK)
+        if (!needsRerank(question, best, second, pool.size(), probe ? Math.min(finalK, SIMPLE_TOP_K) : finalK)
                 || appProperties.getMockAi().isEnabled() || !rerankService.enabled()) {
             return toPassages(takeTop(pool, finalK));
         }
@@ -1153,18 +1215,19 @@ public class RagServiceImpl implements RagService {
         for (int i = 0; i < capped.size(); i++) {
             texts.add(capped.get(i).content == null ? "" : capped.get(i).content);
         }
-        List<Integer> order = rerankService.rank(question, texts, finalK);
+        List<RerankService.Scored> order = rerankService.rankScored(question, texts, finalK);
         if (order == null) {
             return toPassages(takeTop(pool, finalK));
         }
         List<Candidate> chosen = new ArrayList<Candidate>();
         for (int i = 0; i < order.size() && chosen.size() < finalK; i++) {
-            int index = order.get(i).intValue();
+            int index = order.get(i).index;
             if (index < 0 || index >= capped.size()) {
                 continue;
             }
             Candidate c = capped.get(index);
             if (c.admitted() && !chosen.contains(c)) {
+                c.rerankScore = order.get(i).score;
                 chosen.add(c);
             }
         }
@@ -1263,6 +1326,9 @@ public class RagServiceImpl implements RagService {
             passage.setEffectiveAt(c.effectiveAt);
             passage.setSectionPath(c.sectionPath);
             passage.setSuperseded(c.superseded);
+            passage.setChunkId(c.chunkId);
+            passage.setScore(c.score);
+            passage.setRerankScore(c.rerankScore);
             out.add(passage);
         }
         return out;
@@ -1409,7 +1475,9 @@ public class RagServiceImpl implements RagService {
             }
             double cosine = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(chunk.getEmbeddingJson()));
             if (cosine > MIN_COSINE) {
-                candidates.add(new Candidate(chunk.getContent(), cosine));
+                Candidate candidate = new Candidate(chunk.getContent(), cosine);
+                candidate.chunkId = chunk.getId();
+                candidates.add(candidate);
             }
         }
         return candidates;
@@ -1444,12 +1512,21 @@ public class RagServiceImpl implements RagService {
                 : agent.getPersonality();
         String hello = localeService.greetingReply(question, locale,
                 tenant == null ? null : tenant.getName(), voice);
+        String traceJson = RetrievalTrace.build(null, "deterministic", "GREETING",
+                tenant == null || tenant.getId() == null ? null : knowledgeVersion(tenant.getId()),
+                null, -1.0d, "greeting");
+        retrievalTrace.set(traceJson);
         if (persist) {
             persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, 0,
                     agent, "deterministic", "GREETING", false, ReplyIntent.GREETING, true, "greeting");
         }
+        if (!persist) {
+            retrievalTrace.remove();
+            contextBudget.remove();
+        }
         return new AskResult(hello, emotion, false, 0, false)
-                .withMeta(ReplyIntent.GREETING, true, "greeting");
+                .withMeta(ReplyIntent.GREETING, true, "greeting")
+                .withTrace(traceJson, null);
     }
 
     private static boolean blank(String value) {
@@ -1645,6 +1722,7 @@ public class RagServiceImpl implements RagService {
             candidate.effectiveAt = chunk.getEffectiveAt();
             candidate.sectionPath = chunk.getSectionPath();
             candidate.superseded = chunk.getSupersededAt() != null;
+            candidate.chunkId = chunk.getId();
         }
     }
 
@@ -1703,6 +1781,7 @@ public class RagServiceImpl implements RagService {
         log.setLowConfidence(lowConfidence);
         applyRerankUsage(log);
         applyContextBudget(log);
+        applyRetrievalTrace(log);
         applyMeta(log, intent, deterministic, outcome, cacheHit, tokens);
         if (model != null && !model.trim().isEmpty()) {
             String name = model.trim();
@@ -1737,6 +1816,15 @@ public class RagServiceImpl implements RagService {
         row.setRerankDocuments(usage.documents);
         row.setRerankEstimatedTokens((int) Math.min(Integer.MAX_VALUE, usage.estimatedTokens));
         row.setRerankLatencyMs((int) Math.min(Integer.MAX_VALUE, usage.latencyMs));
+    }
+
+    /** Persist this turn's staff retrieval trace; consuming clears it. */
+    private void applyRetrievalTrace(ChatLog row) {
+        String trace = retrievalTrace.get();
+        retrievalTrace.remove();
+        if (trace != null && !trace.isEmpty()) {
+            row.setRetrievalTrace(trace);
+        }
     }
 
     /** Persist this turn's context-budget record; consuming clears it. */
@@ -1794,6 +1882,8 @@ public class RagServiceImpl implements RagService {
         private Instant effectiveAt;
         private String sectionPath;
         private boolean superseded;
+        private Long chunkId;
+        private Double rerankScore;
 
         private Candidate(String content, double cosine) {
             this.content = content;

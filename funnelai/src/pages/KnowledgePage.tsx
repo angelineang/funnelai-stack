@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { BotEvalPanel } from "../components/BotEvalPanel";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
@@ -435,6 +436,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
         </div>
       )}
 
+      <BotEvalPanel company={company} t={t} />
       {conflicts.length > 0 && (
         <div className="mt-4 rounded-xl border border-amber-400/40 bg-amber-950/30 p-4" role="status">
           <h2 className="text-sm font-semibold text-amber-200">

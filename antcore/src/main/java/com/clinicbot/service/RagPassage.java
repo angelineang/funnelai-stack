@@ -29,4 +29,12 @@ public class RagPassage {
     private Instant effectiveAt;
     private String sectionPath;
     private boolean superseded;
+    // Stage C trace identity + scores: which stored chunk this was and how
+    // each retrieval stage scored it. Null/0 when the source row is unknown
+    // (for example a passage rebuilt from cache text).
+    private Long chunkId;
+    /** Final fused score (cosine+BM25, RRF, or keyword BM25) before rerank. */
+    private double score;
+    /** Cross-encoder relevance when rerank ran; null when it did not. */
+    private Double rerankScore;
 }

@@ -345,6 +345,7 @@ public final class LatestPricePicker {
         passage.setEffectiveAt(chunk.getEffectiveAt());
         passage.setSectionPath(chunk.getSectionPath());
         passage.setSuperseded(chunk.getSupersededAt() != null);
+        passage.setChunkId(chunk.getId());
         passage.setKeyword(true);
         return passage;
     }

@@ -142,6 +142,18 @@ public class ChatLog {
     @Column(name = "context_budget")
     private String contextBudget;
 
+    /**
+     * Stage C staff-only retrieval trace JSON for this reply: chunk ids,
+     * titles, section, version/effective, vector/keyword/rerank scores,
+     * model/route, knowledge version and context budget. Null on old rows,
+     * staff replies and deterministic answers that never retrieved — the
+     * portal shows an honest "no trace recorded" state for those. Never
+     * sent to customers.
+     */
+    @Type(type = "text")
+    @Column(name = "retrieval_trace")
+    private String retrievalTrace;
+
     /** PLATFORM (Smart Routing credits) or BYOK (tenant's own key). Null on old rows. */
     @Column(name = "key_source", length = 16)
     private String keySource;

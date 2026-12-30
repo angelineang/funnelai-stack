@@ -9,6 +9,7 @@ import { conversationSessions, mergeLeadSessions, stampIdentitySession, username
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
+import { AnswerTraceModal } from "../components/AnswerTrace";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 import { WalletCardButtons } from "../components/WalletPanel";
 import { PaymentHistory } from "../components/PaymentHistory";
@@ -655,6 +656,7 @@ export function Child({
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
   const [threadError, setThreadError] = useState("");
   const [downReasonFor, setDownReasonFor] = useState<number | null>(null);
+  const [traceFor, setTraceFor] = useState<number | null>(null);
   const [olderMessages, setOlderMessages] = useState<any[]>([]);
   const [floorId, setFloorId] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -1931,6 +1933,17 @@ export function Child({
                           )}
                         </div>
                       )}
+                      {piece.bubble.side === "bot" && piece.bubble.id != null && (
+                        <div className="mt-1.5 flex justify-end">
+                          <button
+                            type="button"
+                            className="rounded-full border border-[rgba(26,18,6,.35)] bg-[rgba(26,18,6,.08)] px-2.5 py-0.5 text-[10px] font-semibold text-[#4d3a1a] hover:bg-[rgba(26,18,6,.16)]"
+                            onClick={() => setTraceFor(piece.bubble.id)}
+                          >
+                            {t.traceWhy || "Why this answer"}
+                          </button>
+                        </div>
+                      )}
                       {piece.bubble.time !== "" && (
                         <div className={"mt-1 text-right text-[11px] " + (piece.bubble.side === "bot" ? "font-medium text-[#5c4518]" : "text-slate-400")} title={piece.bubble.hover}>{piece.bubble.time}</div>
                       )}
@@ -2572,6 +2585,9 @@ export function Child({
         </div>
       )}
       </div>
+      )}
+      {traceFor != null && (
+        <AnswerTraceModal company={company} chatLogId={traceFor} t={t} onClose={() => setTraceFor(null)} />
       )}
       {deleteTarget && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
