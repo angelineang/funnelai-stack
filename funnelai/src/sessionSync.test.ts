@@ -78,3 +78,26 @@ assert(emptyAndFb[0].name === "Darryl Lim", "Facebook session remains separate")
 assert(emptyAndFb[0].contact !== "@darryldrazen", "Facebook contact is not WhatsApp @username");
 assert(!emptyAndFb[0].facts.username, "Facebook facts carry no WhatsApp username");
 console.log("sessionSync empty/facebook tests pass");
+
+// Merged customer stamp card: Facebook and WhatsApp tabs resolve to the
+// same canonical (WhatsApp) identity, so both open one shared card/pass.
+import { stampIdentitySession } from "./lib/sessionSync";
+const mergedSiblings = [
+  { key: "psid-angeline", facts: { leadId: 10, waUser: "psid-angeline", channel: "facebook", customerId: 7 } },
+  { key: "601137249123", facts: { leadId: 20, waUser: "601137249123", channel: "whatsapp", customerId: 7 } }
+];
+assert(stampIdentitySession(mergedSiblings, mergedSiblings[0]) === mergedSiblings[1],
+  "Facebook tab opens the shared stamp card via the WhatsApp sibling");
+assert(stampIdentitySession(mergedSiblings, mergedSiblings[1]) === mergedSiblings[1],
+  "WhatsApp tab opens the same shared stamp card");
+const fbIgSiblings = [
+  { key: "ig-1", facts: { leadId: 30, waUser: "ig-1", channel: "instagram", customerId: 8 } },
+  { key: "psid-1", facts: { leadId: 25, waUser: "psid-1", channel: "facebook", customerId: 8 } }
+];
+assert(stampIdentitySession(fbIgSiblings, fbIgSiblings[0]) === fbIgSiblings[1],
+  "merged customer without WhatsApp uses the lowest lead id on every tab");
+assert(stampIdentitySession([mergedSiblings[0]], mergedSiblings[0]) === mergedSiblings[0],
+  "Facebook-only customer still has a stamp-card identity");
+assert(stampIdentitySession([], { key: "lead:99", facts: { leadId: 99, waUser: "orphan:unknown", channel: "whatsapp" } }) === null,
+  "synthetic orphan session does not open a stamp card");
+console.log("sessionSync stamp identity tests pass");

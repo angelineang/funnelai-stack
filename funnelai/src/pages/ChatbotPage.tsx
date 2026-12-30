@@ -5,7 +5,7 @@ import { PERSONALITIES } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
-import { conversationSessions, mergeLeadSessions, usernameHandle } from "../lib/sessionSync";
+import { conversationSessions, mergeLeadSessions, stampIdentitySession, usernameHandle } from "../lib/sessionSync";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
@@ -1039,6 +1039,11 @@ export function Child({
   const selectedSiblings = selected && selected.facts && selected.facts.customerId != null
     ? sessions.filter((s) => s.facts && String(s.facts.customerId) === String(selected.facts.customerId))
     : selected ? [selected] : [];
+  // Stamp cards belong to the merged customer, not to one channel: every
+  // linked tab (WhatsApp/Facebook/Instagram/Website) shows View stamp card
+  // and opens the same shared card through one canonical identity.
+  const stampSession = stampIdentitySession(selectedSiblings, selected);
+  const stampWaUser = stampSession ? sessionWaUser(stampSession) : "";
   const channelCounts: Record<string, number> = { All: sessions.length, WhatsApp: 0, Facebook: 0, Instagram: 0, Website: 0 };
   const pendingCounts: Record<string, number> = { All: 0, WhatsApp: 0, Facebook: 0, Instagram: 0, Website: 0 };
   sessions.forEach((row) => {
@@ -1695,12 +1700,12 @@ export function Child({
                   )}
                 </div>
               </div>
-            {sessionChannel(selected) === "WhatsApp" && (
+            {stampWaUser && (
                 <button
                   type="button"
                   className="shrink-0 rounded-full border border-[rgba(216,180,106,.45)] px-3.5 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-60"
                   onClick={() => {
-                    const waUser = sessionWaUser(selected);
+                    const waUser = stampWaUser;
                     setStampOpen(true);
                     setStampAdding(false);
                     setStampNote("");
@@ -2085,7 +2090,7 @@ export function Child({
           </div>
         </div>
       )}
-      {stampOpen && selected && sessionChannel(selected) === "WhatsApp" && (
+      {stampOpen && selected && stampWaUser && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
           onClick={() => { setStampOpen(false); setStampAdding(false); setStampRemoving(null); }}
@@ -2157,8 +2162,9 @@ export function Child({
             });
             const customerLine = (() => {
               const name = String(selected.name || selected.contact || "").trim();
-              const wa = sessionWaUser(selected);
-              const masked = wa ? "•••• " + wa.slice(-4) : "";
+              const wa = stampWaUser;
+              const masked = wa && stampSession && sessionChannel(stampSession) === "WhatsApp"
+                ? "•••• " + wa.slice(-4) : "";
               return [name, masked].filter(Boolean).join("  ·  ");
             })();
             const arrowButton = (direction: number, enabled: boolean, label: string, glyph: string) => (
@@ -2265,7 +2271,12 @@ export function Child({
                               type="button"
                               disabled={stampBusy || full}
                               onClick={() => {
-                                const waUser = sessionWaUser(selected);
+                                // Notify on the channel staff is viewing, while
+                                // the backend credits the merged customer's
+                                // one shared card.
+                                const requestedWaUser = sessionWaUser(selected);
+                                const waUser = requestedWaUser && requestedWaUser !== "orphan:unknown"
+                                  ? requestedWaUser : stampWaUser;
                                 if (!waUser || stampBusy || full) return;
                                 setStampBusy(true);
                                 setStampNote("");
@@ -2274,7 +2285,7 @@ export function Child({
                                   headers: { "Content-Type": "application/json" },
                                   body: JSON.stringify({ waUser, programId: String(row.id), notify: true })
                                 })
-                                  .then((body) => api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(waUser))
+                                  .then((body) => api("/api/loyalty/" + company + "?waUser=" + encodeURIComponent(stampWaUser))
                                     .then((loyalty) => {
                                       setStampCards(Array.isArray(loyalty.cards) ? loyalty.cards : []);
                                       if (Array.isArray(loyalty.events)) setStampEvents(loyalty.events);
@@ -2293,7 +2304,7 @@ export function Child({
                             </span>
                           </div>
                           <div className="mt-4 min-w-0 border-t border-[rgba(216,180,106,.2)] pt-3">
-                            <WalletCardButtons company={company} lang={lang} waUser={sessionWaUser(selected)} programId={String(row.id)} />
+                            <WalletCardButtons company={company} lang={lang} waUser={stampWaUser} programId={String(row.id)} />
                           </div>
                         </div>
                       );
@@ -2421,7 +2432,7 @@ export function Child({
                     disabled={stampBusy || stampPromoId === ""}
                 onClick={() => {
                   const promo = stampPromos.find((row) => String(row.id) === stampPromoId);
-                  const waUser = sessionWaUser(selected);
+                  const waUser = stampWaUser;
                   if (!promo || !waUser || stampBusy) return;
                   const existing = activeStampCardFor("", String(promo.id));
                   if (existing) {
@@ -2530,7 +2541,7 @@ export function Child({
                     className="rounded-full bg-rose-500 px-5 py-2 text-xs font-bold text-white transition hover:bg-rose-400 disabled:opacity-60"
                     disabled={stampBusy}
                     onClick={() => {
-                      const waUser = sessionWaUser(selected);
+                      const waUser = stampWaUser;
                       const row = stampRemoving;
                       if (!waUser || !row || stampBusy) return;
                       setStampBusy(true);

@@ -136,3 +136,40 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
   });
   return out;
 }
+
+/**
+ * Canonical session for a merged customer's shared stamp card.
+ *
+ * The card itself is customer-level, so every linked channel tab must open
+ * the same card. Prefer the WhatsApp sibling for the Wallet-pass identity
+ * (matching the identity customers already received from WhatsApp), then
+ * the lowest lead id. A Facebook/Instagram/Website-only customer still gets
+ * a stamp card through their own lead; synthetic orphan sessions do not.
+ */
+export function stampIdentitySession(siblings: any[], selected: any) {
+  const candidates = (Array.isArray(siblings) && siblings.length > 0 ? siblings : [selected])
+    .filter(Boolean)
+    .map((session: any, index: number) => {
+      const facts = session && session.facts ? session.facts : {};
+      const rawIdentity = facts.waUser != null && String(facts.waUser).trim() !== ""
+        ? String(facts.waUser).trim()
+        : String((session && session.key) || "").trim();
+      const identity = rawIdentity.startsWith("lead:") ? "orphan:unknown" : rawIdentity;
+      const leadId = Number(facts.leadId || facts.id);
+      return {
+        session,
+        index,
+        identity,
+        valid: identity !== "" && identity !== "orphan:unknown",
+        whatsapp: String(facts.channel || "").trim().toLowerCase() === "whatsapp",
+        leadId: Number.isFinite(leadId) && leadId > 0 ? leadId : Number.POSITIVE_INFINITY
+      };
+    })
+    .filter((row) => row.valid)
+    .sort((a, b) => {
+      if (a.whatsapp !== b.whatsapp) return a.whatsapp ? -1 : 1;
+      if (a.leadId !== b.leadId) return a.leadId - b.leadId;
+      return a.index - b.index;
+    });
+  return candidates.length > 0 ? candidates[0].session : null;
+}
