@@ -462,6 +462,212 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
   );
 }
 
+function GbpCard({ company }: { company: string }) {
+  const [gbp, setGbp] = useState<any>(null);
+  const [gbpError, setGbpError] = useState("");
+  const [locations, setLocations] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const base = "/api/analytics/" + company + "/gbp";
+  const load = () => api(base).then(setGbp).catch((err: any) => setGbpError(String(err.message || err)));
+  const loadLocations = () =>
+    api(base + "/locations")
+      .then((res: any) => setLocations(Array.isArray(res.locations) ? res.locations : []))
+      .catch(() => setLocations([]));
+  useEffect(() => {
+    let live = true;
+    setGbp(null);
+    setGbpError("");
+    api(base).then((res: any) => { if (live) setGbp(res); }).catch((err: any) => { if (live) setGbpError(String(err.message || err)); });
+    loadLocations();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
+  const connect = async () => {
+    setBusy(true);
+    setGbpError("");
+    try {
+      const res: any = await api(base + "/connect");
+      if (!res.url) {
+        setGbp(res);
+        return;
+      }
+      const popup = window.open(res.url, "google_business_profile_oauth", "width=600,height=700,left=200,top=100");
+      if (!popup) return;
+      const timer = setInterval(() => {
+        if (popup.closed) {
+          clearInterval(timer);
+          load();
+          loadLocations();
+        }
+      }, 1000);
+    } catch (err: any) {
+      setGbpError(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const act = async (path: string, body?: any) => {
+    setBusy(true);
+    setGbpError("");
+    try {
+      const res: any = await api(base + path, { method: "POST", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+      setGbp(res);
+      loadLocations();
+    } catch (err: any) {
+      setGbpError(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!gbp && !gbpError) {
+    return (
+      <div className="mt-4 space-y-2" aria-label="Loading">
+        <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
+        <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
+      </div>
+    );
+  }
+  const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
+  const metrics = gbp && gbp.performance ? gbp.performance.metrics || {} : {};
+  const metricTiles: { label: string; value: unknown }[] = [
+    { label: "Search + Maps views (28d)", value: gbp && gbp.performance ? gbp.performance.impressionsTotal : null },
+    { label: "Website clicks", value: metrics.WEBSITE_CLICKS },
+    { label: "Call clicks", value: metrics.CALL_CLICKS },
+    { label: "Direction requests", value: metrics.BUSINESS_DIRECTION_REQUESTS },
+    { label: "Conversations", value: metrics.BUSINESS_CONVERSATIONS },
+    { label: "Bookings", value: metrics.BUSINESS_BOOKINGS }
+  ];
+  const stars = (n: unknown) => {
+    const count = finiteNumber(n);
+    if (count == null) return "";
+    return "★".repeat(Math.max(0, Math.min(5, Math.round(count)))) + "☆".repeat(Math.max(0, 5 - Math.round(count)));
+  };
+  return (
+    <div className="mt-4">
+      {gbpError && <p className="mb-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{gbpError}</p>}
+      {gbp && gbp.configured === false && (
+        <p className="rounded-xl bg-[#0b1020] px-4 py-4 text-sm text-slate-400">{String(gbp.note || "Google Business Profile is not configured on the server yet.")}</p>
+      )}
+      {gbp && gbp.configured !== false && gbp.connected !== true && (
+        <div className="rounded-xl bg-[#0b1020] px-4 py-4">
+          <p className="text-sm text-slate-400">Connect Google Business Profile to see your rating, reviews, search views, calls and top search keywords.</p>
+          {gbp.scopeNote && <p className="mt-2 text-xs text-slate-500">{String(gbp.scopeNote)}</p>}
+          <button type="button" onClick={connect} disabled={busy}
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
+            <GoogleIcon /> Connect Google Business Profile
+          </button>
+        </div>
+      )}
+      {gbp && gbp.connected === true && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              {gbp.locationTitle ? String(gbp.locationTitle) : "Business Profile connected"}
+            </span>
+            <button type="button" onClick={() => act("/sync")} disabled={busy}
+              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
+              {busy ? "Working…" : "Refresh"}
+            </button>
+            <button type="button" onClick={connect} disabled={busy}
+              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
+              Reconnect
+            </button>
+            <button type="button" onClick={() => act("/disconnect")} disabled={busy}
+              className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50">
+              Disconnect
+            </button>
+          </div>
+          {gbp.lastSyncAt && <p className="mt-2 text-xs text-slate-500">Last synced {new Date(String(gbp.lastSyncAt)).toLocaleString()}</p>}
+          {gbp.needsApproval === true ? (
+            <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{String(gbp.syncError || "")}</p>
+          ) : gbp.syncError ? (
+            <p className="mt-2 text-sm text-amber-300">{String(gbp.syncError)}</p>
+          ) : null}
+          {locations.length > 0 && (
+            <label className="mt-3 block text-xs text-slate-400">
+              Business Profile location
+              <select value={gbp.location || ""} disabled={busy}
+                onChange={(e) => {
+                  const row = locations.find((loc: any) => String(loc.location) === e.target.value);
+                  if (row) act("/location", { account: row.account, location: row.location });
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-200">
+                <option value="">Choose a location…</option>
+                {locations.map((row: any) => (
+                  <option key={String(row.account) + String(row.location)} value={String(row.location)}>
+                    {String(row.title || row.location)}{row.accountName ? " · " + String(row.accountName) : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {gbp.rating && (
+            <div className="mt-4 rounded-xl bg-[#0b1020] px-4 py-3">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Google rating</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-semibold tabular-nums text-white">{gbp.rating.average != null ? gbp.rating.average : "—"}</span>
+                <span className="text-amber-300" aria-hidden="true">{stars(gbp.rating.average)}</span>
+                <span className="text-xs text-slate-400">{num(gbp.rating.total)} reviews</span>
+              </div>
+            </div>
+          )}
+          {gbp.performance && (
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {metricTiles.map((tile) => (
+                <div key={tile.label} className="rounded-xl bg-[#0b1020] px-4 py-3 text-center">
+                  <div className="text-lg font-semibold tabular-nums text-white">{tile.value != null ? num(tile.value) : "—"}</div>
+                  <div className="text-[10px] text-slate-500">{tile.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {!gbp.rating && !gbp.needsLocationPick && gbp.needsApproval !== true && gbp.noAccess !== true && (
+            <p className="mt-3 text-sm text-slate-500">No Business Profile data synced yet — click Refresh.</p>
+          )}
+          {Array.isArray(gbp.keywords) && gbp.keywords.length > 0 && (
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-white">Top search keywords (3 months)</h3>
+              <ul className="mt-2 space-y-2">
+                {gbp.keywords.slice(0, 10).map((row: any, index: number) => (
+                  <li key={String(row.keyword) + index} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
+                    <span className="min-w-0 break-words text-sm text-slate-200">{String(row.keyword || "")}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-slate-400">
+                      {finiteNumber(row.impressions) ? num(row.impressions) + " impr" : row.threshold != null ? "<" + num(row.threshold) + " impr" : "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {Array.isArray(gbp.reviews) && gbp.reviews.length > 0 && (
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-white">Recent reviews</h3>
+              <ul className="mt-2 space-y-2">
+                {gbp.reviews.slice(0, 10).map((row: any, index: number) => (
+                  <li key={String(row.author || "review") + index} className="rounded-xl bg-[#0b1020] px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-slate-100">{String(row.author || "Google user")}</span>
+                      <span className="text-xs text-amber-300" aria-hidden="true">{stars(row.stars)}</span>
+                      {row.createTime && <span className="text-xs text-slate-500">{new Date(String(row.createTime)).toLocaleDateString()}</span>}
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${row.hasReply ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>
+                        {row.hasReply ? "Replied" : "No reply yet"}
+                      </span>
+                    </div>
+                    {row.comment && <p className="mt-1 break-words text-sm text-slate-300">{String(row.comment)}</p>}
+                    {row.replyComment && <p className="mt-2 break-words rounded-lg bg-teal-500/10 px-3 py-2 text-sm text-teal-200">{String(row.replyComment)}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {gbp.scopeNote && <p className="mt-3 text-xs text-slate-500">{String(gbp.scopeNote)}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 function GeoCard({ company, t }: { company: string; t: Record<string, string> }) {
   const [geo, setGeo] = useState<any>(null);
   const [geoError, setGeoError] = useState("");
@@ -616,7 +822,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [searchTab, setSearchTab] = useState<"seo" | "geo">("seo");
+  const [searchTab, setSearchTab] = useState<"seo" | "gbp" | "geo">("seo");
 
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
@@ -794,16 +1000,16 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         </div>
         <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
-            <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label="SEO GEO">
-              {(["seo", "geo"] as const).map((tab) => (
+            <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
+            <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label="SEO GBP GEO">
+              {(["seo", "gbp", "geo"] as const).map((tab) => (
                 <button key={tab} type="button" aria-pressed={searchTab === tab}
                   className={`rounded-md px-3 py-1 uppercase ${searchTab === tab ? `bg-gold-grad font-semibold text-[#1a1206] ${hoverActive}` : `text-slate-400 ${hoverSlate}`}`}
                   onClick={() => setSearchTab(tab)}>{tab}</button>
               ))}
             </div>
           </div>
-          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : <SeoCard company={company} t={t} />}
+          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : searchTab === "gbp" ? <GbpCard company={company} /> : <SeoCard company={company} t={t} />}
         </div>
       </div>
     </section>

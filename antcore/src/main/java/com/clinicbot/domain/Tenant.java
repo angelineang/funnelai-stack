@@ -424,6 +424,28 @@ public class Tenant {
     @Type(type = "text") @Column(name = "gsc_cache_json")
     private String gscCacheJson;
 
+    /** Google Business Profile OAuth tokens, AES-256-GCM encrypted (ModelKeyCrypto). */
+    @Type(type = "text") @Column(name = "gbp_access_token")
+    private String gbpAccessToken;
+    @Type(type = "text") @Column(name = "gbp_refresh_token")
+    private String gbpRefreshToken;
+    @Column(name = "gbp_token_expiry")
+    private Instant gbpTokenExpiry;
+    /** Chosen Business Profile account (accounts/{id}) and location (locations/{id}). */
+    @Column(name = "gbp_account", length = 255)
+    private String gbpAccount;
+    @Column(name = "gbp_location", length = 255)
+    private String gbpLocation;
+    @Column(name = "gbp_location_title", length = 255)
+    private String gbpLocationTitle;
+    @Column(name = "gbp_last_sync_at")
+    private Instant gbpLastSyncAt;
+    @Column(name = "gbp_sync_error", length = 500)
+    private String gbpSyncError;
+    /** Cached Business Profile snapshot JSON (rating/reviews/performance/keywords). */
+    @Type(type = "text") @Column(name = "gbp_cache_json")
+    private String gbpCacheJson;
+
     /** Business profile captured in the onboarding wizard (step 1). */
     @Type(type = "text")
     @Column(name = "business_description")

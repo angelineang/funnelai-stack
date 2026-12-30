@@ -3,6 +3,7 @@ package com.clinicbot.controller;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.ChannelConnectService;
+import com.clinicbot.service.GoogleBusinessProfileService;
 import com.clinicbot.service.GoogleCalendarService;
 import com.clinicbot.service.GoogleOAuthService;
 import com.clinicbot.service.GoogleSearchConsoleService;
@@ -29,19 +30,22 @@ public class GoogleOAuthController {
     private final GoogleSignInService googleSignInService;
     private final GoogleCalendarService googleCalendarService;
     private final GoogleSearchConsoleService googleSearchConsoleService;
+    private final GoogleBusinessProfileService googleBusinessProfileService;
 
     public GoogleOAuthController(GoogleOAuthService googleOAuthService,
                                  TenantRepository tenantRepository,
                                  ChannelConnectService channelConnectService,
                                  GoogleSignInService googleSignInService,
                                  GoogleCalendarService googleCalendarService,
-                                 GoogleSearchConsoleService googleSearchConsoleService) {
+                                 GoogleSearchConsoleService googleSearchConsoleService,
+                                 GoogleBusinessProfileService googleBusinessProfileService) {
         this.googleOAuthService = googleOAuthService;
         this.tenantRepository = tenantRepository;
         this.channelConnectService = channelConnectService;
         this.googleSignInService = googleSignInService;
         this.googleCalendarService = googleCalendarService;
         this.googleSearchConsoleService = googleSearchConsoleService;
+        this.googleBusinessProfileService = googleBusinessProfileService;
     }
 
     /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
@@ -92,6 +96,22 @@ public class GoogleOAuthController {
             } catch (Exception e) {
                 response.setContentType("text/html");
                 response.getWriter().write(errorPage("Google Search Console connect failed: " + e.getMessage()));
+            }
+            return;
+        }
+        if (state != null && state.startsWith(GoogleBusinessProfileService.STATE_PREFIX)) {
+            if (error != null || code == null) {
+                response.sendRedirect("/login?google_business_profile=denied");
+                return;
+            }
+            try {
+                Long tenantId = Long.valueOf(state.substring(GoogleBusinessProfileService.STATE_PREFIX.length()));
+                googleBusinessProfileService.handleCallback(code, tenantId);
+                response.setContentType("text/html");
+                response.getWriter().write(successPage("Google Business Profile"));
+            } catch (Exception e) {
+                response.setContentType("text/html");
+                response.getWriter().write(errorPage("Google Business Profile connect failed: " + e.getMessage()));
             }
             return;
         }
