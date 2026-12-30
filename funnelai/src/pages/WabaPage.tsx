@@ -41,8 +41,10 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
       setStatus(body);
       setForm((prev) => ({
         ...prev,
-        wabaId: body.wabaId || "",
-        phoneNumberId: body.phoneNumberId || "",
+        // Only a saved numeric ID may prefill; anything else (e.g. a username
+        // stored by mistake) is dropped so the field starts empty.
+        wabaId: /^[0-9]{5,32}$/.test(String(body.wabaId || "")) ? String(body.wabaId) : "",
+        phoneNumberId: /^[0-9]{5,32}$/.test(String(body.phoneNumberId || "")) ? String(body.phoneNumberId) : "",
         displayPhone: body.displayPhone || "",
         accessToken: "",
       }));
@@ -233,22 +235,29 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={labelCls}>{s.wabaId}
             <input className={inputCls + " mt-1"} value={form.wabaId} inputMode="numeric"
+              name="whatsapp-business-account-id" autoComplete="off" data-1p-ignore data-lpignore="true"
+              placeholder="e.g. 1234567890123456"
               onChange={(e) => setForm({ ...form, wabaId: e.target.value })} />
           </label>
           <label className={labelCls}>{s.phoneNumberId}
             <input className={inputCls + " mt-1"} value={form.phoneNumberId} inputMode="numeric"
+              name="whatsapp-phone-number-id" autoComplete="off" data-1p-ignore data-lpignore="true"
               onChange={(e) => setForm({ ...form, phoneNumberId: e.target.value })} />
           </label>
           <label className={labelCls}>{s.displayPhone}
             <input className={inputCls + " mt-1"} value={form.displayPhone}
+              name="whatsapp-display-phone" autoComplete="off" data-1p-ignore data-lpignore="true"
               onChange={(e) => setForm({ ...form, displayPhone: e.target.value })} />
           </label>
           <label className={labelCls}>{s.accessToken}
-            <input className={inputCls + " mt-1"} type="password" autoComplete="off" value={form.accessToken}
+            <input className={inputCls + " mt-1"} type="password" autoComplete="new-password" name="whatsapp-access-token" data-1p-ignore data-lpignore="true" value={form.accessToken}
               placeholder={status?.tokenSet ? s.tokenKeep : ""}
               onChange={(e) => setForm({ ...form, accessToken: e.target.value })} />
           </label>
         </div>
+        {dirty && !valid && (
+          <p className="mt-2 text-xs text-amber-300">{(s as any).numericIds || "WABA ID and Phone number ID must be numbers only — copy them from Meta WhatsApp Manager / API Setup."}</p>
+        )}
         <button type="button" className={goldBtn + " mt-4"} disabled={!dirty || !valid || busy !== ""}
           onClick={() => void run("manual", "/setup/manual", form)}>
           {busy === "manual" ? s.saving : s.save}

@@ -44,6 +44,7 @@ export const wabaCopy = {
     lastError: "Last error",
     mock: "Mock Meta is on — nothing really sends or syncs.",
     done: "Done",
+    numericIds: "WABA ID and Phone number ID must be numbers only — copy them from Meta WhatsApp Manager / API Setup.",
   },
   ms: {
     title: "Tetapan WhatsApp",
@@ -88,6 +89,7 @@ export const wabaCopy = {
     lastError: "Ralat terakhir",
     mock: "Mock Meta aktif — tiada apa benar-benar dihantar/disegerak.",
     done: "Siap",
+    numericIds: "WABA ID dan Phone number ID mesti nombor sahaja — salin dari Meta WhatsApp Manager / API Setup.",
   },
   zh: {
     title: "WhatsApp 设置",
@@ -132,6 +134,7 @@ export const wabaCopy = {
     lastError: "最近错误",
     mock: "Mock Meta 已开启——不会真实发送/同步。",
     done: "完成",
+    numericIds: "WABA ID 和 Phone number ID 只能是数字 — 从 Meta WhatsApp Manager / API Setup 复制。",
   },
 } as const;
 
