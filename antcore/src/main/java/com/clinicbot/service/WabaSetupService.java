@@ -156,8 +156,15 @@ public class WabaSetupService {
     /**
      * Embedded Signup finish: exchange the JS SDK code for a business token,
      * store ids + encrypted token, subscribe this app to the WABA webhook.
+     *
+     * Deliberately NOT @Transactional: the best-effort steps below (webhook
+     * subscribe, phone registration, template sync) call other transactional
+     * beans and Meta; when one of them threw inside a single big transaction
+     * the tx was marked rollback-only, commit failed with a bare 500 and the
+     * freshly exchanged token was rolled back with it (2026-12-31 Nuvo).
+     * Each tenants.save() now commits on its own, so a later best-effort
+     * failure can never lose the connection.
      */
-    @Transactional
     public Map<String, Object> finishEmbeddedSignup(Tenant tenant, Map<String, Object> body) {
         String code = str(body == null ? null : body.get("code"));
         String wabaId = str(body == null ? null : body.get("wabaId"));
@@ -186,14 +193,20 @@ public class WabaSetupService {
         if (!notBlank(token)) {
             throw new IllegalStateException("Meta did not return an access token for this signup.");
         }
-        // Session info can be missing (popup closed early / older SDK): discover
-        // the WABA from the token's granular scopes, then its phone numbers.
+        // Session info is absent for General-variation Login-for-Business
+        // configurations (no WA_EMBEDDED_SIGNUP message): discover the WABA
+        // from the token itself, then its phone numbers.
+        boolean discoveredPhone = false;
         if (!notBlank(wabaId)) {
             wabaId = discoverWabaId(token);
         }
         if (!notBlank(phoneNumberId) && notBlank(wabaId)) {
             phoneNumberId = discoverPhoneNumberId(token, wabaId.trim());
+            discoveredPhone = notBlank(phoneNumberId);
         }
+        log.info("Embedded Signup finish tenant={} wabaFound={} phoneFound={}",
+                tenant.getCode(), Boolean.valueOf(notBlank(wabaId)),
+                Boolean.valueOf(notBlank(phoneNumberId)));
         if (notBlank(phoneNumberId)) {
             Tenant other = tenants.findByMetaPhoneNumberId(phoneNumberId.trim()).orElse(null);
             if (other != null && !other.getId().equals(tenant.getId())) {
@@ -206,8 +219,15 @@ public class WabaSetupService {
         }
         tenant.setMetaAccessTokenEnc(crypto.encrypt(token.trim()));
         tenant.setMetaWabaSource("embedded_signup");
-        tenant.setMetaLastError(null);
+        tenant.setMetaLastError(notBlank(wabaId) ? null : clip(
+                "Facebook connected, but Meta did not share a WhatsApp Business Account with this app. "
+                + "Reconnect and pick the business portfolio that owns the WhatsApp number, "
+                + "or use Advanced manual setup."));
         tenants.save(tenant);
+        if (!notBlank(wabaId)) {
+            // Token is saved; status shows the named reason instead of a 500.
+            return status(tenant);
+        }
         // Best-effort: webhook subscription + phone profile; status shows the result.
         try {
             subscribeWebhook(tenant);
@@ -215,8 +235,12 @@ public class WabaSetupService {
             tenant.setMetaLastError(clip(ex.getMessage()));
             tenants.save(tenant);
         }
-        registerPhoneIfNeeded(tenant);
-        refreshPhoneProfile(tenant);
+        // Only register/profile a number from this signup — never the stale
+        // platform test number that may still sit on the tenant row.
+        if (discoveredPhone || notBlank(str(body == null ? null : body.get("phoneNumberId")))) {
+            registerPhoneIfNeeded(tenant);
+            refreshPhoneProfile(tenant);
+        }
         // Best-effort template sync so Campaigns works immediately after connect.
         try {
             int count = campaigns.syncTemplates(tenant);
@@ -230,8 +254,19 @@ public class WabaSetupService {
         return status(tenant);
     }
 
-    /** WABA id from debug_token granular scopes (whatsapp_business_management target). */
+    /**
+     * WABA id from the token itself (General-variation configurations send no
+     * session info). Routes, in order:
+     * 1. debug_token granular_scopes target_ids for whatsapp_business_* —
+     *    each candidate is validated as a real WABA (it must answer
+     *    /{id}/phone_numbers), because targets can also be the business
+     *    portfolio id, which is not a WABA.
+     * 2. The token's businesses (/me/businesses, plus any business ids seen
+     *    in granular scopes) -> owned_/client_whatsapp_business_accounts.
+     */
     private String discoverWabaId(String token) {
+        List<String> candidates = new ArrayList<String>();
+        List<String> businessIds = new ArrayList<String>();
         try {
             String url = metaProperties.getWhatsapp().getApiBase() + "/debug_token"
                     + "?input_token=" + enc(token)
@@ -241,17 +276,78 @@ public class WabaSetupService {
             JsonNode scopes = json.readTree(response.getBody()).path("data").path("granular_scopes");
             for (JsonNode scope : scopes) {
                 String name = scope.path("scope").asText("");
-                if (name.startsWith("whatsapp_business")) {
-                    for (JsonNode target : scope.path("target_ids")) {
-                        String id = target.asText("");
-                        if (notBlank(id)) return id;
+                for (JsonNode target : scope.path("target_ids")) {
+                    String id = target.asText("");
+                    if (!notBlank(id)) continue;
+                    if (name.startsWith("whatsapp_business")) {
+                        if (!candidates.contains(id)) candidates.add(id);
+                    } else if (!businessIds.contains(id)) {
+                        businessIds.add(id);
                     }
                 }
             }
         } catch (Exception ex) {
-            log.warn("Embedded Signup WABA discovery failed: {}", ex.getMessage());
+            log.warn("Embedded Signup debug_token failed: {}", graphDetail(ex));
         }
+        for (String candidate : candidates) {
+            if (isWaba(token, candidate)) return candidate;
+            // Not a WABA — most likely the business portfolio id; keep it for route 2.
+            if (!businessIds.contains(candidate)) businessIds.add(candidate);
+        }
+        try {
+            JsonNode businesses = graphGet(token, "/me/businesses?fields=id&limit=50").path("data");
+            for (JsonNode business : businesses) {
+                String id = business.path("id").asText("");
+                if (notBlank(id) && !businessIds.contains(id)) businessIds.add(id);
+            }
+        } catch (Exception ex) {
+            log.warn("Embedded Signup /me/businesses failed: {}", graphDetail(ex));
+        }
+        for (String businessId : businessIds) {
+            for (String edge : new String[]{"owned_whatsapp_business_accounts",
+                    "client_whatsapp_business_accounts"}) {
+                try {
+                    JsonNode accounts = graphGet(token,
+                            "/" + businessId + "/" + edge + "?fields=id,name&limit=50").path("data");
+                    for (JsonNode account : accounts) {
+                        String id = account.path("id").asText("");
+                        if (notBlank(id) && isWaba(token, id)) return id;
+                    }
+                } catch (Exception ex) {
+                    log.warn("Embedded Signup {} lookup failed: {}", edge, graphDetail(ex));
+                }
+            }
+        }
+        log.warn("Embedded Signup WABA discovery found no WABA ({} scope candidates, {} businesses)",
+                Integer.valueOf(candidates.size()), Integer.valueOf(businessIds.size()));
         return null;
+    }
+
+    /** A real WABA answers /{id}/phone_numbers; a business id does not. */
+    private boolean isWaba(String token, String id) {
+        try {
+            JsonNode node = graphGet(token, "/" + id + "/phone_numbers?fields=id&limit=1");
+            return node.has("data");
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private JsonNode graphGet(String token, String path) throws Exception {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        ResponseEntity<String> response = restTemplate.exchange(
+                metaProperties.getWhatsapp().getApiBase() + path,
+                HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+        return json.readTree(response.getBody() == null ? "{}" : response.getBody());
+    }
+
+    /** Sanitised Meta error detail for logs/UI: code/subcode/message, never the token. */
+    private String graphDetail(Exception ex) {
+        if (ex instanceof RestClientResponseException) {
+            return graphError((RestClientResponseException) ex);
+        }
+        return ex.getClass().getSimpleName() + ": " + ex.getMessage();
     }
 
     /** First phone number on the WABA, preferring one already CONNECTED. */
@@ -446,9 +542,12 @@ public class WabaSetupService {
         try {
             JsonNode error = json.readTree(ex.getResponseBodyAsString()).path("error");
             String message = error.path("message").asText("");
+            if (!notBlank(message)) message = error.path("error_user_msg").asText("");
             int code = error.path("code").asInt(0);
+            int subcode = error.path("error_subcode").asInt(0);
             if (notBlank(message)) {
-                return (code > 0 ? "(#" + code + ") " : "") + message;
+                return (code > 0 ? "(#" + code + (subcode > 0 ? "/" + subcode : "") + ") " : "")
+                        + message;
             }
         } catch (Exception ignored) {
             // fall through

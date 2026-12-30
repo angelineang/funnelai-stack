@@ -6,6 +6,8 @@ import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.PortalForbiddenException;
 import com.clinicbot.service.WabaSetupService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +29,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/whatsapp")
 public class WabaSetupController {
+
+    private static final Logger log = LoggerFactory.getLogger(WabaSetupController.class);
 
     private final PortalAuthService portalAuthService;
     private final PortalAccessService portalAccessService;
@@ -85,6 +89,11 @@ public class WabaSetupController {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("WhatsApp setup failed tenant={}", tenantCode, ex);
+            return error(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp setup failed on the server (" + ex.getClass().getSimpleName()
+                    + "). Nothing was lost — try Connect again, or use Advanced manual setup.");
         }
     }
 
@@ -100,6 +109,11 @@ public class WabaSetupController {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("WhatsApp setup failed tenant={}", tenantCode, ex);
+            return error(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp setup failed on the server (" + ex.getClass().getSimpleName()
+                    + "). Nothing was lost — try Connect again, or use Advanced manual setup.");
         }
     }
 
@@ -112,6 +126,11 @@ public class WabaSetupController {
             return ResponseEntity.ok(decorate(waba.subscribeWebhook(tenant), authorization));
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("WhatsApp setup failed tenant={}", tenantCode, ex);
+            return error(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp setup failed on the server (" + ex.getClass().getSimpleName()
+                    + "). Nothing was lost — try Connect again, or use Advanced manual setup.");
         }
     }
 
@@ -124,6 +143,11 @@ public class WabaSetupController {
             return ResponseEntity.ok(decorate(waba.syncTemplates(tenant), authorization));
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("WhatsApp setup failed tenant={}", tenantCode, ex);
+            return error(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp setup failed on the server (" + ex.getClass().getSimpleName()
+                    + "). Nothing was lost — try Connect again, or use Advanced manual setup.");
         }
     }
 
@@ -139,6 +163,11 @@ public class WabaSetupController {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("WhatsApp setup failed tenant={}", tenantCode, ex);
+            return error(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp setup failed on the server (" + ex.getClass().getSimpleName()
+                    + "). Nothing was lost — try Connect again, or use Advanced manual setup.");
         }
     }
 
