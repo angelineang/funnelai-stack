@@ -4,6 +4,7 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.service.CustomerIdentityService;
+import com.clinicbot.service.LeadDeletionService;
 import com.clinicbot.service.PortalAuthService;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,13 +20,16 @@ import java.util.Map;
 public class CustomerIdentityController {
 
     private final CustomerIdentityService service;
+    private final LeadDeletionService leadDeletionService;
     private final LeadRepository leadRepository;
     private final PortalAuthService portalAuthService;
 
     public CustomerIdentityController(CustomerIdentityService service,
+                                      LeadDeletionService leadDeletionService,
                                       LeadRepository leadRepository,
                                       PortalAuthService portalAuthService) {
         this.service = service;
+        this.leadDeletionService = leadDeletionService;
         this.leadRepository = leadRepository;
         this.portalAuthService = portalAuthService;
     }
@@ -86,6 +90,16 @@ public class CustomerIdentityController {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("customers", rows);
         return out;
+    }
+
+    /** Permanent contact deletion. Owner/admin of this company only. */
+    @DeleteMapping("/{tenantCode}/lead/{leadId}")
+    public Map<String, Object> deleteLead(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @PathVariable Long leadId) {
+        Tenant tenant = portalAuthService.requireCompanyAdmin(authorization, tenantCode);
+        return leadDeletionService.deleteLead(tenant, leadId,
+                portalAuthService.actorLabel(authorization));
     }
 
     @PostMapping("/{tenantCode}/backfill")

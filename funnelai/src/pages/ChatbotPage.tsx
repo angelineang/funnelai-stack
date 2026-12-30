@@ -569,13 +569,15 @@ export function Child({
   colony,
   displayName,
   t,
-  lang
+  lang,
+  canDeleteContact
 }: {
   company: string;
   colony: string;
   displayName: string;
   t: Record<string, string>;
   lang: Lang;
+  canDeleteContact?: boolean;
 }) {
   const [usage, setUsage] = useState({ tokensMonth: 0, messagesMonth: 0, cacheHitsMonth: 0 });
   const [characters, setCharacters] = useState<string[]>([]);
@@ -646,6 +648,9 @@ export function Child({
   const [mergeSearch, setMergeSearch] = useState("");
   const [mergeResults, setMergeResults] = useState<any[]>([]);
   const [mergeNote, setMergeNote] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteNote, setDeleteNote] = useState("");
   const [replyText, setReplyText] = useState("");
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
   const [threadError, setThreadError] = useState("");
@@ -1090,6 +1095,39 @@ export function Child({
     zh: { same: "可能是同一个人？", merge: "合并", mergeAll: "全部合并", notSame: "不是同一人", linked: "已关联渠道", unmerge: "拆分", mergeWith: "合并到\u2026", search: "搜索姓名或电话", oneCard: "一张印章卡，共享记忆" }
   };
   const ml = mergeLabels[String(lang || "en")] || mergeLabels.en;
+  const deleteLabels: Record<string, Record<string, string>> = {
+    en: { button: "Delete contact", title: "Delete this contact permanently?", body: "This permanently deletes {name} ({channel}) — conversation, captured data, bookings, payments and stamp/memory for this contact. This cannot be undone.", siblings: "Other linked channels for this person stay; the shared stamp card and memory move to them.", cancel: "Cancel", confirm: "Delete permanently", working: "Deleting\u2026" },
+    ms: { button: "Padam kenalan", title: "Padam kenalan ini selama-lamanya?", body: "Ini memadam {name} ({channel}) selama-lamanya — perbualan, data ditangkap, tempahan, pembayaran dan setem/memori kenalan ini. Tidak boleh dibatalkan.", siblings: "Saluran lain yang terhubung kekal; kad setem dan memori dikongsi berpindah kepadanya.", cancel: "Batal", confirm: "Padam selama-lamanya", working: "Memadam\u2026" },
+    zh: { button: "删除联系人", title: "永久删除这个联系人？", body: "将永久删除 {name}（{channel}）的对话、已捕获数据、预约、付款和印章/记忆，无法撤销。", siblings: "此人其他已关联渠道会保留；共享印章卡和记忆会移到那边。", cancel: "取消", confirm: "永久删除", working: "删除中\u2026" }
+  };
+  const dl = deleteLabels[String(lang || "en")] || deleteLabels.en;
+  async function deleteContact() {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true); setDeleteNote("");
+    try {
+      await api("/api/customers/" + company + "/lead/" + encodeURIComponent(String(deleteTarget.leadId)), { method: "DELETE" });
+      const goneId = String(deleteTarget.leadId);
+      const goneKey = String(deleteTarget.key || "");
+      setDeleteTarget(null);
+      setCustomerInfo(null); setMergeResults([]); setMergeSearch("");
+      setOlderMessages([]); setFloorId(null);
+      setCrmLeads((rows) => rows.filter((row: any) => String(row && (row.leadId || row.id) || "") !== goneId));
+      const fresh = await loadDashboard(company).catch(() => null);
+      if (fresh) {
+        // Replace, not merge: merging would resurrect the deleted session.
+        setActivity(fresh);
+        setSessionKey(firstSessionKey(fresh.activity) || "");
+      } else {
+        setSessionKey("");
+      }
+      api("/api/leads/" + company)
+        .then((body: any) => setCrmLeads(body && Array.isArray(body.leads) ? body.leads : []))
+        .catch(() => {});
+      if (goneKey) sessionStorage.removeItem("chatbotSession:" + company);
+    } catch (err: any) {
+      setDeleteNote(String((err && err.message) || err));
+    } finally { setDeleteBusy(false); }
+  }
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
   const waitingForBot = threadWaitingForBot(threadMessages, selected ? selected.handover === true : false);
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
@@ -1681,6 +1719,25 @@ export function Child({
                   }}
                 >
                   {t.viewStamp || "View stamp card"}
+                </button>
+            )}
+            {canDeleteContact && selectedLeadId && (
+                <button
+                  type="button"
+                  className="shrink-0 rounded-full border border-rose-400/50 px-3.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 disabled:opacity-60"
+                  disabled={deleteBusy}
+                  onClick={() => {
+                    setDeleteNote("");
+                    setDeleteTarget({
+                      leadId: selectedLeadId,
+                      key: selected.key,
+                      name: shown(selected.name) || realContact(selected.facts) || shown(selected.contact) || sessionWaUser(selected),
+                      channel: sessionChannel(selected),
+                      siblings: selectedSiblings.length
+                    });
+                  }}
+                >
+                  {dl.button}
                 </button>
             )}
             </div>
@@ -2502,6 +2559,33 @@ export function Child({
         </div>
       )}
       </div>
+      )}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          onClick={() => { if (!deleteBusy) setDeleteTarget(null); }}>
+          <div role="alertdialog" aria-modal="true" aria-label={dl.title}
+            className="w-full max-w-sm rounded-[20px] border border-rose-400/40 bg-card-grad p-5 shadow-lift"
+            onClick={(event) => event.stopPropagation()}>
+            <h2 className="text-sm font-semibold text-white">{dl.title}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {fill(dl.body, { name: String(deleteTarget.name || ""), channel: String(deleteTarget.channel || "") })}
+            </p>
+            {Number(deleteTarget.siblings) > 1 && (
+              <p className="mt-2 text-sm leading-relaxed text-slate-400">{dl.siblings}</p>
+            )}
+            {deleteNote && <p className="mt-2 text-xs text-rose-300">{deleteNote}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={deleteBusy}
+                className="rounded-full border border-[rgba(216,180,106,.35)] px-4 py-2 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-60"
+                onClick={() => setDeleteTarget(null)}>{dl.cancel}</button>
+              <button type="button" disabled={deleteBusy}
+                className="rounded-full bg-rose-500 px-5 py-2 text-xs font-bold text-white transition hover:bg-rose-400 disabled:opacity-60"
+                onClick={() => { void deleteContact(); }}>
+                {deleteBusy ? dl.working : dl.confirm}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

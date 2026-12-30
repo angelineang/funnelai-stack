@@ -3,7 +3,6 @@ package com.clinicbot.config;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.ChatbotAgent;
 import com.clinicbot.domain.CompanyChannel;
-import com.clinicbot.domain.FunnelEvent;
 import com.clinicbot.domain.KnowledgeChunk;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadStatus;
@@ -11,7 +10,6 @@ import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.ChatbotAgentRepository;
 import com.clinicbot.repository.CompanyChannelRepository;
-import com.clinicbot.repository.FunnelEventRepository;
 import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PortalUserRepository;
@@ -27,9 +25,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 @Component
 public class DemoDataLoader implements CommandLineRunner {
@@ -54,8 +50,6 @@ public class DemoDataLoader implements CommandLineRunner {
                     + "and ask one booking question. Never invent a price, discount, or scarcity. "
                     + "If no verified promotion is listed, do not invent one. Do not pile on several treatments. No pressure.";
 
-    private static final String SAMPLE_WA = "60110001111";
-
     /** Fake WhatsApp customer waiting on agent Aina. Not the clinic's own number. */
     static final String SAMPLE_WAITING_USER = "60111000011";
     /** Fake WhatsApp customer already answered by Aina, including one cache hit. */
@@ -73,7 +67,6 @@ public class DemoDataLoader implements CommandLineRunner {
     private final RagService ragService;
     private final PortalAuthService portalAuthService;
     private final LeadRepository leadRepository;
-    private final FunnelEventRepository funnelEventRepository;
     private final ChatbotAgentRepository chatbotAgentRepository;
     private final PortalUserRepository portalUserRepository;
     private final ChatLogRepository chatLogRepository;
@@ -85,7 +78,6 @@ public class DemoDataLoader implements CommandLineRunner {
                           RagService ragService,
                           PortalAuthService portalAuthService,
                           LeadRepository leadRepository,
-                          FunnelEventRepository funnelEventRepository,
                           ChatbotAgentRepository chatbotAgentRepository,
                           PortalUserRepository portalUserRepository,
                           ChatLogRepository chatLogRepository,
@@ -96,7 +88,6 @@ public class DemoDataLoader implements CommandLineRunner {
         this.ragService = ragService;
         this.portalAuthService = portalAuthService;
         this.leadRepository = leadRepository;
-        this.funnelEventRepository = funnelEventRepository;
         this.chatbotAgentRepository = chatbotAgentRepository;
         this.portalUserRepository = portalUserRepository;
         this.chatLogRepository = chatLogRepository;
@@ -112,7 +103,6 @@ public class DemoDataLoader implements CommandLineRunner {
             applyDemoClinicPersona(existing);
             portalAuthService.ensureSampleOwner(existing);
             portalAuthService.ensureNuvoLogo(existing);
-            fillSampleLead();
             ensurePeople();
             return;
         }
@@ -138,7 +128,6 @@ public class DemoDataLoader implements CommandLineRunner {
         portalAuthService.ensureSampleOwner(t);
         portalAuthService.ensureNuvoLogo(t);
         log.info("Seeded demo-clinic tenant id={}", t.getId());
-        fillSampleLead();
         ensurePeople();
     }
 
@@ -186,49 +175,6 @@ public class DemoDataLoader implements CommandLineRunner {
         ensureNuvoChatbot();
         retargetAzureOpenAi();
         ensureAgentCardSample();
-    }
-
-    /** Sample profile for the demo WhatsApp number. Blank fields only, so a real answer is kept. */
-    private void fillSampleLead() {
-        Set<Long> tenantIds = new LinkedHashSet<Long>();
-        for (Lead lead : leadRepository.findByWaUser(SAMPLE_WA)) {
-            tenantIds.add(lead.getTenantId());
-        }
-        for (FunnelEvent event : funnelEventRepository.findByWaUser(SAMPLE_WA)) {
-            if (event.getTenantId() != null) {
-                tenantIds.add(event.getTenantId());
-            }
-        }
-        if (tenantIds.isEmpty()) {
-            Tenant demo = tenantRepository.findByCode("demo-clinic").orElse(null);
-            if (demo != null) {
-                tenantIds.add(demo.getId());
-            }
-        }
-        for (Long tenantId : tenantIds) {
-            Lead lead = leadRepository.findByTenantIdAndWaUser(tenantId, SAMPLE_WA).orElse(null);
-            if (lead == null) {
-                lead = new Lead();
-                lead.setTenantId(tenantId);
-                lead.setWaUser(SAMPLE_WA);
-                lead.setStatus(LeadStatus.NEW);
-            }
-            lead.setName("angeline ang");
-            if (blank(lead.getPhone())) lead.setPhone(SAMPLE_WA);
-            if (blank(lead.getIc())) lead.setIc("901215-14-5528");
-            if (blank(lead.getPreferredDay())) lead.setPreferredDay("2026-12-06 14:30");
-            if (blank(lead.getMainConcern())) lead.setMainConcern("Dull skin and clogged pores");
-            if (blank(lead.getOccupation())) lead.setOccupation("Marketing executive");
-            if (blank(lead.getBudget())) lead.setBudget("RM 300-500");
-            if (blank(lead.getReferralSource())) lead.setReferralSource("Instagram");
-            if (blank(lead.getVisitType())) lead.setVisitType("First visit");
-            if (blank(lead.getPreviousTreatments())) lead.setPreviousTreatments("Basic facial only. No laser.");
-            leadRepository.save(lead);
-        }
-    }
-
-    private static boolean blank(String value) {
-        return value == null || value.trim().isEmpty();
     }
 
     /**

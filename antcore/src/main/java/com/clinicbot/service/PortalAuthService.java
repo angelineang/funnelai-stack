@@ -600,6 +600,17 @@ public class PortalAuthService {
         throw new PortalForbiddenException("Only a company admin or owner can access the Human Marketplace.");
     }
 
+    /** Owner or admin of this company only (e.g. permanent contact deletion). Staff may not. */
+    @Transactional
+    public Tenant requireCompanyAdmin(String authorization, String tenantCode) {
+        Tenant tenant = requireTenant(authorization, tenantCode);
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user != null && portalAccessService.canManageUsers(user)) {
+            return tenant;
+        }
+        throw new PortalForbiddenException("Only a company owner or admin can delete a contact.");
+    }
+
     /** Clears the sign-in. A missing token is already signed out. */
     @Transactional
     public void logout(String authorization) {
