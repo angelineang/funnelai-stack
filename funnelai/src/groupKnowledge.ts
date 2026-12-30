@@ -14,6 +14,14 @@ export type KnowledgeChunkInput = {
   storedFile?: boolean | null;
   status?: string | null;
   error?: string | null;
+  contentHash?: string | null;
+  documentHash?: string | null;
+  version?: number | null;
+  effectiveAt?: string | null;
+  sectionPath?: string | null;
+  chunkIndex?: number | null;
+  pipelineVersion?: string | null;
+  uploadedBy?: string | null;
 };
 
 export type KnowledgeStatus = "" | "EXTRACTING" | "FAILED";
@@ -38,6 +46,11 @@ export type KnowledgeRecord = {
   storedFile: boolean;
   status: KnowledgeStatus;
   error: string;
+  version: number | null;
+  effectiveAt: string;
+  sectionPaths: string[];
+  uploadedBy: string;
+  documentHash: string;
 };
 
 const MAX_PART = 40;
@@ -170,6 +183,40 @@ function readableTitle(chunks: KnowledgeChunkInput[]) {
   return textOf(chunks[0].title) || "Knowledge";
 }
 
+function versionOf(chunks: KnowledgeChunkInput[]) {
+  let best: number | null = null;
+  for (let i = 0; i < chunks.length; i++) {
+    const version = chunks[i].version;
+    if (typeof version === "number" && version > 0 && (best == null || version > best)) best = version;
+  }
+  return best;
+}
+
+function effectiveOf(chunks: KnowledgeChunkInput[]) {
+  for (let i = 0; i < chunks.length; i++) {
+    const at = textOf(chunks[i].effectiveAt);
+    if (at) return at;
+  }
+  return "";
+}
+
+function sectionPathsOf(chunks: KnowledgeChunkInput[]) {
+  const paths: string[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const path = textOf(chunks[i].sectionPath);
+    if (path && paths.indexOf(path) < 0) paths.push(path);
+  }
+  return paths;
+}
+
+function firstText(chunks: KnowledgeChunkInput[], pick: (chunk: KnowledgeChunkInput) => string | null | undefined) {
+  for (let i = 0; i < chunks.length; i++) {
+    const value = textOf(pick(chunks[i]));
+    if (value) return value;
+  }
+  return "";
+}
+
 function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): KnowledgeRecord {
   const ordered = chunks.slice().sort((a, b) => {
     const left = partOf(textOf(a.title)).part || 0;
@@ -195,7 +242,12 @@ function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): Knowledge
     fileSize: fileSizeOf(ordered),
     storedFile: storedFileOf(ordered),
     status: state.status,
-    error: state.error
+    error: state.error,
+    version: versionOf(ordered),
+    effectiveAt: effectiveOf(ordered),
+    sectionPaths: sectionPathsOf(ordered),
+    uploadedBy: firstText(ordered, (chunk) => chunk.uploadedBy),
+    documentHash: firstText(ordered, (chunk) => chunk.documentHash)
   };
 }
 
@@ -263,7 +315,12 @@ function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
     fileSize: fileSizeOf([row]),
     storedFile: storedFileOf([row]),
     status: state.status,
-    error: state.error
+    error: state.error,
+    version: versionOf([row]),
+    effectiveAt: effectiveOf([row]),
+    sectionPaths: sectionPathsOf([row]),
+    uploadedBy: firstText([row], (chunk) => chunk.uploadedBy),
+    documentHash: firstText([row], (chunk) => chunk.documentHash)
   };
 }
 

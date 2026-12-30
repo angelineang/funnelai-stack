@@ -85,12 +85,26 @@ public class AskController {
     public Map<String, Object> ingest(@RequestHeader(value = "Authorization", required = false) String authorization,
                                       @RequestBody Map<String, String> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, body.get("tenantCode"));
-        int chunks = knowledgeIngestService.ingestText(
-                tenant, body.get("title"), body.get("content"), body.get("source"));
+        KnowledgeIngestService.IngestResult result = knowledgeIngestService.ingestTextResult(
+                tenant, body.get("title"), body.get("content"), body.get("source"), null, null);
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("status", "ok");
-        out.put("chunks", chunks);
+        out.put("chunks", result.getChunks());
+        putIngestResult(out, result);
         return out;
+    }
+
+    /** Duplicate/replace outcome so Train the bot can warn instead of silently duplicating. */
+    private static void putIngestResult(Map<String, Object> out,
+                                        KnowledgeIngestService.IngestResult result) {
+        out.put("duplicate", Boolean.valueOf(result.isDuplicate()));
+        out.put("replacedChunks", Integer.valueOf(result.getReplacedChunks()));
+        out.put("version", Integer.valueOf(result.getVersion()));
+        out.put("documentHash", result.getDocumentHash());
+        out.put("effectiveAt", result.getEffectiveAt() == null ? null : result.getEffectiveAt().toString());
+        if (result.getWarning() != null) {
+            out.put("warning", result.getWarning());
+        }
     }
 
     @PostMapping("/ingest/file")
@@ -110,11 +124,13 @@ public class AskController {
             knowledgeUploadService.rememberSize(pending, bytes == null ? 0 : bytes.length);
             knowledgeUploadService.rememberFile(pending, filename, bytes);
             String content = documentTextExtractor.extract(filename, bytes);
-            int chunks = knowledgeUploadService.complete(tenant, pending, usedTitle, content, filename);
+            KnowledgeIngestService.IngestResult result =
+                    knowledgeUploadService.completeResult(tenant, pending, usedTitle, content, filename);
             Map<String, Object> out = new HashMap<String, Object>();
             out.put("status", "ok");
             out.put("title", usedTitle);
-            out.put("chunks", chunks);
+            out.put("chunks", result.getChunks());
+            putIngestResult(out, result);
             return out;
         } catch (RuntimeException ex) {
             knowledgeUploadService.fail(pending, ex.getMessage());

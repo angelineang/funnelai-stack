@@ -698,6 +698,16 @@ public class ConversationController {
             row.put("content", text);
             row.put("snippet", text.length() > 180 ? text.substring(0, 180) : text);
             row.put("createdAt", c.getCreatedAt() == null ? null : c.getCreatedAt().toString());
+            // Stage A governance metadata; null on chunks stored before it.
+            row.put("contentHash", c.getContentHash());
+            row.put("documentHash", c.getDocumentHash());
+            row.put("version", c.getVersion());
+            row.put("effectiveAt", c.getEffectiveAt() == null ? null : c.getEffectiveAt().toString());
+            row.put("sectionPath", c.getSectionPath());
+            row.put("chunkIndex", c.getChunkIndex());
+            row.put("pipelineVersion", c.getPipelineVersion());
+            row.put("uploadedBy", c.getUploadedBy());
+            row.put("branchId", c.getBranchId());
             String key = c.getDocumentKey() == null ? "" : c.getDocumentKey().trim();
             if (!key.isEmpty()) {
                 seen.add(key);
@@ -930,6 +940,11 @@ public class ConversationController {
         row.put("snippet", "");
         row.put("parts", Integer.valueOf(0));
         row.put("createdAt", doc.getCreatedAt() == null ? null : doc.getCreatedAt().toString());
+        row.put("documentHash", doc.getContentHash());
+        row.put("version", doc.getVersion());
+        row.put("effectiveAt", doc.getEffectiveAt() == null ? null : doc.getEffectiveAt().toString());
+        row.put("pipelineVersion", doc.getPipelineVersion());
+        row.put("uploadedBy", doc.getUploadedBy());
         addDocumentFields(row, doc);
         return row;
     }

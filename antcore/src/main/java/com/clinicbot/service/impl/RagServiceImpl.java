@@ -16,6 +16,8 @@ import com.clinicbot.service.EmotionService;
 import com.clinicbot.service.FaqCacheNormalizer;
 import com.clinicbot.service.FollowUpSearch;
 import com.clinicbot.service.GraphNeighbors;
+import com.clinicbot.service.KnowledgeChunkMeta;
+import com.clinicbot.service.KnowledgeContentHash;
 import com.clinicbot.service.LatestPricePicker;
 import com.clinicbot.service.LlmChatService;
 import com.clinicbot.service.LocaleService;
@@ -725,6 +727,17 @@ public class RagServiceImpl implements RagService {
     @Transactional
     public void ingest(Tenant tenant, String title, String content, String source,
                        String documentKey, String documentTitle) {
+        ingest(tenant, title, content, source, documentKey, documentTitle, null);
+    }
+
+    /**
+     * Stores one chunk with Stage A metadata. A null meta (demo seeding and
+     * other direct callers) still gets a content hash, version 1, effective
+     * time and pipeline version so no new row is anonymous.
+     */
+    @Transactional
+    public void ingest(Tenant tenant, String title, String content, String source,
+                       String documentKey, String documentTitle, KnowledgeChunkMeta meta) {
         float[] vector = openAiClientService.embed(title + "\n" + content);
         KnowledgeChunk chunk = new KnowledgeChunk();
         chunk.setTenantId(tenant.getId());
@@ -739,9 +752,40 @@ public class RagServiceImpl implements RagService {
             String named = documentTitle.trim();
             chunk.setDocumentTitle(named.length() > 255 ? named.substring(0, 255) : named);
         }
+        chunk.setContentHash(meta != null && meta.getContentHash() != null
+                ? meta.getContentHash() : KnowledgeContentHash.sha256(content));
+        chunk.setDocumentHash(meta == null ? null : meta.getDocumentHash());
+        chunk.setVersion(meta != null && meta.getVersion() != null
+                ? meta.getVersion() : Integer.valueOf(1));
+        chunk.setEffectiveAt(meta != null && meta.getEffectiveAt() != null
+                ? meta.getEffectiveAt() : Instant.now());
+        chunk.setSectionPath(meta == null ? null : clipMeta(meta.getSectionPath(), 512));
+        chunk.setChunkIndex(meta == null ? null : meta.getChunkIndex());
+        chunk.setPipelineVersion(meta != null && meta.getPipelineVersion() != null
+                ? clipMeta(meta.getPipelineVersion(), 32) : KnowledgeChunkMeta.PIPELINE_VERSION);
+        chunk.setUploadedBy(meta == null ? null : clipMeta(meta.getUploadedBy(), 255));
         chunk.setEmbeddingJson(VectorUtils.toJson(vector));
         KnowledgeChunk saved = knowledgeChunkRepository.saveAndFlush(chunk);
         pgVectorSql.writeChunkEmbedding(saved.getId(), vector);
+    }
+
+    private static String clipMeta(String value, int max) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
+    }
+
+    /**
+     * Branch visibility for retrieval pre-filtering: company-wide chunks
+     * (null branch) are visible everywhere; a branch chunk is visible only to
+     * its own branch. A null requested branch means no branch context reached
+     * retrieval, which keeps today's tenant-wide behavior unchanged.
+     */
+    static boolean branchVisible(Long chunkBranchId, Long requestedBranchId) {
+        return requestedBranchId == null || chunkBranchId == null
+                || requestedBranchId.equals(chunkBranchId);
     }
 
     /** Fingerprint of knowledge+promotions; any ingest/edit/delete changes it. */
@@ -879,11 +923,21 @@ public class RagServiceImpl implements RagService {
      * Falls back to exact cosine over embedding JSON when no vector rows exist.
      */
     private List<RagPassage> topChunks(Long tenantId, float[] vector, String question) {
+        // No branch context reaches ask() yet (lead branch is not plumbed
+        // through), so retrieval stays tenant-wide until a caller supplies one.
+        return topChunks(tenantId, null, vector, question);
+    }
+
+    /**
+     * Branch pre-filtered retrieval: vector, keyword, exact and graph-neighbor
+     * paths all see only the requested branch's chunks plus company-wide ones.
+     */
+    private List<RagPassage> topChunks(Long tenantId, Long branchId, float[] vector, String question) {
         int topK = appProperties.getRag().getTopK();
-        List<Candidate> primary = rankedCandidates(tenantId, vector, question);
+        List<Candidate> primary = rankedCandidates(tenantId, branchId, vector, question);
         List<List<Candidate>> lists = new ArrayList<List<Candidate>>();
         lists.add(primary);
-        List<Candidate> keyword = keywordCandidates(tenantId, question);
+        List<Candidate> keyword = keywordCandidates(tenantId, branchId, question);
         if (!keyword.isEmpty()) {
             lists.add(keyword);
         }
@@ -891,12 +945,12 @@ public class RagServiceImpl implements RagService {
             List<String> variants = rewriteQueries(question);
             for (int i = 0; i < variants.size(); i++) {
                 String variant = variants.get(i);
-                lists.add(rankedCandidates(tenantId, openAiClientService.embed(variant), variant));
+                lists.add(rankedCandidates(tenantId, branchId, openAiClientService.embed(variant), variant));
             }
         }
         List<Candidate> pool = lists.size() > 1 ? fuse(lists) : primary;
-        pool = expandGraph(tenantId, pool);
-        attachStoredLabels(tenantId, pool);
+        pool = expandGraph(tenantId, branchId, pool);
+        attachStoredLabels(tenantId, branchId, pool);
         return rerankTop(question, pool, topK);
     }
 
@@ -906,12 +960,14 @@ public class RagServiceImpl implements RagService {
      * best score are kept. Hits skip the cosine gate on purpose, so a code or exact name that
      * vector search missed can still reach the answer.
      */
-    private List<Candidate> keywordCandidates(Long tenantId, String question) {
+    private List<Candidate> keywordCandidates(Long tenantId, Long branchId, String question) {
         List<Candidate> out = new ArrayList<Candidate>();
         if (!appProperties.getRag().isKeywordRetrieval()) {
             return out;
         }
-        final List<String> contents = knowledgeChunkRepository.findContentsByTenantId(tenantId);
+        final List<String> contents = branchId == null
+                ? knowledgeChunkRepository.findContentsByTenantId(tenantId)
+                : knowledgeChunkRepository.findContentsByTenantIdForBranch(tenantId, branchId);
         if (contents.isEmpty() || contents.size() > KEYWORD_MAX_CHUNKS) {
             return out;
         }
@@ -949,7 +1005,7 @@ public class RagServiceImpl implements RagService {
     }
 
     /** One hop to the previous and next chunk of the same uploaded document. */
-    private List<Candidate> expandGraph(Long tenantId, List<Candidate> pool) {
+    private List<Candidate> expandGraph(Long tenantId, Long branchId, List<Candidate> pool) {
         if (pool.isEmpty()) {
             return pool;
         }
@@ -967,6 +1023,9 @@ public class RagServiceImpl implements RagService {
         java.util.Map<String, KnowledgeChunk> byContent = new java.util.LinkedHashMap<String, KnowledgeChunk>();
         for (int i = 0; i < matched.size(); i++) {
             KnowledgeChunk chunk = matched.get(i);
+            if (!branchVisible(chunk.getBranchId(), branchId)) {
+                continue;
+            }
             if (chunk.getContent() != null && !byContent.containsKey(chunk.getContent())) {
                 byContent.put(chunk.getContent(), chunk);
             }
@@ -1007,7 +1066,9 @@ public class RagServiceImpl implements RagService {
             List<Long> neighbors = GraphNeighbors.adjacent(ids, hit.getId());
             for (int n = 0; n < neighbors.size() && added < 6; n++) {
                 KnowledgeChunk neighbor = findChunk(document, neighbors.get(n));
-                if (neighbor == null || neighbor.getContent() == null || !seen.add(neighbor.getContent())) {
+                if (neighbor == null || neighbor.getContent() == null
+                        || !branchVisible(neighbor.getBranchId(), branchId)
+                        || !seen.add(neighbor.getContent())) {
                     continue;
                 }
                 Candidate extra = new Candidate(neighbor.getContent(), seed.cosine);
@@ -1173,8 +1234,8 @@ public class RagServiceImpl implements RagService {
         return out;
     }
 
-    private List<Candidate> rankedCandidates(Long tenantId, float[] vector, String text) {
-        List<Candidate> candidates = loadCandidates(tenantId, vector);
+    private List<Candidate> rankedCandidates(Long tenantId, Long branchId, float[] vector, String text) {
+        List<Candidate> candidates = loadCandidates(tenantId, branchId, vector);
         if (appProperties.getRag().isHybrid() && !candidates.isEmpty()) {
             applyBm25(candidates, text);
         }
@@ -1287,10 +1348,10 @@ public class RagServiceImpl implements RagService {
         return out;
     }
 
-    private List<Candidate> loadCandidates(Long tenantId, float[] vector) {
+    private List<Candidate> loadCandidates(Long tenantId, Long branchId, float[] vector) {
         if (pgVectorSql.hasChunkVectors(tenantId, vector)) {
             try {
-                List<PgVectorSql.ChunkHit> hits = pgVectorSql.nearestChunks(tenantId, vector, HNSW_LIMIT);
+                List<PgVectorSql.ChunkHit> hits = pgVectorSql.nearestChunks(tenantId, branchId, vector, HNSW_LIMIT);
                 List<Candidate> candidates = new ArrayList<Candidate>();
                 for (int i = 0; i < hits.size(); i++) {
                     PgVectorSql.ChunkHit hit = hits.get(i);
@@ -1300,15 +1361,18 @@ public class RagServiceImpl implements RagService {
                 }
                 return candidates;
             } catch (DataAccessException ex) {
-                return exactCandidates(tenantId, vector);
+                return exactCandidates(tenantId, branchId, vector);
             }
         }
-        return exactCandidates(tenantId, vector);
+        return exactCandidates(tenantId, branchId, vector);
     }
 
-    private List<Candidate> exactCandidates(Long tenantId, float[] vector) {
+    private List<Candidate> exactCandidates(Long tenantId, Long branchId, float[] vector) {
         List<Candidate> candidates = new ArrayList<Candidate>();
         for (KnowledgeChunk chunk : knowledgeChunkRepository.findByTenantId(tenantId)) {
+            if (!branchVisible(chunk.getBranchId(), branchId)) {
+                continue;
+            }
             double cosine = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(chunk.getEmbeddingJson()));
             if (cosine > MIN_COSINE) {
                 candidates.add(new Candidate(chunk.getContent(), cosine));
@@ -1493,7 +1557,7 @@ public class RagServiceImpl implements RagService {
     }
 
     /** Copies the stored document title and source onto candidates. Retrieval itself is unchanged. */
-    private void attachStoredLabels(Long tenantId, List<Candidate> pool) {
+    private void attachStoredLabels(Long tenantId, Long branchId, List<Candidate> pool) {
         if (pool == null || pool.isEmpty()) {
             return;
         }
@@ -1511,6 +1575,9 @@ public class RagServiceImpl implements RagService {
         java.util.Map<String, KnowledgeChunk> byContent = new java.util.LinkedHashMap<String, KnowledgeChunk>();
         for (int i = 0; i < matched.size(); i++) {
             KnowledgeChunk chunk = matched.get(i);
+            if (!branchVisible(chunk.getBranchId(), branchId)) {
+                continue;
+            }
             if (chunk.getContent() != null && !byContent.containsKey(chunk.getContent())) {
                 byContent.put(chunk.getContent(), chunk);
             }

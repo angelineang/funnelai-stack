@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -91,16 +92,65 @@ public class KnowledgeUploadService {
 
     @Transactional
     public int complete(Tenant tenant, KnowledgeDocument pending, String title, String content, String filename) {
+        return completeResult(tenant, pending, title, content, filename).getChunks();
+    }
+
+    /**
+     * Stores the extracted text with dedupe/replace. An identical re-upload
+     * removes the pending row and its stored file copy (the original upload
+     * stays), and a replaced version's old document rows and files are
+     * cleaned up so the Train bot list shows one current version.
+     */
+    @Transactional
+    public KnowledgeIngestService.IngestResult completeResult(Tenant tenant, KnowledgeDocument pending,
+                                                              String title, String content, String filename) {
         String key = pending.getDocumentKey();
-        int chunks = knowledgeIngestService.ingestText(tenant, title, content, filename, key);
+        KnowledgeIngestService.IngestResult result =
+                knowledgeIngestService.ingestTextResult(tenant, title, content, filename, key, null);
         KnowledgeDocument doc = knowledgeDocumentRepository.findById(pending.getId()).orElse(null);
         if (doc == null) {
             throw new IllegalArgumentException("That upload could not be saved.");
         }
+        if (result.isDuplicate()) {
+            if (doc.getStorageKey() != null && !doc.getStorageKey().trim().isEmpty()) {
+                knowledgeFileStore.delete(doc.getStorageKey());
+            }
+            knowledgeDocumentRepository.delete(doc);
+            return result;
+        }
         doc.setStatus(null);
         doc.setError(null);
+        doc.setContentHash(result.getDocumentHash());
+        doc.setVersion(Integer.valueOf(result.getVersion()));
+        doc.setEffectiveAt(result.getEffectiveAt());
+        doc.setPipelineVersion(KnowledgeChunkMeta.PIPELINE_VERSION);
+        doc.setUploadedBy(tenant.getCode());
         knowledgeDocumentRepository.save(doc);
-        return chunks;
+        removeReplacedDocuments(tenant.getId(), key, result.getReplacedDocumentKeys());
+        return result;
+    }
+
+    private void removeReplacedDocuments(Long tenantId, String currentKey, List<String> replacedKeys) {
+        if (replacedKeys == null) {
+            return;
+        }
+        for (int i = 0; i < replacedKeys.size(); i++) {
+            String oldKey = replacedKeys.get(i);
+            if (oldKey == null || oldKey.equals(currentKey)) {
+                continue;
+            }
+            List<KnowledgeDocument> docs =
+                    knowledgeDocumentRepository.findByTenantIdAndDocumentKey(tenantId, oldKey);
+            for (int d = 0; d < docs.size(); d++) {
+                KnowledgeDocument old = docs.get(d);
+                if (old.getStorageKey() != null && !old.getStorageKey().trim().isEmpty()) {
+                    knowledgeFileStore.delete(old.getStorageKey());
+                }
+            }
+            if (!docs.isEmpty()) {
+                knowledgeDocumentRepository.deleteAll(docs);
+            }
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

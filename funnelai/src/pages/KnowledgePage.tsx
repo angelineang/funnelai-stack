@@ -25,6 +25,18 @@ function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
     const size = formatKnowledgeSize(row.fileSize);
     if (size) bits.push(size);
   }
+  if (row.version != null && row.version > 0) {
+    bits.push((labels.knowledgeVersion || "Version {n}").replace("{n}", String(row.version)));
+  }
+  const effective = formatKnowledgeDate(row.effectiveAt);
+  if (effective) {
+    bits.push((labels.knowledgeEffective || "Effective {date}").replace("{date}", effective));
+  }
+  if (row.sectionPaths.length > 0) {
+    bits.push(row.sectionPaths.length === 1
+      ? row.sectionPaths[0]
+      : row.sectionPaths[0] + " +" + String(row.sectionPaths.length - 1));
+  }
   return { lead: bits.join(" · "), added, hover };
 }
 
@@ -137,7 +149,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       setContent("");
       setTextSnap(title + "\n");
       setComposer("");
-      setNote(t.saved);
+      setNote(typeof data.warning === "string" && data.warning ? data.warning : t.saved);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
@@ -167,7 +179,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       const data = await api("/api/ingest/file", { method: "POST", body: form });
       setFile(null);
       setComposer("");
-      setNote(t.saved);
+      setNote(typeof data.warning === "string" && data.warning ? data.warning : t.saved);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
@@ -364,7 +376,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           )}
         </p>
       )}
-      {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
+      {note && <p className={"mt-2 text-sm " + (note === t.saved ? "text-emerald-300" : "text-amber-300")} role="status">{note}</p>}
 
       {composer !== "" && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => { if (!locked) setComposer(""); }}>

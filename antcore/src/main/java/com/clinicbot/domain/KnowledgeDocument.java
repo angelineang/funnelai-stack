@@ -63,4 +63,22 @@ public class KnowledgeDocument {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    // Stage A governance metadata, mirrored from the stored chunks. Nullable
+    // for rows written before this change (old-DB safe).
+    /** SHA-256 of the extracted document text; identical re-uploads share it. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    @Column(name = "version")
+    private Integer version;
+
+    @Column(name = "effective_at")
+    private Instant effectiveAt;
+
+    @Column(name = "pipeline_version", length = 32)
+    private String pipelineVersion;
+
+    @Column(name = "uploaded_by", length = 255)
+    private String uploadedBy;
+
 }

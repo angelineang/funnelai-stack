@@ -17,6 +17,17 @@ public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk, 
     List<KnowledgeChunk> findByTenantIdAndDocumentKey(Long tenantId, String documentKey);
     List<KnowledgeChunk> findByTenantIdAndContentIn(Long tenantId, List<String> contents);
     long countByTenantId(Long tenantId);
+    /** Identical-document lookup for ingest dedupe (same tenant + document hash). */
+    List<KnowledgeChunk> findByTenantIdAndDocumentHash(Long tenantId, String documentHash);
+    /** Partial-overlap lookup: chunks whose exact text already exists for this tenant. */
+    List<KnowledgeChunk> findByTenantIdAndContentHashIn(Long tenantId, List<String> contentHashes);
+    /** Replace identity for re-uploaded files: same tenant, file name and title. */
+    List<KnowledgeChunk> findByTenantIdAndSourceAndDocumentTitle(Long tenantId, String source, String documentTitle);
+    /** Keyword corpus for one branch: branch chunks plus company-wide (null branch) chunks. */
+    @Query("select c.content from KnowledgeChunk c where c.tenantId = :tenantId "
+            + "and (c.branchId is null or c.branchId = :branchId)")
+    List<String> findContentsByTenantIdForBranch(@Param("tenantId") Long tenantId,
+                                                 @Param("branchId") Long branchId);
     Optional<KnowledgeChunk> findByIdAndTenantId(Long id, Long tenantId);
     @Query("select count(c), coalesce(max(c.id),0) from KnowledgeChunk c where c.tenantId = :tenantId")
     List<Object[]> countAndMaxId(@Param("tenantId") Long tenantId);

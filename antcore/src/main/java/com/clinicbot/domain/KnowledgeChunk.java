@@ -16,7 +16,9 @@ import java.time.Instant;
 @Entity
 @Table(name = "knowledge_chunk", indexes = {
         @Index(name = "idx_kb_tenant", columnList = "tenant_id"),
-        @Index(name = "idx_kb_document", columnList = "tenant_id,document_key")
+        @Index(name = "idx_kb_document", columnList = "tenant_id,document_key"),
+        @Index(name = "idx_kb_content_hash", columnList = "tenant_id,content_hash"),
+        @Index(name = "idx_kb_document_hash", columnList = "tenant_id,document_hash")
 })
 @Getter
 @Setter
@@ -55,5 +57,40 @@ public class KnowledgeChunk {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
+
+    // Stage A governance metadata. All nullable so rows stored before this
+    // change keep working; Hibernate ddl-auto=update adds the columns on the
+    // old database without touching existing rows.
+    /** SHA-256 of this chunk's normalized text. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    /** SHA-256 of the whole source document; identical re-uploads share it. */
+    @Column(name = "document_hash", length = 64)
+    private String documentHash;
+
+    /** Document version within its source+title identity, starting at 1. */
+    @Column(name = "version")
+    private Integer version;
+
+    /** When this version took effect (ingest time for Stage A). */
+    @Column(name = "effective_at")
+    private Instant effectiveAt;
+
+    /** Heading path inside the document, e.g. "Facial > Trial". */
+    @Column(name = "section_path", length = 512)
+    private String sectionPath;
+
+    /** 0-based position of this chunk inside its document. */
+    @Column(name = "chunk_index")
+    private Integer chunkIndex;
+
+    /** Chunking/metadata pipeline that wrote the row, e.g. "heading-v1". */
+    @Column(name = "pipeline_version", length = 32)
+    private String pipelineVersion;
+
+    /** Who uploaded it (portal user when known, otherwise the company code). */
+    @Column(name = "uploaded_by", length = 255)
+    private String uploadedBy;
 
 }

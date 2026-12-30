@@ -37,6 +37,19 @@ public class PgVectorSql {
                     + "ORDER BY embedding <=> CAST(? AS vector) "
                     + "LIMIT ?";
 
+    /**
+     * Nearest knowledge rows for one branch: that branch's chunks plus
+     * company-wide chunks (branch_id IS NULL). Binds: vector, tenant_id,
+     * branch_id, vector, limit.
+     */
+    static final String NEAREST_CHUNKS_BRANCH_SQL =
+            "SELECT content, (embedding <=> CAST(? AS vector)) AS distance "
+                    + "FROM knowledge_chunk "
+                    + "WHERE tenant_id = ? AND (branch_id IS NULL OR branch_id = ?) "
+                    + "AND embedding IS NOT NULL "
+                    + "ORDER BY embedding <=> CAST(? AS vector) "
+                    + "LIMIT ?";
+
     /** Nearest cache rows for one tenant. The second bind is tenant_id. */
     static final String NEAREST_CACHE_SQL =
             "SELECT id, (embedding <=> CAST(? AS vector)) AS distance "
@@ -85,6 +98,32 @@ public class PgVectorSql {
                 NEAREST_CHUNKS_SQL,
                 new Object[]{literal, tenantId, literal, Integer.valueOf(bounded)},
                 new int[]{Types.VARCHAR, Types.BIGINT, Types.VARCHAR, Types.INTEGER},
+                new RowMapper<ChunkHit>() {
+                    @Override
+                    public ChunkHit mapRow(ResultSet rs, int rowNum) throws SQLException {
+                        return new ChunkHit(rs.getString("content"), similarity(rs));
+                    }
+                });
+    }
+
+    /**
+     * Branch pre-filtered nearest chunks. A null branch keeps the original
+     * tenant-wide search, so callers without branch context are unchanged.
+     */
+    public List<ChunkHit> nearestChunks(Long tenantId, Long branchId, float[] vector, int limit) {
+        if (branchId == null) {
+            return nearestChunks(tenantId, vector, limit);
+        }
+        String literal = toLiteral(vector);
+        if (literal == null || tenantId == null) {
+            return Collections.emptyList();
+        }
+        preferIterativeScan();
+        int bounded = bound(limit);
+        return jdbcTemplate.query(
+                NEAREST_CHUNKS_BRANCH_SQL,
+                new Object[]{literal, tenantId, branchId, literal, Integer.valueOf(bounded)},
+                new int[]{Types.VARCHAR, Types.BIGINT, Types.BIGINT, Types.VARCHAR, Types.INTEGER},
                 new RowMapper<ChunkHit>() {
                     @Override
                     public ChunkHit mapRow(ResultSet rs, int rowNum) throws SQLException {

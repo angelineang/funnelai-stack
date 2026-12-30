@@ -51,6 +51,12 @@ public interface RagService {
 
     void ingest(Tenant tenant, String title, String content, String source, String documentKey, String documentTitle);
 
+    /** Stores one chunk with Stage A governance metadata (hash, version, section, owner). */
+    default void ingest(Tenant tenant, String title, String content, String source,
+                        String documentKey, String documentTitle, KnowledgeChunkMeta meta) {
+        ingest(tenant, title, content, source, documentKey, documentTitle);
+    }
+
     class AskResult {
         private final String answer;
         private final String emotion;
