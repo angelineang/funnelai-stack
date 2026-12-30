@@ -192,6 +192,12 @@ public class TokenUsageService {
         if (deterministic) {
             agg.deterministic++;
         }
+        if (row.getTokensUsed() > 0 && !row.isCacheHit()) {
+            agg.llmReplies++;
+        }
+        if (isSavedReply(row, deterministic)) {
+            agg.savedReplies++;
+        }
         if ("clarify".equals(row.getOutcome())) {
             agg.clarify++;
         }
@@ -212,6 +218,50 @@ public class TokenUsageService {
         if (row.getRerankCalls() > 0) {
             agg.repliesWithRerank++;
         }
+    }
+
+    /**
+     * Replies that avoided an LLM call through cache or a deterministic
+     * template (greeting/hours/location/stamp/price quote). Handover and
+     * clarify turns are excluded: they are workflow states, not saved answers.
+     */
+    static boolean isSavedReply(ChatLog row, boolean deterministic) {
+        if (row.isCacheHit()) {
+            return true;
+        }
+        if (!deterministic || row.getTokensUsed() != 0) {
+            return false;
+        }
+        String outcome = row.getOutcome() == null ? "" : row.getOutcome().trim();
+        if ("handover".equals(outcome) || "clarify".equals(outcome) || "system".equals(outcome)) {
+            return false;
+        }
+        return "deterministic".equals(outcome) || "greeting".equals(outcome)
+                || outcome.isEmpty();
+    }
+
+    /**
+     * Estimated tokens avoided by cache/deterministic replies, using this
+     * window's average tokens per actual LLM reply. When the window has no
+     * LLM reply yet, 900 tokens/reply is the labelled fallback baseline.
+     */
+    static long estimatedSavedTokens(Agg agg) {
+        if (agg == null || agg.savedReplies == 0) {
+            return 0L;
+        }
+        double perLlmReply = agg.llmReplies > 0
+                ? (double) agg.tokens / (double) agg.llmReplies : 900.0d;
+        return Math.round(perLlmReply * agg.savedReplies);
+    }
+
+    static double estimatedSavedCostRm(Agg agg) {
+        long savedTokens = estimatedSavedTokens(agg);
+        if (savedTokens == 0) {
+            return 0d;
+        }
+        double rmPerToken = agg.tokens > 0 && agg.costRm > 0
+                ? agg.costRm / (double) agg.tokens : 0.01d / 1000.0d;
+        return round4(savedTokens * rmPerToken);
     }
 
     private static Map<String, Object> rerankView(Agg agg) {
@@ -239,6 +289,10 @@ public class TokenUsageService {
         out.put("handoverPercent", percent(agg.handover, agg.replies));
         out.put("lowConfidencePercent", percent(agg.lowConfidence, agg.replies));
         out.put("estimatedCostRm", round4(agg.costRm));
+        out.put("savedReplies", agg.savedReplies);
+        out.put("estimatedSavedTokens", estimatedSavedTokens(agg));
+        out.put("estimatedSavedCostRm", estimatedSavedCostRm(agg));
+        out.put("savedIsEstimate", true);
         out.put("rerankCalls", agg.rerankCalls);
         out.put("rerankEstimatedTokens", agg.rerankEstimatedTokens);
         out.put("rerankAverageLatencyMs", agg.rerankCalls == 0 ? 0L
@@ -275,6 +329,8 @@ public class TokenUsageService {
         long tokens;
         int cacheHits;
         int deterministic;
+        int savedReplies;
+        int llmReplies;
         int clarify;
         int handover;
         int lowConfidence;

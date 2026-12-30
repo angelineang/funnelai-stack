@@ -53,6 +53,22 @@ public class TokenUsageServiceTest {
     }
 
     @Test
+    public void savedEstimateCountsCacheAndDeterministicNotHandover() {
+        LocalDate today = LocalDate.of(2026, 12, 31);
+        java.util.List<ChatLog> rows = Arrays.asList(
+                row(today, 1000, false, false, "general", "gemini", "answered"),
+                row(today, 0, true, false, "general", null, "cache"),
+                row(today, 0, false, true, "greeting", "deterministic", "greeting"),
+                row(today, 0, false, true, "handover", null, "handover"));
+        Map<String, Object> out = TokenUsageService.summarize(rows, today, 30, new AppProperties.TokenUsage());
+        Map<?, ?> total = (Map<?, ?>) out.get("total");
+        assertEquals(2, total.get("savedReplies"));
+        // 1000 tokens / 1 LLM reply * 2 saved replies.
+        assertEquals(2000L, total.get("estimatedSavedTokens"));
+        assertEquals(Boolean.TRUE, total.get("savedIsEstimate"));
+    }
+
+    @Test
     public void rerankSplitIsAuxiliaryAndOldRowsAreZero() {
         LocalDate today = LocalDate.of(2026, 12, 27);
         ChatLog complex = row(today, 2000, false, false, "general", "openai", "answered");

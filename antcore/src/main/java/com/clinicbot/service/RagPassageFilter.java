@@ -75,8 +75,11 @@ public final class RagPassageFilter {
     }
 
     private static boolean contains(List<RagPassage> kept, String content) {
+        String normalized = PromptBuilder.normalizeContent(content);
         for (int i = 0; i < kept.size(); i++) {
-            if (content.equals(kept.get(i).getContent())) {
+            String other = PromptBuilder.normalizeContent(kept.get(i).getContent());
+            if (normalized.equals(other)
+                    || (normalized.length() >= 80 && other.contains(normalized))) {
                 return true;
             }
         }

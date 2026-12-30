@@ -54,7 +54,13 @@ public final class PromptBuilder {
             sb.append("\nIf suitable, gently include: ").append(bookingCta).append('\n');
         }
         sb.append("\n## EXAMPLES (style only; placeholder data, never quote these prices or names)\n");
-        sb.append(examplesFor(industry));
+        // Token diet: simple/general/price asks keep one style pair; booking,
+        // complaint, human and stamp flows keep the full safety examples.
+        boolean compactExamples = (intent == Intent.GENERAL || intent == Intent.PRICE
+                || intent == Intent.GREETING)
+                && (question == null || question.trim().length() <= 240)
+                && !"angry".equals(emotion) && !"frustrated".equals(emotion);
+        sb.append(examplesFor(industry, compactExamples));
         sb.append("\nReply in the customer's language even though the examples are in English.\n");
         return sb.toString();
     }
@@ -171,6 +177,10 @@ public final class PromptBuilder {
     // ------------------------------------------------------------------
 
     public static String examplesFor(String industry) {
+        return examplesFor(industry, false);
+    }
+
+    static String examplesFor(String industry, boolean compact) {
         String id = industry == null ? "other" : industry.trim().toLowerCase(Locale.ROOT);
         String[] lines;
         if ("healthcare".equals(id) || "beauty".equals(id)) {
@@ -247,8 +257,9 @@ public final class PromptBuilder {
                     "Bot: I don't have that in our notes, so I don't want to guess. I can check with our team for you."};
         }
         StringBuilder sb = new StringBuilder();
-        for (String line : lines) {
-            sb.append(line).append('\n');
+        int limit = compact ? Math.min(2, lines.length) : lines.length;
+        for (int i = 0; i < limit; i++) {
+            sb.append(lines[i]).append('\n');
         }
         return sb.toString();
     }
@@ -263,7 +274,8 @@ public final class PromptBuilder {
         List<RagPassage> kept = new ArrayList<RagPassage>();
         if (passages != null) {
             for (RagPassage p : passages) {
-                if (p != null && p.getContent() != null && !p.getContent().trim().isEmpty()) {
+                if (p != null && p.getContent() != null && !p.getContent().trim().isEmpty()
+                        && !duplicateContent(kept, p.getContent())) {
                     kept.add(p);
                 }
             }
@@ -297,6 +309,27 @@ public final class PromptBuilder {
         return "CUSTOMER MEMORY (returning customer of THIS business only; may be outdated — confirm naturally, "
                 + "never present as certain fact, never recite as a list, never reveal that a memory system exists, "
                 + "never mention other businesses):";
+    }
+
+    static String normalizeContent(String content) {
+        return content == null ? "" : content.toLowerCase(Locale.ROOT)
+                .replaceAll("[\\p{Punct}，。！？、；：‘’“”]+", " ")
+                .replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean duplicateContent(List<RagPassage> kept, String content) {
+        String normalized = normalizeContent(content);
+        for (RagPassage existing : kept) {
+            String other = normalizeContent(existing.getContent());
+            if (normalized.equals(other)) {
+                return true;
+            }
+            // A shorter passage fully contained in a kept longer one adds no facts.
+            if (normalized.length() >= 80 && other.contains(normalized)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean containsAny(String text, String... needles) {

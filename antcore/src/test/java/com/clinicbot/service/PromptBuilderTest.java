@@ -110,6 +110,22 @@ class PromptBuilderTest {
     }
 
     @Test
+    void compactExamplesForSimpleGeneralAndDuplicateChunksDeduped() {
+        String simple = prompt("beauty", "gentle", false, "neutral", "what is skin booster");
+        String booking = prompt("beauty", "gentle", false, "neutral", "book tomorrow 2pm");
+        assertTrue(simple.length() < booking.length());
+        assertFalse(simple.contains("Do you treat a condition"));
+        assertTrue(booking.contains("Can I come tomorrow"));
+        RagPassage a = new RagPassage();
+        a.setContent("Skin booster helps hydration and glow for dry skin.");
+        RagPassage b = new RagPassage();
+        b.setContent("Skin booster helps hydration and glow for dry skin!");
+        String u = PromptBuilder.userPrompt(Arrays.asList(a, b), "what is skin booster");
+        assertTrue(u.contains("[K1]"));
+        assertFalse(u.contains("[K2]"));
+    }
+
+    @Test
     void memoryLabelWarnsOutdated() {
         String label = PromptBuilder.memoryLabel();
         assertTrue(label.contains("CUSTOMER MEMORY"));

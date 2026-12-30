@@ -5,6 +5,7 @@ import com.clinicbot.service.impl.RagServiceImpl;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +46,20 @@ public class TokenRoutingCacheTest {
     }
 
     @Test
+    public void simpleGeneralRoutesCheapComplexStaysStrong() {
+        assertEquals(LlmChatService.DIFFICULTY_SIMPLE,
+                RagServiceImpl.difficultyOf("general", "what is skin booster", "neutral", null));
+        assertEquals(LlmChatService.DIFFICULTY_SIMPLE,
+                RagServiceImpl.difficultyOf("hours", "open today", "neutral", Collections.emptyList()));
+        assertEquals(LlmChatService.DIFFICULTY_COMPLEX,
+                RagServiceImpl.difficultyOf("general", "compare skin booster and rejuran, which is better", "neutral", null));
+        assertEquals(LlmChatService.DIFFICULTY_COMPLEX,
+                RagServiceImpl.difficultyOf("price", "how much", "neutral", Collections.emptyList()));
+        assertEquals(LlmChatService.DIFFICULTY_COMPLEX,
+                RagServiceImpl.difficultyOf("complaint", "terrible refund", "angry", null));
+    }
+
+    @Test
     public void chunkCapKeepsPriceLines() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 40; i++) {
@@ -56,3 +71,4 @@ public class TokenRoutingCacheTest {
         assertTrue(capped.contains("RM128"));
     }
 }
+

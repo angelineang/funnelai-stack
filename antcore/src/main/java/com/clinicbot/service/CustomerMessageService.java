@@ -387,14 +387,14 @@ public class CustomerMessageService {
             }
         }
 
-        // Pure greetings (semantic, any language) skip intake + knowledge; LLM writes a very warm hello.
+        // Pure greetings skip intake + knowledge and use a deterministic warm hello (no LLM).
         if (greeting) {
             AskResult greet = ragService.greet(tenant, userId, text, turn);
             String hello = greet.getAnswer();
             String status = loyaltyService.statusForCustomer(tenant, lead);
             if (status != null && !status.isEmpty()) {
                 hello = hello + "\n\n" + status;
-                ragService.closeTurnMeta(turn, hello, greet.getEmotion(), false, greet.getTokensUsed(), ReplyIntent.GREETING, greet.getTokensUsed() == 0, "greeting");
+                ragService.closeTurnMeta(turn, hello, greet.getEmotion(), false, 0, ReplyIntent.GREETING, true, "greeting");
             }
             try {
                 deliver(turn, sender, hello);
@@ -402,7 +402,8 @@ public class CustomerMessageService {
                 // Keep the warm hello in Conversation even when WhatsApp Graph send fails.
                 log.warn("Greeting send failed for {}: {}", userId, e.getMessage());
             }
-            return AskResult.fromLead(hello, greet.getEmotion(), false, greet.getTokensUsed(), false, lead);
+            return AskResult.fromLead(hello, greet.getEmotion(), false, 0, false, lead)
+                    .withMeta(ReplyIntent.GREETING, true, "greeting");
         }
 
         String bookingFollowUp = bookingFollowUp(tenant, lead, text, replyLocale);

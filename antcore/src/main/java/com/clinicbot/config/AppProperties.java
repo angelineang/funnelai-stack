@@ -48,6 +48,8 @@ public class AppProperties {
     public static class Rag {
         private int topK = 5;
         private double cacheMinScore = 0.92d;
+        /** Relaxed semantic tier for GENERAL FAQ only, guarded by token overlap + same numbers. */
+        private double cacheGeneralMinScore = 0.88d;
         private boolean hybrid = true;
         private boolean keywordRetrieval = true;
         private boolean multiQuery = true;
@@ -56,7 +58,7 @@ public class AppProperties {
         /** Passages actually placed in the prompt after rerank (context diet). */
         private int promptTopK = 3;
         /** Hard cap on characters per passage in the prompt after trimming. */
-        private int maxChunkChars = 900;
+        private int maxChunkChars = 700;
     }
 
     /**

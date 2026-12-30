@@ -13,6 +13,7 @@ import com.clinicbot.service.ChatbotAgentService;
 import com.clinicbot.service.CompanyVoiceService;
 import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.EmotionService;
+import com.clinicbot.service.FaqCacheNormalizer;
 import com.clinicbot.service.FollowUpSearch;
 import com.clinicbot.service.GraphNeighbors;
 import com.clinicbot.service.LatestPricePicker;
@@ -300,26 +301,21 @@ public class RagServiceImpl implements RagService {
         String search = detailAsk
                 ? OfferDetailAsk.searchQuestion(question, extraInstructions)
                 : priceSearchQuestion(question, extraInstructions);
-        float[] vector = openAiClientService.embed(search);
         boolean followUp = FollowUpSearch.needsPlanner(question);
         // Detail asks are conversation-dependent; a cached generic answer must not serve them.
         boolean useCache = persist && allowCache && agent == null && !followUp && !detailAsk
                 && !looksLikePriceAsk(question)
                 && !briefTone(tenant, agent);
-
         String intent = ReplyIntent.classify(question);
-        CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), vector) : null;
+        // Exact normalized FAQ hit first: no embedding call, no LLM call.
+        CachedHit exactHit = useCache ? findExactCacheHit(tenant.getId(), question) : null;
+        if (exactHit != null) {
+            return cacheResult(tenant, waUser, question, emotion, intent, openTurn, exactHit);
+        }
+        float[] vector = openAiClientService.embed(search);
+        CachedHit cacheHit = useCache ? findCacheHit(tenant.getId(), question, vector, intent) : null;
         if (cacheHit != null) {
-            cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
-            qaCacheEntryRepository.save(cacheHit.entry);
-            persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
-                    true, 0, null, "", "", false, intent, false, "cache");
-            logRetrieve(tenant, false, 0, 0, true, "cache");
-            ConfidenceScorer.Result cached = ConfidenceScorer.score(null, cacheHit.score, false, false,
-                    appProperties.getIntelligence().getClarifyThreshold(),
-                    appProperties.getIntelligence().getHandoverThreshold());
-            return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false,
-                    cached.score, cached.band).withMeta(intent, false, "cache");
+            return cacheResult(tenant, waUser, question, emotion, intent, openTurn, cacheHit);
         }
 
         List<RagPassage> gathered = topChunks(tenant.getId(), vector, search);
@@ -439,6 +435,20 @@ public class RagServiceImpl implements RagService {
                 confidence.score, confidence.band).withMeta(intent, false, "answered");
     }
 
+    private AskResult cacheResult(Tenant tenant, String waUser, String question, String emotion,
+                                  String intent, ChatLog openTurn, CachedHit cacheHit) {
+        cacheHit.entry.setHitCount(cacheHit.entry.getHitCount() + 1);
+        qaCacheEntryRepository.save(cacheHit.entry);
+        persistAnswer(openTurn, tenant.getId(), waUser, question, cacheHit.entry.getAnswer(), emotion,
+                true, 0, null, "", "", false, intent, false, "cache");
+        logRetrieve(tenant, false, 0, 0, true, "cache");
+        ConfidenceScorer.Result cached = ConfidenceScorer.score(null, cacheHit.score, false, false,
+                appProperties.getIntelligence().getClarifyThreshold(),
+                appProperties.getIntelligence().getHandoverThreshold());
+        return new AskResult(cacheHit.entry.getAnswer(), emotion, true, 0, false,
+                cached.score, cached.band).withMeta(intent, false, "cache");
+    }
+
     private void persistAnswer(ChatLog openTurn, Long tenantId, String waUser, String question, String answer,
                                String emotion, boolean cacheHit, int tokens, ChatbotAgent agent,
                                String model, String routeStage, boolean lowConfidence) {
@@ -488,7 +498,7 @@ public class RagServiceImpl implements RagService {
     }
 
     /** Simple FAQ with evidence routes cheap; complaint/booking/complex routes strong. */
-    static String difficultyOf(String intent, String question, String emotion, List<RagPassage> kept) {
+    public static String difficultyOf(String intent, String question, String emotion, List<RagPassage> kept) {
         if (ReplyIntent.COMPLAINT.equals(intent) || ReplyIntent.BOOKING.equals(intent)
                 || ReplyIntent.HANDOVER.equals(intent) || "angry".equals(emotion)
                 || "frustrated".equals(emotion)) {
@@ -496,6 +506,21 @@ public class RagServiceImpl implements RagService {
         }
         if (question != null && question.trim().length() > 240) {
             return LlmChatService.DIFFICULTY_COMPLEX;
+        }
+        String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
+        if (q.contains("compare") || q.contains("difference between") || q.contains("which is better")
+                || q.contains("recommend") || q.contains("perbezaan") || q.contains("banding")
+                || q.contains("比较") || q.contains("区别") || q.contains("推荐")) {
+            return LlmChatService.DIFFICULTY_COMPLEX;
+        }
+        // Simple/general FAQ routes to the cheapest Smart Routing providers,
+        // including empty-KB general answers. Price/booking without evidence
+        // stays complex because a wrong guess is costly.
+        if (ReplyIntent.GENERAL.equals(intent) || ReplyIntent.HOURS.equals(intent)
+                || ReplyIntent.LOCATION.equals(intent) || ReplyIntent.PROMO.equals(intent)
+                || ReplyIntent.PAYMENT.equals(intent) || ReplyIntent.STAMP.equals(intent)
+                || ReplyIntent.GREETING.equals(intent)) {
+            return LlmChatService.DIFFICULTY_SIMPLE;
         }
         if (kept == null || kept.isEmpty()) {
             return LlmChatService.DIFFICULTY_COMPLEX;
@@ -743,26 +768,75 @@ public class RagServiceImpl implements RagService {
                 && currentVersion.equals(entry.getKnowledgeVersion());
     }
 
-    private CachedHit findCacheHit(Long tenantId, float[] vector) {
-        if (pgVectorSql.hasCacheVectors(tenantId, vector)) {
-            try {
-                return findCacheHitHnsw(tenantId, vector);
-            } catch (DataAccessException ex) {
-                return findCacheHitExact(tenantId, vector);
+    private CachedHit findExactCacheHit(Long tenantId, String question) {
+        String normalized = FaqCacheNormalizer.normalize(question);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        String currentVersion = knowledgeVersion(tenantId);
+        QaCacheEntry best = null;
+        for (QaCacheEntry entry : qaCacheEntryRepository.findByTenantId(tenantId)) {
+            if (entry.getExpiresAt() != null && entry.getExpiresAt().isBefore(Instant.now())) {
+                continue;
+            }
+            if (!cacheVersionCurrent(entry, currentVersion)) {
+                continue;
+            }
+            if (normalized.equals(FaqCacheNormalizer.normalize(entry.getQuestion()))) {
+                if (best == null || entry.getHitCount() > best.getHitCount()) {
+                    best = entry;
+                }
             }
         }
-        return findCacheHitExact(tenantId, vector);
+        return best == null ? null : new CachedHit(best, 1.0d);
+    }
+
+    private CachedHit findCacheHit(Long tenantId, String question, float[] vector, String intent) {
+        if (pgVectorSql.hasCacheVectors(tenantId, vector)) {
+            try {
+                return findCacheHitHnsw(tenantId, question, vector, intent);
+            } catch (DataAccessException ex) {
+                return findCacheHitExact(tenantId, question, vector, intent);
+            }
+        }
+        return findCacheHitExact(tenantId, question, vector, intent);
+    }
+
+    private boolean cacheAcceptable(double score, String question, QaCacheEntry entry, String intent) {
+        if (score >= appProperties.getRag().getCacheMinScore()) {
+            return true;
+        }
+        // Relaxed tier is GENERAL FAQ only and still needs high token overlap
+        // with identical numbers, so a similar-but-different treatment/date
+        // cannot reuse the wrong answer.
+        return ReplyIntent.GENERAL.equals(intent)
+                && score >= appProperties.getRag().getCacheGeneralMinScore()
+                && entry != null
+                && FaqCacheNormalizer.closeEnough(question, entry.getQuestion());
+    }
+
+    private double cacheFloor(String intent) {
+        double floor = appProperties.getRag().getCacheMinScore();
+        if (ReplyIntent.GENERAL.equals(intent)) {
+            floor = Math.min(floor, appProperties.getRag().getCacheGeneralMinScore());
+        }
+        return floor;
     }
 
     /**
-     * Nearest qa_cache row by cosine distance. Hit only when similarity is at least
-     * cache-min-score and the row is not expired. BM25 is not mixed in.
+     * Nearest qa_cache row by cosine distance. Hit only when similarity is at
+     * least cache-min-score (or the guarded GENERAL tier) and the row is not
+     * expired / stale. BM25 is not mixed in.
      */
-    private CachedHit findCacheHitHnsw(Long tenantId, float[] vector) {
-        double min = appProperties.getRag().getCacheMinScore();
+    private CachedHit findCacheHitHnsw(Long tenantId, String question, float[] vector, String intent) {
+        double floor = cacheFloor(intent);
         List<PgVectorSql.CacheHit> hits = pgVectorSql.nearestCache(tenantId, vector, HNSW_LIMIT);
+        String currentVersion = knowledgeVersion(tenantId);
         for (int i = 0; i < hits.size(); i++) {
             PgVectorSql.CacheHit hit = hits.get(i);
+            if (hit.getSimilarity() < floor) {
+                break;
+            }
             QaCacheEntry entry = qaCacheEntryRepository.findById(hit.getId()).orElse(null);
             if (entry == null) {
                 continue;
@@ -770,19 +844,17 @@ public class RagServiceImpl implements RagService {
             if (entry.getExpiresAt() != null && entry.getExpiresAt().isBefore(Instant.now())) {
                 continue;
             }
-            if (!cacheVersionCurrent(entry, knowledgeVersion(tenantId))) {
+            if (!cacheVersionCurrent(entry, currentVersion)) {
                 continue;
             }
-            if (hit.getSimilarity() >= min) {
+            if (cacheAcceptable(hit.getSimilarity(), question, entry, intent)) {
                 return new CachedHit(entry, hit.getSimilarity());
             }
-            return null;
         }
         return null;
     }
 
-    private CachedHit findCacheHitExact(Long tenantId, float[] vector) {
-        double min = appProperties.getRag().getCacheMinScore();
+    private CachedHit findCacheHitExact(Long tenantId, String question, float[] vector, String intent) {
         QaCacheEntry best = null;
         double bestScore = -1.0d;
         String currentVersion = knowledgeVersion(tenantId);
@@ -794,15 +866,12 @@ public class RagServiceImpl implements RagService {
                 continue;
             }
             double score = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(entry.getEmbeddingJson()));
-            if (score > bestScore) {
+            if (score > bestScore && cacheAcceptable(score, question, entry, intent)) {
                 bestScore = score;
                 best = entry;
             }
         }
-        if (best != null && bestScore >= min) {
-            return new CachedHit(best, bestScore);
-        }
-        return null;
+        return best == null ? null : new CachedHit(best, bestScore);
     }
 
     /**
@@ -1270,75 +1339,19 @@ public class RagServiceImpl implements RagService {
     private AskResult finishGreeting(Tenant tenant, String waUser, String question, String emotion,
                                      String locale, ChatbotAgent agent, boolean persist, ChatLog openTurn) {
         logRetrieve(tenant, false, 0, 0, false, "greet");
-        OpenAiClientService.LlmResult greet = warmGreetingLlm(tenant, question, emotion, locale, agent);
-        String hello;
-        int tokens;
-        // Always tag greetings so Conversation thumbs work (scorable = replyModel + routeStage).
-        String model = "openai";
-        String routeStage = "GENERAL";
-        if (greet != null && !blank(greet.getContent())) {
-            hello = greet.getContent().trim();
-            tokens = greet.getTokens();
-            if (!blank(greet.getProvider())) {
-                model = greet.getProvider();
-            }
-            if (!blank(greet.getRouteStage())) {
-                routeStage = greet.getRouteStage();
-            }
-        } else {
-            hello = localeService.greetingReply(question, locale);
-            tokens = 0;
-        }
+        // Deterministic template hello: pure greetings never call an LLM.
+        // SemanticGreetingService has already rejected greeting+question
+        // messages, so those still reach deterministic/RAG answers.
+        String voice = agent == null ? (tenant == null ? null : tenant.getBrandVoice())
+                : agent.getPersonality();
+        String hello = localeService.greetingReply(question, locale,
+                tenant == null ? null : tenant.getName(), voice);
         if (persist) {
-            persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, tokens,
-                    agent, model, routeStage, false, ReplyIntent.GREETING, tokens == 0, "greeting");
+            persistAnswer(openTurn, tenant.getId(), waUser, question, hello, emotion, false, 0,
+                    agent, "deterministic", "GREETING", false, ReplyIntent.GREETING, true, "greeting");
         }
-        return new AskResult(hello, emotion, false, tokens, false)
-                .withMeta(ReplyIntent.GREETING, tokens == 0, "greeting");
-    }
-
-    /**
-     * Fresh LLM hello only — no knowledge retrieval, no QA cache, no saved greeting template.
-     * Null / empty content means the caller may use a last-resort i18n line.
-     */
-    private OpenAiClientService.LlmResult warmGreetingLlm(Tenant tenant, String question, String emotion,
-                                                          String locale, ChatbotAgent agent) {
-        if (tenant == null) {
-            return null;
-        }
-        String languageLine = agent == null ? replyLanguageInstruction(tenant, locale) : agentLanguageInstruction(agent);
-        String emotionLabel = emotion == null ? "neutral" : emotion;
-        String system = companyVoiceService.role(tenant)
-                + "\n" + languageLine
-                + "\nEmotion=" + emotionLabel
-                + "\nTone: very warm, friendly, and welcoming — like a kind front-desk host who is genuinely glad they messaged."
-                + " Sound human and soft. A light smile in the wording is good; do not be stiff, corporate, or cold."
-                + "\nThe customer only sent a greeting. Write a short, very warm WhatsApp hello (1-2 lines)."
-                + " Open with a cheerful hello that matches their language, then one gentle invite to share what they need."
-                + " Invent fresh wording every time — never reuse a fixed template, saved greeting, or canned FAQ line."
-                + " Do not look up or quote knowledge-base text. Do not name products, menu items, or prices."
-                + " Do not ask for name, phone, IC, occupation, location, or booking details."
-                + " If the greeting word is also a product or treatment name, still treat it only as hello."
-                + " Never reply with low-confidence or \"I'm not sure\" fallback copy — this is only a warm hello.";
-        try {
-            // Cheap creative model first so greetings are not answered from QA cache / canned copy.
-            OpenAiClientService.LlmResult result = openAiClientService.chatCreative(system, question);
-            if (result != null && !result.isError() && !blank(result.getContent())) {
-                return result;
-            }
-            result = llmChatService.chat(tenant, system, question);
-            if (result == null || result.isError() || blank(result.getContent())) {
-                return null;
-            }
-            if (blank(result.getProvider()) || blank(result.getRouteStage())) {
-                String engine = blank(result.getProvider()) ? "openai" : result.getProvider();
-                String stage = blank(result.getRouteStage()) ? "GENERAL" : result.getRouteStage();
-                return result.withRoute(engine, stage);
-            }
-            return result;
-        } catch (RuntimeException ex) {
-            return null;
-        }
+        return new AskResult(hello, emotion, false, 0, false)
+                .withMeta(ReplyIntent.GREETING, true, "greeting");
     }
 
     private static boolean blank(String value) {
@@ -1523,8 +1536,20 @@ public class RagServiceImpl implements RagService {
     }
 
     private void saveQaCache(Long tenantId, String question, String answer, float[] vector) {
-        QaCacheEntry entry = new QaCacheEntry();
-        entry.setTenantId(tenantId);
+        // One row per normalized question per tenant: refresh the existing
+        // row (including a stale-version row) instead of accumulating
+        // duplicates that crowd the HNSW nearest list.
+        QaCacheEntry entry = null;
+        for (QaCacheEntry existing : qaCacheEntryRepository.findByTenantId(tenantId)) {
+            if (FaqCacheNormalizer.sameQuestion(question, existing.getQuestion())) {
+                entry = existing;
+                break;
+            }
+        }
+        if (entry == null) {
+            entry = new QaCacheEntry();
+            entry.setTenantId(tenantId);
+        }
         entry.setQuestion(question);
         entry.setAnswer(answer);
         entry.setEmbeddingJson(VectorUtils.toJson(vector));

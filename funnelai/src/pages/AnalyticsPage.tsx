@@ -220,7 +220,8 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
               <div className="text-xs text-slate-400">{num(total.replies)} {t.tokenUsageReplies || "replies"}</div></div>
             <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.tokenUsageCache || "Cache / deterministic"}</div>
               <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{pct(total.cacheHitPercent)}</div>
-              <div className="text-xs text-slate-400">{pct(total.deterministicPercent)} {t.tokenUsageDeterministic || "no-LLM"}</div></div>
+              <div className="text-xs text-slate-400">{pct(total.deterministicPercent)} {t.tokenUsageDeterministic || "no-LLM"}</div>
+              <div className="text-xs text-teal-300">Est. saved {num(total.estimatedSavedTokens)} tok · {rm(total.estimatedSavedCostRm)} ({num(total.savedReplies)} replies)</div></div>
             <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.tokenUsageCost || "Est. cost"}</div>
               <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{rm(total.estimatedCostRm)}</div>
               <div className="text-xs text-slate-400">{t.tokenUsageClarifyHandover || "Clarify / handover"}: {pct(total.clarifyPercent)} / {pct(total.handoverPercent)}</div></div>

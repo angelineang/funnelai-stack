@@ -207,7 +207,8 @@ app:
   rag:
     top-k: 5
     # QA cache is pure cosine. BM25 is not mixed into this decision.
-    cache-min-score: 0.92
+    cache-min-score: ${RAG_CACHE_MIN_SCORE:0.92}
+    cache-general-min-score: ${RAG_CACHE_GENERAL_MIN_SCORE:0.88}
     # hybrid: final = cosine + 0.25 * (bm25 / maxBm25) only when cosine > 0.05.
     # 1536-d embeddings are also stored in embedding vector(1536) and read with the HNSW
     # index (nearest 20, still filtered by tenant_id). Local mock AI stays 32 floats and keeps embedding_json.
@@ -225,7 +226,7 @@ app:
     multi-query-variants: 3
     # Context diet: passages placed in the prompt after rerank, and per-passage char cap.
     prompt-top-k: ${RAG_PROMPT_TOP_K:3}
-    max-chunk-chars: ${RAG_MAX_CHUNK_CHARS:900}
+    max-chunk-chars: ${RAG_MAX_CHUNK_CHARS:700}
   token-usage:
     # ESTIMATES only (RM per 1k total tokens, blended) for the dashboard, not billing.
     alert-threshold: 0.30
