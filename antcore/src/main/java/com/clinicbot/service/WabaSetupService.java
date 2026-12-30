@@ -95,6 +95,15 @@ public class WabaSetupService {
         embedded.put("ready", Boolean.valueOf(notBlank(channels.getFacebookAppId())
                 && notBlank(channels.getWhatsappEmbeddedSignupConfigId())
                 && notBlank(channels.getFacebookAppSecret())));
+        // Env names are superuser-only setup detail; the controller strips
+        // this list for company admins so customers never see server config.
+        List<String> missing = new ArrayList<String>();
+        if (!notBlank(channels.getFacebookAppId())) missing.add("META_APP_ID");
+        if (!notBlank(channels.getFacebookAppSecret())) missing.add("META_APP_SECRET");
+        if (!notBlank(channels.getWhatsappEmbeddedSignupConfigId())) {
+            missing.add("META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID");
+        }
+        embedded.put("missing", missing);
         out.put("embeddedSignup", embedded);
         List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>();
         for (WaTemplate template : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
@@ -158,7 +167,7 @@ public class WabaSetupService {
         }
         if (!notBlank(channels.getFacebookAppId()) || !notBlank(channels.getFacebookAppSecret())) {
             throw new IllegalStateException(
-                    "Embedded Signup is not configured on the server (META_APP_ID / META_APP_SECRET). Use manual setup below.");
+                    "One-click WhatsApp connection is not available yet. Please contact support.");
         }
         String token;
         try {
@@ -176,6 +185,14 @@ public class WabaSetupService {
         }
         if (!notBlank(token)) {
             throw new IllegalStateException("Meta did not return an access token for this signup.");
+        }
+        // Session info can be missing (popup closed early / older SDK): discover
+        // the WABA from the token's granular scopes, then its phone numbers.
+        if (!notBlank(wabaId)) {
+            wabaId = discoverWabaId(token);
+        }
+        if (!notBlank(phoneNumberId) && notBlank(wabaId)) {
+            phoneNumberId = discoverPhoneNumberId(token, wabaId.trim());
         }
         if (notBlank(phoneNumberId)) {
             Tenant other = tenants.findByMetaPhoneNumberId(phoneNumberId.trim()).orElse(null);
@@ -198,8 +215,107 @@ public class WabaSetupService {
             tenant.setMetaLastError(clip(ex.getMessage()));
             tenants.save(tenant);
         }
+        registerPhoneIfNeeded(tenant);
         refreshPhoneProfile(tenant);
+        // Best-effort template sync so Campaigns works immediately after connect.
+        try {
+            int count = campaigns.syncTemplates(tenant);
+            tenant.setMetaTemplatesSyncedAt(Instant.now());
+            tenant.setMetaTemplatesCount(Integer.valueOf(count));
+            tenants.save(tenant);
+        } catch (RuntimeException ex) {
+            log.warn("Template sync after Embedded Signup failed tenant={}: {}",
+                    tenant.getCode(), ex.getMessage());
+        }
         return status(tenant);
+    }
+
+    /** WABA id from debug_token granular scopes (whatsapp_business_management target). */
+    private String discoverWabaId(String token) {
+        try {
+            String url = metaProperties.getWhatsapp().getApiBase() + "/debug_token"
+                    + "?input_token=" + enc(token)
+                    + "&access_token=" + enc(channels.getFacebookAppId() + "|" + channels.getFacebookAppSecret());
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.GET, new HttpEntity<String>(new HttpHeaders()), String.class);
+            JsonNode scopes = json.readTree(response.getBody()).path("data").path("granular_scopes");
+            for (JsonNode scope : scopes) {
+                String name = scope.path("scope").asText("");
+                if (name.startsWith("whatsapp_business")) {
+                    for (JsonNode target : scope.path("target_ids")) {
+                        String id = target.asText("");
+                        if (notBlank(id)) return id;
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Embedded Signup WABA discovery failed: {}", ex.getMessage());
+        }
+        return null;
+    }
+
+    /** First phone number on the WABA, preferring one already CONNECTED. */
+    private String discoverPhoneNumberId(String token, String wabaId) {
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(token);
+            String url = metaProperties.getWhatsapp().getApiBase() + "/" + wabaId
+                    + "/phone_numbers?fields=id,display_phone_number,verified_name,status";
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+            String first = null;
+            for (JsonNode row : json.readTree(response.getBody()).path("data")) {
+                String id = row.path("id").asText("");
+                if (!notBlank(id)) continue;
+                if (first == null) first = id;
+                if ("CONNECTED".equalsIgnoreCase(row.path("status").asText(""))) return id;
+            }
+            return first;
+        } catch (Exception ex) {
+            log.warn("Embedded Signup phone discovery failed: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Register the number for Cloud API when it is not CONNECTED yet.
+     * Generates a per-number PIN, stores it encrypted (needed to re-register),
+     * and never returns it. Best-effort: failure is recorded, not fatal.
+     */
+    private void registerPhoneIfNeeded(Tenant tenant) {
+        if (!notBlank(tenant.getMetaPhoneNumberId()) || meta.mockEnabled()) return;
+        String token = meta.tokenFor(tenant);
+        if (!notBlank(token)) return;
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(token);
+            String base = metaProperties.getWhatsapp().getApiBase() + "/"
+                    + tenant.getMetaPhoneNumberId().trim();
+            ResponseEntity<String> response = restTemplate.exchange(
+                    base + "?fields=status,code_verification_status",
+                    HttpMethod.GET, new HttpEntity<String>(headers), String.class);
+            String status = json.readTree(response.getBody()).path("status").asText("");
+            if ("CONNECTED".equalsIgnoreCase(status)) return;
+            String pin = null;
+            if (notBlank(tenant.getMetaRegisterPinEnc())) {
+                try { pin = crypto.decrypt(tenant.getMetaRegisterPinEnc()); } catch (Exception ignored) { }
+            }
+            if (!notBlank(pin)) {
+                pin = String.format("%06d", Integer.valueOf(
+                        new java.security.SecureRandom().nextInt(1000000)));
+                tenant.setMetaRegisterPinEnc(crypto.encrypt(pin));
+                tenants.save(tenant);
+            }
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            String body = "{\"messaging_product\":\"whatsapp\",\"pin\":\"" + pin + "\"}";
+            restTemplate.exchange(base + "/register", HttpMethod.POST,
+                    new HttpEntity<String>(body, headers), String.class);
+        } catch (RestClientResponseException ex) {
+            tenant.setMetaLastError(clip("Phone registration: " + graphError(ex)));
+            tenants.save(tenant);
+        } catch (Exception ex) {
+            log.warn("Phone registration failed tenant={}: {}", tenant.getCode(), ex.getMessage());
+        }
     }
 
     /** POST /{waba}/subscribed_apps with this tenant's token. */

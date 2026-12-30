@@ -66,6 +66,10 @@ public class Tenant {
     private java.time.Instant metaTestSentAt;
     @Column(name = "meta_last_error", length = 500)
     private String metaLastError;
+    /** Two-step registration PIN from Embedded Signup, AES-256-GCM encrypted, never returned. */
+    @Type(type = "text")
+    @Column(name = "meta_register_pin_enc")
+    private String metaRegisterPinEnc;
 
     @Column(name = "voice_transcription_enabled")
     private Boolean voiceTranscriptionEnabled;

@@ -113,7 +113,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
           const code = response?.authResponse?.code;
           if (!code) {
             setBusy("");
-            setError(s.embeddedNotReady);
+            setError((s as any).embeddedCancelled || s.embeddedNotReady);
             return;
           }
           setBusy("");
@@ -212,23 +212,39 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         )}
       </section>
 
-      <section className={cardCls}>
-        <h3 className="font-semibold text-slate-100">{s.embedded}</h3>
+      <section className={cardCls + " border-amber-500/30"}>
+        <h3 className="text-lg font-semibold text-slate-100">{s.embedded}</h3>
         {showSkeleton ? <SkeletonRows count={2} className="mt-3" /> : (
         <>
         <p className="mt-1 text-sm text-slate-400">{embeddedReady ? s.embeddedHint : s.embeddedNotReady}</p>
-        <button type="button" className={goldBtn + " mt-3 inline-flex items-center gap-2"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={startEmbedded}>
+        {embeddedReady && (
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-slate-300">
+            {((s as any).embeddedSteps || []).map((step: string) => <li key={step}>{step}</li>)}
+          </ol>
+        )}
+        <button type="button" className={goldBtn + " mt-4 inline-flex items-center gap-2 px-6 py-2.5 text-base"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={startEmbedded}>
           {busy === "embedded" && <BusySpinner />}
           {busy === "embedded" ? s.connecting + "…" : s.embeddedStart}
         </button>
         {busy === "embedded" && <BusyLine label={s.connecting} />}
         {busy === "embedded" && <p className="mt-2 text-xs text-slate-400">{s.connectingHint}</p>}
+        {!embeddedReady && status?.embeddedSignup?.viewerSuperuser && (
+          <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-sm text-amber-100">
+            <p className="font-semibold">{(s as any).superuserGuideTitle}</p>
+            {(status.embeddedSignup.missing || []).length > 0 && (
+              <p className="mt-1 text-xs">{(s as any).missingLabel}: {(status.embeddedSignup.missing || []).join(", ")}</p>
+            )}
+            <ol className="mt-2 list-decimal space-y-1 pl-5">
+              {((s as any).superuserGuide || []).map((step: string) => <li key={step}>{step}</li>)}
+            </ol>
+          </div>
+        )}
         </>
         )}
       </section>
 
-      <section className={cardCls}>
-        <h3 className="font-semibold text-slate-100">{s.manual}</h3>
+      <details className={cardCls}>
+        <summary className="cursor-pointer font-semibold text-slate-100">{(s as any).advanced || s.manual}</summary>
         <p className="mt-1 text-sm text-slate-400">{s.manualHint}</p>
         {showSkeleton ? <SkeletonRows count={3} className="mt-3" /> : (
         <>
@@ -264,7 +280,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         </button>
         </>
         )}
-      </section>
+      </details>
 
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-2">

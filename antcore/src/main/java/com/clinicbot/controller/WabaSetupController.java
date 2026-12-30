@@ -50,11 +50,27 @@ public class WabaSetupController {
         return tenant;
     }
 
+    /** Server-config detail (env names) is superuser-only; customers get a friendly state. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> decorate(Map<String, Object> out, String authorization) {
+        PortalUser actor = portalAuthService.findSessionUser(authorization);
+        boolean superuser = actor != null && portalAccessService.isSuperuser(actor);
+        Object embedded = out.get("embeddedSignup");
+        if (embedded instanceof Map) {
+            Map<String, Object> map = (Map<String, Object>) embedded;
+            map.put("viewerSuperuser", Boolean.valueOf(superuser));
+            if (!superuser) {
+                map.remove("missing");
+            }
+        }
+        return out;
+    }
+
     @GetMapping("/{tenantCode}/setup")
     public Map<String, Object> status(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable String tenantCode) {
-        return waba.status(requireCompanyAdmin(authorization, tenantCode));
+        return decorate(waba.status(requireCompanyAdmin(authorization, tenantCode)), authorization);
     }
 
     @PostMapping("/{tenantCode}/setup/manual")
@@ -64,7 +80,7 @@ public class WabaSetupController {
             @RequestBody(required = false) Map<String, Object> body) {
         Tenant tenant = requireCompanyAdmin(authorization, tenantCode);
         try {
-            return ResponseEntity.ok(waba.saveManual(tenant, body));
+            return ResponseEntity.ok(decorate(waba.saveManual(tenant, body), authorization));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -79,7 +95,7 @@ public class WabaSetupController {
             @RequestBody(required = false) Map<String, Object> body) {
         Tenant tenant = requireCompanyAdmin(authorization, tenantCode);
         try {
-            return ResponseEntity.ok(waba.finishEmbeddedSignup(tenant, body));
+            return ResponseEntity.ok(decorate(waba.finishEmbeddedSignup(tenant, body), authorization));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -93,7 +109,7 @@ public class WabaSetupController {
             @PathVariable String tenantCode) {
         Tenant tenant = requireCompanyAdmin(authorization, tenantCode);
         try {
-            return ResponseEntity.ok(waba.subscribeWebhook(tenant));
+            return ResponseEntity.ok(decorate(waba.subscribeWebhook(tenant), authorization));
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
         }
@@ -105,7 +121,7 @@ public class WabaSetupController {
             @PathVariable String tenantCode) {
         Tenant tenant = requireCompanyAdmin(authorization, tenantCode);
         try {
-            return ResponseEntity.ok(waba.syncTemplates(tenant));
+            return ResponseEntity.ok(decorate(waba.syncTemplates(tenant), authorization));
         } catch (IllegalStateException ex) {
             return error(HttpStatus.CONFLICT, ex.getMessage());
         }
@@ -118,7 +134,7 @@ public class WabaSetupController {
             @RequestBody(required = false) Map<String, Object> body) {
         Tenant tenant = requireCompanyAdmin(authorization, tenantCode);
         try {
-            return ResponseEntity.ok(waba.testSend(tenant, body));
+            return ResponseEntity.ok(decorate(waba.testSend(tenant, body), authorization));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
