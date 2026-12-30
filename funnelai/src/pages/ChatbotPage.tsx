@@ -1085,9 +1085,9 @@ export function Child({
     } finally { setMergeBusy(false); }
   }
   const mergeLabels: Record<string, Record<string, string>> = {
-    en: { same: "Possible same person?", merge: "Merge", notSame: "Not same", linked: "Linked channels", unmerge: "Unmerge", mergeWith: "Merge with\u2026", search: "Search name or phone", oneCard: "One stamp card, shared memory" },
-    ms: { same: "Mungkin orang yang sama?", merge: "Gabung", notSame: "Bukan orang sama", linked: "Saluran terhubung", unmerge: "Pisahkan", mergeWith: "Gabung dengan\u2026", search: "Cari nama atau telefon", oneCard: "Satu kad setem, memori dikongsi" },
-    zh: { same: "可能是同一个人？", merge: "合并", notSame: "不是同一人", linked: "已关联渠道", unmerge: "拆分", mergeWith: "合并到\u2026", search: "搜索姓名或电话", oneCard: "一张印章卡，共享记忆" }
+    en: { same: "Possible same person?", merge: "Merge", mergeAll: "Merge all", notSame: "Not same", linked: "Linked channels", unmerge: "Unmerge", mergeWith: "Merge with\u2026", search: "Search name or phone", oneCard: "One stamp card, shared memory" },
+    ms: { same: "Mungkin orang yang sama?", merge: "Gabung", mergeAll: "Gabung semua", notSame: "Bukan orang sama", linked: "Saluran terhubung", unmerge: "Pisahkan", mergeWith: "Gabung dengan\u2026", search: "Cari nama atau telefon", oneCard: "Satu kad setem, memori dikongsi" },
+    zh: { same: "可能是同一个人？", merge: "合并", mergeAll: "全部合并", notSame: "不是同一人", linked: "已关联渠道", unmerge: "拆分", mergeWith: "合并到\u2026", search: "搜索姓名或电话", oneCard: "一张印章卡，共享记忆" }
   };
   const ml = mergeLabels[String(lang || "en")] || mergeLabels.en;
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
@@ -1704,13 +1704,13 @@ export function Child({
               <div className="shrink-0 px-4 pt-2">
                 {customerInfo.suggestions.map((sug: any) => (
                   <div key={String(sug.leadId)} className="mb-1.5 flex flex-wrap items-center gap-2 rounded-2xl border border-[rgba(216,180,106,.4)] bg-[rgba(216,180,106,.07)] px-3.5 py-2.5">
-                    <span className="text-sm text-amber-100">{ml.same} <b>{shown(sug.name) || shown(sug.username) || ""}</b> ({shown(sug.channel)})</span>
+                    <span className="text-sm text-amber-100">{ml.same} <b>{shown(sug.name) || shown(sug.username) || ""}</b> ({Array.isArray(sug.channels) && sug.channels.length > 0 ? sug.channels.join(" + ") : shown(sug.channel)}{Number(sug.count) > 1 ? " \u00d7" + sug.count : ""})</span>
                     <button type="button" disabled={mergeBusy}
                       className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
-                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: sug.leadId })}>{ml.merge}</button>
+                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: sug.leadId, otherLeadIds: Array.isArray(sug.leadIds) ? sug.leadIds : [sug.leadId] })}>{Number(sug.count) > 1 ? ml.mergeAll : ml.merge}</button>
                     <button type="button" disabled={mergeBusy}
                       className="rounded-full border border-slate-600 px-3 py-1 text-xs font-semibold text-slate-300 disabled:opacity-60"
-                      onClick={() => customerAction("/dismiss", { leadId: selectedLeadId, otherLeadId: sug.leadId })
+                      onClick={() => customerAction("/dismiss", { leadId: selectedLeadId, otherLeadId: sug.leadId, otherLeadIds: Array.isArray(sug.leadIds) ? sug.leadIds : [sug.leadId] })
                         .then(() => setCustomerInfo((cur: any) => cur ? { ...cur, suggestions: (cur.suggestions || []).filter((x: any) => x.leadId !== sug.leadId) } : cur))}>{ml.notSame}</button>
                   </div>
                 ))}
@@ -1742,7 +1742,7 @@ export function Child({
                     <ChannelBadge channel={r.channel === "facebook" ? "Facebook" : r.channel === "instagram" ? "Instagram" : r.channel === "website" ? "Website" : "WhatsApp"} />
                     <button type="button" disabled={mergeBusy}
                       className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
-                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: r.leadId })}>{ml.mergeWith}</button>
+                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: r.leadId, otherLeadIds: Array.isArray(r.leadIds) ? r.leadIds : [r.leadId] })}>{ml.mergeWith}{Number(r.count) > 1 ? " \u00d7" + r.count : ""}</button>
                   </div>
                 ))}
               </div>

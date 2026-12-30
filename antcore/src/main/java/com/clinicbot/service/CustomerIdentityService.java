@@ -112,8 +112,27 @@ public class CustomerIdentityService {
     @Transactional
     public int strongMatchScan(Tenant tenant) {
         List<Lead> leads = leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
-        Map<String, Lead> byPhone = new HashMap<String, Lead>();
         int merges = 0;
+        // Same external person id under different lead keys is the same
+        // person, not a suggestion: Messenger PSID lead + fb-comment:{psid}
+        // lead, IG DM lead (username known) + ig-comment:{username} lead,
+        // or exact duplicate waUser rows from a sync race.
+        Map<String, Lead> byExternal = new HashMap<String, Lead>();
+        for (Lead lead : leads) {
+            ensureCustomer(lead);
+            String key = externalKey(lead);
+            if (key == null) continue;
+            Lead first = byExternal.get(key);
+            if (first == null) { byExternal.put(key, lead); continue; }
+            Lead freshFirst = leadRepository.findById(first.getId()).orElse(first);
+            Lead freshLead = leadRepository.findById(lead.getId()).orElse(lead);
+            if (!freshFirst.getCustomerId().equals(freshLead.getCustomerId())) {
+                mergeLeads(tenant, freshFirst, freshLead, "auto-strong", "same external id");
+                merges++;
+                byExternal.put(key, leadRepository.findById(freshFirst.getId()).orElse(freshFirst));
+            }
+        }
+        Map<String, Lead> byPhone = new HashMap<String, Lead>();
         for (Lead lead : leads) {
             ensureCustomer(lead);
             String phone = phoneOf(lead);
@@ -142,6 +161,32 @@ public class CustomerIdentityService {
         return null;
     }
 
+    /** Person-level external id, normalised across lead-key prefixes.
+     *  fb-lead:{id} is a form-submission id, not a person id, so it never
+     *  auto-merges. Returns null when no person id is known. */
+    static String externalKey(Lead lead) {
+        if (lead == null) return null;
+        String channel = lead.getChannel() == null ? "" : lead.getChannel().trim().toLowerCase();
+        String wa = lead.getWaUser() == null ? "" : lead.getWaUser().trim();
+        if ("facebook".equals(channel)) {
+            if (wa.startsWith("fb-comment:")) wa = wa.substring("fb-comment:".length());
+            if (wa.isEmpty() || wa.startsWith("fb-lead:")) return null;
+            return "facebook:" + wa;
+        }
+        if ("instagram".equals(channel)) {
+            if (wa.startsWith("ig-comment:")) {
+                return "instagram-user:" + wa.substring("ig-comment:".length()).toLowerCase();
+            }
+            // IG DM leads carry "@username" as name when Graph gives no
+            // display name; that username is the person id comment leads use.
+            if (!blank(lead.getName()) && lead.getName().trim().startsWith("@")) {
+                return "instagram-user:" + lead.getName().trim().substring(1).toLowerCase();
+            }
+            return wa.isEmpty() ? null : "instagram:" + wa;
+        }
+        return wa.isEmpty() ? null : channel + ":" + wa;
+    }
+
     static String maskPhone(String phone) {
         if (phone == null || phone.length() < 4) return "***";
         return "***" + phone.substring(phone.length() - 4);
@@ -159,6 +204,24 @@ public class CustomerIdentityService {
             return view(tenant, a);
         }
         mergeLeads(tenant, a, b, kind == null ? "manual" : kind, "staff confirmed");
+        return view(tenant, leadRepository.findById(a.getId()).orElse(a));
+    }
+
+    /** Merge every listed lead's customer into leadId's customer (Merge all). */
+    @Transactional
+    public Map<String, Object> mergeMany(Tenant tenant, Long leadId, List<Long> otherLeadIds) {
+        Lead a = requireLead(tenant, leadId);
+        if (otherLeadIds != null) {
+            for (Long otherId : otherLeadIds) {
+                if (otherId == null || otherId.equals(leadId)) continue;
+                Lead b = requireLead(tenant, otherId);
+                Lead freshA = leadRepository.findById(a.getId()).orElse(a);
+                ensureCustomer(freshA); ensureCustomer(b);
+                if (!freshA.getCustomerId().equals(b.getCustomerId())) {
+                    mergeLeads(tenant, freshA, b, "manual", "staff confirmed merge all");
+                }
+            }
+        }
         return view(tenant, leadRepository.findById(a.getId()).orElse(a));
     }
 
@@ -375,7 +438,10 @@ public class CustomerIdentityService {
         for (CustomerMergeDismissal d : dismissalRepository.findByTenantId(tenant.getId())) {
             dismissed.add(pairKey(d.getLeadAId(), d.getLeadBId()));
         }
-        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        // One banner per distinct person, not per lead: the same person can
+        // hold several leads (Messenger + comment + Lead Ads + a second
+        // WhatsApp number), and each used to raise its own identical banner.
+        Map<String, Map<String, Object>> groups = new LinkedHashMap<String, Map<String, Object>>();
         for (Lead other : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             if (other.getId().equals(lead.getId())) continue;
             ensureCustomer(other);
@@ -383,12 +449,39 @@ public class CustomerIdentityService {
             if (dismissed.contains(pairKey(lead.getId(), other.getId()))) continue;
             String reason = weakReason(lead, other);
             if (reason == null) continue;
-            Map<String, Object> row = leadRow(other);
-            row.put("reason", reason);
-            out.add(row);
-            if (out.size() >= 5) break;
+            String key = suggestionGroupKey(other);
+            Map<String, Object> row = groups.get(key);
+            if (row == null) {
+                if (groups.size() >= 5) continue;
+                row = leadRow(other);
+                row.put("reason", reason);
+                row.put("leadIds", new ArrayList<Long>());
+                row.put("channels", new ArrayList<String>());
+                groups.put(key, row);
+            }
+            @SuppressWarnings("unchecked")
+            List<Long> ids = (List<Long>) row.get("leadIds");
+            if (!ids.contains(other.getId())) ids.add(other.getId());
+            @SuppressWarnings("unchecked")
+            List<String> channels = (List<String>) row.get("channels");
+            String channel = String.valueOf(rowChannel(other));
+            if (!channels.contains(channel)) channels.add(channel);
+            row.put("count", Integer.valueOf(ids.size()));
         }
-        return out;
+        return new ArrayList<Map<String, Object>>(groups.values());
+    }
+
+    /** Group key for suggestions/search: same normalised name = one banner. */
+    static String suggestionGroupKey(Lead lead) {
+        String name = normName(lead.getName());
+        if (!name.isEmpty()) return "name:" + name;
+        if (!blank(lead.getWaUsername())) return "user:" + lead.getWaUsername().trim().toLowerCase();
+        return "lead:" + lead.getId();
+    }
+
+    private static String rowChannel(Lead lead) {
+        return lead.getChannel() == null || lead.getChannel().trim().isEmpty()
+                ? "whatsapp" : lead.getChannel().trim().toLowerCase();
     }
 
     /** Weak evidence only. Strong phone/email is handled by auto-merge. */
@@ -432,6 +525,15 @@ public class CustomerIdentityService {
         dismissalRepository.save(d);
     }
 
+    /** Dismiss a whole suggestion group so no duplicate banner returns. */
+    @Transactional
+    public void dismissMany(Tenant tenant, Long leadId, List<Long> otherLeadIds) {
+        if (otherLeadIds == null) return;
+        for (Long otherId : otherLeadIds) {
+            if (otherId != null && !otherId.equals(leadId)) dismiss(tenant, leadId, otherId);
+        }
+    }
+
     private static String pairKey(Long a, Long b) {
         return Math.min(a.longValue(), b.longValue()) + ":" + Math.max(a.longValue(), b.longValue());
     }
@@ -470,6 +572,7 @@ public class CustomerIdentityService {
     public List<Map<String, Object>> search(Tenant tenant, String query, Long excludeLeadId) {
         String q = query == null ? "" : query.trim().toLowerCase();
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        Map<String, Map<String, Object>> byGroup = new LinkedHashMap<String, Map<String, Object>>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             if (excludeLeadId != null && excludeLeadId.equals(lead.getId())) continue;
             ensureCustomer(lead);
@@ -477,8 +580,23 @@ public class CustomerIdentityService {
                     + (lead.getPhone() == null ? "" : lead.getPhone()) + " "
                     + (lead.getWaUsername() == null ? "" : lead.getWaUsername())).toLowerCase();
             if (!q.isEmpty() && !hay.contains(q)) continue;
-            out.add(leadRow(lead));
+            String key = suggestionGroupKey(lead) + "|" + rowChannel(lead);
+            Map<String, Object> existing = byGroup.get(key);
+            if (existing != null) {
+                @SuppressWarnings("unchecked")
+                List<Long> ids = (List<Long>) existing.get("leadIds");
+                if (!ids.contains(lead.getId())) ids.add(lead.getId());
+                existing.put("count", Integer.valueOf(ids.size()));
+                continue;
+            }
             if (out.size() >= 20) break;
+            Map<String, Object> row = leadRow(lead);
+            List<Long> ids = new ArrayList<Long>();
+            ids.add(lead.getId());
+            row.put("leadIds", ids);
+            row.put("count", Integer.valueOf(1));
+            byGroup.put(key, row);
+            out.add(row);
         }
         return out;
     }

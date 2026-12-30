@@ -7,6 +7,7 @@ import com.clinicbot.service.CustomerIdentityService;
 import com.clinicbot.service.PortalAuthService;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,8 @@ public class CustomerIdentityController {
                                      @PathVariable String tenantCode,
                                      @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        List<Long> others = nums(body.get("otherLeadIds"));
+        if (!others.isEmpty()) return service.mergeMany(tenant, num(body.get("leadId")), others);
         return service.mergeByLeadIds(tenant, num(body.get("leadId")), num(body.get("otherLeadId")), "manual");
     }
 
@@ -55,7 +58,9 @@ public class CustomerIdentityController {
                                        @PathVariable String tenantCode,
                                        @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        service.dismiss(tenant, num(body.get("leadId")), num(body.get("otherLeadId")));
+        List<Long> others = nums(body.get("otherLeadIds"));
+        if (!others.isEmpty()) service.dismissMany(tenant, num(body.get("leadId")), others);
+        else service.dismiss(tenant, num(body.get("leadId")), num(body.get("otherLeadId")));
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("ok", Boolean.TRUE);
         return out;
@@ -97,6 +102,17 @@ public class CustomerIdentityController {
             if (lead != null) return lead;
         }
         throw new IllegalArgumentException("Customer not found in this company.");
+    }
+
+    private static List<Long> nums(Object value) {
+        List<Long> out = new ArrayList<Long>();
+        if (value instanceof List) {
+            for (Object item : (List<?>) value) {
+                Long n = num(item);
+                if (n != null && !out.contains(n)) out.add(n);
+            }
+        }
+        return out;
     }
 
     private static Long num(Object value) {

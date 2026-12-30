@@ -32,6 +32,28 @@ class CustomerIdentityServiceTest {
     }
 
     @Test
+    void sameExternalIdAcrossLeadKeys() {
+        Lead messenger = lead("Angeline Ang", "facebook", "1234567890", null);
+        Lead comment = lead("Angeline Ang", "facebook", "fb-comment:1234567890", null);
+        assertEquals(CustomerIdentityService.externalKey(messenger),
+                CustomerIdentityService.externalKey(comment));
+        // Lead Ads id is a submission, not a person: never auto-merge.
+        assertNull(CustomerIdentityService.externalKey(
+                lead("Angeline Ang", "facebook", "fb-lead:999", null)));
+        Lead igDm = lead("@nuvo_clinic", "instagram", "igsid-1", null);
+        assertEquals(CustomerIdentityService.externalKey(igDm),
+                CustomerIdentityService.externalKey(
+                        lead("@nuvo_clinic", "instagram", "ig-comment:nuvo_clinic", null)));
+    }
+
+    @Test
+    void suggestionGroupKeyDedupesSameName() {
+        assertEquals(
+                CustomerIdentityService.suggestionGroupKey(lead("Angeline Ang", "facebook", "a", null)),
+                CustomerIdentityService.suggestionGroupKey(lead("angeline  ang", "whatsapp", "b", null)));
+    }
+
+    @Test
     void weakMatchSameAndSimilarNamesOnly() {
         assertNotNull(CustomerIdentityService.weakReason(
                 lead("Angeline Ang", "facebook", "a", null),
