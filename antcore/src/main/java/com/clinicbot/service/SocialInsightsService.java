@@ -59,6 +59,12 @@ public class SocialInsightsService {
 
     private static final Logger log = LoggerFactory.getLogger(SocialInsightsService.class);
     private static final String GRAPH = "https://graph.facebook.com/v21.0/";
+    /** IG account views/reach + is_from_ads breakdowns postdate the v21
+     *  pin: at v21 Meta rejects views with "should be specified with
+     *  parameter metric_type=total_value" even when it is specified.
+     *  Newer-version calls fall back to GRAPH on failure. */
+    private static final String[] GRAPH_NEWER_FIRST = {
+            "https://graph.facebook.com/v24.0/", "https://graph.facebook.com/v23.0/", GRAPH};
     static final int WINDOW_DAYS = 30;
 
     /** key -> Graph metric name. Order = display order. */
@@ -345,12 +351,14 @@ public class SocialInsightsService {
             }
             // Views organic vs ads: page_media_view with the is_from_ads
             // breakdown (Meta's replacement for page_impressions_paid).
+            boolean viewsSplitMissing = false;
             try {
                 Map<String, TreeMap<LocalDate, Long>> split =
                         dailyBreakdownSeries(id, token, "page_media_view", "is_from_ads", since, until);
                 TreeMap<LocalDate, Long> organic = split.get("false");
                 TreeMap<LocalDate, Long> ads = split.get("true");
                 if ((organic == null || organic.isEmpty()) && (ads == null || ads.isEmpty())) {
+                    viewsSplitMissing = true;
                     errors.put("viewsBreakdown",
                             "Meta returned no organic/ads views breakdown (is_from_ads).");
                 } else {
@@ -362,7 +370,13 @@ public class SocialInsightsService {
                     }
                 }
             } catch (RuntimeException e) {
+                viewsSplitMissing = true;
                 errors.put("viewsBreakdown", describe(e));
+            }
+            if (viewsSplitMissing) {
+                // Post-level fallback runs inside syncPostInsights below;
+                // stash the flag where that stage can see it.
+                metrics.put("viewsBreakdownPendingPosts", Boolean.TRUE);
             }
         } else {
             instagramViewsReach(id, token, today, until, metrics, errors);
@@ -395,14 +409,31 @@ public class SocialInsightsService {
         if (!metrics.isEmpty() || hasDemographicsData(demographics)) {
             persistInterim(row, platform, metrics, errors, followersTotal, demographics, oldCache);
         }
+        boolean viewsSplitFromPosts = metrics.remove("viewsBreakdownPendingPosts") != null;
         Map<String, Object> postInsights;
         try {
-            postInsights = syncPostInsights(row, id, token, errors);
+            postInsights = syncPostInsights(row, id, token, errors, viewsSplitFromPosts);
         } catch (RuntimeException e) {
             postInsights = new LinkedHashMap<String, Object>();
             postInsights.put("status", "error");
             postInsights.put("topPosts", Collections.emptyList());
             errors.put("postInsights", describe(e));
+        }
+        if (viewsSplitFromPosts) {
+            long organicTotal = postInsights.get("viewsOrganicTotal") instanceof Number
+                    ? ((Number) postInsights.get("viewsOrganicTotal")).longValue() : 0L;
+            long adsTotal = postInsights.get("viewsAdsTotal") instanceof Number
+                    ? ((Number) postInsights.get("viewsAdsTotal")).longValue() : 0L;
+            if (organicTotal > 0 || adsTotal > 0) {
+                // Labelled fallback: lifetime split of posts published in
+                // the last 30 days, not the Page-level 30-day split.
+                metrics.put("viewsOrganic", summary(organicTotal, 0L,
+                        Collections.<Map<String, Object>>emptyList()));
+                metrics.put("viewsAds", summary(adsTotal, 0L,
+                        Collections.<Map<String, Object>>emptyList()));
+                metrics.put("viewsBreakdownSource", "posts");
+                errors.remove("viewsBreakdown");
+            }
         }
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> topPosts = postInsights.get("topPosts") instanceof List
@@ -757,7 +788,8 @@ public class SocialInsightsService {
     // ---- per-post / story insights ----------------------------------------
 
     private Map<String, Object> syncPostInsights(CompanyChannel row, String accountId,
-                                                 String token, Map<String, Object> errors) {
+                                                 String token, Map<String, Object> errors,
+                                                 boolean includeViewsSplit) {
         Map<String, Object> summary = new LinkedHashMap<String, Object>();
         summary.put("status", "unavailable");
         summary.put("refreshed", Integer.valueOf(0));
@@ -808,7 +840,7 @@ public class SocialInsightsService {
                 continue;
             }
             try {
-                Map<String, Object> insights = fetchPostInsights(post, token);
+                Map<String, Object> insights = fetchPostInsights(post, token, includeViewsSplit);
                 savePostInsights(post, insights);
                 refreshed++;
                 top.add(topPostRow(post, insights));
@@ -820,6 +852,16 @@ public class SocialInsightsService {
                 Map<String, Object> cached = parseInsightsJson(post);
                 if (cached != null) top.add(topPostRow(post, cached));
             }
+        }
+        if (includeViewsSplit) {
+            long organicTotal = 0;
+            long adsTotal = 0;
+            for (Map<String, Object> row2 : top) {
+                organicTotal += metricValue(row2, "viewsOrganic");
+                adsTotal += metricValue(row2, "viewsAds");
+            }
+            summary.put("viewsOrganicTotal", Long.valueOf(organicTotal));
+            summary.put("viewsAdsTotal", Long.valueOf(adsTotal));
         }
         summary.put("formats", formatBreakdown(recent, top));
         Collections.sort(top, new Comparator<Map<String, Object>>() {
@@ -960,6 +1002,11 @@ public class SocialInsightsService {
     }
 
     Map<String, Object> fetchPostInsights(SocialPost post, String token) {
+        return fetchPostInsights(post, token, false);
+    }
+
+    Map<String, Object> fetchPostInsights(SocialPost post, String token,
+                                          boolean includeViewsSplit) {
         String[][] specs = postMetricSpecs(post);
         Map<String, Object> metrics = new LinkedHashMap<String, Object>();
         Map<String, Object> metricErrors = new LinkedHashMap<String, Object>();
@@ -967,8 +1014,7 @@ public class SocialInsightsService {
         Set<String> primary = new LinkedHashSet<String>();
         for (String[] spec : specs) primary.add(spec[1]);
         try {
-            Map<String, Object> values = postMetricValues(post.getExternalPostId(), token,
-                    joinCsv(primary));
+            Map<String, Object> values = postMetricValues(post, token, joinCsv(primary));
             applyPostMetricValues(specs, values, metrics);
         } catch (RuntimeException combined) {
             // Isolate below: one deprecated metric must not sink the rest.
@@ -978,8 +1024,7 @@ public class SocialInsightsService {
             String lastError = null;
             for (int i = 1; i < spec.length; i++) {
                 try {
-                    Map<String, Object> values = postMetricValues(
-                            post.getExternalPostId(), token, spec[i]);
+                    Map<String, Object> values = postMetricValues(post, token, spec[i]);
                     Object value = values.get(spec[i]);
                     if (value != null) {
                         metrics.put(spec[0], value);
@@ -1001,6 +1046,17 @@ public class SocialInsightsService {
             }
         }
         derivePostMetrics(post, metrics);
+        if (includeViewsSplit && post.getPlatform() == SocialPlatform.FACEBOOK) {
+            try {
+                long[] split = postViewsSplit(post.getExternalPostId(), token);
+                if (split != null) {
+                    metrics.put("viewsOrganic", Long.valueOf(split[0]));
+                    metrics.put("viewsAds", Long.valueOf(split[1]));
+                }
+            } catch (RuntimeException ignored) {
+                // Fallback only; page-level error already recorded.
+            }
+        }
         if (metrics.isEmpty()) {
             String first = metricErrors.isEmpty() ? "Meta returned no post insights"
                     : String.valueOf(metricErrors.values().iterator().next());
@@ -1025,14 +1081,22 @@ public class SocialInsightsService {
 
     private static String[][] postMetricSpecs(SocialPost post) {
         if (post.getPlatform() == SocialPlatform.FACEBOOK) {
-            return new String[][]{
-                    {"views", "post_media_view", "post_impressions"},
-                    {"reach", "post_media_view_unique", "post_impressions_unique"},
-                    {"interactions", "post_engaged_users"},
-                    {"clicks", "post_clicks"},
-                    {"videoViews", "post_video_views"},
-                    {"reactions", "post_reactions_by_type_total"},
-                    {"activity", "post_activity_by_action_type"}};
+            // Current names only: post_impressions/post_impressions_unique
+            // deprecated (2025-11 / 2026-06), post_engaged_users removed
+            // 2024, unique viewers is post_total_media_view_unique (not
+            // post_media_view_unique). One invalid name in the combined
+            // call fails the whole call (#100 valid insights metric), and
+            // post_video_views is only valid on video/reel posts.
+            java.util.List<String[]> specs = new ArrayList<String[]>();
+            specs.add(new String[]{"views", "post_media_view"});
+            specs.add(new String[]{"reach", "post_total_media_view_unique"});
+            specs.add(new String[]{"clicks", "post_clicks"});
+            if (isFacebookVideo(post)) {
+                specs.add(new String[]{"videoViews", "post_video_views"});
+            }
+            specs.add(new String[]{"reactions", "post_reactions_by_type_total"});
+            specs.add(new String[]{"activity", "post_activity_by_action_type"});
+            return specs.toArray(new String[0][]);
         }
         if (isStory(post)) {
             return new String[][]{
@@ -1076,17 +1140,86 @@ public class SocialInsightsService {
         return type.contains("REEL") || "VIDEO".equals(type);
     }
 
+    private static boolean isFacebookVideo(SocialPost post) {
+        String type = post == null || post.getMediaType() == null ? ""
+                : post.getMediaType().toUpperCase(Locale.ROOT);
+        return type.contains("VIDEO") || type.contains("REEL") || type.contains("LIVE");
+    }
+
     private static boolean isUnsupportedMetricError(String error) {
         String msg = error == null ? "" : error.toLowerCase(Locale.ROOT);
         return msg.contains("not valid for this media")
                 || msg.contains("not supported for this media")
                 || msg.contains("is not a valid metric")
+                || msg.contains("valid insights metric")
                 || msg.contains("invalid metric")
                 || msg.contains("unknown metric");
     }
 
-    private Map<String, Object> postMetricValues(String externalId, String token, String metricsCsv) {
-        String url = GRAPH + enc(externalId) + "/insights?metric=" + metricsCsv
+    /** Lifetime [organic, ads] for one FB post via post_media_view breakdown. */
+    private long[] postViewsSplit(String externalId, String token) {
+        for (String base : GRAPH_NEWER_FIRST) {
+            try {
+                String url = base + enc(externalId)
+                        + "/insights?metric=post_media_view&period=lifetime"
+                        + "&breakdown=is_from_ads&access_token=" + enc(token);
+                JsonNode data = graphGet(url).path("data");
+                if (!data.isArray()) continue;
+                TreeMap<String, TreeMap<LocalDate, Long>> parsed =
+                        new TreeMap<String, TreeMap<LocalDate, Long>>();
+                LocalDate bucket = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
+                for (JsonNode entry : data) {
+                    JsonNode values = entry.path("values");
+                    if (values.isArray()) {
+                        for (JsonNode value : values) {
+                            if (value.path("value").isObject()) {
+                                addBreakdownObject(parsed, value.path("value"), bucket);
+                            }
+                        }
+                    }
+                    JsonNode breakdowns = entry.path("total_value").path("breakdowns");
+                    if (breakdowns.isArray()) {
+                        for (JsonNode part : breakdowns) {
+                            JsonNode results = part.path("results");
+                            if (!results.isArray()) continue;
+                            for (JsonNode result : results) {
+                                String dim = result.path("dimension_values").isArray()
+                                        && result.path("dimension_values").size() > 0
+                                        ? result.path("dimension_values").get(0).asText("") : "";
+                                String key = breakdownKey(dim);
+                                if (key != null && result.path("value").isNumber()) {
+                                    addBreakdown(parsed, key, bucket,
+                                            result.path("value").asLong(0));
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!parsed.isEmpty()) {
+                    return new long[]{sumSeries(parsed.get("false")),
+                            sumSeries(parsed.get("true"))};
+                }
+            } catch (RuntimeException ignored) {
+                // try next Graph version
+            }
+        }
+        return null;
+    }
+
+    private static long sumSeries(TreeMap<LocalDate, Long> series) {
+        long total = 0;
+        if (series != null) {
+            for (Long value : series.values()) {
+                if (value != null) total += value.longValue();
+            }
+        }
+        return total;
+    }
+
+    private Map<String, Object> postMetricValues(SocialPost post, String token, String metricsCsv) {
+        // FB post metrics are lifetime; IG media insights take no period.
+        String url = GRAPH + enc(post.getExternalPostId()) + "/insights?metric=" + metricsCsv
+                + (post.getPlatform() == SocialPlatform.FACEBOOK ? "&period=lifetime" : "")
                 + "&access_token=" + enc(token);
         JsonNode data = graphGet(url).path("data");
         Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -1265,7 +1398,27 @@ public class SocialInsightsService {
      */
     TreeMap<String, TreeMap<LocalDate, Long>> dailyBreakdownSeries(
             String id, String token, String metric, String breakdown, long since, long until) {
-        String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
+        // The is_from_ads breakdown is a newer Insights feature; the
+        // app-wide v21.0 pin can ignore the breakdown parameter and
+        // return plain totals. Try newer Graph versions first, then v21.
+        RuntimeException lastError = null;
+        for (String base : GRAPH_NEWER_FIRST) {
+            try {
+                TreeMap<String, TreeMap<LocalDate, Long>> parsed = dailyBreakdownSeriesAt(
+                        base, id, token, metric, breakdown, since, until);
+                if (!parsed.isEmpty()) return parsed;
+            } catch (RuntimeException e) {
+                lastError = e;
+            }
+        }
+        if (lastError != null) throw lastError;
+        return new TreeMap<String, TreeMap<LocalDate, Long>>();
+    }
+
+    private TreeMap<String, TreeMap<LocalDate, Long>> dailyBreakdownSeriesAt(
+            String base, String id, String token, String metric, String breakdown,
+            long since, long until) {
+        String url = base + enc(id) + "/insights?metric=" + enc(metric)
                 + "&period=day&breakdown=" + enc(breakdown)
                 + "&since=" + since + "&until=" + until
                 + "&access_token=" + enc(token);
@@ -1283,14 +1436,7 @@ public class SocialInsightsService {
                     if (date == null) continue;
                     JsonNode amount = value.path("value");
                     if (amount.isObject()) {
-                        java.util.Iterator<Map.Entry<String, JsonNode>> fields = amount.fields();
-                        while (fields.hasNext()) {
-                            Map.Entry<String, JsonNode> field = fields.next();
-                            String key = breakdownKey(field.getKey());
-                            if (key != null && field.getValue().isNumber()) {
-                                addBreakdown(out, key, date, field.getValue().asLong(0));
-                            }
-                        }
+                        addBreakdownObject(out, amount, date);
                     } else if (amount.isNumber() && entryKey != null) {
                         addBreakdown(out, entryKey, date, amount.asLong(0));
                     }
@@ -1331,13 +1477,32 @@ public class SocialInsightsService {
         series.put(date, Long.valueOf((existing == null ? 0L : existing.longValue()) + amount));
     }
 
+    /** Object value {"0":x,"1":y}, possibly nested under the dimension name. */
+    private static void addBreakdownObject(TreeMap<String, TreeMap<LocalDate, Long>> out,
+                                           JsonNode object, LocalDate date) {
+        java.util.Iterator<Map.Entry<String, JsonNode>> fields = object.fields();
+        while (fields.hasNext()) {
+            Map.Entry<String, JsonNode> field = fields.next();
+            String key = breakdownKey(field.getKey());
+            if (key != null && field.getValue().isNumber()) {
+                addBreakdown(out, key, date, field.getValue().asLong(0));
+            } else if (field.getValue().isObject()) {
+                addBreakdownObject(out, field.getValue(), date);
+            }
+        }
+    }
+
     static String breakdownKey(String raw) {
         if (raw == null) return null;
         String value = raw.trim().toLowerCase(Locale.ROOT);
-        if (value.equals("true") || value.contains("from ads") || value.equals("ads")
-                || value.equals("paid")) return "true";
-        if (value.equals("false") || value.contains("organic") || value.contains("not from ads")
-                || value.equals("non-paid") || value.equals("unpaid")) return "false";
+        // Meta returns is_from_ads dimension values as "1" (ads) and
+        // "0" (organic), not true/false — dropping those keys was why
+        // the breakdown always came back empty.
+        if (value.equals("true") || value.equals("1") || value.contains("from ads")
+                || value.equals("ads") || value.equals("paid")) return "true";
+        if (value.equals("false") || value.equals("0") || value.contains("organic")
+                || value.contains("not from ads") || value.equals("non-paid")
+                || value.equals("unpaid")) return "false";
         return null;
     }
 
@@ -1517,7 +1682,22 @@ public class SocialInsightsService {
     /** total_value.value per metric name for a combined-metric call. */
     private Map<String, Long> totalValues(String id, String token, String metricsCsv,
                                           long since, long until) {
-        String url = GRAPH + enc(id) + "/insights?metric=" + metricsCsv
+        RuntimeException lastError = null;
+        for (String base : GRAPH_NEWER_FIRST) {
+            try {
+                Map<String, Long> out = totalValuesAt(base, id, token, metricsCsv, since, until);
+                if (!out.isEmpty()) return out;
+            } catch (RuntimeException e) {
+                lastError = e;
+            }
+        }
+        if (lastError != null) throw lastError;
+        return new LinkedHashMap<String, Long>();
+    }
+
+    private Map<String, Long> totalValuesAt(String base, String id, String token,
+                                            String metricsCsv, long since, long until) {
+        String url = base + enc(id) + "/insights?metric=" + metricsCsv
                 + "&period=day&metric_type=total_value&since=" + since + "&until=" + until
                 + "&access_token=" + enc(token);
         JsonNode data = graphGet(url).path("data");
@@ -1556,24 +1736,36 @@ public class SocialInsightsService {
     }
 
     private long totalValue(String id, String token, String metric, long since, long until) {
-        String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
-                + "&period=day&metric_type=total_value&since=" + since + "&until=" + until
-                + "&access_token=" + enc(token);
-        JsonNode data = graphGet(url).path("data");
-        long total = 0;
-        if (data.isArray()) {
-            for (JsonNode entry : data) {
-                if (!metric.equals(entry.path("name").asText(""))) continue;
-                total += entry.path("total_value").path("value").asLong(0);
-                JsonNode values = entry.path("values");
-                if (values.isArray()) {
-                    for (JsonNode value : values) {
-                        total += value.path("value").isNumber() ? value.path("value").asLong(0) : 0L;
+        RuntimeException lastError = null;
+        for (String base : GRAPH_NEWER_FIRST) {
+            try {
+                String url = base + enc(id) + "/insights?metric=" + enc(metric)
+                        + "&period=day&metric_type=total_value&since=" + since + "&until=" + until
+                        + "&access_token=" + enc(token);
+                JsonNode data = graphGet(url).path("data");
+                long total = 0;
+                boolean seen = false;
+                if (data.isArray()) {
+                    for (JsonNode entry : data) {
+                        if (!metric.equals(entry.path("name").asText(""))) continue;
+                        seen = true;
+                        total += entry.path("total_value").path("value").asLong(0);
+                        JsonNode values = entry.path("values");
+                        if (values.isArray()) {
+                            for (JsonNode value : values) {
+                                total += value.path("value").isNumber()
+                                        ? value.path("value").asLong(0) : 0L;
+                            }
+                        }
                     }
                 }
+                if (seen) return total;
+            } catch (RuntimeException e) {
+                lastError = e;
             }
         }
-        return total;
+        if (lastError != null) throw lastError;
+        return 0L;
     }
 
     /** [follows, unfollows] from follows_and_unfollows with follow_type breakdown. */

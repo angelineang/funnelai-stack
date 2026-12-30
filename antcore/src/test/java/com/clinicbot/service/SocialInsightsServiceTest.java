@@ -96,8 +96,7 @@ class SocialInsightsServiceTest {
                     if (url.contains("/fbpost1/insights")) {
                         return mapper.readTree("{\"data\":["
                                 + "{\"name\":\"post_media_view\",\"values\":[{\"value\":1200}]},"
-                                + "{\"name\":\"post_media_view_unique\",\"values\":[{\"value\":900}]},"
-                                + "{\"name\":\"post_engaged_users\",\"values\":[{\"value\":80}]},"
+                                + "{\"name\":\"post_total_media_view_unique\",\"values\":[{\"value\":900}]},"
                                 + "{\"name\":\"post_clicks\",\"values\":[{\"value\":25}]},"
                                 + "{\"name\":\"post_reactions_by_type_total\",\"values\":[{\"value\":{\"like\":40,\"love\":10}}]},"
                                 + "{\"name\":\"post_activity_by_action_type\",\"values\":[{\"value\":{\"share\":5,\"comment\":7}}]}]}");
@@ -149,7 +148,7 @@ class SocialInsightsServiceTest {
                         StringBuilder bdValues = new StringBuilder();
                         for (int i = 59; i >= 0; i--) {
                             if (bdValues.length() > 0) bdValues.append(",");
-                            bdValues.append("{\"value\":{\"false\":2,\"true\":8},\"end_time\":\"")
+                            bdValues.append("{\"value\":{\"0\":2,\"1\":8},\"end_time\":\"")
                                     .append(todayBd.minusDays(i)).append("T08:00:00+0000\"}");
                         }
                         return mapper.readTree("{\"data\":[{\"name\":\"page_media_view\","
@@ -477,6 +476,9 @@ class SocialInsightsServiceTest {
         assertEquals("stories", formats.get(1).get("format"));
         assertEquals("false", SocialInsightsService.breakdownKey("organic"));
         assertEquals("true", SocialInsightsService.breakdownKey("true"));
+        // Meta's actual is_from_ads dimension values.
+        assertEquals("false", SocialInsightsService.breakdownKey("0"));
+        assertEquals("true", SocialInsightsService.breakdownKey("1"));
         assertNull(SocialInsightsService.breakdownKey("followers"));
     }
 }

@@ -1148,6 +1148,9 @@ function SocialViewsBreakdown({ metrics, errors, t }: { metrics: any; errors: an
         <div className="mt-2 grid gap-2.5">
           {row(t.analyticsSocialOrganic || "From organic", organic, organicValue, "bg-teal-400")}
           {row(t.analyticsSocialAds || "From ads", ads, adsValue, "bg-gold-grad")}
+          {metrics?.viewsBreakdownSource === "posts" && (
+            <p className="text-[11px] text-slate-500">{t.analyticsSocialViewsBreakdownPostsNote || "From posts published in the last 30 days (lifetime views); Meta did not return the Page-level split."}</p>
+          )}
         </div>
       ) : (
         <p className="mt-1 break-words text-xs text-amber-300">{error}</p>
