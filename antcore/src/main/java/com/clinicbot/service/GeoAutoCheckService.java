@@ -290,8 +290,8 @@ public class GeoAutoCheckService {
         return run(tenant);
     }
 
-    /** Weekly run for opted-in companies only. Monday 4am KL (04:06, staggered after Social/GSC/GBP). */
-    @Scheduled(cron = "0 6 4 * * MON", zone = "Asia/Kuala_Lumpur")
+    /** Weekly run for opted-in companies only. Monday midnight KL (00:06, staggered after Social/GSC/GBP). */
+    @Scheduled(cron = "0 6 0 * * MON", zone = "Asia/Kuala_Lumpur")
     public void weeklyRun() {
         for (Tenant tenant : tenantRepository.findByGeoAutoEnabledTrue()) {
             Instant last = tenant.getGeoLastAutoRunAt();

@@ -326,8 +326,8 @@ public class GoogleBusinessProfileService {
         return view(tenant);
     }
 
-    /** Daily 4am KL (04:04, staggered after GSC 04:02). */
-    @Scheduled(cron = "0 4 4 * * *", zone = "Asia/Kuala_Lumpur")
+    /** Daily midnight KL (00:04, staggered after GSC 00:02). */
+    @Scheduled(cron = "0 4 0 * * *", zone = "Asia/Kuala_Lumpur")
     public void dailySync() {
         if (!configured()) return;
         for (Tenant tenant : tenantRepository.findByGbpRefreshTokenIsNotNull()) {

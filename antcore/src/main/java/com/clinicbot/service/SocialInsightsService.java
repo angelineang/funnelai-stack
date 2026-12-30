@@ -249,7 +249,8 @@ public class SocialInsightsService {
         return view(tenant);
     }
 
-    @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Kuala_Lumpur")
+    /** Daily midnight KL (00:00, start of next day). */
+    @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Kuala_Lumpur")
     public void dailySync() {
         for (String platform : new String[]{"facebook", "instagram"}) {
             for (CompanyChannel row : channels.findByPlatform(platform)) {

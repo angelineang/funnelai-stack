@@ -244,8 +244,8 @@ public class GoogleSearchConsoleService {
         return view(tenant);
     }
 
-    /** Daily 4am KL (04:02, staggered after Social Insights 04:00). */
-    @Scheduled(cron = "0 2 4 * * *", zone = "Asia/Kuala_Lumpur")
+    /** Daily midnight KL (00:02, staggered after Social Insights 00:00). */
+    @Scheduled(cron = "0 2 0 * * *", zone = "Asia/Kuala_Lumpur")
     public void dailySync() {
         if (!configured()) return;
         for (Tenant tenant : tenantRepository.findByGscRefreshTokenIsNotNull()) {
