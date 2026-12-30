@@ -532,10 +532,25 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                     {people.map((row: any, i: number) => (
                       <tr
                         key={row.id ?? i}
-                        className="cursor-pointer border-t border-slate-800 hover:bg-slate-900"
+                        tabIndex={0}
+                        role="button"
+                        title={row.waUser && onNavigate ? (t.dashOpenChat || "Open chat") : undefined}
+                        className="cursor-pointer border-t border-slate-800 hover:bg-slate-900 focus:bg-slate-900 focus:outline-none"
                         onClick={() => {
-                          if (step === "BOOKING" && onOpenBookingRequests) onOpenBookingRequests();
+                          // Row click routes to that customer's chat (merged
+                          // customer + channel tab resolve in Chatbot by
+                          // lead waUser); person detail only as fallback.
+                          if (row.waUser && onNavigate) {
+                            setOpenRow(null);
+                            setStep("");
+                            onNavigate("chat", String(row.waUser));
+                          } else if (step === "BOOKING" && onOpenBookingRequests) onOpenBookingRequests();
                           else setOpenRow(i);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          (event.currentTarget as HTMLElement).click();
                         }}
                       >
                         <td className="px-3 py-2">{shown(row.name)}</td>
@@ -579,6 +594,15 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                 <h3 className="text-lg text-slate-100">{shown(person.name)}</h3>
                 <p className="text-sm text-slate-400">{contactShown(person)}</p>
                 <p className="text-xs text-slate-500">{activityTime(person.time)}</p>
+                {person.waUser && onNavigate && (
+                  <button
+                    type="button"
+                    className="mt-1 text-sm text-gold-200 underline-offset-2 hover:underline"
+                    onClick={() => { setOpenRow(null); setStep(""); onNavigate("chat", String(person.waUser)); }}
+                  >
+                    {t.dashOpenChat || "Open chat"} →
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -688,9 +712,16 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                     {detailData.rows.map((row: any, i: number) => (
                       <tr
                         key={row.id ?? i}
-                        className={"border-t border-slate-800 " + (row.waUser && onNavigate ? "cursor-pointer hover:bg-slate-900" : "")}
+                        tabIndex={row.waUser && onNavigate ? 0 : undefined}
+                        role={row.waUser && onNavigate ? "button" : undefined}
+                        className={"border-t border-slate-800 " + (row.waUser && onNavigate ? "cursor-pointer hover:bg-slate-900 focus:bg-slate-900 focus:outline-none" : "")}
                         title={row.waUser && onNavigate ? (t.dashOpenChat || "Open chat") : undefined}
-                        onClick={() => { if (row.waUser && onNavigate) onNavigate("chat", String(row.waUser)); }}
+                        onClick={() => { if (row.waUser && onNavigate) { setDetail(null); onNavigate("chat", String(row.waUser)); } }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          (event.currentTarget as HTMLElement).click();
+                        }}
                       >
                         <td className="px-3 py-2">{shown(row.name)}</td>
                         <td className="px-3 py-2">{contactShown(row)}</td>
