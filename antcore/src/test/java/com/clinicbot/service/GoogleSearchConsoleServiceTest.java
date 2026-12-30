@@ -200,6 +200,7 @@ class GoogleSearchConsoleServiceTest {
     void authUrlRequestsOnlyWebmastersReadonly() {
         String url = service.buildAuthUrl(tenant);
         assertTrue(url.contains("webmasters.readonly"));
+        assertTrue(url.contains("openid+email+profile"));
         assertFalse(url.contains("youtube"));
         assertTrue(url.contains("state=gsc%3A7"));
     }
@@ -290,5 +291,20 @@ class GoogleSearchConsoleServiceTest {
         assertTrue(String.valueOf(view.get("syncError")).contains("HTTP 400"));
         assertTrue(String.valueOf(view.get("syncError")).contains("Invalid site URL"));
         assertEquals(Boolean.FALSE, view.get("needsReconnect"));
+    }
+
+    @Test
+    void viewShowsConnectedAccountAndOldConnectionStaysUnknown() {
+        connect();
+        // Old connection without captured account: honest unknown, never fake.
+        assertNull(service.view(tenant).get("connectedEmail"));
+        tenant.setGscEmail("nuvoclinic.my@gmail.com");
+        tenant.setGscName("Nuvo Clinic");
+        Map<String, Object> view = service.view(tenant);
+        assertEquals("nuvoclinic.my@gmail.com", view.get("connectedEmail"));
+        assertEquals("Nuvo Clinic", view.get("connectedName"));
+        service.disconnect(tenant);
+        assertNull(tenant.getGscEmail());
+        assertNull(service.view(tenant).get("connectedEmail"));
     }
 }
