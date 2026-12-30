@@ -19,7 +19,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -389,6 +392,7 @@ public class FunnelBuilderService {
         ObjectNode item = objectMapper.createObjectNode();
         StrategyEvidenceService.Evidence evidence = null;
         item.put("id", UUID.randomUUID().toString());
+        item.put("createdAt", Instant.now().toString());
         item.put("stage", stage);
         item.put("template", tenant.getIndustryTemplate());
         if ("staff".equals(mode)) {
@@ -644,9 +648,28 @@ public class FunnelBuilderService {
                 }
             }
             row.put("basedOn", basedOn);
+            row.put("createdAt", node.path("createdAt").asText(""));
+            row.put("_idx", Integer.valueOf(rows.size()));
             rows.add(row);
         }
+        // Newest first; legacy rows without createdAt keep reverse-insertion order after dated rows.
+        Collections.sort(rows, new Comparator<Map<String, Object>>() {
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                Instant ai = parseInstant(String.valueOf(a.get("createdAt")));
+                Instant bi = parseInstant(String.valueOf(b.get("createdAt")));
+                if (ai != null && bi != null && !ai.equals(bi)) return bi.compareTo(ai);
+                if (ai != null && bi == null) return -1;
+                if (ai == null && bi != null) return 1;
+                return ((Integer) b.get("_idx")).compareTo((Integer) a.get("_idx"));
+            }
+        });
+        for (Map<String, Object> row : rows) row.remove("_idx");
         return rows;
+    }
+
+    private static Instant parseInstant(String value) {
+        if (value == null || value.trim().isEmpty()) return null;
+        try { return Instant.parse(value.trim()); } catch (Exception ignored) { return null; }
     }
 
     private ArrayNode readItems(Tenant tenant) {

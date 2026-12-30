@@ -1555,10 +1555,10 @@ function reportDate(value?: string): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("en-GB", {
+  return new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kuala_Lumpur",
-    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
-  });
+    day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true
+  }).format(date).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
 }
 
 function ReportBody({ body }: { body: string }) {
@@ -1688,14 +1688,18 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
         <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
       ) : (
         <ul className="mt-4 space-y-2">
-          {reports.map((row) => (
+          {reports.slice().sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).map((row) => (
             <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
               <button type="button" onClick={() => openReport(row)} className="min-w-0 flex-1 text-left">
                 <span className="block break-words text-sm font-medium text-slate-100">{row.title || t.analyticsReport}</span>
-                <span className="mt-1 block break-words text-xs text-slate-500">
-                  {reportDate(row.createdAt)}
-                  {row.generatedBy === "weekly" ? " · " + (t.analyticsReportWeekly || "Weekly auto") : ""}
-                  {row.sources && row.sources.length > 0 ? " · " + row.sources.join(", ").toUpperCase() : ""}
+                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500">
+                  <span className="text-sky-300">{t.aiGenerated || "AI generated"}</span>
+                  {row.createdAt && <span>· {(t.generatedOn || "Generated")} {reportDate(row.createdAt)}</span>}
+                  {row.generatedBy === "weekly" ? <span>· {t.analyticsReportWeekly || "Weekly auto"}</span> : null}
+                  {(row.sources || []).map((source) => (
+                    <span key={source} className="rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-[11px] text-gold-200">{source.toUpperCase()} ✓</span>
+                  ))}
+                  <span className="text-gold-200" aria-hidden="true">›</span>
                 </span>
               </button>
               <span className="flex shrink-0 items-center gap-2">
@@ -1733,10 +1737,13 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
               ×
             </button>
             <h3 className="pr-12 text-lg font-semibold leading-snug text-white">{open.title}</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              {reportDate(open.createdAt)}
-              {open.generatedBy === "weekly" ? " · " + (t.analyticsReportWeekly || "Weekly auto") : ""}
-              {open.sources && open.sources.length > 0 ? " · " + open.sources.join(", ").toUpperCase() : ""}
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500">
+              <span className="text-sky-300">{t.aiGenerated || "AI generated"}</span>
+              {open.createdAt && <span>· {(t.generatedOn || "Generated")} {reportDate(open.createdAt)}</span>}
+              {open.generatedBy === "weekly" ? <span>· {t.analyticsReportWeekly || "Weekly auto"}</span> : null}
+              {(open.sources || []).map((source) => (
+                <span key={source} className="rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-[11px] text-gold-200">{source.toUpperCase()} ✓</span>
+              ))}
             </p>
             <div className="mt-4">
               <ReportBody body={open.body || ""} />

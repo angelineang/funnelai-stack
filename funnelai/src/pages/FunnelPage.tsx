@@ -80,6 +80,7 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
   const [channelError, setChannelError] = useState("");
   const [metaGuide, setMetaGuide] = useState("");
   const [editingId, setEditingId] = useState("");
+  const [openStrategyId, setOpenStrategyId] = useState("");
   const [popStep, setPopStep] = useState("");
   const [popData, setPopData] = useState<any>(null);
   const [popQuery, setPopQuery] = useState("");
@@ -127,6 +128,16 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
     }).format(date).replace(",", "");
   }
 
+  function generatedLabel(value: unknown) {
+    if (!value) return "";
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", year: "numeric",
+      hour: "numeric", minute: "2-digit", hour12: true
+    }).format(date).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
+  }
+
   if (!data) {
     return (
       <section>
@@ -143,7 +154,17 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
 
   const allowConnect = canConnectAccounts();
   const selected = (data.stages || []).find((row: any) => row.id === stage) || data.stages?.[0];
-  const staff = (data.strategies || []).filter((row: any) => row.stage === stage && row.template === data.template);
+  const staff = (data.strategies || [])
+    .filter((row: any) => row.stage === stage && row.template === data.template)
+    .slice()
+    .sort((a: any, b: any) => {
+      const at = a.createdAt ? new Date(a.createdAt).getTime() : NaN;
+      const bt = b.createdAt ? new Date(b.createdAt).getTime() : NaN;
+      if (!Number.isNaN(at) && !Number.isNaN(bt)) return bt - at;
+      if (!Number.isNaN(at)) return -1;
+      if (!Number.isNaN(bt)) return 1;
+      return 0;
+    });
   const metrics = [
     { id: "reach", label: t.reach, value: metricText(selected?.reach) },
     { id: "ctr", label: t.ctr, value: metricText(selected?.ctr) },
@@ -277,41 +298,68 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
               const title = String(row.title || "").trim();
               const text = String(row.prompt || "").trim();
               const id = String(row.id || "");
+              const rowKey = id || String(index);
               const isAi = row.source === "AI";
+              const generated = generatedLabel(row.createdAt);
+              const editing = editingId === id && id !== "";
+              const open = editing || openStrategyId === rowKey;
+              const meta = (
+                <>
+                  <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
+                  {generated && <span>· {(t.generatedOn || "Generated")} {generated}</span>}
+                </>
+              );
+              const actions = id !== "" && (
+                <span className="flex shrink-0 items-center gap-2 text-xs">
+                  <button type="button" className="text-gold-200 disabled:opacity-70" disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); setOpenStrategyId(rowKey); setEditingId(id); setEditTitle(title); setEditBody(text); }}>{t.edit || "Edit"}</button>
+                  <button type="button" className="text-red-300 disabled:opacity-70" disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); deleteStrategy(id); }}>{t.delete || "Delete"}</button>
+                </span>
+              );
               return (
-                <li key={stage + "-" + (id || index)} className="flex items-start gap-2 rounded-lg border border-slate-800 bg-[#101828] px-3 py-2.5">
-                  <span className="mt-0.5 text-sky-400" aria-hidden="true">{isAi ? "✦" : "✓"}</span>
-                  <div className="min-w-0 flex-1">
-                    {editingId === id && id !== "" ? (
-                      <div className="space-y-2">
-                        <input className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                        <textarea className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" rows={6} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
-                        <div className="flex gap-2">
-                          <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={submitDisabled({ busy: action.busy, dirty: isDirty({ title, text }, { title: editTitle, text: editBody }), valid: !!editTitle.trim() || !!editBody.trim() })} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
-                          <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setEditingId("")}>{t.cancel || "Cancel"}</button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="break-words">{title || text}</div>
-                        {text !== "" && text !== title && <div className="mt-1 whitespace-pre-line break-words text-slate-300">{text}</div>}
-                        {isAi && Array.isArray(row.basedOn) && row.basedOn.length > 0 && (
-                          <div className="mt-1.5">
-                            <SourceChips compact t={t} sources={row.basedOn.map((id: string) => ({ id, label: id, available: true, detail: "" }))} />
-                          </div>
-                        )}
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
-                          {id !== "" && (
-                            <>
-                              <button type="button" className="text-gold-200 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => { setEditingId(id); setEditTitle(title); setEditBody(text); }}>{t.edit || "Edit"}</button>
-                              <button type="button" className="text-red-300 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => deleteStrategy(id)}>{t.delete || "Delete"}</button>
-                            </>
-                          )}
-                        </div>
-                      </>
-                    )}
+                <li key={stage + "-" + rowKey} className="rounded-lg border border-slate-800 bg-[#101828]">
+                  <div className="flex w-full items-start gap-2 px-3 py-2.5">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    className={"flex min-w-0 flex-1 items-start gap-2 text-left " + hoverSlate}
+                    onClick={() => setOpenStrategyId(open && !editing ? "" : rowKey)}
+                  >
+                    <span className="mt-0.5 shrink-0 text-sky-400" aria-hidden="true">{isAi ? "✦" : "✓"}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-slate-100">{title || text}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500">{meta}</span>
+                      {isAi && Array.isArray(row.basedOn) && row.basedOn.length > 0 && (
+                        <span className="mt-1.5 block">
+                          <SourceChips compact t={t} sources={row.basedOn.map((sourceId: string) => ({ id: sourceId, label: sourceId, available: true, detail: "" }))} />
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 shrink-0 text-gold-200" aria-hidden="true">{open ? "▾" : "›"}</span>
+                  </button>
+                  {actions}
                   </div>
+                  {open && (
+                    <div className="border-t border-slate-800 px-3 py-3 pl-8">
+                      {editing ? (
+                        <div className="space-y-2">
+                          <input className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                          <textarea className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" rows={8} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                          <div className="flex gap-2">
+                            <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={submitDisabled({ busy: action.busy, dirty: isDirty({ title, text }, { title: editTitle, text: editBody }), valid: !!editTitle.trim() || !!editBody.trim() })} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
+                            <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setEditingId("")}>{t.cancel || "Cancel"}</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {text !== "" && <div className="whitespace-pre-line break-words text-slate-300">{text}</div>}
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            {meta}
+                            {actions}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
