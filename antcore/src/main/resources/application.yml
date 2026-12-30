@@ -67,6 +67,7 @@ gemini:
 perplexity:
   api-key: ${PERPLEXITY_API_KEY:}
   model: ${PERPLEXITY_MODEL:sonar}
+  base-url: ${PERPLEXITY_BASE_URL:https://api.perplexity.ai}
 
 # Muse Spark (strong) + Muse Ember (cheap) via Meta Model API. One platform
 # key serves both; set MODEL_API_KEY in the server .env only.

@@ -534,9 +534,9 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
             <ConnectedAccountLine email={seo.connectedEmail} name={seo.connectedName} t={t} />
             {seo.lastSyncAt && <span className="text-[11px] text-slate-500">Synced {new Date(String(seo.lastSyncAt)).toLocaleString()}</span>}
             <span className="ml-auto flex shrink-0 gap-1.5">
-              <button type="button" onClick={() => act("/sync")} disabled={busy}
-                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
-                {busy ? (t.actionWorking || "Working…") : "Refresh"}
+              <button type="button" onClick={() => act("/sync")} disabled={busy} aria-busy={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {busy && <BusySpinner onDark />}{busy ? (t.actionWorking || "Working…") : "Refresh"}
               </button>
               <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
@@ -731,9 +731,9 @@ function GbpCard({ company }: { company: string }) {
             <ConnectedAccountLine email={gbp.connectedEmail} name={gbp.connectedName} />
             {gbp.lastSyncAt && <span className="text-[11px] text-slate-500">Synced {new Date(String(gbp.lastSyncAt)).toLocaleString()}</span>}
             <span className="ml-auto flex shrink-0 gap-1.5">
-              <button type="button" onClick={() => act("/sync")} disabled={busy}
-                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
-                {busy ? "Working…" : "Refresh"}
+              <button type="button" onClick={() => act("/sync")} disabled={busy} aria-busy={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {busy && <BusySpinner onDark />}{busy ? "Working…" : "Refresh"}
               </button>
               <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
@@ -869,6 +869,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   const [cited, setCited] = useState(false);
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState("");
   const [queriesText, setQueriesText] = useState("");
   const [runMsg, setRunMsg] = useState("");
   const load = () => api("/api/analytics/" + company + "/geo").then((data: any) => {
@@ -876,9 +877,9 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
     if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
   }).catch((err: any) => setGeoError(String(err.message || err)));
   useEffect(() => { load(); }, [company]);
-  const postGeo = async (path: string, body?: any) => {
+  const postGeo = async (path: string, body?: any, action = "") => {
     if (busy) return;
-    setBusy(true); setGeoError(""); setRunMsg("");
+    setBusy(true); setBusyAction(action); setGeoError(""); setRunMsg("");
     try {
       const data = await api("/api/analytics/" + company + "/geo" + path, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -888,10 +889,10 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
       if (data?.runResult) {
         const r = data.runResult;
-        setRunMsg("Recorded " + r.recorded + " checks · " + r.mentioned + " mentioned · " + r.cited + " cited"
-          + (r.error ? " · " + r.error : ""));
+        // Counts only — the failure banner below shows r.error once.
+        setRunMsg("Recorded " + r.recorded + " checks · " + r.mentioned + " mentioned · " + r.cited + " cited");
       }
-    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
+    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); setBusyAction(""); }
   };
   const saveCheck = async () => {
     if (!query.trim() || busy) return;
@@ -977,9 +978,9 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
                   {geo.autoChecks ?? 0} auto · {geo.manualChecks ?? 0} manual
                   {geo.auto.lastAutoRunAt ? " · " + (t.analyticsGeoLastRun || "Last run") + " " + new Date(geo.auto.lastAutoRunAt).toLocaleString() : ""}
                 </span>
-                <button type="button" disabled={busy} onClick={() => postGeo("/run")}
-                  className="ml-auto rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
-                  {busy ? "…" : (t.analyticsGeoRunNow || "Run checks now")}
+                <button type="button" disabled={busy} aria-busy={busyAction === "run"} onClick={() => postGeo("/run", undefined, "run")}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
+                  {busyAction === "run" && <BusySpinner />}{busyAction === "run" ? (t.analyticsGeoRunning || "Running checks…") : (t.analyticsGeoRunNow || "Run checks now")}
                 </button>
               </div>
               <p className="mt-2 text-xs text-slate-500">
@@ -999,6 +1000,11 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
                   {geo.auto.estimate.calls} calls/run · ~{geo.auto.estimate.estTokens} tokens · est. RM{Number(geo.auto.estimate.estCostRm || 0).toFixed(2)}/run
                 </p>
               )}
+              {busyAction === "run" && (
+                <BusyLine label={(t.analyticsGeoRunning || "Running checks…") + " "
+                  + (geo.auto.estimate ? geo.auto.estimate.calls + " " : "")
+                  + (t.analyticsGeoRunningHint || "AI calls — may take a minute, please wait")} />
+              )}
               {runMsg && <p className="mt-2 text-sm text-gold-200">{runMsg}</p>}
               {geo.auto.lastAutoError && <p className="mt-2 text-sm text-amber-300">{String(geo.auto.lastAutoError)}</p>}
               <label className="mt-3 block text-xs font-medium uppercase tracking-wider text-slate-400">
@@ -1007,10 +1013,10 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
               <textarea value={queriesText} onChange={(e) => setQueriesText(e.target.value)} rows={5}
                 className={inputCls + " mt-1 w-full"} />
               <div className="mt-2 flex flex-wrap items-center gap-4">
-                <button type="button" disabled={busy || !queriesText.trim()}
-                  onClick={() => postGeo("/queries", { queries: queriesText.split("\n") })}
-                  className="rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-40">
-                  {t.analyticsGeoSaveQueries || "Save queries"}
+                <button type="button" disabled={busy || !queriesText.trim()} aria-busy={busyAction === "queries"}
+                  onClick={() => postGeo("/queries", { queries: queriesText.split("\n") }, "queries")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-40">
+                  {busyAction === "queries" && <BusySpinner onDark />}{busyAction === "queries" ? (t.analyticsGeoSavingQueries || "Saving…") : (t.analyticsGeoSaveQueries || "Save queries")}
                 </button>
                 <label className="inline-flex items-center gap-2 text-sm text-slate-300">
                   <input type="checkbox" checked={Boolean(geo.auto.autoEnabled)} disabled={busy}
@@ -1209,9 +1215,9 @@ function SocialInsightsCard({ company, t }: { company: string; t: Record<string,
             {t.analyticsSocialExplain || "Views, follows, interactions and visits for the last 30 days vs the previous 30 days, from Meta. Updated daily."}
           </p>
         </div>
-        <button type="button" disabled={busy} onClick={refresh}
-          className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
-          {busy ? (t.actionWorking || "Working…") : (t.analyticsSocialRefresh || "Refresh")}
+        <button type="button" disabled={busy} onClick={refresh} aria-busy={busy}
+          className="inline-flex items-center gap-1.5 rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
+          {busy && <BusySpinner />}{busy ? (t.actionWorking || "Working…") : (t.analyticsSocialRefresh || "Refresh")}
         </button>
       </div>
       {error && <p className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{error}</p>}

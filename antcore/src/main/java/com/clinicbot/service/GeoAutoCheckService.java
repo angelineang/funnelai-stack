@@ -22,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
@@ -337,6 +338,8 @@ public class GeoAutoCheckService {
         if (recorded > 0) {
             tenant.setGeoLastAutoRunAt(Instant.now());
         }
+        // Same engine failing every query is one failure, not five copies.
+        failures = new ArrayList<String>(new LinkedHashSet<String>(failures));
         tenant.setGeoLastAutoError(failures.isEmpty() ? null
                 : clip("Some GEO checks failed (" + failures.get(0) + ")"
                         + (recorded > 0 ? " — the rest were recorded." : " — nothing was recorded."), 500));
@@ -377,42 +380,164 @@ public class GeoAutoCheckService {
         return out;
     }
 
+    /**
+     * Perplexity Agent API (Sonar chat completions ended 2026-09-27, which
+     * is why new-platform keys got 403 Forbidden on /chat/completions).
+     * POST {PERPLEXITY_BASE_URL}/v1/agent with effort + web_search tool;
+     * legacy sonar model names map to effort, a model id containing "/"
+     * is sent as model. Answer from output_text / output message items,
+     * source URLs from search_results items (cited-detection), legacy
+     * choices/citations still parsed if a base-url override returns them.
+     */
     private EngineAnswer askPerplexity(String query) {
         EngineAnswer out = new EngineAnswer();
         try {
             ObjectNode body = objectMapper.createObjectNode();
-            body.put("model", modelOf("PERPLEXITY"));
-            ArrayNode messages = body.putArray("messages");
-            messages.addObject().put("role", "system").put("content", SYSTEM_PROMPT);
-            messages.addObject().put("role", "user").put("content", query);
+            String model = modelOf("PERPLEXITY");
+            if (model.contains("/")) {
+                body.put("model", model);
+            } else {
+                body.put("effort", perplexityEffort(model));
+            }
+            body.put("instructions", SYSTEM_PROMPT);
+            body.put("input", query);
+            body.putArray("tools").addObject().put("type", "web_search");
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.setBearerAuth(perplexityProperties.getApiKey().trim());
             ResponseEntity<String> response = restTemplate.exchange(
-                    "https://api.perplexity.ai/chat/completions", HttpMethod.POST,
+                    perplexityEndpoint(), HttpMethod.POST,
                     new HttpEntity<String>(body.toString(), headers), String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
-            String text = root.path("choices").path(0).path("message").path("content").asText("");
-            // Perplexity returns citations separately; append so cited-detection sees them.
-            JsonNode citations = root.path("citations");
-            if (citations.isArray()) {
-                StringBuilder sb = new StringBuilder(text);
-                for (JsonNode c : citations) {
-                    sb.append("\n").append(c.asText(""));
-                }
-                text = sb.toString();
-            }
+            String text = perplexityText(root);
             if (!notBlank(text)) {
                 out.error = "Perplexity returned no text.";
                 return out;
             }
             out.text = text;
-            out.tokens = root.path("usage").path("total_tokens").asInt(0);
+            JsonNode usage = root.path("usage");
+            out.tokens = usage.path("total_tokens").asInt(0);
+            if (out.tokens == 0) {
+                out.tokens = usage.path("input_tokens").asInt(0) + usage.path("output_tokens").asInt(0);
+            }
+            return out;
+        } catch (HttpStatusCodeException e) {
+            out.error = perplexityHttpError(e.getRawStatusCode(), e.getStatusText(),
+                    e.getResponseBodyAsString());
             return out;
         } catch (Exception e) {
             out.error = "Perplexity call failed (" + e.getClass().getSimpleName() + ").";
             return out;
         }
+    }
+
+    String perplexityEndpoint() {
+        String base = blankDefault(perplexityProperties.getBaseUrl(), "https://api.perplexity.ai");
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (base.endsWith("/v1/agent") || base.endsWith("/v1/responses")) {
+            return base;
+        }
+        return base.endsWith("/v1") ? base + "/agent" : base + "/v1/agent";
+    }
+
+    /** sonar -> fast, sonar-pro -> low (Perplexity migration mapping); effort names pass through. */
+    static String perplexityEffort(String model) {
+        String m = model == null ? "" : model.trim().toLowerCase(Locale.ROOT);
+        if (Arrays.asList("fast", "low", "medium", "high", "xhigh", "ultra").contains(m)) {
+            return m;
+        }
+        return m.contains("pro") || m.contains("reasoning") ? "low" : "fast";
+    }
+
+    /** Agent API output_text/output items + search_results URLs; legacy Sonar shape as fallback. */
+    String perplexityText(JsonNode root) {
+        StringBuilder sb = new StringBuilder();
+        String outputText = root.path("output_text").asText("");
+        if (notBlank(outputText)) {
+            sb.append(outputText);
+        }
+        JsonNode output = root.path("output");
+        if (output.isArray()) {
+            for (JsonNode item : output) {
+                String type = item.path("type").asText("");
+                if ("search_results".equals(type)) {
+                    for (JsonNode r : item.path("results")) {
+                        String url = r.path("url").asText("");
+                        if (notBlank(url)) {
+                            sb.append("\n").append(url);
+                        }
+                    }
+                } else if (sb.length() == 0 && "message".equals(type)) {
+                    for (JsonNode part : item.path("content")) {
+                        String t = part.path("text").asText("");
+                        if (notBlank(t)) {
+                            sb.append(t);
+                        }
+                    }
+                }
+            }
+        }
+        if (sb.length() == 0) {
+            sb.append(root.path("choices").path(0).path("message").path("content").asText(""));
+            JsonNode citations = root.path("citations");
+            if (citations.isArray()) {
+                for (JsonNode c : citations) {
+                    sb.append("\n").append(c.asText(""));
+                }
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /**
+     * Actionable provider error: HTTP status + sanitized provider detail,
+     * never the key. 401/403 on the new platform usually means the key's
+     * project has no Agent API access or only sign-up credit (which does
+     * not unlock Agent API) — purchased credits are required.
+     */
+    String perplexityHttpError(int status, String statusText, String responseBody) {
+        String detail = providerDetail(responseBody);
+        StringBuilder sb = new StringBuilder("Perplexity rejected the request (HTTP ")
+                .append(status).append(" ").append(blankDefault(statusText, "")).append(")");
+        if (notBlank(detail)) {
+            sb.append(": ").append(detail);
+        }
+        if (status == 401 || status == 403) {
+            sb.append(" — check the key's project/API access and purchased credits at "
+                    + "console.perplexity.ai (sign-up credit alone may not unlock the Agent API), then Run again.");
+        } else if (status == 402) {
+            sb.append(" — buy API credits at console.perplexity.ai, then Run again.");
+        } else {
+            sb.append(" — then Run again; if it repeats, check console.perplexity.ai.");
+        }
+        return clip(sb.toString(), 430);
+    }
+
+    /** Provider error message only (error.message / message / detail), key-shaped text stripped. */
+    String providerDetail(String responseBody) {
+        if (!notBlank(responseBody)) {
+            return null;
+        }
+        String detail = null;
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            detail = root.path("error").path("message").asText("");
+            if (!notBlank(detail)) detail = root.path("message").asText("");
+            if (!notBlank(detail)) detail = root.path("detail").asText("");
+            if (!notBlank(detail) && root.path("error").isTextual()) {
+                detail = root.path("error").asText("");
+            }
+        } catch (Exception ignored) {
+            detail = null;
+        }
+        if (!notBlank(detail)) {
+            return null;
+        }
+        String clean = detail.replaceAll("(?i)pplx-[A-Za-z0-9_\-]+", "[key]")
+                .replaceAll("\s+", " ").trim();
+        return clip(clean, 180);
     }
 
     // ------------------------------------------------------------- detection

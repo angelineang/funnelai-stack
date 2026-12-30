@@ -136,6 +136,39 @@ public class GeoAutoCheckServiceTest {
     }
 
     @Test
+    void perplexityAgentApiMappingAndEndpoint() {
+        // Sonar chat completions ended 2026-09-27; legacy names map to effort.
+        assertEquals("fast", GeoAutoCheckService.perplexityEffort("sonar"));
+        assertEquals("low", GeoAutoCheckService.perplexityEffort("sonar-pro"));
+        assertEquals("medium", GeoAutoCheckService.perplexityEffort("medium"));
+        perplexity.setBaseUrl("https://api.perplexity.ai/");
+        assertEquals("https://api.perplexity.ai/v1/agent", service().perplexityEndpoint());
+        perplexity.setBaseUrl("https://api.perplexity.ai/v1");
+        assertEquals("https://api.perplexity.ai/v1/agent", service().perplexityEndpoint());
+    }
+
+    @Test
+    void perplexityForbiddenErrorIsActionableAndSanitized() {
+        String err = service().perplexityHttpError(403, "Forbidden",
+                "{\"error\":{\"message\":\"key pplx-secret123 has no access\"}}");
+        assertTrue(err.contains("HTTP 403"));
+        assertTrue(err.contains("console.perplexity.ai"));
+        assertFalse(err.contains("pplx-secret123"));
+    }
+
+    @Test
+    void perplexityAgentResponseTextAndSources() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree("{\"output\":[{\"type\":\"search_results\",\"results\":"
+                        + "[{\"url\":\"https://nuvoclinic.com.my/\"}]},"
+                        + "{\"type\":\"message\",\"content\":[{\"type\":\"output_text\","
+                        + "\"text\":\"1. Nuvo Clinic\"}]}]}");
+        String text = service().perplexityText(root);
+        assertTrue(text.contains("Nuvo Clinic"));
+        assertTrue(text.contains("https://nuvoclinic.com.my/"));
+    }
+
+    @Test
     void saveQueriesRejectsEmpty() {
         assertThrows(IllegalArgumentException.class,
                 () -> service().saveQueries(tenant(), Arrays.asList(" ", "")));
