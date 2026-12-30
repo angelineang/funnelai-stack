@@ -8,8 +8,6 @@ type RevenueGrain = "week" | "month" | "quarter";
 
 type RevenuePoint = { label: string; amount: number };
 
-type StoredReport = { id: string; title: string; detail: string; fileUrl: string | null };
-
 function finiteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
@@ -63,40 +61,6 @@ function readRevenuePoints(data: any, grain: RevenueGrain): RevenuePoint[] | nul
     return points;
   }
   return null;
-}
-
-function safeFileUrl(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const url = value.trim();
-  if (!url || url.startsWith("//")) return null;
-  if (url.startsWith("/")) return url;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") return url;
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function readReports(data: any): StoredReport[] {
-  const raw = data?.reports;
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((row: any, index: number) => {
-    if (!row || typeof row !== "object") return [];
-    const title = typeof row.title === "string" && row.title.trim()
-      ? row.title.trim()
-      : typeof row.name === "string" && row.name.trim()
-        ? row.name.trim()
-        : "";
-    const detail = ["cadence", "period", "range", "generatedAt", "createdAt"]
-      .map((key) => row[key])
-      .filter((part) => typeof part === "string" && part.trim() !== "")
-      .join(" · ");
-    const fileUrl = safeFileUrl(row.fileUrl) || safeFileUrl(row.downloadUrl) || safeFileUrl(row.pdfUrl) || safeFileUrl(row.file);
-    const id = row.id == null ? "report-" + index : String(row.id);
-    return [{ id, title, detail, fileUrl }];
-  });
 }
 
 function AnalyticsMetric({ label, value, change }: { label: string; value: number | null; change: number | null }) {
@@ -1411,7 +1375,212 @@ function SocialInsightsCard({ company, t }: { company: string; t: Record<string,
   );
 }
 
-export function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
+type AiReportRow = {
+  id: number;
+  title: string;
+  language?: string;
+  generatedBy?: string;
+  tokensUsed?: number;
+  sources?: string[];
+  createdAt?: string;
+  body?: string;
+};
+
+function reportDate(value?: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-GB", {
+    timeZone: "Asia/Kuala_Lumpur",
+    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function ReportBody({ body }: { body: string }) {
+  const lines = body.split("\n");
+  return (
+    <div className="space-y-2 text-sm leading-relaxed text-slate-200">
+      {lines.map((raw, index) => {
+        const line = raw.trim();
+        if (!line) return null;
+        const bold = (text: string) =>
+          text.split("**").map((part, i) => (i % 2 === 1 ? <strong key={i} className="text-white">{part}</strong> : part));
+        if (line.startsWith("## ")) {
+          return <h3 key={index} className="pt-3 text-sm font-semibold uppercase tracking-wide text-gold-200">{bold(line.slice(3))}</h3>;
+        }
+        if (line.startsWith("# ")) {
+          return <h3 key={index} className="pt-3 text-base font-semibold text-white">{bold(line.slice(2))}</h3>;
+        }
+        if (/^[-*]\s+/.test(line)) {
+          return <p key={index} className="pl-4 -indent-3">• {bold(line.replace(/^[-*]\s+/, ""))}</p>;
+        }
+        return <p key={index}>{bold(line)}</p>;
+      })}
+    </div>
+  );
+}
+
+function AiReportsCard({ company, t, lang }: { company: string; t: Record<string, string>; lang: string }) {
+  const [reports, setReports] = useState<AiReportRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [open, setOpen] = useState<AiReportRow | null>(null);
+  const [openLoading, setOpenLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const load = () =>
+    api("/api/analytics/" + company + "/reports")
+      .then((res: any) => setReports(Array.isArray(res.reports) ? res.reports : []))
+      .catch((err: any) => { setReports([]); setError(String(err.message || err)); });
+
+  useEffect(() => {
+    setReports(null);
+    setError("");
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
+
+  const generate = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setError("");
+    try {
+      const created: AiReportRow = await api("/api/analytics/" + company + "/reports/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: lang })
+      });
+      await load();
+      setOpen(created);
+    } catch (err: any) {
+      setError(String(err.message || err));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const openReport = async (row: AiReportRow) => {
+    if (row.body) { setOpen(row); return; }
+    setOpenLoading(true);
+    setError("");
+    try {
+      const full: AiReportRow = await api("/api/analytics/" + company + "/reports/" + row.id);
+      setOpen(full);
+    } catch (err: any) {
+      setError(String(err.message || err));
+    } finally {
+      setOpenLoading(false);
+    }
+  };
+
+  const deleteReport = async (row: AiReportRow) => {
+    if (deletingId != null) return;
+    if (!window.confirm(t.analyticsReportDeleteAsk || "Delete this report?")) return;
+    setDeletingId(row.id);
+    setError("");
+    try {
+      const res: any = await api("/api/analytics/" + company + "/reports/" + row.id, { method: "DELETE" });
+      setReports(Array.isArray(res.reports) ? res.reports : []);
+      if (open?.id === row.id) setOpen(null);
+    } catch (err: any) {
+      setError(String(err.message || err));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
+          <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+            {t.analyticsReportsExplain || "Owner report from your real SEO, GEO, Business Profile, social, funnel and chat data. Auto-generated every Monday 8am."}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={generate}
+          disabled={generating}
+          aria-busy={generating}
+          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gold-grad px-3.5 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50"
+        >
+          {generating ? <BusySpinner /> : null}
+          {generating ? (t.analyticsReportGenerating || "Generating report…") : (t.analyticsReportGenerate || "Generate report")}
+        </button>
+      </div>
+      {generating && <BusyLine label={t.analyticsReportGenerating || "Generating report…"} />}
+      {error && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{error}</p>}
+      {reports === null ? (
+        <div className="mt-4 space-y-2" aria-label="Loading">
+          <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
+          <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
+        </div>
+      ) : reports.length === 0 ? (
+        <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
+      ) : (
+        <ul className="mt-4 space-y-2">
+          {reports.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
+              <button type="button" onClick={() => openReport(row)} className="min-w-0 flex-1 text-left">
+                <span className="block break-words text-sm font-medium text-slate-100">{row.title || t.analyticsReport}</span>
+                <span className="mt-1 block break-words text-xs text-slate-500">
+                  {reportDate(row.createdAt)}
+                  {row.generatedBy === "weekly" ? " · " + (t.analyticsReportWeekly || "Weekly auto") : ""}
+                  {row.sources && row.sources.length > 0 ? " · " + row.sources.join(", ").toUpperCase() : ""}
+                </span>
+              </button>
+              <span className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openReport(row)}
+                  disabled={openLoading}
+                  className="rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-50"
+                >
+                  {t.analyticsReportOpen || "Open"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteReport(row)}
+                  disabled={deletingId != null}
+                  aria-busy={deletingId === row.id}
+                  className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50"
+                >
+                  {deletingId === row.id ? (t.actionWorking || "Working…") : (t.analyticsReportDelete || "Delete")}
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 sm:p-8" role="dialog" aria-modal="true" aria-label={open.title}>
+          <div className="relative my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-5 shadow-card">
+            <button
+              type="button"
+              onClick={() => setOpen(null)}
+              aria-label={t.close || "Close"}
+              className="absolute right-4 top-4 rounded-full border border-slate-600 px-2.5 py-1 text-sm text-slate-300 hover:border-slate-400"
+            >
+              ×
+            </button>
+            <h3 className="pr-12 text-lg font-semibold leading-snug text-white">{open.title}</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              {reportDate(open.createdAt)}
+              {open.generatedBy === "weekly" ? " · " + (t.analyticsReportWeekly || "Weekly auto") : ""}
+              {open.sources && open.sources.length > 0 ? " · " + open.sources.join(", ").toUpperCase() : ""}
+            </p>
+            <div className="mt-4">
+              <ReportBody body={open.body || ""} />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Analytics({ company, t, lang = "en" }: { company: string; t: Record<string, string>; lang?: string }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [grain, setGrain] = useState<RevenueGrain>("month");
@@ -1490,7 +1659,6 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const revenue = data ? (data.revenueStored === true ? (finiteNumber(data.revenue) ?? 0) : 0) : null;
   const savings = data ? (finiteNumber(data.aiCostSavings) ?? finiteNumber(data.costSavings) ?? finiteNumber(data.savings) ?? 0) : null;
   const points = data ? readRevenuePoints(data, grain) : null;
-  const reports = data ? readReports(data) : [];
   const sectionState = error ? (
     <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-rose-300">{error}</p>
   ) : (
@@ -1540,10 +1708,30 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         {loading || error ? sectionState : <RevenueChart points={points} emptyLabel={t.analyticsNoRevenue} />}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <AiReportsCard company={company} t={t} lang={lang} />
+        <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
+              <p className="mt-0.5 max-w-xl truncate text-[11px] leading-snug text-slate-400" title={searchTab === "seo" ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.") : searchTab === "gbp" ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.") : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}>
+                {searchTab === "seo"
+                  ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.")
+                  : searchTab === "gbp"
+                    ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.")
+                    : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}
+              </p>
+            </div>
+            <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label="SEO GBP GEO">
+              {(["seo", "gbp", "geo"] as const).map((tab) => (
+                <button key={tab} type="button" aria-pressed={searchTab === tab}
+                  className={`rounded-md px-3 py-1 uppercase ${searchTab === tab ? `bg-gold-grad font-semibold text-[#1a1206] ${hoverActive}` : `text-slate-400 ${hoverSlate}`}`}
+                  onClick={() => setSearchTab(tab)}>{tab}</button>
+              ))}
+            </div>
+          </div>
+          {searchTab !== "geo" && (
+            <div className="mt-3">
+            <div className="flex flex-wrap items-center gap-2">
               {googleConnected === true && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                   {googleAccount.email
@@ -1591,58 +1779,14 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                 </>
               )}
             </div>
-          </div>
           {googleConnected === true && !googleAccount.email && (
             <ConnectedAccountLine email="" name="" t={t} />
           )}
           {googleConnecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
           {googleConnecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
           {googleConnectError && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{googleConnectError}</p>}
-          {loading || error ? sectionState : reports.length === 0 ? (
-            <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
-          ) : (
-            <ul className="mt-4 space-y-2">
-              {reports.map((row) => (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
-                  <div className="min-w-0">
-                    <div className="break-words text-sm font-medium text-slate-100">{row.title || t.analyticsReport}</div>
-                    {row.detail && <div className="mt-1 break-words text-xs text-slate-500">{row.detail}</div>}
-                  </div>
-                  {row.fileUrl && (
-                    <a
-                      href={row.fileUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 rounded-lg border border-teal-500 px-3 py-1.5 text-xs font-medium text-teal-300"
-                    >
-                      {t.analyticsDownload}
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
+            </div>
           )}
-        </div>
-        <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
-              <p className="mt-0.5 max-w-xl truncate text-[11px] leading-snug text-slate-400" title={searchTab === "seo" ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.") : searchTab === "gbp" ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.") : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}>
-                {searchTab === "seo"
-                  ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.")
-                  : searchTab === "gbp"
-                    ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.")
-                    : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}
-              </p>
-            </div>
-            <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label="SEO GBP GEO">
-              {(["seo", "gbp", "geo"] as const).map((tab) => (
-                <button key={tab} type="button" aria-pressed={searchTab === tab}
-                  className={`rounded-md px-3 py-1 uppercase ${searchTab === tab ? `bg-gold-grad font-semibold text-[#1a1206] ${hoverActive}` : `text-slate-400 ${hoverSlate}`}`}
-                  onClick={() => setSearchTab(tab)}>{tab}</button>
-              ))}
-            </div>
-          </div>
           {searchTab === "geo" ? <GeoCard company={company} t={t} /> : searchTab === "gbp" ? <GbpCard company={company} /> : <SeoCard company={company} t={t} />}
         </div>
       </div>

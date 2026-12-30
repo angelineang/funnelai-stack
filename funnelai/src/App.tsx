@@ -729,6 +729,13 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsNoRevenue: "No revenue is stored for this period.",
     analyticsReports: "AI-Generated Reports",
     analyticsNoReports: "No reports are stored yet.",
+    analyticsReportsExplain: "Owner report from your real SEO, GEO, Business Profile, social, funnel and chat data. Auto-generated every Monday 8am.",
+    analyticsReportGenerate: "Generate report",
+    analyticsReportGenerating: "Generating report…",
+    analyticsReportOpen: "Open",
+    analyticsReportDelete: "Delete",
+    analyticsReportDeleteAsk: "Delete this report?",
+    analyticsReportWeekly: "Weekly auto",
     analyticsReport: "Report",
     analyticsDownload: "Download",
     analyticsSeo: "Google SEO Performance",
@@ -1745,6 +1752,13 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsNoRevenue: "Tiada hasil disimpan untuk tempoh ini.",
     analyticsReports: "Laporan dijana AI",
     analyticsNoReports: "Tiada laporan disimpan lagi.",
+    analyticsReportsExplain: "Laporan pemilik daripada data sebenar SEO, GEO, Profil Perniagaan, sosial, funnel dan chat anda. Dijana automatik setiap Isnin 8 pagi.",
+    analyticsReportGenerate: "Jana laporan",
+    analyticsReportGenerating: "Menjana laporan…",
+    analyticsReportOpen: "Buka",
+    analyticsReportDelete: "Padam",
+    analyticsReportDeleteAsk: "Padam laporan ini?",
+    analyticsReportWeekly: "Auto mingguan",
     analyticsReport: "Laporan",
     analyticsDownload: "Muat turun",
     analyticsSeo: "Prestasi SEO Google",
@@ -2773,6 +2787,13 @@ const copy: Record<Lang, Record<string, string>> = {
     analyticsNoRevenue: "此期间没有已存储的收入。",
     analyticsReports: "AI 生成的报告",
     analyticsNoReports: "还没有已存储的报告。",
+    analyticsReportsExplain: "根据你的真实 SEO、GEO、商家资料、社交、漏斗和聊天数据生成的老板报告。每周一早上 8 点自动生成。",
+    analyticsReportGenerate: "生成报告",
+    analyticsReportGenerating: "正在生成报告…",
+    analyticsReportOpen: "打开",
+    analyticsReportDelete: "删除",
+    analyticsReportDeleteAsk: "删除这份报告？",
+    analyticsReportWeekly: "每周自动",
     analyticsReport: "报告",
     analyticsDownload: "下载",
     analyticsSeo: "Google SEO 表现",
@@ -4267,7 +4288,7 @@ export default function App() {
         {screen === "branches" && <BranchesPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}
         {(screen === "expertApprovals" && siteSuperuser) && <ExpertApprovals lang={lang} />}
-        {screen === "analytics" && <Analytics company={company} t={t} />}
+        {screen === "analytics" && <Analytics company={company} t={t} lang={lang} />}
         {screen === "payments" && <PaymentsPage company={company} lang={lang} />}
         {(screen === "wallet" && companyAdmin && !siteSuperuser) && <WalletPage company={company} lang={lang} />}
         {(screen === "waba" && companyAdmin && !siteSuperuser) && <WabaPage company={company} lang={lang} />}
