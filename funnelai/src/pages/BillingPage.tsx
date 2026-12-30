@@ -19,57 +19,80 @@ import type { Colony, Lang } from "../lib/types";
 import { PwaPanel } from "../components/PwaPanel";
 import { WalletSetupPanel } from "../components/WalletSetupPanel";
 
+const GOOGLE_FEATURES = [
+  { id: "calendar", labelKey: "googleFeatureCalendar", label: "Booking calendar", descKey: "googleFeatureCalendarDesc", desc: "Push confirmed bookings to Google Calendar and block busy times." },
+  { id: "gsc", labelKey: "googleFeatureSeo", label: "Search Console (SEO)", descKey: "googleFeatureSeoDesc", desc: "Website performance in Google Search for Analytics SEO." },
+  { id: "gbp", labelKey: "googleFeatureGbp", label: "Business Profile", descKey: "googleFeatureGbpDesc", desc: "Maps/Search listing rating, reviews, views and calls." }
+] as const;
+
 function GoogleIntegration({ company, t }: { company: string; t: Record<string, string> }) {
-  const [connected, setConnected] = useState<boolean | null>(null);
-  const [account, setAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
-  const [disconnecting, setDisconnecting] = useState(false);
+  const [status, setStatus] = useState<any>(null);
+  const [selected, setSelected] = useState<Record<string, boolean>>({ calendar: true, gsc: true, gbp: true });
+  const [busy, setBusy] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState("");
 
   const checkStatus = () =>
-    api("/api/oauth/google/status?company=" + company)
+    api("/api/oauth/google/hub?company=" + company)
       .then((res: any) => {
-        setConnected(res.connected === true);
-        setAccount({
-          email: typeof res.connectedEmail === "string" ? res.connectedEmail : "",
-          name: typeof res.connectedName === "string" ? res.connectedName : ""
-        });
+        setStatus(res);
+        if (res?.features) {
+          setSelected((prev) => {
+            const next = { ...prev };
+            for (const f of GOOGLE_FEATURES) {
+              if (res.features[f.id]?.connected) next[f.id] = true;
+              if (res.features[f.id]?.disabled) next[f.id] = false;
+            }
+            return next;
+          });
+        }
       })
-      .catch(() => setConnected(false));
+      .catch(() => setStatus({ connected: false, features: {} }));
 
   useEffect(() => { checkStatus(); }, [company]);
 
-  const handleConnect = () => {
-    if (connecting) return;
+  const chosen = GOOGLE_FEATURES.filter((f) => selected[f.id]).map((f) => f.id);
+
+  const handleConnect = async () => {
+    if (connecting || chosen.length === 0) return;
     setConnecting(true);
     setConnectError("");
-    const popup = window.open(
-      "/api/oauth/google/initiate?company=" + company,
-      "google_oauth",
-      "width=600,height=700,left=200,top=100"
-    );
-    if (!popup) {
+    try {
+      const res: any = await api("/api/oauth/google/connect-url?company=" + company + "&features=" + chosen.join(","));
+      if (!res?.url) throw new Error("not configured");
+      const popup = window.open(res.url, "google_oauth", "width=600,height=700,left=200,top=100");
+      if (!popup) {
+        setConnecting(false);
+        setConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
+        return;
+      }
+      const timer = setInterval(() => {
+        if (popup.closed) { clearInterval(timer); setConnecting(false); checkStatus(); }
+      }, 1000);
+    } catch {
       setConnecting(false);
-      setConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
-      return;
+      setConnectError(t.googleConnectFailed || "Google connect failed — only the company owner/admin can connect Google.");
     }
-    const timer = setInterval(() => {
-      if (popup.closed) { clearInterval(timer); setConnecting(false); checkStatus(); }
-    }, 1000);
   };
 
-  const handleDisconnect = async () => {
-    setDisconnecting(true);
-    try {
-      await api("/api/oauth/google/disconnect?company=" + company, { method: "POST" });
-      setConnected(false);
-      setAccount({ email: "", name: "" });
-    } catch {
-      // ignore
-    } finally {
-      setDisconnecting(false);
-    }
+  const handleDisconnectAll = async () => {
+    if (!window.confirm(t.googleDisconnectAllConfirm || "Disconnect Google for Calendar, Search Console and Business Profile?")) return;
+    setBusy("all");
+    try { setStatus(await api("/api/oauth/google/disconnect-all?company=" + company, { method: "POST" })); }
+    catch { setConnectError(t.googleConnectFailed || "Could not disconnect Google."); }
+    finally { setBusy(""); }
   };
+
+  const handleDisable = async (feature: string) => {
+    setBusy(feature);
+    try { setStatus(await api("/api/oauth/google/disable?company=" + company + "&feature=" + feature, { method: "POST" })); }
+    catch { setConnectError(t.googleConnectFailed || "Could not update Google feature."); }
+    finally { setBusy(""); }
+  };
+
+  const connected = status?.connected === true;
+  const accountEmail = typeof status?.connectedEmail === "string" ? status.connectedEmail : "";
+  const accountName = typeof status?.connectedName === "string" ? status.connectedName : "";
 
   return (
     <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
@@ -78,55 +101,58 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
           <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
         </svg>
         <h2 className="font-display text-2xl text-[#f4eee2]">Google Integration</h2>
-        {connected === true && (
-          <span className="ml-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" /><span className="min-w-0 break-all">{account.email ? ((t.analyticsConnectedAs || "Connected as") + " " + (account.name ? account.name + " \u00b7 " : "") + account.email) : (t.analyticsGoogleConnected || "Google connected")}</span></span>
-        )}
-        {connected === false && (
+        {connected ? (
+          <span className={"ml-auto inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium " + (status?.needsReconnect ? "border-amber-400/50 bg-amber-400/10 text-amber-200" : "border-gold-500/40 bg-gold-500/10 text-gold-200")}><span className={"h-1.5 w-1.5 shrink-0 rounded-full " + (status?.needsReconnect ? "bg-amber-400" : "bg-emerald-400")} aria-hidden="true" /><span className="min-w-0 break-all">{status?.needsReconnect ? (t.googleNeedsReconnect || "Needs reconnect") + (accountEmail ? " · " + accountEmail : "") : accountEmail ? ((t.analyticsConnectedAs || "Connected as") + " " + (accountName ? accountName + " \u00b7 " : "") + accountEmail) : (t.analyticsGoogleConnected || "Google connected")}</span></span>
+        ) : status ? (
           <span className="ml-auto rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">Not connected</span>
-        )}
+        ) : null}
       </div>
       <p className="mt-1 text-sm text-slate-400">
-        {t.googleIntegrationSubtitle || "Original Google link (Search Console and YouTube read-only). Analytics SEO and Business Profile now have their own connections."}
+        {t.googleHubSubtitle || "One Google login for Calendar, Search Console and Business Profile. Tick what to enable, connect once — one reconnect fixes all."}
       </p>
-      {connected === true && !account.email && (
-        <p className="mt-1 text-[11px] text-amber-300">{t.analyticsAccountUnknown || "Connected \u2014 account unknown. Reconnect to show which Google account this is."}</p>
-      )}
+      <div className="mt-4 space-y-2">
+        {GOOGLE_FEATURES.map((f) => {
+          const fs = status?.features?.[f.id];
+          return (
+            <div key={f.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[rgba(216,180,106,.14)] px-3 py-2.5">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                <input type="checkbox" className="mt-1 accent-[#d8b46a]" checked={!!selected[f.id]}
+                  onChange={(e) => setSelected((prev) => ({ ...prev, [f.id]: e.target.checked }))} />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-[#f4eee2]">{t[f.labelKey] || f.label}</span>
+                  <span className="block text-xs text-slate-400">{t[f.descKey] || f.desc}</span>
+                </span>
+              </label>
+              {fs?.needsReconnect ? (
+                <span className="rounded-full border border-amber-400/50 bg-amber-400/10 px-2.5 py-0.5 text-xs font-medium text-amber-200">{t.googleNeedsReconnect || "Needs reconnect"}</span>
+              ) : fs?.connected ? (
+                <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-0.5 text-xs font-medium text-emerald-200">{(t.analyticsGoogleConnected || "Connected") + (fs.source === "legacy" ? " · " + (t.googleLegacySource || "old connection") : "")}</span>
+              ) : fs?.disabled ? (
+                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">{t.googleFeatureDisabled || "Disabled"}</span>
+              ) : (
+                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">Not connected</span>
+              )}
+              {fs?.connected && (
+                <button type="button" disabled={busy === f.id} onClick={() => handleDisable(f.id)}
+                  className="rounded-full border border-slate-600 px-3 py-1 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 disabled:opacity-50">
+                  {busy === f.id ? (t.actionWorking || "Working…") : (t.googleDisableFeature || "Disable")}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-[11px] text-slate-500">{t.googleHubTestingNote || "While Google verification is pending (Testing mode), Google expires connections after about 7 days. One reconnect here restores every ticked feature. Revoking access inside your Google account disconnects all features at once."}</p>
       <div className="mt-4 flex flex-wrap gap-3">
-        {connected === false && (
-          <button
-            type="button"
-            onClick={handleConnect}
-            disabled={connecting}
-            aria-busy={connecting}
-            className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50"
-          >
-            {connecting && <BusySpinner />}
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
-            </svg>
-            {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : "Connect Google"}
-          </button>
-        )}
-        {connected === true && (
-          <button
-            type="button"
-            onClick={handleConnect}
-            disabled={connecting}
-            aria-busy={connecting}
-            className="inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)] disabled:opacity-50"
-          >
-            {connecting && <BusySpinner onDark />}
-            {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : "Reconnect"}
-          </button>
-        )}
-        {connected === true && (
-          <button
-            type="button"
-            onClick={handleDisconnect}
-            disabled={disconnecting}
-            className="inline-flex items-center gap-2 rounded-full border border-rose-400/50 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/10 disabled:opacity-50"
-          >
-            {disconnecting ? "Disconnecting…" : "Disconnect"}
+        <button type="button" onClick={handleConnect} disabled={connecting || chosen.length === 0} aria-busy={connecting}
+          className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
+          {connecting && <BusySpinner />}
+          {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : connected ? (t.googleReconnectAll || "Reconnect Google (all ticked)") : (t.analyticsConnectGoogle || "Connect Google")}
+        </button>
+        {connected && (
+          <button type="button" onClick={handleDisconnectAll} disabled={busy === "all"}
+            className="inline-flex items-center gap-2 rounded-full border border-rose-400/50 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/10 disabled:opacity-50">
+            {busy === "all" ? (t.actionWorking || "Working…") : (t.googleDisconnectAll || "Disconnect all")}
           </button>
         )}
       </div>

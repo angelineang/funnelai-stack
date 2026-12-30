@@ -126,7 +126,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
     setGoogleConnecting(true);
     setGoogleConnectError("");
     try {
-      const r = await api("/api/calendar/" + company + "/google/connect");
+      const r = await api("/api/oauth/google/connect-url?company=" + company + "&features=calendar,gsc,gbp");
       if (!r.url) {
         setGoogleConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
         setGoogleConnecting(false);

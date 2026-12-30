@@ -421,7 +421,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
     setConnecting(true);
     setSeoError("");
     try {
-      const res: any = await api(base + "/connect");
+      const res: any = await api("/api/oauth/google/connect-url?company=" + company + "&features=calendar,gsc,gbp");
       if (!res.url) {
         setSeo(res);
         setBusy(false);
@@ -638,7 +638,7 @@ function GbpCard({ company }: { company: string }) {
     setConnecting(true);
     setGbpError("");
     try {
-      const res: any = await api(base + "/connect");
+      const res: any = await api("/api/oauth/google/connect-url?company=" + company + "&features=calendar,gsc,gbp");
       if (!res.url) {
         setGbp(res);
         setBusy(false);

@@ -1,5 +1,6 @@
 package com.clinicbot.controller;
 
+import com.clinicbot.domain.PortalUser;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.ChannelConnectService;
@@ -8,9 +9,13 @@ import com.clinicbot.service.GoogleCalendarService;
 import com.clinicbot.service.GoogleOAuthService;
 import com.clinicbot.service.GoogleSearchConsoleService;
 import com.clinicbot.service.GoogleSignInService;
+import com.clinicbot.service.PortalAccessService;
+import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.PortalForbiddenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.view.RedirectView;
@@ -31,6 +36,8 @@ public class GoogleOAuthController {
     private final GoogleCalendarService googleCalendarService;
     private final GoogleSearchConsoleService googleSearchConsoleService;
     private final GoogleBusinessProfileService googleBusinessProfileService;
+    private final PortalAuthService portalAuthService;
+    private final PortalAccessService portalAccessService;
 
     public GoogleOAuthController(GoogleOAuthService googleOAuthService,
                                  TenantRepository tenantRepository,
@@ -38,7 +45,9 @@ public class GoogleOAuthController {
                                  GoogleSignInService googleSignInService,
                                  GoogleCalendarService googleCalendarService,
                                  GoogleSearchConsoleService googleSearchConsoleService,
-                                 GoogleBusinessProfileService googleBusinessProfileService) {
+                                 GoogleBusinessProfileService googleBusinessProfileService,
+                                 PortalAuthService portalAuthService,
+                                 PortalAccessService portalAccessService) {
         this.googleOAuthService = googleOAuthService;
         this.tenantRepository = tenantRepository;
         this.channelConnectService = channelConnectService;
@@ -46,15 +55,70 @@ public class GoogleOAuthController {
         this.googleCalendarService = googleCalendarService;
         this.googleSearchConsoleService = googleSearchConsoleService;
         this.googleBusinessProfileService = googleBusinessProfileService;
+        this.portalAuthService = portalAuthService;
+        this.portalAccessService = portalAccessService;
     }
 
     /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
     @GetMapping("/initiate")
     public RedirectView initiate(@RequestParam(value = "tenantId", required = false) Long tenantId,
-                                 @RequestParam(value = "company", required = false) String company) {
+                                 @RequestParam(value = "company", required = false) String company,
+                                 @RequestParam(value = "features", required = false) String features) {
         Long id = resolveTenantId(tenantId, company);
-        String url = googleOAuthService.buildAuthUrl(id);
+        Tenant tenant = tenantRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Tenant not found"));
+        String url = googleOAuthService.buildUnifiedAuthUrl(
+                tenant, GoogleOAuthService.parseFeatures(features));
         return new RedirectView(url);
+    }
+
+    /** Unified Google hub status (Settings & Billing). Company session. */
+    @GetMapping("/hub")
+    public Map<String, Object> hub(@RequestHeader(value = "Authorization", required = false) String auth,
+                                   @RequestParam(value = "company", required = false) String company) {
+        Tenant tenant = portalAuthService.requireTenant(auth, company);
+        return googleOAuthService.status(tenant);
+    }
+
+    /** One-login connect URL for the selected features. Owner/admin only. */
+    @GetMapping("/connect-url")
+    public Map<String, Object> connectUrl(@RequestHeader(value = "Authorization", required = false) String auth,
+                                          @RequestParam(value = "company", required = false) String company,
+                                          @RequestParam(value = "features", required = false) String features) {
+        Tenant tenant = requireManager(auth, company);
+        Map<String, Object> out = googleOAuthService.status(tenant);
+        out.put("url", googleOAuthService.buildUnifiedAuthUrl(
+                tenant, GoogleOAuthService.parseFeatures(features)));
+        return out;
+    }
+
+    /** Disconnect all Google features. Owner/admin only. */
+    @org.springframework.web.bind.annotation.PostMapping("/disconnect-all")
+    public Map<String, Object> disconnectAll(@RequestHeader(value = "Authorization", required = false) String auth,
+                                             @RequestParam(value = "company", required = false) String company) {
+        Tenant tenant = requireManager(auth, company);
+        googleOAuthService.disconnectAll(tenant);
+        return googleOAuthService.status(tenant);
+    }
+
+    /** Disable one feature locally (calendar|gsc|gbp). Owner/admin only. */
+    @org.springframework.web.bind.annotation.PostMapping("/disable")
+    public Map<String, Object> disable(@RequestHeader(value = "Authorization", required = false) String auth,
+                                       @RequestParam(value = "company", required = false) String company,
+                                       @RequestParam(value = "feature", required = false) String feature) {
+        Tenant tenant = requireManager(auth, company);
+        googleOAuthService.disableFeature(tenant, feature == null ? "" : feature.trim().toLowerCase());
+        return googleOAuthService.status(tenant);
+    }
+
+    private Tenant requireManager(String auth, String company) {
+        Tenant tenant = portalAuthService.requireTenant(auth, company);
+        PortalUser user = portalAuthService.findSessionUser(auth);
+        if (user == null || !(portalAccessService.isSuperuser(user)
+                || portalAccessService.canManageUsers(user))) {
+            throw new PortalForbiddenException("Only the company owner/admin can manage the Google connection.");
+        }
+        return tenant;
     }
 
     /** Google redirects here after the user approves. */
@@ -83,6 +147,21 @@ public class GoogleOAuthController {
             return;
         }
 
+        if (state != null && state.startsWith(GoogleOAuthService.STATE_PREFIX)) {
+            try {
+                String rest = state.substring(GoogleOAuthService.STATE_PREFIX.length());
+                String[] parts = rest.split(":", 2);
+                Long tenantId = Long.valueOf(parts[0]);
+                googleOAuthService.handleUnifiedCallback(code, tenantId,
+                        GoogleOAuthService.parseFeatures(parts.length > 1 ? parts[1] : null));
+                response.setContentType("text/html");
+                response.getWriter().write(successPage("Google"));
+            } catch (Exception e) {
+                response.setContentType("text/html");
+                response.getWriter().write(errorPage("Google connect failed: " + e.getMessage()));
+            }
+            return;
+        }
         if (state != null && state.startsWith(GoogleSearchConsoleService.STATE_PREFIX)) {
             if (error != null || code == null) {
                 response.sendRedirect("/login?google_search_console=denied");
@@ -157,9 +236,7 @@ public class GoogleOAuthController {
             Long id = resolveTenantId(tenantId, company);
             Tenant tenant = tenantRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Tenant not found"));
-            result.put("connected", tenant.isGoogleConnected());
-            result.put("connectedEmail", tenant.isGoogleConnected() ? tenant.getGoogleEmail() : null);
-            result.put("connectedName", tenant.isGoogleConnected() ? tenant.getGoogleName() : null);
+            result.putAll(googleOAuthService.status(tenant));
         } catch (Exception e) {
             result.put("connected", false);
             result.put("error", e.getMessage());
@@ -176,12 +253,7 @@ public class GoogleOAuthController {
             Long id = resolveTenantId(tenantId, company);
             Tenant tenant = tenantRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Tenant not found"));
-            tenant.setGoogleAccessToken(null);
-            tenant.setGoogleRefreshToken(null);
-            tenant.setGoogleTokenExpiry(null);
-            tenant.setGoogleEmail(null);
-            tenant.setGoogleName(null);
-            tenantRepository.save(tenant);
+            googleOAuthService.disconnectAll(tenant);
             result.put("disconnected", true);
         } catch (Exception e) {
             result.put("disconnected", false);

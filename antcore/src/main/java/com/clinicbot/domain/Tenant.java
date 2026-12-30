@@ -382,6 +382,12 @@ public class Tenant {
     private String googleEmail;
     @Column(name = "google_name", length = 255)
     private String googleName;
+    /** Scopes granted to the unified Google connection (space-separated). */
+    @Type(type = "text") @Column(name = "google_scopes")
+    private String googleScopes;
+    /** Features disabled in the Google hub: csv of calendar,gsc,gbp. */
+    @Column(name = "google_disabled_features", length = 255)
+    private String googleDisabledFeatures;
 
 
     /** Internal booking calendar on/off. Bot offers real slots only when true. */
