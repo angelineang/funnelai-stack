@@ -37,4 +37,10 @@ public class RagPassage {
     private double score;
     /** Cross-encoder relevance when rerank ran; null when it did not. */
     private Double rerankScore;
+    // Curated tenant-memory identity (null/false for knowledge chunks).
+    // Memory passages rank ahead of chunks and win conflicts with stale chunks.
+    private Long memoryId;
+    private String memoryCategory;
+    private Integer memoryVersion;
+    private boolean curatedMemory;
 }

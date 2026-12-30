@@ -306,6 +306,10 @@ public final class RagChunkTrimmer {
         copy.setChunkId(passage.getChunkId());
         copy.setScore(passage.getScore());
         copy.setRerankScore(passage.getRerankScore());
+        copy.setMemoryId(passage.getMemoryId());
+        copy.setMemoryCategory(passage.getMemoryCategory());
+        copy.setMemoryVersion(passage.getMemoryVersion());
+        copy.setCuratedMemory(passage.isCuratedMemory());
         return copy;
     }
 }

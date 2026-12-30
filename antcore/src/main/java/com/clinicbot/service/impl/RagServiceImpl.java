@@ -36,6 +36,7 @@ import com.clinicbot.service.ReplyIntent;
 import com.clinicbot.service.ConfidenceScorer;
 import com.clinicbot.service.RerankService;
 import com.clinicbot.service.TelemetryService;
+import com.clinicbot.service.TenantMemoryService;
 import com.clinicbot.service.SemanticGreetingService;
 import com.clinicbot.util.Bm25;
 import com.clinicbot.util.Keywords;
@@ -96,6 +97,27 @@ public class RagServiceImpl implements RagService {
     private final CompanyVoiceService companyVoiceService;
     private final TelemetryService telemetryService;
     private final ChatbotAgentRepository chatbotAgentRepository;
+    /** Curated tenant memory, searched alongside chunks. Optional so manual
+     *  constructions in older tests keep working without it. */
+    private TenantMemoryService tenantMemoryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTenantMemoryService(TenantMemoryService tenantMemoryService) {
+        this.tenantMemoryService = tenantMemoryService;
+    }
+
+    /** Active curated memory for this question; empty when unavailable. Never fails a reply. */
+    List<RagPassage> memoryPassages(Tenant tenant, String question) {
+        if (tenantMemoryService == null || tenant == null) {
+            return Collections.emptyList();
+        }
+        try {
+            List<RagPassage> found = tenantMemoryService.search(tenant, question, 3);
+            return found == null ? Collections.<RagPassage>emptyList() : found;
+        } catch (RuntimeException ex) {
+            return Collections.emptyList();
+        }
+    }
     /** Stage B context-budget record for the reply being built on this thread. */
     private final ThreadLocal<String> contextBudget = new ThreadLocal<String>();
     /** Stage C staff retrieval trace for the reply being built on this thread. */
@@ -318,7 +340,12 @@ public class RagServiceImpl implements RagService {
                 : priceSearchQuestion(question, extraInstructions);
         boolean followUp = FollowUpSearch.needsPlanner(question);
         // Detail asks are conversation-dependent; a cached generic answer must not serve them.
+        // Curated memory is retrieved before answering and wins over stale
+        // chunks/cache: a matching memory fact bypasses the QA cache so a
+        // correction takes effect on the next reply, not after cache expiry.
+        List<RagPassage> memory = memoryPassages(tenant, search);
         boolean useCache = persist && allowCache && agent == null && !followUp && !detailAsk
+                && memory.isEmpty()
                 && !looksLikePriceAsk(question)
                 && !briefTone(tenant, agent);
         String intent = ReplyIntent.classify(question);
@@ -367,6 +394,13 @@ public class RagServiceImpl implements RagService {
         KnowledgeConflictDetector.FilterResult conflictFilter =
                 KnowledgeConflictDetector.filterPassages(kept);
         kept = conflictFilter.kept;
+        if (!memory.isEmpty()) {
+            // Curated memory first: budget packing keeps it ahead of chunks,
+            // and the prompt labels it [M] with a wins-over-[K] rule.
+            List<RagPassage> merged = new ArrayList<RagPassage>(memory);
+            merged.addAll(kept);
+            kept = merged;
+        }
         List<String> chunks = contents(kept);
         logRetrieve(tenant, true, before, chunks.size(), !chunks.isEmpty(), "ask");
         String detected = localeService.replyLocale(question, tenant.getLocale());
@@ -389,6 +423,12 @@ public class RagServiceImpl implements RagService {
                     + "Do not say you cannot provide the exact price, and do not send the customer to another number. "
                     + "Do not invent a price that is not stored.";
         }
+        if (!memory.isEmpty() && !allowGeneral) {
+            system = system + "\nCurated business memory [M] is staff-approved and current. "
+                    + "If [M] and a knowledge passage [K] disagree on hours, policy, dates, numbers "
+                    + "or prices, answer with the [M] value only and never quote the [K] value. "
+                    + "Do not mention memory, categories or versions to the customer.";
+        }
         if (!conflictFilter.conflicts.isEmpty() && !allowGeneral) {
             system = system + "\nCONTEXT already carries the newest version of a fact that "
                     + "changed (for example updated hours or policy). Answer with the newest "
@@ -397,8 +437,10 @@ public class RagServiceImpl implements RagService {
         }
         int promptTopK = Math.max(1, appProperties.getRag().getPromptTopK());
         // Detail asks keep the wider set: the product-naming chunk is often not top-3.
-        if (kept != null && kept.size() > promptTopK && !looksLikePriceAsk(question) && !detailAsk) {
-            kept = new ArrayList<RagPassage>(kept.subList(0, promptTopK));
+        // Curated memory does not consume the chunk TopK.
+        int promptLimit = promptTopK + memory.size();
+        if (kept != null && kept.size() > promptLimit && !looksLikePriceAsk(question) && !detailAsk) {
+            kept = new ArrayList<RagPassage>(kept.subList(0, promptLimit));
         }
         // Trim around the topic-enriched search, not the vague question, so lines
         // naming the product beside the offer title are not cut away.
@@ -1011,7 +1053,18 @@ public class RagServiceImpl implements RagService {
                 : priceSearchQuestion(question, null);
         float[] vector = openAiClientService.embed(search);
         List<Candidate> pool = retrievalPool(tenant.getId(), null, vector, search);
-        return rerankTop(search, pool, capped, true);
+        List<RagPassage> ranked = rerankTop(search, pool, capped, true);
+        List<RagPassage> memory = memoryPassages(tenant, search);
+        if (!memory.isEmpty()) {
+            // Eval probe mirrors production: curated memory ranks first.
+            List<RagPassage> merged = new ArrayList<RagPassage>(memory);
+            for (RagPassage passage : ranked) {
+                if (merged.size() >= capped) break;
+                merged.add(passage);
+            }
+            return merged;
+        }
+        return ranked;
     }
 
     /** Fused, graph-expanded, labelled candidate pool before tiered rerank/trim. */

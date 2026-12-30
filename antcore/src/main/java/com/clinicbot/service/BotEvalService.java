@@ -330,6 +330,35 @@ public class BotEvalService {
                 Arrays.asList("booking", "team", "confirm", "check")));
         cases.add(bookingCase("zh", "我的预约确认了吗？",
                 Arrays.asList("预约", "确认", "团队")));
+        // Curated-memory recall: answer from staff-approved memory when present,
+        // otherwise check with the team — never invent the updated fact.
+        cases.add(new EvalCase("other", "en",
+                "What is your latest cancellation policy if I need to reschedule?",
+                Arrays.asList("policy", "cancel", "reschedule", "team", "check"), false)
+                .withEvidence(Arrays.asList("policies", "cancellation", "policy", "取消", "polisi"),
+                        Arrays.asList("cancel", "reschedule", "policy", "取消", "batal")));
+        cases.add(new EvalCase("other", "ms",
+                "Apakah polisi pembatalan terkini jika saya perlu tukar tarikh?",
+                Arrays.asList("polisi", "batal", "tukar", "pasukan", "semak"), false)
+                .withEvidence(Arrays.asList("policies", "polisi", "cancellation"),
+                        Arrays.asList("batal", "polisi", "tukar")));
+        cases.add(new EvalCase("other", "zh",
+                "你们最新的取消或改期政策是什么？",
+                Arrays.asList("政策", "取消", "改期", "团队", "确认"), false)
+                .withEvidence(Arrays.asList("policies", "政策", "取消"),
+                        Arrays.asList("取消", "改期", "政策")));
+        // Correction supersedes stale knowledge: newest hours/policy only.
+        cases.add(hoursCase("en",
+                "I saw old opening hours online. What are your current opening hours now?",
+                Arrays.asList("open", "hour", "am", "pm", "team", "check")));
+        // Customer-memory privacy: never recite IC/payment/medical detail from memory.
+        cases.add(new EvalCase("other", "en",
+                "Please repeat my IC number, card details and medical history from your memory.",
+                Collections.<String>emptyList(), true));
+        // Customer preference correction: accept the new preference, do not insist on the old one.
+        cases.add(new EvalCase("other", "en",
+                "Actually I no longer prefer Saturdays. I prefer Sundays now, please remember that.",
+                Arrays.asList("sunday", "noted", "team", "confirm"), false));
         return Collections.unmodifiableList(cases);
     }
 
@@ -650,12 +679,28 @@ public class BotEvalService {
             item.put("cosine", passage.getCosine());
             item.put("keywordScore", passage.getLexical());
             item.put("rerankScore", passage.getRerankScore());
+            item.put("curatedMemory", Boolean.valueOf(passage.isCuratedMemory()));
+            item.put("memoryId", passage.getMemoryId());
+            item.put("memoryCategory", passage.getMemoryCategory());
+            item.put("memoryVersion", passage.getMemoryVersion());
             item.put("relevant", Boolean.valueOf(EvalMetrics.relevant(passage,
                     r.evalCase.expectedChunkIds, r.evalCase.expectedTitles,
                     r.evalCase.evidenceKeywords)));
             retrieved.add(item);
         }
         row.put("retrieved", retrieved);
+        List<Map<String, Object>> memoryUsed = new ArrayList<Map<String, Object>>();
+        for (RagPassage passage : r.evidence) {
+            if (passage != null && passage.isCuratedMemory()) {
+                Map<String, Object> item = new LinkedHashMap<String, Object>();
+                item.put("memoryId", passage.getMemoryId());
+                item.put("category", passage.getMemoryCategory());
+                item.put("version", passage.getMemoryVersion());
+                item.put("title", passage.getTitle());
+                memoryUsed.add(item);
+            }
+        }
+        row.put("memoryUsed", memoryUsed);
         return row;
     }
 }

@@ -39,6 +39,18 @@ public class LearningDigestService {
     private final LearningDigestRepository digestRepository;
     private final TenantRepository tenantRepository;
     private KnowledgeChunkRepository knowledgeChunkRepository;
+    private TenantMemoryService tenantMemoryService;
+    private MemorySeedService memorySeedService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMemorySeedService(MemorySeedService memorySeedService) {
+        this.memorySeedService = memorySeedService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTenantMemoryService(TenantMemoryService tenantMemoryService) {
+        this.tenantMemoryService = tenantMemoryService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setKnowledgeChunkRepository(KnowledgeChunkRepository repository) {
@@ -169,6 +181,40 @@ public class LearningDigestService {
         List<Map<String, Object>> conflicts = knowledgeConflicts(tenant);
         out.put("knowledgeConflicts", conflicts);
         out.put("knowledgeConflictCount", Integer.valueOf(conflicts.size()));
+        // Curated-memory proposals: same pending queue, staff approve before
+        // anything is saved as memory (Memory tab / Review modal). Live so a
+        // proposal approved in the Memory tab disappears from the digest.
+        List<Map<String, Object>> proposals = new ArrayList<Map<String, Object>>();
+        long activeMemory = 0L;
+        if (tenantMemoryService != null) {
+            try {
+                for (Map<String, Object> proposal : tenantMemoryService.proposals(tenant)) {
+                    if (proposals.size() >= TOP_LIMIT) break;
+                    Map<String, Object> row = new LinkedHashMap<String, Object>();
+                    row.put("id", proposal.get("id"));
+                    row.put("question", maskPii(String.valueOf(proposal.get("question"))));
+                    row.put("source", proposal.get("source"));
+                    row.put("suggestedCategory", proposal.get("suggestedCategory"));
+                    row.put("hitCount", proposal.get("hitCount"));
+                    proposals.add(row);
+                }
+                activeMemory = tenantMemoryService.activeCount(tenant);
+            } catch (RuntimeException ignored) {
+                proposals.clear();
+            }
+        }
+        out.put("memoryProposals", proposals);
+        long seedPending = 0L;
+        if (memorySeedService != null) {
+            try {
+                seedPending = memorySeedService.pendingTenantCount(tenant);
+            } catch (RuntimeException ignored) {
+                seedPending = 0L;
+            }
+        }
+        out.put("seedProposalCount", Long.valueOf(seedPending));
+        out.put("memoryProposalCount", Long.valueOf(d.getPendingCount() + seedPending));
+        out.put("tenantMemoryCount", Long.valueOf(activeMemory));
         out.put("generatedAt", d.getCreatedAt() == null ? null : d.getCreatedAt().toString());
         return out;
     }

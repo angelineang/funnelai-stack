@@ -49,6 +49,20 @@ public class CustomerMemory {
     @Column(name = "interaction_count", nullable = false)
     private int interactionCount = 0;
 
+    /** Nullable for old rows: null/false = memory on, true = customer opted out. */
+    @Column(name = "memory_opt_out")
+    private Boolean memoryOptOut;
+
+    /** Capped summary lines of past bookings (service + date only, no payment/medical detail). */
+    @Type(type = "text")
+    @Column(name = "booking_summary")
+    private String bookingSummary;
+
+    /** Staff correction note, e.g. "prefers to be called Mei, not May". */
+    @Type(type = "text")
+    @Column(name = "staff_note")
+    private String staffNote;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 }

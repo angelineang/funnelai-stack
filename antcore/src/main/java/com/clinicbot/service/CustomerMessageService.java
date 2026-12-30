@@ -49,6 +49,12 @@ public class CustomerMessageService {
     private final AgentActionService agentActionService;
     private final AppProperties appProperties;
     private DeterministicReplyService deterministicReplyService;
+    private TenantMemoryService tenantMemoryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTenantMemoryService(TenantMemoryService tenantMemoryService) {
+        this.tenantMemoryService = tenantMemoryService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDeterministicReplyService(DeterministicReplyService deterministicReplyService) {
@@ -480,7 +486,17 @@ public class CustomerMessageService {
             extra = extra + "\n" + memory;
         }
 
-        if (conversationService.asksPrice(text)) {
+        // Curated pricing memory wins over the deterministic chunk quote:
+        // when memory matches, fall through to RAG where [M] outranks [K].
+        boolean memoryMatches = false;
+        if (tenantMemoryService != null) {
+            try {
+                memoryMatches = !tenantMemoryService.search(tenant, text, 1).isEmpty();
+            } catch (RuntimeException ignored) {
+                memoryMatches = false;
+            }
+        }
+        if (!memoryMatches && conversationService.asksPrice(text)) {
             String quoted = MenuPriceQuote.reply(text, lead == null ? null : lead.getInterestTreatment(),
                     knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()));
             if (quoted != null) {

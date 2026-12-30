@@ -109,6 +109,14 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
               )}
             </>
           )}
+          {Number(digest.memoryProposalCount || 0) > 0 && (
+            <p className="mt-2 text-sm text-slate-300">
+              {(t.digestMemoryProposals || "{n} memory proposal(s) waiting — approve as curated memory in Review or Train bot > Memory. {m} active memor{ies}.")
+                .replace("{n}", String(digest.memoryProposalCount))
+                .replace("{m}", String(digest.tenantMemoryCount || 0))
+                .replace("{ies}", Number(digest.tenantMemoryCount || 0) === 1 ? "y" : "ies")}
+            </p>
+          )}
           {knowledgeConflicts.length > 0 && (
             <div className="mt-2">
               <p className="text-sm font-medium text-amber-200">
@@ -254,14 +262,28 @@ function LearningReviewModal({ company, t, onClose }: { company: string; t: Reco
 
   useEffect(load, [load]);
 
-  async function act(item: any, kind: "approve" | "reject") {
+  async function act(item: any, kind: "approve" | "reject" | "memory") {
     const key = String(item.id ?? item.question);
     if (busy) return;
     setBusy(key);
     setError("");
     try {
       const answer = (answers[key] ?? item.suggestedAnswer ?? "").trim();
-      if (item.id != null) {
+      if (kind === "memory") {
+        if (item.id != null) {
+          await api("/api/bot/" + company + "/tenant-memory/proposals/" + item.id + "/approve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: answer })
+          });
+        } else {
+          await api("/api/bot/" + company + "/tenant-memory/proposals/approve-unanswered", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: item.question, content: answer })
+          });
+        }
+      } else if (item.id != null) {
         await api("/api/bot/" + company + "/suggestions/" + item.id + "/" + kind, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -299,7 +321,7 @@ function LearningReviewModal({ company, t, onClose }: { company: string; t: Reco
           </button>
         </div>
         <p className="mt-1 text-sm text-slate-400">
-          {t.digestReviewLead || "Approve to add to the bot's knowledge. Nothing is learned until you approve."}
+          {t.digestReviewLead || "Knowledge = documents the bot searches. Memory = confirmed facts the bot trusts first. Approve to knowledge, or approve as memory — nothing is learned until you approve."}
         </p>
         {error && (
           <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
@@ -339,7 +361,7 @@ function LearningReviewModal({ company, t, onClose }: { company: string; t: Reco
                   value={answers[key] ?? item.suggestedAnswer ?? ""}
                   onChange={(e) => setAnswers((prev) => ({ ...prev, [key]: e.target.value }))}
                 />
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={busy === key || !(answers[key] ?? item.suggestedAnswer ?? "").trim()}
@@ -347,6 +369,14 @@ function LearningReviewModal({ company, t, onClose }: { company: string; t: Reco
                     onClick={() => act(item, "approve")}
                   >
                     {t.digestApprove || "Approve"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === key || !(answers[key] ?? item.suggestedAnswer ?? "").trim()}
+                    className={"rounded-full border border-[rgba(216,180,106,.5)] px-4 py-1.5 text-sm font-semibold text-[#f6e2ad] disabled:opacity-50 " + hoverSlate}
+                    onClick={() => act(item, "memory")}
+                  >
+                    {t.memoryApprove || "Approve as memory"}
                   </button>
                   <button
                     type="button"

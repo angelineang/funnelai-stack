@@ -33,6 +33,8 @@ export function AnswerTraceModal({ company, chatLogId, t, onClose }: {
 
   const trace = data && data.trace ? data.trace : null;
   const passages: any[] = trace && Array.isArray(trace.passages) ? trace.passages : [];
+  const memories: any[] = trace && Array.isArray(trace.memories) ? trace.memories
+    : passages.filter((passage: any) => passage && passage.curatedMemory);
 
   function score(value: any) {
     const n = Number(value);
@@ -89,6 +91,37 @@ export function AnswerTraceModal({ company, chatLogId, t, onClose }: {
               </div>
             </dl>
 
+            {memories.length > 0 && (
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  {(t.traceMemoryUsed || "Curated memory used ({n})").replace("{n}", String(memories.length))}
+                </h3>
+                <ul className="mt-2 space-y-2">
+                  {memories.map((memory: any, index: number) => (
+                    <li key={index} className="rounded-xl border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-2.5">
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-gold-grad px-2 py-0.5 text-[10px] font-bold text-[#1a1206]">
+                          M{index + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 break-words font-medium text-slate-100">
+                          {String(memory.title || "—")}
+                        </span>
+                        {memory.memoryId != null && <span className="text-xs text-slate-500">#{String(memory.memoryId)}</span>}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {[
+                          memory.category || memory.memoryCategory ? String(memory.category || memory.memoryCategory) : "",
+                          (memory.version ?? memory.memoryVersion) != null ? "v" + String(memory.version ?? memory.memoryVersion) : "",
+                          memory.source ? String(memory.source) : "",
+                          t.traceMemoryWins || "wins over older knowledge"
+                        ].filter(Boolean).join(" · ")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {passages.length === 0 ? (
               <p className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-3 text-sm text-slate-300">
                 {trace.outcome === "cache"
@@ -107,8 +140,16 @@ export function AnswerTraceModal({ company, chatLogId, t, onClose }: {
                     <li key={index} className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5">
                       <p className="flex flex-wrap items-center gap-2">
                         <span className="rounded-full bg-[rgba(216,180,106,.15)] px-2 py-0.5 text-[10px] font-bold text-[#f1dba4]">
-                          K{String(passage.rank ?? index + 1)}
+                          {passage.curatedMemory ? "M" : "K"}{String(passage.rank ?? index + 1)}
                         </span>
+                        {passage.curatedMemory && (
+                          <span className="rounded-full border border-[rgba(216,180,106,.4)] px-2 py-0.5 text-[10px] font-semibold text-[#f6e2ad]">
+                            {t.traceMemoryBadge || "Curated memory"}
+                            {passage.memoryCategory ? " · " + String(passage.memoryCategory) : ""}
+                            {passage.memoryVersion != null ? " · v" + String(passage.memoryVersion) : ""}
+                            {passage.memoryId != null ? " · #" + String(passage.memoryId) : ""}
+                          </span>
+                        )}
                         <span className="min-w-0 flex-1 break-words font-medium text-slate-100">
                           {String(passage.title || "—")}
                         </span>

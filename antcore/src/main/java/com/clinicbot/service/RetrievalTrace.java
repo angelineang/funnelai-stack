@@ -76,7 +76,30 @@ public final class RetrievalTrace {
                 out.append(",\"keyword\":").append(p.isKeyword());
                 out.append(",\"neighbor\":").append(p.isNeighbor());
                 out.append(",\"superseded\":").append(p.isSuperseded());
+                out.append(",\"curatedMemory\":").append(p.isCuratedMemory());
+                out.append(",\"memoryId\":").append(p.getMemoryId() == null ? "null" : p.getMemoryId().toString());
+                out.append(",\"memoryCategory\":").append(quoted(blankToNull(p.getMemoryCategory())));
+                out.append(",\"memoryVersion\":").append(p.getMemoryVersion() == null ? "null" : p.getMemoryVersion().toString());
                 out.append(",\"snippet\":").append(quoted(snippet(p.getContent())));
+                out.append('}');
+            }
+        }
+        out.append("],\"memories\":[");
+        int memoryWritten = 0;
+        if (passages != null) {
+            for (RagPassage p : passages) {
+                if (p == null || !p.isCuratedMemory()) {
+                    continue;
+                }
+                if (memoryWritten > 0) {
+                    out.append(',');
+                }
+                memoryWritten++;
+                out.append("{\"memoryId\":").append(p.getMemoryId() == null ? "null" : p.getMemoryId().toString());
+                out.append(",\"category\":").append(quoted(blankToNull(p.getMemoryCategory())));
+                out.append(",\"version\":").append(p.getMemoryVersion() == null ? "null" : p.getMemoryVersion().toString());
+                out.append(",\"title\":").append(quoted(blankToNull(p.getTitle())));
+                out.append(",\"source\":").append(quoted(blankToNull(p.getSource())));
                 out.append('}');
             }
         }

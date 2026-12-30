@@ -10,6 +10,7 @@ import { hoverActive, hoverSlate } from "../lib/hover";
 import { MaskedIc, isSensitiveLabel, maskIc } from "../components/SensitiveId";
 import { LearningReviewButton } from "../components/LearningDigest";
 import { AnswerTraceModal } from "../components/AnswerTrace";
+import { CustomerMemoryPanel } from "../components/CustomerMemoryPanel";
 import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 import { WalletCardButtons } from "../components/WalletPanel";
 import { PaymentHistory } from "../components/PaymentHistory";
@@ -2028,7 +2029,7 @@ export function Child({
       {profileOpen && selected && (
         <div className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/75 p-4"
           onClick={() => setProfileOpen(false)}>
-          <div className="w-full max-w-sm rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[#0d1830] p-5 shadow-card"
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[#0d1830] p-5 shadow-card"
             onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -2086,6 +2087,7 @@ export function Child({
                 </div>
               )}
             </div>
+            <CustomerMemoryPanel company={company} t={t} waUser={sessionWaUser(selected)} />
             <PaymentHistory company={company} t={t}
               leadId={(profileData && profileData.leadId) || selected.facts.leadId || selected.facts.id} />
             {sessionChannel(selected) === "Facebook" && (
