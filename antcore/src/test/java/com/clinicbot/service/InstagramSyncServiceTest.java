@@ -194,4 +194,56 @@ class InstagramSyncServiceTest {
         assertFalse(InstagramSyncService.isInstagram(
                 "{\"object\":\"page\",\"entry\":[{\"id\":\"page-9\",\"messaging\":[]}]}"));
     }
+
+    @Test
+    void jobMergeToleratesNullStatusValues() {
+        // Nuvo 2026-12-30 23:58: sync result contains nulls (no connection
+        // note); job.putAll into ConcurrentHashMap threw bare NPE and the
+        // Dashboard showed "NullPointerException".
+        java.util.Map<String, Object> job = new java.util.concurrent.ConcurrentHashMap<String, Object>();
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<String, Object>();
+        result.put("instagramConnectionNote", null);
+        result.put("instagramLastSyncNote", "Meta returned 4 conversation(s)");
+        result.put("conversationsFetched", Integer.valueOf(4));
+        InstagramSyncService.putAllNonNull(job, result);
+        assertEquals("Meta returned 4 conversation(s)", job.get("instagramLastSyncNote"));
+        assertEquals(Integer.valueOf(4), job.get("conversationsFetched"));
+        assertFalse(job.containsKey("instagramConnectionNote"));
+        // Same pattern on the Facebook/Messenger path.
+        java.util.Map<String, Object> fbJob = new java.util.concurrent.ConcurrentHashMap<String, Object>();
+        FacebookLeadSyncService.putAllNonNull(fbJob, result);
+        assertEquals(Integer.valueOf(4), fbJob.get("conversationsFetched"));
+        // Bare exception class names never reach the portal.
+        String msg = InstagramSyncService.safeMsg(new NullPointerException());
+        assertTrue(msg.startsWith("Unexpected sync error"));
+        assertTrue(msg.contains("retry Sync"));
+    }
+
+    @Test
+    void attachmentOnlyAndNullShapedMessagesImport() throws Exception {
+        // Sammy-style attachment-only DM + null message/from fields.
+        AtomicReference<Lead> stored = new AtomicReference<Lead>();
+        AtomicReference<ChatLog> storedLog = new AtomicReference<ChatLog>();
+        when(leads.findByTenantIdAndWaUser(eq(7L), eq("igsid-3")))
+                .thenAnswer(inv -> Optional.ofNullable(stored.get()));
+        when(leads.save(any(Lead.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        when(chatLogs.save(any(ChatLog.class))).thenAnswer(inv -> {
+            storedLog.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String json = "[{\"id\":\"m9\",\"message\":null,\"created_time\":\"2026-12-24T01:00:00+0000\","
+                + "\"from\":{\"id\":\"igsid-3\",\"name\":\"Sammy\"},"
+                + "\"to\":{\"data\":[{\"id\":\"ig-9\"}]},"
+                + "\"attachments\":{\"data\":[{\"mime_type\":\"image/jpeg\"}]}},"
+                + "{\"id\":\"m8\",\"message\":null,\"from\":null,\"to\":null}]";
+        int[] r = service.importConversationMessages(tenant, "ig-9", "page-9",
+                java.time.Instant.parse("2026-12-24T01:00:00Z"), mapper.readTree(json));
+        assertEquals(1, r[0]);
+        assertEquals(1, r[1]);
+        assertEquals("[image attachment]", storedLog.get().getQuestion());
+        assertEquals("Sammy", stored.get().getName());
+    }
 }

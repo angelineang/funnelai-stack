@@ -10,6 +10,16 @@ function shown(value: unknown) {
   if (value == null) return "";
   return String(value);
 }
+// Never show a bare backend exception class name (e.g. NullPointerException)
+// as the whole error; give a friendly message with the detail kept.
+function friendlySyncError(raw: unknown, fallback: string) {
+  const msg = shown(raw).trim();
+  if (!msg) return fallback;
+  if (/^[A-Za-z]+(Exception|Error)$/.test(msg)) {
+    return fallback + " (" + msg + ") — please retry Sync; if it repeats, reconnect Facebook as the Page admin and try again.";
+  }
+  return msg;
+}
 // Real contact when captured; otherwise the masked channel ID with its
 // label (e.g. "Messenger ID ••••1234") — never a raw PSID.
 function contactShown(row: any) {
@@ -246,7 +256,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
         const status = await api("/api/social/" + company + "/facebook-leads");
         const job = status.syncJob;
         if (job && job.status === "done") { result = { ...status, ...job }; break; }
-        if (job && job.status === "failed") throw new Error(job.error || "Facebook lead sync failed");
+        if (job && job.status === "failed") throw new Error(friendlySyncError(job.error, "Facebook lead sync failed"));
         if (!job) { result = status; break; }
       }
       if (!result) {
@@ -283,7 +293,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
         await new Promise((resolve) => setTimeout(resolve, 2000));
         const status = await api("/api/social/" + company + "/instagram-leads");
         const job = status.instagramSyncJob;
-        if (job && job.status === "failed") throw new Error(job.error || "Instagram sync failed");
+        if (job && job.status === "failed") throw new Error(friendlySyncError(job.error, "Instagram sync failed"));
         if (job && job.status === "done") {
           const next = await api("/api/dashboard/" + company);
           setData(next);
@@ -298,7 +308,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             + imported + " / " + messages + " message(s)");
           const jobErrors = Array.isArray(job.errors) ? job.errors : [];
           if (jobErrors.length > 0) {
-            setChannelError(String(jobErrors[0]));
+            setChannelError(friendlySyncError(jobErrors[0], "Instagram sync failed"));
           } else if (fetched === 0 && (job.instagramSyncNote || status.instagramLastSyncNote)) {
             setChannelError(String(job.instagramSyncNote || status.instagramLastSyncNote));
           }

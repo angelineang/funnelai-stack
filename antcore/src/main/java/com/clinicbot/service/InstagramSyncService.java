@@ -179,7 +179,11 @@ public class InstagramSyncService {
                 long started = System.currentTimeMillis();
                 try {
                     Tenant fresh = tenants.findById(tenantId).orElse(tenant);
-                    job.putAll(sync(fresh));
+                    // ConcurrentHashMap rejects null values; sync result
+                    // legitimately contains nulls (e.g. no connection note).
+                    // putAll here threw a bare NullPointerException and the
+                    // whole sync reported failed (Nuvo 2026-12-30 23:58).
+                    putAllNonNull(job, sync(fresh));
                     job.put("status", "done");
                 } catch (RuntimeException ex) {
                     job.put("status", "failed");
@@ -524,7 +528,19 @@ public class InstagramSyncService {
                         convId, tenant.getCode(), safeMsg(ex));
                 continue;
             }
-            int[] r = importConversationMessages(tenant, igId, pageId, updated, msgs);
+            int[] r;
+            try {
+                r = importConversationMessages(tenant, igId, pageId, updated, msgs);
+            } catch (RuntimeException ex) {
+                // One malformed conversation must not abort the rest.
+                skipped++;
+                if (errors.isEmpty()) {
+                    errors.add(explainConversationError(ex));
+                }
+                log.warn("Instagram conversation {} import failed tenant {}: {}",
+                        convId, tenant.getCode(), safeMsg(ex));
+                continue;
+            }
             if (r[0] == 0) {
                 skipped++;
             } else {
@@ -561,7 +577,7 @@ public class InstagramSyncService {
 
     private JsonNode fetchMessages(String conversationId, String token) {
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + conversationId + "/messages")
-                .queryParam("fields", "id,created_time,from,to,message")
+                .queryParam("fields", "id,created_time,from,to,message,attachments")
                 .queryParam("limit", String.valueOf(MAX_MESSAGES_PER_CONVERSATION))
                 .queryParam("access_token", token)
                 .build().encode().toUri();
@@ -664,7 +680,7 @@ public class InstagramSyncService {
             for (int i = msgs.size() - 1; i >= 0; i--) {
                 JsonNode m = msgs.get(i);
                 String mid = text(m, "id");
-                String body = text(m, "message");
+                String body = messageBody(m);
                 String fromId = text(m.path("from"), "id");
                 if (mid.isEmpty() || body.isEmpty()
                         || chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
@@ -865,8 +881,53 @@ public class InstagramSyncService {
         return v == null || v.trim().isEmpty();
     }
 
-    private static String safeMsg(Exception ex) {
-        String m = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+    /** ConcurrentHashMap job maps reject nulls; status maps contain them. */
+    static void putAllNonNull(Map<String, Object> target, Map<String, Object> source) {
+        if (target == null || source == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> e : source.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) {
+                target.put(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    /** Attachment-only DMs have no message text; keep a readable placeholder. */
+    static String messageBody(JsonNode m) {
+        String body = text(m, "message");
+        if (!body.isEmpty() || m == null) {
+            return body;
+        }
+        JsonNode attachments = m.path("attachments").path("data");
+        if (attachments.isArray() && attachments.size() > 0) {
+            String mime = text(attachments.get(0), "mime_type");
+            if (mime.startsWith("image/")) {
+                return "[image attachment]";
+            }
+            if (mime.startsWith("video/")) {
+                return "[video attachment]";
+            }
+            if (mime.startsWith("audio/")) {
+                return "[audio attachment]";
+            }
+            return "[attachment]";
+        }
+        if (m.hasNonNull("attachments") || m.hasNonNull("sticker")) {
+            return "[attachment]";
+        }
+        return body;
+    }
+
+    static String safeMsg(Exception ex) {
+        String m = ex == null ? null : ex.getMessage();
+        if (m == null || m.trim().isEmpty()) {
+            // Never surface a bare exception class name to the portal.
+            return "Unexpected sync error"
+                    + (ex == null ? "" : " (" + ex.getClass().getSimpleName() + ")")
+                    + " — please retry Sync; if it repeats, reconnect Facebook "
+                    + "as the Page admin and try again.";
+        }
         return m.replaceAll("access_token=[^&\\s\"]+", "access_token=***");
     }
 }

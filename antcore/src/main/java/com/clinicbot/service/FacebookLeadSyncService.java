@@ -204,7 +204,9 @@ public class FacebookLeadSyncService {
                 try {
                     Tenant fresh = tenants.findById(tenantId).orElse(tenant);
                     Map<String, Object> result = sync(fresh);
-                    job.putAll(result);
+                    // ConcurrentHashMap rejects null values; sync result
+                    // legitimately contains nulls (e.g. no subscription note).
+                    putAllNonNull(job, result);
                     job.put("status", "done");
                 } catch (RuntimeException ex) {
                     job.put("status", "failed");
@@ -419,7 +421,7 @@ public class FacebookLeadSyncService {
         }
         URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + pageId + "/conversations")
                 .queryParam("platform", "messenger")
-                .queryParam("fields", "id,updated_time,participants,messages.limit(" + maxMessages + "){id,message,from,created_time}")
+                .queryParam("fields", "id,updated_time,participants,messages.limit(" + maxMessages + "){id,message,from,created_time,attachments}")
                 .queryParam("limit", String.valueOf(maxConversations))
                 .queryParam("access_token", token)
                 .build().encode().toUri();
@@ -434,9 +436,15 @@ public class FacebookLeadSyncService {
         int messages = 0;
         if (data.isArray()) {
             for (JsonNode conv : data) {
-                int[] r = importConversation(tenant, pageId, conv);
-                conversations += r[0];
-                messages += r[1];
+                try {
+                    int[] r = importConversation(tenant, pageId, conv);
+                    conversations += r[0];
+                    messages += r[1];
+                } catch (RuntimeException ex) {
+                    // One malformed conversation must not abort the rest.
+                    log.warn("Messenger conversation import failed tenant {}: {}",
+                            tenant.getCode(), safeMsg(ex));
+                }
             }
         }
         Map<String, Object> last = new ConcurrentHashMap<String, Object>();
@@ -470,7 +478,7 @@ public class FacebookLeadSyncService {
             for (int i = msgs.size() - 1; i >= 0; i--) {
                 JsonNode m = msgs.get(i);
                 String mid = text(m, "id");
-                String body = text(m, "message");
+                String body = InstagramSyncService.messageBody(m);
                 String fromId = text(m.path("from"), "id");
                 if (mid.isEmpty() || body.isEmpty()) {
                     continue;
@@ -740,9 +748,28 @@ public class FacebookLeadSyncService {
         return v == null || v.trim().isEmpty();
     }
 
-    private static String safeMsg(Exception ex) {
-        String m = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+    /** ConcurrentHashMap job maps reject nulls; status maps contain them. */
+    static void putAllNonNull(Map<String, Object> target, Map<String, Object> source) {
+        if (target == null || source == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> e : source.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) {
+                target.put(e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    static String safeMsg(Exception ex) {
+        String m = ex == null ? null : ex.getMessage();
+        if (m == null || m.trim().isEmpty()) {
+            // Never surface a bare exception class name to the portal.
+            return "Unexpected sync error"
+                    + (ex == null ? "" : " (" + ex.getClass().getSimpleName() + ")")
+                    + " — please retry Sync; if it repeats, reconnect Facebook "
+                    + "as the Page admin and try again.";
+        }
         // Graph errors can echo request URLs; never surface a token.
-        return m.replaceAll("access_token=[^&\\s]+", "access_token=***");
+        return m.replaceAll("access_token=[^&\\s\"]+", "access_token=***");
     }
 }
