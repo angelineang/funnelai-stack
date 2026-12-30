@@ -58,8 +58,10 @@ public class InstagramSyncService {
     private static final String GRAPH = "https://graph.facebook.com/v21.0";
     static final int MAX_MEDIA = 20;
     static final int MAX_COMMENTS_PER_MEDIA = 40;
-    static final int MAX_CONVERSATIONS = 50;
-    static final int MAX_MESSAGES_PER_CONVERSATION = 10;
+    static final int MAX_CONVERSATIONS = 100;
+    static final int MAX_CONVERSATION_PAGES = 10;
+    // Meta only returns details for the 20 most recent messages.
+    static final int MAX_MESSAGES_PER_CONVERSATION = 20;
 
     private final CompanyChannelRepository channels;
     private final LeadRepository leads;
@@ -304,22 +306,57 @@ public class InstagramSyncService {
         int imported = intOf(conv.get("conversations"));
         int messages = intOf(conv.get("messagesImported"));
         int skipped = intOf(conv.get("conversationsSkipped"));
+        int pages = intOf(conv.get("conversationPagesFollowed"));
+        int variants = intOf(conv.get("conversationVariantsTried"));
+        int msgsFetched = intOf(conv.get("messagesFetched"));
+        int leadOnly = intOf(conv.get("leadOnlyConversations"));
         StringBuilder note = new StringBuilder("Instagram DM sync ")
                 .append(Instant.now().toString())
                 .append(": Meta returned ").append(fetched)
                 .append(" conversation(s), imported ").append(imported)
                 .append(" conversation(s) / ").append(messages).append(" message(s)");
+        if (pages > 0 || variants > 0) {
+            note.append(" [").append(variants).append(" list variant(s), ")
+                    .append(pages).append(" page(s) followed, ")
+                    .append(msgsFetched).append(" message(s) fetched");
+            int empty = intOf(conv.get("messagesSkippedEmpty"));
+            int dedupe = intOf(conv.get("messagesSkippedDedupe"));
+            int identical = intOf(conv.get("messagesSkippedIdenticalReply"));
+            if (empty + dedupe + identical > 0) {
+                note.append(", skipped empty=").append(empty)
+                        .append(" already-imported=").append(dedupe)
+                        .append(" identical-reply=").append(identical);
+            }
+            note.append("]");
+        }
         if (skipped > 0) {
             note.append(", skipped ").append(skipped)
-                    .append(" (no customer participant or no readable messages)");
+                    .append(" conversation(s) (no customer participant or no readable messages)");
+        }
+        if (leadOnly > 0) {
+            note.append(", ").append(leadOnly)
+                    .append(" lead(s) created with no readable messages — no Chatbot session "
+                            + "appears until Meta returns message details for them");
         }
         note.append(".");
-        if (fetched == 0 && (errors == null || errors.isEmpty())) {
-            note.append(" Meta returned no Instagram conversations for the linked Page/IG account. "
-                    + "If Business Suite shows DMs, instagram_manage_messages may not be granted "
-                    + "to this login or not yet approved (Advanced Access) for this app, or the DMs "
-                    + "belong to a different Page/IG link. Reconnect Facebook as the Page admin "
-                    + "granting instagram_manage_messages, then Sync Instagram leads again.");
+        if (fetched <= 1 && (errors == null || errors.isEmpty())) {
+            // Nuvo 2026-12-31: Business Suite showed Melvis Ho + 3 more DMs
+            // but Meta returned exactly 1 conversation / 0 messages. All
+            // list variants (Page + IG edge, folders, paging) are now tried,
+            // so a still-tiny result is Meta-side filtering, named honestly:
+            // Standard Access only exposes conversations with people who
+            // have a role on the app until Advanced Access is approved, and
+            // the IG app's Connected-tools message access must be allowed.
+            note.append(" Meta returned ").append(fetched == 0 ? "no" : "only 1")
+                    .append(" Instagram conversation(s) across Page/IG edges and folders. "
+                    + "If Business Suite shows more DMs, Meta may be filtering them: "
+                    + "instagram_manage_messages may not be granted to this login, Advanced "
+                    + "Access may not be approved yet (Standard Access only exposes "
+                    + "conversations with people who have a role on the app), message access "
+                    + "may be off in the Instagram app (Settings > Messages and story replies "
+                    + "> Message controls > Connected tools: Allow access to messages), or the "
+                    + "DMs belong to a different Page/IG link. Reconnect Facebook as the Page "
+                    + "admin granting instagram_manage_messages, then Sync Instagram leads again.");
         }
         if (errors != null && !errors.isEmpty()) {
             note.append(" Errors: ").append(errors.get(0));
@@ -488,37 +525,85 @@ public class InstagramSyncService {
         }
         java.util.LinkedHashMap<String, JsonNode> byId =
                 new java.util.LinkedHashMap<String, JsonNode>();
-        // Primary: Page conversations, platform=instagram (Facebook Login).
-        for (JsonNode conv : listConversations(pageId, token)) {
-            String id = text(conv, "id");
-            if (!id.isEmpty()) {
-                byId.put(id, conv);
+        // Try every list shape Meta exposes and merge deduped. Nuvo
+        // 2026-12-31: Page edge returned exactly 1 conversation while
+        // Business Suite showed 4+ DMs, and the old code only tried the
+        // IG-account edge when the Page returned 0 — so it never ran.
+        // Folders: IG threads live in primary/general/requests; the
+        // folder parameter is undocumented for IG, so failures of folder
+        // variants are diagnostic only, never fatal.
+        String[][] variants = new String[][]{
+                {pageId, null}, {igId, null},
+                {pageId, "general"}, {igId, "general"},
+                {pageId, "requests"}, {igId, "requests"},
+                {pageId, "inbox"}, {igId, "inbox"}};
+        int variantsTried = 0;
+        int variantErrors = 0;
+        int pagesFollowed = 0;
+        int pageFetched = 0;
+        String firstListError = null;
+        java.util.Set<String> seenVariants = new java.util.HashSet<String>();
+        for (String[] variant : variants) {
+            String ownerId = variant[0];
+            String folder = variant[1];
+            if (blank(ownerId) || byId.size() >= MAX_CONVERSATIONS) {
+                continue;
             }
-        }
-        int pageFetched = byId.size();
-        if (pageFetched == 0 && !blank(igId) && !igId.equals(pageId)) {
-            // Fallback: IG-account conversations edge (Instagram-login shape).
-            // A failure here is diagnostic only; the Page result stands.
+            if (!seenVariants.add(ownerId + "|" + folder)) {
+                continue;
+            }
+            variantsTried++;
+            int[] diag = new int[]{0};
             try {
-                for (JsonNode conv : listConversations(igId, token)) {
+                throttleConversationsApi();
+                List<JsonNode> convs = listConversations(ownerId, folder, token, diag);
+                pagesFollowed += diag[0];
+                if (folder == null && ownerId.equals(pageId)) {
+                    pageFetched = convs.size();
+                }
+                for (JsonNode conv : convs) {
                     String id = text(conv, "id");
-                    if (!id.isEmpty() && !byId.containsKey(id)) {
+                    if (!id.isEmpty() && !byId.containsKey(id)
+                            && byId.size() < MAX_CONVERSATIONS) {
                         byId.put(id, conv);
                     }
                 }
             } catch (RuntimeException ex) {
-                errors.add("IG-account conversations fallback: " + explainConversationError(ex));
+                variantErrors++;
+                if (firstListError == null) {
+                    firstListError = explainConversationError(ex);
+                }
+                log.warn("Instagram conversations variant owner={} folder={} failed tenant {}: {}",
+                        ownerId.equals(pageId) ? "page" : "ig", folder,
+                        tenant.getCode(), safeMsg(ex));
             }
+        }
+        if (byId.isEmpty() && firstListError != null) {
+            errors.add(firstListError);
         }
         int importedConvs = 0;
         int messages = 0;
         int skipped = 0;
+        int msgsFetched = 0;
+        int skipEmpty = 0;
+        int skipDedupe = 0;
+        int skipIdentical = 0;
+        int leadOnly = 0;
         for (JsonNode conv : byId.values()) {
             String convId = text(conv, "id");
             Instant updated = FacebookLeadSyncService.parseTime(text(conv, "updated_time"));
             JsonNode msgs;
             try {
+                throttleConversationsApi();
                 msgs = fetchMessages(convId, token);
+                if (msgs == null || msgs.size() == 0) {
+                    // Messages edge empty: nested messages on the
+                    // conversation node is the other documented shape.
+                    JsonNode nested = conv.path("messages").path("data");
+                    if (nested.isArray() && nested.size() > 0) {
+                        msgs = nested;
+                    }
+                }
             } catch (RuntimeException ex) {
                 skipped++;
                 if (errors.isEmpty()) {
@@ -541,42 +626,162 @@ public class InstagramSyncService {
                         convId, tenant.getCode(), safeMsg(ex));
                 continue;
             }
+            // r = {convImported, messagesImported, messagesFetched,
+            //      skippedEmpty, skippedDedupe, skippedIdentical, leadOnly}
             if (r[0] == 0) {
                 skipped++;
             } else {
                 importedConvs += r[0];
-                messages += r[1];
             }
+            messages += r[1];
+            msgsFetched += r[2];
+            skipEmpty += r[3];
+            skipDedupe += r[4];
+            skipIdentical += r[5];
+            leadOnly += r[6];
         }
         out.put("conversationsFetched", Integer.valueOf(byId.size()));
         out.put("conversationsFetchedFromPage", Integer.valueOf(pageFetched));
         out.put("conversations", Integer.valueOf(importedConvs));
         out.put("messagesImported", Integer.valueOf(messages));
         out.put("conversationsSkipped", Integer.valueOf(skipped));
+        out.put("conversationPagesFollowed", Integer.valueOf(pagesFollowed));
+        out.put("conversationVariantsTried", Integer.valueOf(variantsTried));
+        out.put("conversationVariantErrors", Integer.valueOf(variantErrors));
+        out.put("messagesFetched", Integer.valueOf(msgsFetched));
+        out.put("messagesSkippedEmpty", Integer.valueOf(skipEmpty));
+        out.put("messagesSkippedDedupe", Integer.valueOf(skipDedupe));
+        out.put("messagesSkippedIdenticalReply", Integer.valueOf(skipIdentical));
+        out.put("leadOnlyConversations", Integer.valueOf(leadOnly));
         out.put("errors", errors);
-        log.info("ig-dm-sync tenant={} fetched={} pageFetched={} imported={} messages={} skipped={} errors={}",
-                tenant.getCode(), byId.size(), pageFetched, importedConvs, messages, skipped, errors.size());
+        log.info("ig-dm-sync tenant={} fetched={} pageFetched={} variants={}/{} pages={} "
+                        + "imported={} messages={}/{} skipped={} leadOnly={} errors={}",
+                tenant.getCode(), byId.size(), pageFetched, variantsTried, variantErrors,
+                pagesFollowed, importedConvs, messages, msgsFetched, skipped, leadOnly,
+                errors.size());
         return out;
     }
 
-    private JsonNode listConversations(String ownerId, String token) {
-        URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + ownerId + "/conversations")
-                .queryParam("platform", "instagram")
-                .queryParam("fields", "id,updated_time")
-                .queryParam("limit", String.valueOf(MAX_CONVERSATIONS))
-                .queryParam("access_token", token)
-                .build().encode().toUri();
+    /** Meta allows 2 Conversations API calls/sec per IG professional account. */
+    private void throttleConversationsApi() {
         try {
-            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
-            JsonNode data = mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
-            return data.isArray() ? data : mapper.createArrayNode();
-        } catch (Exception ex) {
-            throw new IllegalStateException("Instagram conversation sync failed: " + safeMsg(ex), ex);
+            Thread.sleep(550L);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
         }
     }
 
+    /**
+     * One list variant, following paging.next (cursor) until the cap.
+     * diag[0] receives pages followed. Participants included so customer
+     * identity survives an empty messages edge; if Meta rejects the
+     * participants field, retry once with minimal fields.
+     */
+    private List<JsonNode> listConversations(String ownerId, String folder, String token, int[] diag) {
+        List<JsonNode> all = new ArrayList<JsonNode>();
+        String fields = "id,updated_time,participants";
+        URI uri = conversationsUri(ownerId, folder, fields, token);
+        for (int page = 0; page < MAX_CONVERSATION_PAGES && uri != null
+                && all.size() < MAX_CONVERSATIONS; page++) {
+            JsonNode root;
+            try {
+                ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+                root = mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+            } catch (Exception ex) {
+                if (page == 0 && fields.contains("participants")) {
+                    fields = "id,updated_time";
+                    uri = conversationsUri(ownerId, folder, fields, token);
+                    continue;
+                }
+                throw new IllegalStateException("Instagram conversation sync failed: " + safeMsg(ex), ex);
+            }
+            JsonNode data = root.path("data");
+            if (data.isArray()) {
+                for (JsonNode conv : data) {
+                    all.add(conv);
+                }
+            }
+            String next = text(root.path("paging"), "next");
+            // paging.next embeds the access token; only follow Meta Graph.
+            uri = next.startsWith(GRAPH + "/") ? URI.create(next) : null;
+            if (uri != null) {
+                diag[0]++;
+                throttleConversationsApi();
+            }
+        }
+        return all;
+    }
+
+    private URI conversationsUri(String ownerId, String folder, String fields, String token) {
+        UriComponentsBuilder b = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + ownerId + "/conversations")
+                .queryParam("platform", "instagram")
+                .queryParam("fields", fields)
+                .queryParam("limit", String.valueOf(MAX_CONVERSATIONS));
+        if (!blank(folder)) {
+            b.queryParam("folder", folder);
+        }
+        return b.queryParam("access_token", token).build().encode().toUri();
+    }
+
+    /**
+     * Messages edge first; if it returns nothing (Nuvo 2026-12-31: the one
+     * returned conversation imported 0 messages), fall back to the nested
+     * messages field on the conversation node, then per-message detail
+     * calls for ids that arrived without body/from (documented IG flow:
+     * GET /{conversation}?fields=messages, then GET /{message-id}).
+     */
     private JsonNode fetchMessages(String conversationId, String token) {
-        URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + conversationId + "/messages")
+        JsonNode data = graphData(GRAPH + "/" + conversationId + "/messages", token,
+                "Instagram messages fetch failed");
+        if (data.size() == 0) {
+            try {
+                throttleConversationsApi();
+                URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + conversationId)
+                        .queryParam("fields", "messages.limit(" + MAX_MESSAGES_PER_CONVERSATION
+                                + "){id,created_time,from,to,message,attachments}")
+                        .queryParam("access_token", token)
+                        .build().encode().toUri();
+                ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+                JsonNode nested = mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody())
+                        .path("messages").path("data");
+                if (nested.isArray() && nested.size() > 0) {
+                    data = nested;
+                }
+            } catch (Exception ex) {
+                log.warn("Instagram conversation {} nested messages fallback failed: {}",
+                        conversationId, safeMsg(ex));
+            }
+        }
+        // Enrich id-only / body-less messages with per-message detail.
+        com.fasterxml.jackson.databind.node.ArrayNode enriched = mapper.createArrayNode();
+        for (JsonNode m : data) {
+            String mid = text(m, "id");
+            boolean needsDetail = !mid.isEmpty()
+                    && (messageBody(m).isEmpty() || text(m.path("from"), "id").isEmpty());
+            if (needsDetail) {
+                try {
+                    throttleConversationsApi();
+                    URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + mid)
+                            .queryParam("fields", "id,created_time,from,to,message,attachments")
+                            .queryParam("access_token", token)
+                            .build().encode().toUri();
+                    ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+                    JsonNode detail = mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+                    if (!text(detail, "id").isEmpty()) {
+                        enriched.add(detail);
+                        continue;
+                    }
+                } catch (Exception ex) {
+                    log.warn("Instagram message {} detail fetch failed: {}", mid, safeMsg(ex));
+                }
+            }
+            enriched.add(m);
+        }
+        return enriched;
+    }
+
+    private JsonNode graphData(String url, String token, String errorPrefix) {
+        URI uri = UriComponentsBuilder.fromHttpUrl(url)
                 .queryParam("fields", "id,created_time,from,to,message,attachments")
                 .queryParam("limit", String.valueOf(MAX_MESSAGES_PER_CONVERSATION))
                 .queryParam("access_token", token)
@@ -586,7 +791,7 @@ public class InstagramSyncService {
             JsonNode data = mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
             return data.isArray() ? data : mapper.createArrayNode();
         } catch (Exception ex) {
-            throw new IllegalStateException("Instagram messages fetch failed: " + safeMsg(ex), ex);
+            throw new IllegalStateException(errorPrefix + ": " + safeMsg(ex), ex);
         }
     }
 
@@ -631,7 +836,8 @@ public class InstagramSyncService {
             }
         }
         if (igsid.isEmpty()) {
-            return new int[]{0, 0};
+            int fetched = msgs != null && msgs.isArray() ? msgs.size() : 0;
+            return new int[]{0, 0, fetched, fetched, 0, 0, 0};
         }
         return importMessages(tenant, igId, pageId, igsid, name, updated, msgs);
     }
@@ -672,19 +878,36 @@ public class InstagramSyncService {
         return importMessages(tenant, igId, pageId, igsid, name, updated, msgs);
     }
 
+    /**
+     * Returns {convImported, messagesImported, messagesFetched,
+     * skippedEmpty, skippedDedupe, skippedIdenticalReply, leadOnly}.
+     * convImported is 1 only when at least one message is in ChatLog
+     * (newly imported or already there): a lead created with zero readable
+     * messages has no Chatbot session and must not count as success
+     * (Nuvo 2026-12-31: "imported 1 / 0 message(s)", session invisible).
+     */
     private int[] importMessages(Tenant tenant, String igId, String pageId, String igsid,
                                  String name, Instant updated, JsonNode msgs) {
         Lead lead = upsertLead(tenant, igsid, name, "Instagram DM", updated);
         int imported = 0;
+        int fetched = 0;
+        int skipEmpty = 0;
+        int skipDedupe = 0;
+        int skipIdentical = 0;
         if (msgs != null && msgs.isArray()) {
+            fetched = msgs.size();
             for (int i = msgs.size() - 1; i >= 0; i--) {
                 JsonNode m = msgs.get(i);
                 String mid = text(m, "id");
                 String body = messageBody(m);
                 String fromId = text(m.path("from"), "id");
-                if (mid.isEmpty() || body.isEmpty()
-                        || chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
+                if (mid.isEmpty() || body.isEmpty()) {
+                    skipEmpty++;
+                    continue;
+                }
+                if (chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
                         || chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), mid)) {
+                    skipDedupe++;
                     continue;
                 }
                 boolean fromCustomerEarly = !igId.equals(fromId) && !pageId.equals(fromId);
@@ -694,6 +917,7 @@ public class InstagramSyncService {
                     if (chatLogs.countIdenticalAnswerInWindow(tenant.getId(), igsid,
                             java.util.Arrays.asList(body, "[staff] " + body),
                             when.minusSeconds(900), when.plusSeconds(900)) > 0) {
+                        skipIdentical++;
                         continue;
                     }
                 }
@@ -716,7 +940,9 @@ public class InstagramSyncService {
             lead.setLastMessageAt(updated);
             leads.save(lead);
         }
-        return new int[]{1, imported};
+        boolean sessionVisible = imported > 0 || skipDedupe > 0 || skipIdentical > 0;
+        return new int[]{sessionVisible ? 1 : 0, imported, fetched,
+                skipEmpty, skipDedupe, skipIdentical, sessionVisible ? 0 : 1};
     }
 
     // --- Instagram DM webhook (object=instagram, entry.messaging) ---

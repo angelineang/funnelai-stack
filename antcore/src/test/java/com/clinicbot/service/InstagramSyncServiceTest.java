@@ -246,4 +246,90 @@ class InstagramSyncServiceTest {
         assertEquals("[image attachment]", storedLog.get().getQuestion());
         assertEquals("Sammy", stored.get().getName());
     }
+
+    @Test
+    void leadOnlyConversationDoesNotCountAsImported() throws Exception {
+        // Nuvo 2026-12-31: "imported 1 / 0 message(s)" — lead created but
+        // no ChatLog, so no Chatbot session. Must report leadOnly, not success.
+        when(leads.findByTenantIdAndWaUser(eq(7L), eq("igsid-4")))
+                .thenReturn(Optional.empty());
+        String json = "[{\"id\":\"m1\",\"message\":\"\",\"created_time\":\"2026-12-31T01:00:00+0000\","
+                + "\"from\":{\"id\":\"igsid-4\",\"username\":\"melvis.ho\"},"
+                + "\"to\":{\"data\":[{\"id\":\"ig-9\"}]}}]";
+        int[] r = service.importConversationMessages(tenant, "ig-9", "page-9",
+                java.time.Instant.parse("2026-12-31T01:00:00Z"), mapper.readTree(json));
+        assertEquals(0, r[0]);
+        assertEquals(0, r[1]);
+        assertEquals(1, r[2]);
+        assertEquals(1, r[3]);
+        assertEquals(1, r[6]);
+    }
+
+    @Test
+    void syncNoteExplainsOneFetchedZeroMessages() {
+        java.util.Map<String, Object> conv = new java.util.LinkedHashMap<String, Object>();
+        conv.put("conversationsFetched", Integer.valueOf(1));
+        conv.put("conversations", Integer.valueOf(0));
+        conv.put("messagesImported", Integer.valueOf(0));
+        conv.put("conversationsSkipped", Integer.valueOf(1));
+        conv.put("conversationPagesFollowed", Integer.valueOf(0));
+        conv.put("conversationVariantsTried", Integer.valueOf(8));
+        conv.put("messagesFetched", Integer.valueOf(1));
+        conv.put("messagesSkippedEmpty", Integer.valueOf(1));
+        conv.put("leadOnlyConversations", Integer.valueOf(1));
+        String note = InstagramSyncService.syncNote(conv, new java.util.ArrayList<String>());
+        assertTrue(note.contains("Meta returned 1 conversation(s)"));
+        assertTrue(note.contains("8 list variant(s)"));
+        assertTrue(note.contains("lead(s) created with no readable messages"));
+        assertTrue(note.contains("Advanced Access"));
+        assertTrue(note.contains("Connected tools"));
+    }
+
+    @Test
+    void syncConversationsMergesVariantsAndFollowsPaging() throws Exception {
+        // Page edge returns 1 (with paging.next to a second), IG edge
+        // returns another; folder variants error and must not abort.
+        RestTemplate rt = mock(RestTemplate.class);
+        InstagramSyncService svc = new InstagramSyncService(
+                mock(CompanyChannelRepository.class), leads, chatLogs, comments,
+                socialPosts, mock(TenantRepository.class), mock(CustomerMessageService.class),
+                new AppProperties(), rt);
+        when(leads.findByTenantIdAndWaUser(eq(7L), any(String.class)))
+                .thenReturn(Optional.empty());
+        String page1 = "{\"data\":[{\"id\":\"c1\",\"updated_time\":\"2026-12-31T01:00:00+0000\"}],"
+                + "\"paging\":{\"next\":\"https://graph.facebook.com/v21.0/page-9/conversations?after=abc\"}}";
+        String page2 = "{\"data\":[{\"id\":\"c2\",\"updated_time\":\"2026-12-30T01:00:00+0000\"}]}";
+        String igList = "{\"data\":[{\"id\":\"c3\",\"updated_time\":\"2026-12-29T01:00:00+0000\"}]}";
+        String msgs = "{\"data\":[{\"id\":\"m-c\",\"message\":\"Hi price?\","
+                + "\"created_time\":\"2026-12-31T01:00:00+0000\","
+                + "\"from\":{\"id\":\"igsid-x\",\"username\":\"melvis.ho\"},"
+                + "\"to\":{\"data\":[{\"id\":\"ig-9\"}]}}]}";
+        when(rt.getForEntity(any(java.net.URI.class), eq(String.class))).thenAnswer(inv -> {
+            String url = inv.getArgument(0).toString();
+            if (url.contains("folder=")) {
+                throw new RuntimeException("(#100) folder not supported");
+            }
+            if (url.contains("/messages")) {
+                return new org.springframework.http.ResponseEntity<String>(msgs,
+                        org.springframework.http.HttpStatus.OK);
+            }
+            if (url.contains("after=abc")) {
+                return new org.springframework.http.ResponseEntity<String>(page2,
+                        org.springframework.http.HttpStatus.OK);
+            }
+            if (url.contains("/ig-9/conversations")) {
+                return new org.springframework.http.ResponseEntity<String>(igList,
+                        org.springframework.http.HttpStatus.OK);
+            }
+            return new org.springframework.http.ResponseEntity<String>(page1,
+                    org.springframework.http.HttpStatus.OK);
+        });
+        java.util.Map<String, Object> out = svc.syncConversations(tenant, "ig-9", "page-9", "tok");
+        assertEquals(Integer.valueOf(3), out.get("conversationsFetched"));
+        assertEquals(Integer.valueOf(1), out.get("conversationsFetchedFromPage"));
+        assertTrue(((Integer) out.get("conversationPagesFollowed")).intValue() >= 1);
+        assertEquals(Integer.valueOf(8), out.get("conversationVariantsTried"));
+        assertTrue(((Integer) out.get("conversationVariantErrors")).intValue() > 0);
+        assertEquals(Integer.valueOf(3), out.get("messagesFetched"));
+    }
 }
