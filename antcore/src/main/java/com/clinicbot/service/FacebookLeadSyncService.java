@@ -306,8 +306,8 @@ public class FacebookLeadSyncService {
         }
     }
 
-    /** Periodic refresh for connected Pages; background + one-at-a-time per tenant. */
-    @Scheduled(fixedDelay = 600000L, initialDelay = 120000L)
+    /** Periodic refresh for connected Pages every 5 minutes (fixedDelay: 5 min after the previous sweep finishes); background + one-at-a-time per tenant. */
+    @Scheduled(fixedDelay = 300000L, initialDelay = 120000L)
     public void syncDue() {
         for (CompanyChannel channel : channels.findByPlatform("facebook")) {
             if (channel == null || channel.getTenantId() == null || !channel.hasLogin()) {

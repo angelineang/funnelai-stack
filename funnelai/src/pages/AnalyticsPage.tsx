@@ -999,7 +999,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
                 <label className="inline-flex items-center gap-2 text-sm text-slate-300">
                   <input type="checkbox" checked={Boolean(geo.auto.autoEnabled)} disabled={busy}
                     onChange={(e) => postGeo("/auto", { enabled: e.target.checked })} />
-                  {t.analyticsGeoWeekly || "Run weekly automatically (Mon 04:15)"}
+                  {t.analyticsGeoWeekly || "Run weekly automatically (Mon 04:00)"}
                 </label>
               </div>
               {Array.isArray(geo.trend) && geo.trend.length > 0 && (
@@ -1465,7 +1465,7 @@ function SocialInsightsCard({ company, t }: { company: string; t: Record<string,
         <div className="min-w-0">
           <h2 className="text-base font-medium text-white">{t.analyticsSocialTitle || "Social Insights — Facebook & Instagram"}</h2>
           <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
-            {t.analyticsSocialExplain || "Views, follows, interactions and visits for the last 30 days vs the previous 30 days, from Meta. Updated daily."}
+            {t.analyticsSocialExplain || "Views, follows, interactions and visits for the last 30 days vs the previous 30 days, from Meta. Updated daily at 4am."}
           </p>
           {syncing && (
             <p className="mt-1 flex items-center gap-1.5 text-[11px] text-gold-200" aria-live="polite">
@@ -1836,11 +1836,11 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
-              <p className="mt-0.5 max-w-xl truncate text-[11px] leading-snug text-slate-400" title={searchTab === "seo" ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.") : searchTab === "gbp" ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.") : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}>
+              <p className="mt-0.5 max-w-xl truncate text-[11px] leading-snug text-slate-400" title={searchTab === "seo" ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily at 4am.") : searchTab === "gbp" ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords. Updated daily at 4am.") : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}>
                 {searchTab === "seo"
-                  ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.")
+                  ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily at 4am.")
                   : searchTab === "gbp"
-                    ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.")
+                    ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords. Updated daily at 4am.")
                     : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}
               </p>
             </div>
