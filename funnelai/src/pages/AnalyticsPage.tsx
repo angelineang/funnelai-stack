@@ -292,13 +292,13 @@ function ConnectedAccountLine({ email, name, t }: { email: unknown; name: unknow
   const label = typeof name === "string" && name.trim() ? name.trim() : "";
   if (!mail) {
     return (
-      <p className="mt-2 text-xs text-amber-300">
+      <p className="text-[11px] text-amber-300">
         {(t && t.analyticsAccountUnknown) || "Connected — account unknown. Reconnect to show which Google account this is."}
       </p>
     );
   }
   return (
-    <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200">
+    <p className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-[11px] font-medium text-gold-200">
       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
       <span className="min-w-0 break-all">
         {((t && t.analyticsConnectedAs) || "Connected as") + " " + (label ? label + " · " : "") + mail}
@@ -318,7 +318,7 @@ function TrendChart({ title, points, primaryLabel, secondaryLabel, emptyLabel, r
   const [hover, setHover] = useState<number | null>(null);
   const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
   const series = days > 0 ? sorted.slice(-days) : sorted;
-  const W = 640, H = 200, PAD = 8, TOP = 14, BOTTOM = 22;
+  const W = 640, H = 150, PAD = 8, TOP = 10, BOTTOM = 20;
   const maxP = Math.max(1, ...series.map((d) => d.primary));
   const maxS = Math.max(1, ...series.map((d) => d.secondary));
   const x = (i: number) => PAD + (series.length <= 1 ? (W - PAD * 2) / 2 : (i / (series.length - 1)) * (W - PAD * 2));
@@ -331,9 +331,9 @@ function TrendChart({ title, points, primaryLabel, secondaryLabel, emptyLabel, r
     : "";
   const hovered = hover != null && series[hover] ? series[hover] : null;
   return (
-    <div className="mt-4 rounded-xl bg-[#0b1020] px-4 py-3">
+    <div className="mt-3 rounded-xl bg-[#0b1020] px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-white">{title}</h3>
+        <h3 className="text-xs font-medium text-white">{title}</h3>
         <div className="flex items-center gap-3 text-[11px] text-slate-400">
           <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#d8b46a]" aria-hidden="true" />{primaryLabel} (max {maxP.toLocaleString()}/day)</span>
           <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-teal-300" aria-hidden="true" />{secondaryLabel} (max {maxS.toLocaleString()}/day)</span>
@@ -348,7 +348,7 @@ function TrendChart({ title, points, primaryLabel, secondaryLabel, emptyLabel, r
         </div>
       </div>
       {series.length === 0 ? (
-        <p className="py-8 text-center text-sm text-slate-500">{emptyLabel}</p>
+        <p className="py-4 text-center text-xs text-slate-500">{emptyLabel}</p>
       ) : (
         <div className="relative mt-2">
           <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={title}
@@ -393,6 +393,7 @@ function TrendChart({ title, points, primaryLabel, secondaryLabel, emptyLabel, r
 
 
 function SeoCard({ company, t }: { company: string; t: Record<string, string> }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [seo, setSeo] = useState<any>(null);
   const [seoError, setSeoError] = useState("");
   const [properties, setProperties] = useState<any[]>([]);
@@ -459,24 +460,32 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
   }
   const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
   const totals = (label: string, range: any) => range ? (
-    <div className="rounded-xl bg-[#0b1020] px-4 py-3">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{label} · {range.startDate} – {range.endDate}</div>
-      <div className="mt-2 grid grid-cols-4 gap-2 text-center">
-        <div><div className="text-lg font-semibold tabular-nums text-white">{num(range.clicks)}</div><div className="text-[10px] text-slate-500">Clicks</div></div>
-        <div><div className="text-lg font-semibold tabular-nums text-white">{num(range.impressions)}</div><div className="text-[10px] text-slate-500">Impressions</div></div>
-        <div><div className="text-lg font-semibold tabular-nums text-white">{finiteNumber(range.ctrPercent) ?? 0}%</div><div className="text-[10px] text-slate-500">CTR</div></div>
-        <div><div className="text-lg font-semibold tabular-nums text-white">{range.position != null ? range.position : "—"}</div><div className="text-[10px] text-slate-500">Avg position</div></div>
+    <div className="rounded-xl bg-[#0b1020] px-3 py-2">
+      <div className="truncate text-[10px] font-medium uppercase tracking-wider text-slate-400" title={label + " · " + range.startDate + " – " + range.endDate}>{label} · {range.startDate} – {range.endDate}</div>
+      <div className="mt-1 grid grid-cols-4 gap-1 text-center">
+        <div><div className="text-base font-semibold tabular-nums text-white">{num(range.clicks)}</div><div className="text-[10px] text-slate-500">Clicks</div></div>
+        <div><div className="text-base font-semibold tabular-nums text-white">{num(range.impressions)}</div><div className="text-[10px] text-slate-500">Impr.</div></div>
+        <div><div className="text-base font-semibold tabular-nums text-white">{finiteNumber(range.ctrPercent) ?? 0}%</div><div className="text-[10px] text-slate-500">CTR</div></div>
+        <div><div className="text-base font-semibold tabular-nums text-white">{range.position != null ? range.position : "—"}</div><div className="text-[10px] text-slate-500">Avg pos.</div></div>
       </div>
     </div>
   ) : null;
   const rows = (title: string, list: any, keyName: string) => Array.isArray(list) && list.length > 0 ? (
-    <div className="mt-4">
-      <h3 className="text-sm font-medium text-white">{title}</h3>
-      <ul className="mt-2 space-y-2">
-        {list.slice(0, 10).map((row: any, index: number) => (
-          <li key={String(row[keyName]) + index} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
-            <span className="min-w-0 break-words text-sm text-slate-200">{String(row[keyName] || "")}</span>
-            <span className="shrink-0 text-xs tabular-nums text-slate-400">
+    <div className="min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="truncate text-xs font-medium text-white">{title}</h3>
+        {list.length > 5 && (
+          <button type="button" onClick={() => setExpanded((prev) => ({ ...prev, [title]: !prev[title] }))}
+            className="shrink-0 text-[11px] font-medium text-gold-300 hover:text-gold-200">
+            {expanded[title] ? "Show less" : "Show all (" + list.length + ")"}
+          </button>
+        )}
+      </div>
+      <ul className="mt-1.5 space-y-1">
+        {(expanded[title] ? list : list.slice(0, 5)).map((row: any, index: number) => (
+          <li key={String(row[keyName]) + index} className="flex items-center justify-between gap-2 rounded-lg bg-[#0b1020] px-2.5 py-1.5">
+            <span className="min-w-0 truncate text-xs text-slate-200" title={String(row[keyName] || "")}>{String(row[keyName] || "")}</span>
+            <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
               {num(row.clicks)} clicks · {num(row.impressions)} impr · {finiteNumber(row.ctrPercent) ?? 0}%{row.position != null ? " · #" + row.position : ""}
             </span>
           </li>
@@ -501,33 +510,35 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
       )}
       {seo && seo.connected === true && (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              {seo.property ? String(seo.property) : "Search Console connected"}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-[11px] font-medium text-gold-200">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span className="truncate">{seo.property ? String(seo.property) : "Search Console connected"}</span>
             </span>
-            <button type="button" onClick={() => act("/sync")} disabled={busy}
-              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
-              {busy ? (t.actionWorking || "Working…") : "Refresh"}
-            </button>
-            <button type="button" onClick={connect} disabled={busy}
-              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
-              {t.analyticsReconnectGoogle || "Reconnect"}
-            </button>
-            <button type="button" onClick={() => act("/disconnect")} disabled={busy}
-              className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50">
-              {t.analyticsDisconnectGoogle || "Disconnect"}
-            </button>
+            <ConnectedAccountLine email={seo.connectedEmail} name={seo.connectedName} t={t} />
+            {seo.lastSyncAt && <span className="text-[11px] text-slate-500">Synced {new Date(String(seo.lastSyncAt)).toLocaleString()}</span>}
+            <span className="ml-auto flex shrink-0 gap-1.5">
+              <button type="button" onClick={() => act("/sync")} disabled={busy}
+                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {busy ? (t.actionWorking || "Working…") : "Refresh"}
+              </button>
+              <button type="button" onClick={connect} disabled={busy}
+                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {t.analyticsReconnectGoogle || "Reconnect"}
+              </button>
+              <button type="button" onClick={() => act("/disconnect")} disabled={busy}
+                className="rounded-lg border border-rose-800 px-2 py-1 text-[11px] text-rose-400 hover:border-rose-600 disabled:opacity-50">
+                {t.analyticsDisconnectGoogle || "Disconnect"}
+              </button>
+            </span>
           </div>
-          <ConnectedAccountLine email={seo.connectedEmail} name={seo.connectedName} t={t} />
-          {seo.lastSyncAt && <p className="mt-2 text-xs text-slate-500">Last synced {new Date(String(seo.lastSyncAt)).toLocaleString()}</p>}
-          {seo.syncError && <p className="mt-2 text-sm text-amber-300">{String(seo.syncError)}</p>}
-          {properties.length > 0 && (
-            <label className="mt-3 block text-xs text-slate-400">
+          {seo.syncError && <p className="mt-1.5 text-xs text-amber-300">{String(seo.syncError)}</p>}
+          {(properties.length > 1 || seo.needsPropertyPick) && properties.length > 0 && (
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
               Search Console property
               <select value={seo.property || ""} disabled={busy}
                 onChange={(e) => { if (e.target.value) act("/property", { property: e.target.value }); }}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-200">
+                className="min-w-0 max-w-full flex-1 rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-slate-200">
                 <option value="">Choose a property…</option>
                 {properties.map((row: any) => (
                   <option key={String(row.siteUrl)} value={String(row.siteUrl)}>{String(row.siteUrl)}</option>
@@ -535,7 +546,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
               </select>
             </label>
           )}
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
             {totals("Last 28 days", seo.range28)}
             {totals("Last 3 months", seo.range90)}
           </div>
@@ -553,18 +564,22 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
                 extra: "CTR " + (finiteNumber(d.ctrPercent) ?? 0) + "%" + (d.position != null ? " · avg position " + d.position : "")
               })).filter((d: TrendPoint) => d.date)} />
           )}
-          {rows(t.analyticsSeoKeywords || "Top keywords (3 months)", seo.topQueries, "query")}
-          {rows("Top pages (3 months)", seo.topPages, "page")}
-          {rows("Countries (28 days)", seo.countries, "country")}
-          {rows("Devices (28 days)", seo.devices, "device")}
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            {rows(t.analyticsSeoKeywords || "Top keywords (3 months)", seo.topQueries, "query")}
+            {rows("Top pages (3 months)", seo.topPages, "page")}
+          </div>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            {rows("Countries (28 days)", seo.countries, "country")}
+            {rows("Devices (28 days)", seo.devices, "device")}
+          </div>
           {Array.isArray(seo.sitemaps) && seo.sitemaps.length > 0 && (
-            <div className="mt-4">
-              <h3 className="text-sm font-medium text-white">Sitemaps</h3>
-              <ul className="mt-2 space-y-2">
+            <div className="mt-3">
+              <h3 className="text-xs font-medium text-white">Sitemaps</h3>
+              <ul className="mt-1.5 space-y-1">
                 {seo.sitemaps.map((row: any, index: number) => (
-                  <li key={String(row.path) + index} className="rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-slate-300">
-                    <span className="break-words">{String(row.path || "")}</span>
-                    <span className="mt-1 block text-xs text-slate-500">
+                  <li key={String(row.path) + index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0b1020] px-2.5 py-1.5 text-xs text-slate-300">
+                    <span className="min-w-0 truncate" title={String(row.path || "")}>{String(row.path || "")}</span>
+                    <span className="shrink-0 text-[11px] text-slate-500">
                       {row.isPending ? "Pending" : "Read"} · {num(row.submitted)} submitted · {num(row.indexed)} indexed · {num(row.errors)} errors · {num(row.warnings)} warnings
                     </span>
                   </li>
@@ -580,6 +595,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
 }
 
 function GbpCard({ company }: { company: string }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [gbp, setGbp] = useState<any>(null);
   const [gbpError, setGbpError] = useState("");
   const [locations, setLocations] = useState<any[]>([]);
@@ -677,40 +693,42 @@ function GbpCard({ company }: { company: string }) {
       )}
       {gbp && gbp.connected === true && (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              {gbp.locationTitle ? String(gbp.locationTitle) : "Business Profile connected"}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-[11px] font-medium text-gold-200">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span className="truncate">{gbp.locationTitle ? String(gbp.locationTitle) : "Business Profile connected"}</span>
             </span>
-            <button type="button" onClick={() => act("/sync")} disabled={busy}
-              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
-              {busy ? "Working…" : "Refresh"}
-            </button>
-            <button type="button" onClick={connect} disabled={busy}
-              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
-              Reconnect
-            </button>
-            <button type="button" onClick={() => act("/disconnect")} disabled={busy}
-              className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50">
-              Disconnect
-            </button>
+            <ConnectedAccountLine email={gbp.connectedEmail} name={gbp.connectedName} />
+            {gbp.lastSyncAt && <span className="text-[11px] text-slate-500">Synced {new Date(String(gbp.lastSyncAt)).toLocaleString()}</span>}
+            <span className="ml-auto flex shrink-0 gap-1.5">
+              <button type="button" onClick={() => act("/sync")} disabled={busy}
+                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {busy ? "Working…" : "Refresh"}
+              </button>
+              <button type="button" onClick={connect} disabled={busy}
+                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                Reconnect
+              </button>
+              <button type="button" onClick={() => act("/disconnect")} disabled={busy}
+                className="rounded-lg border border-rose-800 px-2 py-1 text-[11px] text-rose-400 hover:border-rose-600 disabled:opacity-50">
+                Disconnect
+              </button>
+            </span>
           </div>
-          <ConnectedAccountLine email={gbp.connectedEmail} name={gbp.connectedName} />
-          {gbp.lastSyncAt && <p className="mt-2 text-xs text-slate-500">Last synced {new Date(String(gbp.lastSyncAt)).toLocaleString()}</p>}
           {gbp.needsApproval === true ? (
             <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{String(gbp.syncError || "")}</p>
           ) : gbp.syncError ? (
             <p className="mt-2 text-sm text-amber-300">{String(gbp.syncError)}</p>
           ) : null}
-          {locations.length > 0 && (
-            <label className="mt-3 block text-xs text-slate-400">
+          {(locations.length > 1 || gbp.needsLocationPick) && locations.length > 0 && (
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
               Business Profile location
               <select value={gbp.location || ""} disabled={busy}
                 onChange={(e) => {
                   const row = locations.find((loc: any) => String(loc.location) === e.target.value);
                   if (row) act("/location", { account: row.account, location: row.location });
                 }}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-200">
+                className="min-w-0 max-w-full flex-1 rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-slate-200">
                 <option value="">Choose a location…</option>
                 {locations.map((row: any) => (
                   <option key={String(row.account) + String(row.location)} value={String(row.location)}>
@@ -721,20 +739,20 @@ function GbpCard({ company }: { company: string }) {
             </label>
           )}
           {gbp.rating && (
-            <div className="mt-4 rounded-xl bg-[#0b1020] px-4 py-3">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Google rating</div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-2xl font-semibold tabular-nums text-white">{gbp.rating.average != null ? gbp.rating.average : "—"}</span>
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-xl bg-[#0b1020] px-3 py-2">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">Google rating</span>
+              <span className="flex items-baseline gap-2">
+                <span className="text-xl font-semibold tabular-nums text-white">{gbp.rating.average != null ? gbp.rating.average : "—"}</span>
                 <span className="text-amber-300" aria-hidden="true">{stars(gbp.rating.average)}</span>
                 <span className="text-xs text-slate-400">{num(gbp.rating.total)} reviews</span>
-              </div>
+              </span>
             </div>
           )}
           {gbp.performance && (
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
               {metricTiles.map((tile) => (
-                <div key={tile.label} className="rounded-xl bg-[#0b1020] px-4 py-3 text-center">
-                  <div className="text-lg font-semibold tabular-nums text-white">{tile.value != null ? num(tile.value) : "—"}</div>
+                <div key={tile.label} className="rounded-xl bg-[#0b1020] px-2 py-2 text-center">
+                  <div className="text-base font-semibold tabular-nums text-white">{tile.value != null ? num(tile.value) : "—"}</div>
                   <div className="text-[10px] text-slate-500">{tile.label}</div>
                 </div>
               ))}
@@ -754,13 +772,21 @@ function GbpCard({ company }: { company: string }) {
             <p className="mt-3 text-sm text-slate-500">No Business Profile data synced yet — click Refresh.</p>
           )}
           {Array.isArray(gbp.keywords) && gbp.keywords.length > 0 && (
-            <div className="mt-4">
-              <h3 className="text-sm font-medium text-white">Top search keywords (3 months)</h3>
-              <ul className="mt-2 space-y-2">
-                {gbp.keywords.slice(0, 10).map((row: any, index: number) => (
-                  <li key={String(row.keyword) + index} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
-                    <span className="min-w-0 break-words text-sm text-slate-200">{String(row.keyword || "")}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-slate-400">
+            <div className="mt-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-medium text-white">Top search keywords (3 months)</h3>
+                {gbp.keywords.length > 5 && (
+                  <button type="button" onClick={() => setExpanded((prev) => ({ ...prev, keywords: !prev.keywords }))}
+                    className="shrink-0 text-[11px] font-medium text-gold-300 hover:text-gold-200">
+                    {expanded.keywords ? "Show less" : "Show all (" + gbp.keywords.length + ")"}
+                  </button>
+                )}
+              </div>
+              <ul className="mt-1.5 grid gap-1 sm:grid-cols-2">
+                {(expanded.keywords ? gbp.keywords : gbp.keywords.slice(0, 5)).map((row: any, index: number) => (
+                  <li key={String(row.keyword) + index} className="flex items-center justify-between gap-2 rounded-lg bg-[#0b1020] px-2.5 py-1.5">
+                    <span className="min-w-0 truncate text-xs text-slate-200" title={String(row.keyword || "")}>{String(row.keyword || "")}</span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
                       {finiteNumber(row.impressions) ? num(row.impressions) + " impr" : row.threshold != null ? "<" + num(row.threshold) + " impr" : "—"}
                     </span>
                   </li>
@@ -769,11 +795,19 @@ function GbpCard({ company }: { company: string }) {
             </div>
           )}
           {Array.isArray(gbp.reviews) && gbp.reviews.length > 0 && (
-            <div className="mt-4">
-              <h3 className="text-sm font-medium text-white">Recent reviews</h3>
-              <ul className="mt-2 space-y-2">
-                {gbp.reviews.slice(0, 10).map((row: any, index: number) => (
-                  <li key={String(row.author || "review") + index} className="rounded-xl bg-[#0b1020] px-4 py-3">
+            <div className="mt-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-medium text-white">Recent reviews</h3>
+                {gbp.reviews.length > 3 && (
+                  <button type="button" onClick={() => setExpanded((prev) => ({ ...prev, reviews: !prev.reviews }))}
+                    className="shrink-0 text-[11px] font-medium text-gold-300 hover:text-gold-200">
+                    {expanded.reviews ? "Show less" : "Show all (" + gbp.reviews.length + ")"}
+                  </button>
+                )}
+              </div>
+              <ul className="mt-1.5 space-y-1.5">
+                {(expanded.reviews ? gbp.reviews : gbp.reviews.slice(0, 3)).map((row: any, index: number) => (
+                  <li key={String(row.author || "review") + index} className="rounded-lg bg-[#0b1020] px-3 py-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-slate-100">{String(row.author || "Google user")}</span>
                       <span className="text-xs text-amber-300" aria-hidden="true">{stars(row.stars)}</span>
@@ -1234,7 +1268,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
-              <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-400">
+              <p className="mt-0.5 max-w-xl truncate text-[11px] leading-snug text-slate-400" title={searchTab === "seo" ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.") : searchTab === "gbp" ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.") : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}>
                 {searchTab === "seo"
                   ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.")
                   : searchTab === "gbp"
