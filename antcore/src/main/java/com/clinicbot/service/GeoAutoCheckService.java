@@ -535,8 +535,8 @@ public class GeoAutoCheckService {
         if (!notBlank(detail)) {
             return null;
         }
-        String clean = detail.replaceAll("(?i)pplx-[A-Za-z0-9_\-]+", "[key]")
-                .replaceAll("\s+", " ").trim();
+        String clean = detail.replaceAll("(?i)pplx-[A-Za-z0-9_\\-]+", "[key]")
+                .replaceAll("\\s+", " ").trim();
         return clip(clean, 180);
     }
 
