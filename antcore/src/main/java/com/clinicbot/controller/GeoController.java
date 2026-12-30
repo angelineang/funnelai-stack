@@ -7,9 +7,7 @@ import com.clinicbot.service.GeoReportService;
 import com.clinicbot.service.PortalAccessService;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.PortalForbiddenException;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,11 +50,9 @@ public class GeoController {
                                         @PathVariable String tenantCode,
                                         @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
-        try {
-            return geoReportService.row(geoReportService.addCheck(tenant, body));
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        // IllegalArgumentException -> ApiExceptionHandler {message}; wrapping in
+        // ResponseStatusException hides the reason behind generic "Bad Request".
+        return geoReportService.row(geoReportService.addCheck(tenant, body));
     }
 
     @PostMapping("/import")
@@ -83,27 +79,22 @@ public class GeoController {
         } else if (raw != null) {
             queries.add(String.valueOf(raw));
         }
-        try {
-            geoAutoCheckService.saveQueries(tenant, queries);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        geoAutoCheckService.saveQueries(tenant, queries);
         return geoReportService.report(tenant);
     }
 
-    /** Run auto checks now (once a day per company). */
+    /** Run auto checks now (once a day; owner/admin may force with cost confirm in UI). */
     @PostMapping("/run")
     public Map<String, Object> run(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                   @PathVariable String tenantCode) {
+                                   @PathVariable String tenantCode,
+                                   @RequestBody(required = false) Map<String, Object> body) {
         Tenant tenant = requireManager(authorization, tenantCode);
-        try {
-            Map<String, Object> result = geoAutoCheckService.runNow(tenant);
-            Map<String, Object> out = geoReportService.report(tenant);
-            out.put("runResult", result);
-            return out;
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        Object force = body == null ? null : body.get("force");
+        Map<String, Object> result = geoAutoCheckService.runNow(tenant,
+                Boolean.TRUE.equals(force) || "true".equalsIgnoreCase(String.valueOf(force)));
+        Map<String, Object> out = geoReportService.report(tenant);
+        out.put("runResult", result);
+        return out;
     }
 
     /** Weekly auto-check opt-in toggle. */

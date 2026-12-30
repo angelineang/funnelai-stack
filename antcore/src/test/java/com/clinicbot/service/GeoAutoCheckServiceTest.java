@@ -132,7 +132,21 @@ public class GeoAutoCheckServiceTest {
     void manualRunRateLimitedOnceADay() {
         Tenant t = tenant();
         t.setGeoLastAutoRunAt(Instant.now().minus(2, ChronoUnit.HOURS));
-        assertThrows(IllegalArgumentException.class, () -> service().runNow(t));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service().runNow(t));
+        assertTrue(ex.getMessage().contains("Already ran today"));
+        assertTrue(ex.getMessage().contains("next run available"));
+    }
+
+    @Test
+    void manualRunForceBypassesRateLimit() {
+        openAi.setApiKey("");
+        gemini.setApiKey("");
+        perplexity.setApiKey("");
+        Tenant t = tenant();
+        t.setGeoLastAutoRunAt(Instant.now().minus(2, ChronoUnit.HOURS));
+        Map<String, Object> result = service().runNow(t, true);
+        assertEquals(0, result.get("recorded"));
     }
 
     @Test

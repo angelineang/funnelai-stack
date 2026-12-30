@@ -27,6 +27,8 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -266,10 +268,24 @@ public class GeoAutoCheckService {
 
     /** Manual Run now: owner/admin gate is in the controller; rate limit here. */
     public Map<String, Object> runNow(Tenant tenant) {
+        return runNow(tenant, false);
+    }
+
+    /**
+     * Manual Run now. Once a day by default to control cost; owner/admin may
+     * force a re-run (UI confirms with the estimated cost first), e.g. after
+     * fixing an engine key.
+     */
+    public Map<String, Object> runNow(Tenant tenant, boolean force) {
         Instant last = tenant.getGeoLastAutoRunAt();
-        if (last != null && Duration.between(last, Instant.now()).compareTo(MANUAL_MIN_INTERVAL) < 0) {
-            throw new IllegalArgumentException("GEO auto checks already ran today (last run "
-                    + last + "). Manual run is once a day to control cost; weekly auto run continues.");
+        if (!force && last != null
+                && Duration.between(last, Instant.now()).compareTo(MANUAL_MIN_INTERVAL) < 0) {
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a")
+                    .withZone(ZoneId.of("Asia/Kuala_Lumpur"));
+            throw new IllegalArgumentException("Already ran today (last run " + fmt.format(last)
+                    + " MYT) — next run available " + fmt.format(last.plus(MANUAL_MIN_INTERVAL))
+                    + " MYT, or press Run checks now again and confirm to re-run now. "
+                    + "Weekly auto run continues.");
         }
         return run(tenant);
     }

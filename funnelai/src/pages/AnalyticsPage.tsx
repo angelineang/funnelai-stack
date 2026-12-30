@@ -894,6 +894,18 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       }
     } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); setBusyAction(""); }
   };
+  const runChecks = () => {
+    if (busy) return;
+    const last = geo?.auto?.lastAutoRunAt ? new Date(geo.auto.lastAutoRunAt).getTime() : 0;
+    const recent = last > 0 && Date.now() - last < 20 * 60 * 60 * 1000;
+    if (recent) {
+      const est = geo?.auto?.estimate;
+      const cost = est ? " " + est.calls + " calls, est. RM" + Number(est.estCostRm || 0).toFixed(2) + "." : "";
+      const msg = (t.analyticsGeoRerunConfirm || "GEO checks already ran today. Run again now?") + cost;
+      if (!window.confirm(msg)) return;
+    }
+    postGeo("/run", { force: recent }, "run");
+  };
   const saveCheck = async () => {
     if (!query.trim() || busy) return;
     setBusy(true); setGeoError("");
@@ -978,7 +990,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
                   {geo.autoChecks ?? 0} auto · {geo.manualChecks ?? 0} manual
                   {geo.auto.lastAutoRunAt ? " · " + (t.analyticsGeoLastRun || "Last run") + " " + new Date(geo.auto.lastAutoRunAt).toLocaleString() : ""}
                 </span>
-                <button type="button" disabled={busy} aria-busy={busyAction === "run"} onClick={() => postGeo("/run", undefined, "run")}
+                <button type="button" disabled={busy} aria-busy={busyAction === "run"} onClick={runChecks}
                   className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
                   {busyAction === "run" && <BusySpinner />}{busyAction === "run" ? (t.analyticsGeoRunning || "Running checks…") : (t.analyticsGeoRunNow || "Run checks now")}
                 </button>
