@@ -54,6 +54,10 @@ class SocialInsightsServiceTest {
                         return mapper.readTree("{\"followers_count\":704,\"username\":\"nuvo_clinic\"}");
                     }
                     if (url.contains("/stories?")) {
+                        // Field commas must stay literal, never %2C (double-encode bug).
+                        if (!url.contains("fields=id,caption,media_type")) {
+                            throw new IllegalStateException("Syntax error fields double-encoded: " + url);
+                        }
                         return mapper.readTree("{\"data\":[{\"id\":\"story1\",\"caption\":\"POV story\","
                                 + "\"media_type\":\"IMAGE\",\"media_product_type\":\"STORY\","
                                 + "\"permalink\":\"https://instagram.example/story1\",\"timestamp\":\""
@@ -480,5 +484,38 @@ class SocialInsightsServiceTest {
         assertEquals("false", SocialInsightsService.breakdownKey("0"));
         assertEquals("true", SocialInsightsService.breakdownKey("1"));
         assertNull(SocialInsightsService.breakdownKey("followers"));
+    }
+    @Test
+    void breakdownParserHandlesMetaShapesAndPlainTotals() throws Exception {
+        LocalDate bucket = LocalDate.of(2026, 12, 31);
+        // total_value breakdown results with true/false dimension values.
+        JsonNode totalValue = mapper.readTree("{\"data\":[{\"name\":\"page_media_view\","
+                + "\"total_value\":{\"breakdowns\":[{\"results\":["
+                + "{\"dimension_values\":[\"false\"],\"value\":22719},"
+                + "{\"dimension_values\":[\"true\"],\"value\":115955}]}]}}]}");
+        TreeMap<String, TreeMap<LocalDate, Long>> parsed =
+                SocialInsightsService.parseBreakdownData(
+                        totalValue.path("data"), "page_media_view", bucket);
+        assertEquals(Long.valueOf(22719L), parsed.get("false").get(bucket));
+        assertEquals(Long.valueOf(115955L), parsed.get("true").get(bucket));
+        // Separate entries named by dimension suffix.
+        JsonNode suffixed = mapper.readTree("{\"data\":["
+                + "{\"name\":\"page_media_view:is_from_ads=false\",\"values\":[{\"value\":10,\"end_time\":\"2026-12-30T08:00:00+0000\"}]},"
+                + "{\"name\":\"page_media_view:is_from_ads=true\",\"values\":[{\"value\":90,\"end_time\":\"2026-12-30T08:00:00+0000\"}]}]}");
+        parsed = SocialInsightsService.parseBreakdownData(
+                suffixed.path("data"), "page_media_view", bucket);
+        assertEquals(Long.valueOf(10L),
+                parsed.get("false").get(LocalDate.of(2026, 12, 30)));
+        assertEquals(Long.valueOf(90L),
+                parsed.get("true").get(LocalDate.of(2026, 12, 30)));
+        // Plain totals (breakdown ignored by Meta) are not a split.
+        JsonNode plain = mapper.readTree("{\"data\":[{\"name\":\"page_media_view\","
+                + "\"period\":\"day\",\"values\":[{\"value\":100,\"end_time\":\"2026-12-30T08:00:00+0000\"}]}]}");
+        assertTrue(SocialInsightsService.parseBreakdownData(
+                plain.path("data"), "page_media_view", bucket).isEmpty());
+        assertTrue(SocialInsightsService.describeDataShape(plain.path("data"))
+                .contains("valueType=NUMBER"));
+        assertEquals("false", SocialInsightsService.breakdownKey("Not from ads"));
+        assertEquals("true", SocialInsightsService.breakdownKey("is_from_ads=true"));
     }
 }
