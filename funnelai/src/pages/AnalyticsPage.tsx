@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
+import { BusyLine, BusySpinner } from "../components/Busy";
 
 type RevenueGrain = "week" | "month" | "quarter";
 
@@ -398,6 +399,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
   const [seoError, setSeoError] = useState("");
   const [properties, setProperties] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const base = "/api/analytics/" + company + "/seo";
   const load = () => api(base).then(setSeo).catch((err: any) => setSeoError(String(err.message || err)));
   const loadProperties = () =>
@@ -414,27 +416,39 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
   const connect = async () => {
+    if (busy) return;
     setBusy(true);
+    setConnecting(true);
     setSeoError("");
     try {
       const res: any = await api(base + "/connect");
       if (!res.url) {
         setSeo(res);
+        setBusy(false);
+        setConnecting(false);
         return;
       }
       const popup = window.open(res.url, "google_search_console_oauth", "width=600,height=700,left=200,top=100");
-      if (!popup) return;
+      if (!popup) {
+        setSeoError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
+        setBusy(false);
+        setConnecting(false);
+        return;
+      }
+      // Stay in the connecting state until the Google popup closes.
       const timer = setInterval(() => {
         if (popup.closed) {
           clearInterval(timer);
+          setBusy(false);
+          setConnecting(false);
           load();
           loadProperties();
         }
       }, 1000);
     } catch (err: any) {
       setSeoError(String(err.message || err));
-    } finally {
       setBusy(false);
+      setConnecting(false);
     }
   };
   const act = async (path: string, body?: any) => {
@@ -502,10 +516,12 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
       {seo && seo.configured !== false && seo.connected !== true && (
         <div className="rounded-xl bg-[#0b1020] px-4 py-4">
           <p className="text-sm text-slate-400">{t.analyticsSeoOff || "Connect Google Search Console to see clicks, impressions, CTR, position and top keywords."}</p>
-          <button type="button" onClick={connect} disabled={busy}
+          <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
             className="mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
-            <GoogleIcon /> {t.analyticsConnectSearchConsole || "Connect Google Search Console"}
+            {connecting ? <BusySpinner /> : <GoogleIcon />} {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsConnectSearchConsole || "Connect Google Search Console")}
           </button>
+          {connecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
+          {connecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
         </div>
       )}
       {seo && seo.connected === true && (
@@ -522,9 +538,9 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
                 className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
                 {busy ? (t.actionWorking || "Working…") : "Refresh"}
               </button>
-              <button type="button" onClick={connect} disabled={busy}
-                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
-                {t.analyticsReconnectGoogle || "Reconnect"}
+              <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {connecting && <BusySpinner onDark />}{connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsReconnectGoogle || "Reconnect")}
               </button>
               <button type="button" onClick={() => act("/disconnect")} disabled={busy}
                 className="rounded-lg border border-rose-800 px-2 py-1 text-[11px] text-rose-400 hover:border-rose-600 disabled:opacity-50">
@@ -600,6 +616,7 @@ function GbpCard({ company }: { company: string }) {
   const [gbpError, setGbpError] = useState("");
   const [locations, setLocations] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const base = "/api/analytics/" + company + "/gbp";
   const load = () => api(base).then(setGbp).catch((err: any) => setGbpError(String(err.message || err)));
   const loadLocations = () =>
@@ -616,27 +633,38 @@ function GbpCard({ company }: { company: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
   const connect = async () => {
+    if (busy) return;
     setBusy(true);
+    setConnecting(true);
     setGbpError("");
     try {
       const res: any = await api(base + "/connect");
       if (!res.url) {
         setGbp(res);
+        setBusy(false);
+        setConnecting(false);
         return;
       }
       const popup = window.open(res.url, "google_business_profile_oauth", "width=600,height=700,left=200,top=100");
-      if (!popup) return;
+      if (!popup) {
+        setGbpError("Popup blocked — allow popups for antcore.ai, then try again.");
+        setBusy(false);
+        setConnecting(false);
+        return;
+      }
       const timer = setInterval(() => {
         if (popup.closed) {
           clearInterval(timer);
+          setBusy(false);
+          setConnecting(false);
           load();
           loadLocations();
         }
       }, 1000);
     } catch (err: any) {
       setGbpError(String(err.message || err));
-    } finally {
       setBusy(false);
+      setConnecting(false);
     }
   };
   const act = async (path: string, body?: any) => {
@@ -685,10 +713,12 @@ function GbpCard({ company }: { company: string }) {
         <div className="rounded-xl bg-[#0b1020] px-4 py-4">
           <p className="text-sm text-slate-400">Connect Google Business Profile to see your rating, reviews, search views, calls and top search keywords.</p>
           {gbp.scopeNote && <p className="mt-2 text-xs text-slate-500">{String(gbp.scopeNote)}</p>}
-          <button type="button" onClick={connect} disabled={busy}
+          <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
             className="mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
-            <GoogleIcon /> Connect Google Business Profile
+            {connecting ? <BusySpinner /> : <GoogleIcon />} {connecting ? "Connecting to Google…" : "Connect Google Business Profile"}
           </button>
+          {connecting && <BusyLine label="Connecting to Google" />}
+          {connecting && <p className="mt-2 text-xs text-slate-400">Finish sign-in in the Google popup — this updates automatically when it closes.</p>}
         </div>
       )}
       {gbp && gbp.connected === true && (
@@ -705,9 +735,9 @@ function GbpCard({ company }: { company: string }) {
                 className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
                 {busy ? "Working…" : "Refresh"}
               </button>
-              <button type="button" onClick={connect} disabled={busy}
-                className="rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
-                Reconnect
+              <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
+                {connecting && <BusySpinner onDark />}{connecting ? "Connecting to Google…" : "Reconnect"}
               </button>
               <button type="button" onClick={() => act("/disconnect")} disabled={busy}
                 className="rounded-lg border border-rose-800 px-2 py-1 text-[11px] text-rose-400 hover:border-rose-600 disabled:opacity-50">
@@ -1211,6 +1241,8 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleAccount, setGoogleAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleConnecting, setGoogleConnecting] = useState(false);
+  const [googleConnectError, setGoogleConnectError] = useState("");
   const [searchTab, setSearchTab] = useState<"seo" | "gbp" | "geo">("seo");
 
   const checkGoogleStatus = () =>
@@ -1236,15 +1268,23 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   }, [company]);
 
   const handleConnectGoogle = () => {
+    if (googleConnecting) return;
+    setGoogleConnecting(true);
+    setGoogleConnectError("");
     const popup = window.open(
       "/api/oauth/google/initiate?company=" + company,
       "google_oauth",
       "width=600,height=700,left=200,top=100"
     );
-    if (!popup) return;
+    if (!popup) {
+      setGoogleConnecting(false);
+      setGoogleConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
+      return;
+    }
     const timer = setInterval(() => {
       if (popup.closed) {
         clearInterval(timer);
+        setGoogleConnecting(false);
         checkGoogleStatus();
         api("/api/analytics/" + company).then(setData).catch(() => {});
       }
@@ -1343,10 +1383,12 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                 <button
                   type="button"
                   onClick={handleConnectGoogle}
-                  className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105"
+                  disabled={googleConnecting}
+                  aria-busy={googleConnecting}
+                  className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50"
                 >
-                  <GoogleIcon />
-                  {t.analyticsConnectGoogle || "Connect Google"}
+                  {googleConnecting ? <BusySpinner /> : <GoogleIcon />}
+                  {googleConnecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsConnectGoogle || "Connect Google")}
                 </button>
               )}
               {googleConnected === true && (
@@ -1354,10 +1396,12 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
                   <button
                     type="button"
                     onClick={handleConnectGoogle}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400"
+                    disabled={googleConnecting}
+                    aria-busy={googleConnecting}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50"
                   >
-                    <GoogleIcon />
-                    {t.analyticsReconnectGoogle || "Reconnect"}
+                    {googleConnecting ? <BusySpinner onDark /> : <GoogleIcon />}
+                    {googleConnecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsReconnectGoogle || "Reconnect")}
                   </button>
                   <button
                     type="button"
@@ -1374,6 +1418,9 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
           {googleConnected === true && !googleAccount.email && (
             <ConnectedAccountLine email="" name="" t={t} />
           )}
+          {googleConnecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
+          {googleConnecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
+          {googleConnectError && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{googleConnectError}</p>}
           {loading || error ? sectionState : reports.length === 0 ? (
             <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
           ) : (

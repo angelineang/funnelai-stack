@@ -23,6 +23,8 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
   const [connected, setConnected] = useState<boolean | null>(null);
   const [account, setAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
   const [disconnecting, setDisconnecting] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState("");
 
   const checkStatus = () =>
     api("/api/oauth/google/status?company=" + company)
@@ -38,14 +40,21 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
   useEffect(() => { checkStatus(); }, [company]);
 
   const handleConnect = () => {
+    if (connecting) return;
+    setConnecting(true);
+    setConnectError("");
     const popup = window.open(
       "/api/oauth/google/initiate?company=" + company,
       "google_oauth",
       "width=600,height=700,left=200,top=100"
     );
-    if (!popup) return;
+    if (!popup) {
+      setConnecting(false);
+      setConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
+      return;
+    }
     const timer = setInterval(() => {
-      if (popup.closed) { clearInterval(timer); checkStatus(); }
+      if (popup.closed) { clearInterval(timer); setConnecting(false); checkStatus(); }
     }, 1000);
   };
 
@@ -87,21 +96,27 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
           <button
             type="button"
             onClick={handleConnect}
-            className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105"
+            disabled={connecting}
+            aria-busy={connecting}
+            className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50"
           >
+            {connecting && <BusySpinner />}
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
               <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.477 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013z"/>
             </svg>
-            Connect Google
+            {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : "Connect Google"}
           </button>
         )}
         {connected === true && (
           <button
             type="button"
             onClick={handleConnect}
-            className="inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)]"
+            disabled={connecting}
+            aria-busy={connecting}
+            className="inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)] disabled:opacity-50"
           >
-            Reconnect
+            {connecting && <BusySpinner onDark />}
+            {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : "Reconnect"}
           </button>
         )}
         {connected === true && (
@@ -115,6 +130,9 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
           </button>
         )}
       </div>
+      {connecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
+      {connecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
+      {connectError && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{connectError}</p>}
     </div>
   );
 }

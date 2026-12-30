@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
+import { BusyLine, BusySpinner } from "./Busy";
 
 /** Platforms that authorize through Meta (Facebook Login / Login for Business). */
 export function isMetaPlatform(platform: string) {
@@ -14,7 +15,7 @@ export function isMetaPlatform(platform: string) {
  * currently acting as the Page, Meta forces a switch to that personal profile
  * (forced_account_switch) before showing business/Page selection.
  */
-export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
+export function MetaConnectGuide({ company, platform, t, onClose }: {
   company: string;
   platform: string;
   t: Record<string, string>;
@@ -22,24 +23,28 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const name = platformLabel[platform] || platform;
 
   async function begin() {
     if (busy) return;
     setBusy(true);
+    setError("");
+    let redirecting = false;
     try {
       const started = await api("/api/channels/" + company + "/" + platform + "/start");
       if (started.url) {
+        // Keep the loading state up while the browser navigates to Meta;
+        // resetting busy here would re-enable the button mid-redirect.
+        redirecting = true;
         window.location.href = started.url;
         return;
       }
-      onError(t.metaConnectFailed || "Cannot open the Meta login.");
-      onClose();
+      setError(t.metaConnectFailed || "Cannot open the Meta login.");
     } catch (err) {
-      onError(err instanceof Error ? err.message : (t.metaConnectFailed || "Cannot open the Meta login."));
-      onClose();
+      setError(err instanceof Error ? err.message : (t.metaConnectFailed || "Cannot open the Meta login."));
     } finally {
-      setBusy(false);
+      if (!redirecting) setBusy(false);
     }
   }
 
@@ -48,13 +53,14 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
       <div
         role="dialog"
         aria-modal="true"
+        aria-busy={busy}
         aria-label={(t.metaGuideTitle || "Connect") + " " + name}
         className="mt-16 w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.35)] bg-[#0c1220] p-4 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-lg text-slate-100">{(t.metaGuideTitle || "Connect") + " " + name}</h3>
-          <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 " + hoverSlate} aria-label="Close" onClick={() => { if (!busy) onClose(); }}>×</button>
+          <button type="button" disabled={busy} className={"rounded bg-slate-800 px-2 py-1 text-sm text-slate-200 disabled:opacity-60 " + hoverSlate} aria-label="Close" onClick={() => { if (!busy) onClose(); }}>×</button>
         </div>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-300">
           <li>{t.metaGuideProfile || "Meta connects through the personal Facebook profile that admins your Page and business portfolio — not the Page profile itself."}</li>
@@ -69,12 +75,16 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
           <a className="text-sm font-semibold text-amber-200 underline-offset-2 hover:underline" href="https://business.facebook.com/settings" target="_blank" rel="noreferrer">{t.metaGuideOpenSettings || "Open Meta Business Settings"} ↗</a>
           <a className="text-sm font-semibold text-amber-200 underline-offset-2 hover:underline" href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">{t.metaGuideOpenApps || "Open Meta for Developers"} ↗</a>
         </div>
+        {busy && <BusyLine label={t.metaConnecting || "Connecting to Meta"} />}
+        {busy && <p className="mt-2 text-xs text-slate-400">{t.metaConnectingHint || "Opening Meta login — please wait and do not close this window."}</p>}
+        {error && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-3 py-2 text-sm text-rose-300">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className={"rounded bg-slate-800 px-3 py-1.5 text-sm text-slate-200 disabled:opacity-60 " + hoverSlate} disabled={busy} onClick={onClose}>
             {t.cancel || "Cancel"}
           </button>
-          <button type="button" className="rounded-full bg-gold-grad px-4 py-1.5 text-sm font-bold text-[#1a1206] shadow-gold disabled:opacity-60" disabled={busy} onClick={begin}>
-            {busy ? (t.actionWorking || "Working…") : (t.metaGuideContinue || "Continue to Meta")}
+          <button type="button" aria-busy={busy} className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-1.5 text-sm font-bold text-[#1a1206] shadow-gold disabled:opacity-60" disabled={busy} onClick={begin}>
+            {busy && <BusySpinner />}
+            {busy ? (t.metaConnecting || "Connecting to Meta") + "…" : (t.metaGuideContinue || "Continue to Meta")}
           </button>
         </div>
       </div>
@@ -83,7 +93,7 @@ export function MetaConnectGuide({ company, platform, t, onClose, onError }: {
 }
 
 /** Page picker shown after Meta login when the admin manages several Pages. */
-export function MetaPagePicker({ company, platform, selection, t, onClose, onConnected, onError }: {
+export function MetaPagePicker({ company, platform, selection, t, onClose, onConnected }: {
   company: string;
   platform: string;
   selection: string;
@@ -94,6 +104,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
 }) {
   const [pages, setPages] = useState<any[] | null>(null);
   const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
   const name = platformLabel[platform] || platform;
 
   useEffect(() => {
@@ -102,8 +113,8 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
       .then((rows) => { if (live) setPages(Array.isArray(rows) ? rows : []); })
       .catch((err) => {
         if (!live) return;
-        onError(err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again."));
-        onClose();
+        setPages([]);
+        setError(err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again."));
       });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,6 +123,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
   async function pick(pageId: string) {
     if (busy) return;
     setBusy(pageId);
+    setError("");
     try {
       await api("/api/channels/" + company + "/" + platform + "/select-page", {
         method: "POST",
@@ -121,8 +133,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
       onConnected();
       onClose();
     } catch (err) {
-      onError(err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again."));
-      onClose();
+      setError(err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again."));
     } finally {
       setBusy("");
     }
@@ -133,6 +144,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
       <div
         role="dialog"
         aria-modal="true"
+        aria-busy={pages === null || busy !== ""}
         aria-label={t.metaPickTitle || "Choose a Page"}
         className="mt-16 w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.35)] bg-[#0c1220] p-4 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
@@ -144,7 +156,8 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
         <p className="mt-2 text-sm text-slate-300">
           {(t.metaPickBody || "Meta returned several Pages for this login. Pick the Page to connect to this company.") + " (" + name + ")"}
         </p>
-        {pages === null && <p className="mt-4 text-sm text-slate-400">{t.loading || "Loading…"}</p>}
+        {pages === null && <p className="mt-4 flex items-center gap-2 text-sm text-slate-400" role="status"><BusySpinner onDark />{t.loading || "Loading…"}</p>}
+        {error && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-3 py-2 text-sm text-rose-300">{error}</p>}
         {pages !== null && pages.length === 0 && (
           <p className="mt-4 text-sm text-red-300">{t.metaPickEmpty || "No Page was returned. Click Connect again and select your business and Page in Meta."}</p>
         )}
@@ -160,7 +173,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
                 >
                   <span className="block text-sm text-slate-100">{page.name || page.id}</span>
                   {page.detail && <span className="block text-xs text-slate-400">{page.detail}</span>}
-                  {busy === String(page.id) && <span className="block text-xs text-slate-400">{t.actionWorking || "Working…"}</span>}
+                  {busy === String(page.id) && <span className="mt-1 flex items-center gap-2 text-xs text-[#f1dba4]"><BusySpinner onDark />{(t.metaConnecting || "Connecting to Meta") + "…"}</span>}
                 </button>
               </li>
             ))}

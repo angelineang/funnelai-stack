@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import type { Lang } from "../lib/types";
 import { wabaText } from "../lib/waba";
+import { BusyLine, BusySpinner } from "../components/Busy";
 
 declare global {
   interface Window {
@@ -191,9 +192,12 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
       <section className={cardCls}>
         <h3 className="font-semibold text-slate-100">{s.embedded}</h3>
         <p className="mt-1 text-sm text-slate-400">{embeddedReady ? s.embeddedHint : s.embeddedNotReady}</p>
-        <button type="button" className={goldBtn + " mt-3"} disabled={!embeddedReady || busy !== ""} onClick={startEmbedded}>
-          {busy === "embedded" ? s.saving : s.embeddedStart}
+        <button type="button" className={goldBtn + " mt-3 inline-flex items-center gap-2"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={startEmbedded}>
+          {busy === "embedded" && <BusySpinner />}
+          {busy === "embedded" ? s.connecting + "…" : s.embeddedStart}
         </button>
+        {busy === "embedded" && <BusyLine label={s.connecting} />}
+        {busy === "embedded" && <p className="mt-2 text-xs text-slate-400">{s.connectingHint}</p>}
       </section>
 
       <section className={cardCls}>

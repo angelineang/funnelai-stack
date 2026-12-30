@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { SkeletonCards } from "../components/Skeleton";
+import { BusyLine, BusySpinner } from "../components/Busy";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
@@ -29,6 +30,8 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleConnecting, setGoogleConnecting] = useState(false);
+  const [googleConnectError, setGoogleConnectError] = useState("");
   const [selected, setSelected] = useState<any>(null);
   const [rescheduleAt, setRescheduleAt] = useState("");
   const [svcForm, setSvcForm] = useState({ name: "", durationMinutes: 60, bufferMinutes: 0, priceRm: "" });
@@ -268,12 +271,40 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
               {google.lastSyncAt ? " · last sync " + new Date(google.lastSyncAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" }) : ""}</p>
           )}
           {google.syncError && <p className="mt-2 text-sm text-rose-300">Sync error: {google.syncError}</p>}
+          {googleConnecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
+          {googleConnecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
+          {googleConnectError && <p role="alert" className="mt-2 text-sm text-rose-300">{googleConnectError}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
             {google.configured && !google.connected && (
-              <button className={goldBtn} disabled={busy} onClick={async () => {
-                const r = await api("/api/calendar/" + company + "/google/connect");
-                if (r.url) window.open(r.url, "_blank");
-              }}>Connect Google Calendar</button>
+              <button className={goldBtn + " inline-flex items-center gap-2"} disabled={busy || googleConnecting} aria-busy={googleConnecting} onClick={async () => {
+                if (googleConnecting) return;
+                setGoogleConnecting(true);
+                setGoogleConnectError("");
+                try {
+                  const r = await api("/api/calendar/" + company + "/google/connect");
+                  if (!r.url) {
+                    setGoogleConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
+                    setGoogleConnecting(false);
+                    return;
+                  }
+                  const popup = window.open(r.url, "google_calendar_oauth", "width=600,height=700,left=200,top=100");
+                  if (!popup) {
+                    setGoogleConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
+                    setGoogleConnecting(false);
+                    return;
+                  }
+                  const timer = setInterval(() => {
+                    if (popup.closed) {
+                      clearInterval(timer);
+                      setGoogleConnecting(false);
+                      void load();
+                    }
+                  }, 1000);
+                } catch (e: any) {
+                  setGoogleConnectError(e.message || "Cannot open the Google login.");
+                  setGoogleConnecting(false);
+                }
+              }}>{googleConnecting && <BusySpinner />}{googleConnecting ? (t.connectingGoogle || "Connecting to Google") + "…" : "Connect Google Calendar"}</button>
             )}
             {google.connected && <>
               <button className={goldBtn} disabled={busy} onClick={() => run(() => api("/api/calendar/" + company + "/google/sync", { method: "POST" }), "Google busy times synced")}>Sync now</button>
