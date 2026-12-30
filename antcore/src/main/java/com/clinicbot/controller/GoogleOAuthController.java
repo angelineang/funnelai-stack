@@ -5,6 +5,7 @@ import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.service.ChannelConnectService;
 import com.clinicbot.service.GoogleCalendarService;
 import com.clinicbot.service.GoogleOAuthService;
+import com.clinicbot.service.GoogleSearchConsoleService;
 import com.clinicbot.service.GoogleSignInService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,17 +28,20 @@ public class GoogleOAuthController {
     private final ChannelConnectService channelConnectService;
     private final GoogleSignInService googleSignInService;
     private final GoogleCalendarService googleCalendarService;
+    private final GoogleSearchConsoleService googleSearchConsoleService;
 
     public GoogleOAuthController(GoogleOAuthService googleOAuthService,
                                  TenantRepository tenantRepository,
                                  ChannelConnectService channelConnectService,
                                  GoogleSignInService googleSignInService,
-                                 GoogleCalendarService googleCalendarService) {
+                                 GoogleCalendarService googleCalendarService,
+                                 GoogleSearchConsoleService googleSearchConsoleService) {
         this.googleOAuthService = googleOAuthService;
         this.tenantRepository = tenantRepository;
         this.channelConnectService = channelConnectService;
         this.googleSignInService = googleSignInService;
         this.googleCalendarService = googleCalendarService;
+        this.googleSearchConsoleService = googleSearchConsoleService;
     }
 
     /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
@@ -75,6 +79,22 @@ public class GoogleOAuthController {
             return;
         }
 
+        if (state != null && state.startsWith(GoogleSearchConsoleService.STATE_PREFIX)) {
+            if (error != null || code == null) {
+                response.sendRedirect("/login?google_search_console=denied");
+                return;
+            }
+            try {
+                Long tenantId = Long.valueOf(state.substring(GoogleSearchConsoleService.STATE_PREFIX.length()));
+                googleSearchConsoleService.handleCallback(code, tenantId);
+                response.setContentType("text/html");
+                response.getWriter().write(successPage("Google Search Console"));
+            } catch (Exception e) {
+                response.setContentType("text/html");
+                response.getWriter().write(errorPage("Google Search Console connect failed: " + e.getMessage()));
+            }
+            return;
+        }
         if (state != null && state.startsWith(GoogleCalendarService.STATE_PREFIX)) {
             if (error != null || code == null) {
                 response.sendRedirect("/login?google_calendar=denied");

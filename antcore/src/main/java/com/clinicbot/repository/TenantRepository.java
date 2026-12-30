@@ -18,4 +18,6 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     List<Tenant> findBySocialCommentAutoReplyTrue();
 
     List<Tenant> findBySocialAutoPostTrue();
+
+    List<Tenant> findByGscRefreshTokenIsNotNull();
 }

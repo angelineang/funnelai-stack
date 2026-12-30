@@ -8,8 +8,6 @@ type RevenuePoint = { label: string; amount: number };
 
 type StoredReport = { id: string; title: string; detail: string; fileUrl: string | null };
 
-type SeoKeyword = { query: string; position: number | null; change: number | null; volume: number | null };
-
 function finiteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
@@ -97,30 +95,6 @@ function readReports(data: any): StoredReport[] {
     const id = row.id == null ? "report-" + index : String(row.id);
     return [{ id, title, detail, fileUrl }];
   });
-}
-
-function readSeo(data: any): { connected: boolean; rows: SeoKeyword[] } {
-  const consoleBox = data?.googleSearchConsole;
-  const connected = data?.searchConsoleConnected === true || consoleBox?.connected === true;
-  if (!connected) return { connected: false, rows: [] };
-  const raw = Array.isArray(data?.keywords)
-    ? data.keywords
-    : Array.isArray(data?.seoKeywords)
-      ? data.seoKeywords
-      : Array.isArray(consoleBox?.keywords)
-        ? consoleBox.keywords
-        : [];
-  const rows = raw.flatMap((row: any) => {
-    const query = typeof row?.query === "string" ? row.query.trim() : typeof row?.keyword === "string" ? row.keyword.trim() : "";
-    if (!query) return [];
-    return [{
-      query,
-      position: finiteNumber(row.position ?? row.rank),
-      change: finiteNumber(row.change ?? row.changePercent),
-      volume: finiteNumber(row.volume ?? row.impressions)
-    }];
-  });
-  return { connected: true, rows };
 }
 
 function AnalyticsMetric({ label, value, change }: { label: string; value: number | null; change: number | null }) {
@@ -307,6 +281,181 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
             </div>
           </div>
           <p className="mt-3 text-xs text-slate-500">{t.tokenUsageEstimateNote || "Cost is an estimate from configurable per-provider prices, not billing."}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SeoCard({ company, t }: { company: string; t: Record<string, string> }) {
+  const [seo, setSeo] = useState<any>(null);
+  const [seoError, setSeoError] = useState("");
+  const [properties, setProperties] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const base = "/api/analytics/" + company + "/seo";
+  const load = () => api(base).then(setSeo).catch((err: any) => setSeoError(String(err.message || err)));
+  const loadProperties = () =>
+    api(base + "/properties")
+      .then((res: any) => setProperties(Array.isArray(res.properties) ? res.properties : []))
+      .catch(() => setProperties([]));
+  useEffect(() => {
+    let live = true;
+    setSeo(null);
+    setSeoError("");
+    api(base).then((res: any) => { if (live) setSeo(res); }).catch((err: any) => { if (live) setSeoError(String(err.message || err)); });
+    loadProperties();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
+  const connect = async () => {
+    setBusy(true);
+    setSeoError("");
+    try {
+      const res: any = await api(base + "/connect");
+      if (!res.url) {
+        setSeo(res);
+        return;
+      }
+      const popup = window.open(res.url, "google_search_console_oauth", "width=600,height=700,left=200,top=100");
+      if (!popup) return;
+      const timer = setInterval(() => {
+        if (popup.closed) {
+          clearInterval(timer);
+          load();
+          loadProperties();
+        }
+      }, 1000);
+    } catch (err: any) {
+      setSeoError(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const act = async (path: string, body?: any) => {
+    setBusy(true);
+    setSeoError("");
+    try {
+      const res: any = await api(base + path, { method: "POST", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+      setSeo(res);
+      loadProperties();
+    } catch (err: any) {
+      setSeoError(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!seo && !seoError) {
+    return (
+      <div className="mt-4 space-y-2" aria-label="Loading">
+        <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
+        <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
+      </div>
+    );
+  }
+  const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
+  const totals = (label: string, range: any) => range ? (
+    <div className="rounded-xl bg-[#0b1020] px-4 py-3">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{label} · {range.startDate} – {range.endDate}</div>
+      <div className="mt-2 grid grid-cols-4 gap-2 text-center">
+        <div><div className="text-lg font-semibold tabular-nums text-white">{num(range.clicks)}</div><div className="text-[10px] text-slate-500">Clicks</div></div>
+        <div><div className="text-lg font-semibold tabular-nums text-white">{num(range.impressions)}</div><div className="text-[10px] text-slate-500">Impressions</div></div>
+        <div><div className="text-lg font-semibold tabular-nums text-white">{finiteNumber(range.ctrPercent) ?? 0}%</div><div className="text-[10px] text-slate-500">CTR</div></div>
+        <div><div className="text-lg font-semibold tabular-nums text-white">{range.position != null ? range.position : "—"}</div><div className="text-[10px] text-slate-500">Avg position</div></div>
+      </div>
+    </div>
+  ) : null;
+  const rows = (title: string, list: any, keyName: string) => Array.isArray(list) && list.length > 0 ? (
+    <div className="mt-4">
+      <h3 className="text-sm font-medium text-white">{title}</h3>
+      <ul className="mt-2 space-y-2">
+        {list.slice(0, 10).map((row: any, index: number) => (
+          <li key={String(row[keyName]) + index} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
+            <span className="min-w-0 break-words text-sm text-slate-200">{String(row[keyName] || "")}</span>
+            <span className="shrink-0 text-xs tabular-nums text-slate-400">
+              {num(row.clicks)} clicks · {num(row.impressions)} impr · {finiteNumber(row.ctrPercent) ?? 0}%{row.position != null ? " · #" + row.position : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
+  return (
+    <div className="mt-4">
+      {seoError && <p className="mb-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{seoError}</p>}
+      {seo && seo.configured === false && (
+        <p className="rounded-xl bg-[#0b1020] px-4 py-4 text-sm text-slate-400">{String(seo.note || t.analyticsSeoOff)}</p>
+      )}
+      {seo && seo.configured !== false && seo.connected !== true && (
+        <div className="rounded-xl bg-[#0b1020] px-4 py-4">
+          <p className="text-sm text-slate-400">{t.analyticsSeoOff || "Connect Google Search Console to see clicks, impressions, CTR, position and top keywords."}</p>
+          <button type="button" onClick={connect} disabled={busy}
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
+            <GoogleIcon /> {t.analyticsConnectSearchConsole || "Connect Google Search Console"}
+          </button>
+        </div>
+      )}
+      {seo && seo.connected === true && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              {seo.property ? String(seo.property) : "Search Console connected"}
+            </span>
+            <button type="button" onClick={() => act("/sync")} disabled={busy}
+              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
+              {busy ? (t.actionWorking || "Working…") : "Refresh"}
+            </button>
+            <button type="button" onClick={connect} disabled={busy}
+              className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50">
+              {t.analyticsReconnectGoogle || "Reconnect"}
+            </button>
+            <button type="button" onClick={() => act("/disconnect")} disabled={busy}
+              className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50">
+              {t.analyticsDisconnectGoogle || "Disconnect"}
+            </button>
+          </div>
+          {seo.lastSyncAt && <p className="mt-2 text-xs text-slate-500">Last synced {new Date(String(seo.lastSyncAt)).toLocaleString()}</p>}
+          {seo.syncError && <p className="mt-2 text-sm text-amber-300">{String(seo.syncError)}</p>}
+          {properties.length > 0 && (
+            <label className="mt-3 block text-xs text-slate-400">
+              Search Console property
+              <select value={seo.property || ""} disabled={busy}
+                onChange={(e) => { if (e.target.value) act("/property", { property: e.target.value }); }}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-200">
+                <option value="">Choose a property…</option>
+                {properties.map((row: any) => (
+                  <option key={String(row.siteUrl)} value={String(row.siteUrl)}>{String(row.siteUrl)}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="mt-4 space-y-3">
+            {totals("Last 28 days", seo.range28)}
+            {totals("Last 3 months", seo.range90)}
+          </div>
+          {!seo.range28 && !seo.needsPropertyPick && (
+            <p className="mt-3 text-sm text-slate-500">No Search Console data synced yet — click Refresh.</p>
+          )}
+          {rows(t.analyticsSeoKeywords || "Top keywords (3 months)", seo.topQueries, "query")}
+          {rows("Top pages (3 months)", seo.topPages, "page")}
+          {rows("Countries (28 days)", seo.countries, "country")}
+          {rows("Devices (28 days)", seo.devices, "device")}
+          {Array.isArray(seo.sitemaps) && seo.sitemaps.length > 0 && (
+            <div className="mt-4">
+              <h3 className="text-sm font-medium text-white">Sitemaps</h3>
+              <ul className="mt-2 space-y-2">
+                {seo.sitemaps.map((row: any, index: number) => (
+                  <li key={String(row.path) + index} className="rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-slate-300">
+                    <span className="break-words">{String(row.path || "")}</span>
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {row.isPending ? "Pending" : "Read"} · {num(row.submitted)} submitted · {num(row.indexed)} indexed · {num(row.errors)} errors · {num(row.warnings)} warnings
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {seo.indexNote && <p className="mt-3 text-xs text-slate-500">{String(seo.indexNote)}</p>}
         </>
       )}
     </div>
@@ -523,7 +672,6 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const savings = data ? (finiteNumber(data.aiCostSavings) ?? finiteNumber(data.costSavings) ?? finiteNumber(data.savings) ?? 0) : null;
   const points = data ? readRevenuePoints(data, grain) : null;
   const reports = data ? readReports(data) : [];
-  const seo = data ? readSeo(data) : { connected: false, rows: [] as SeoKeyword[] };
   const sectionState = error ? (
     <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-rose-300">{error}</p>
   ) : (
@@ -655,35 +803,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
               ))}
             </div>
           </div>
-          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : loading || error ? sectionState : (<>
-          {seo.connected && seo.rows.length > 0 ? (
-            <ul className="mt-4 space-y-2">
-              {seo.rows.map((row) => (
-                <li key={row.query} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3">
-                  <span className="min-w-0 break-words text-sm text-slate-200">{row.query}</span>
-                  <span className="shrink-0 text-sm tabular-nums text-slate-300">
-                    {row.position != null ? "#" + row.position : ""}
-                    {row.change != null ? " " + formatChange(row.change) : ""}
-                    {row.volume != null ? " " + row.volume.toLocaleString() : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="mt-4 rounded-xl bg-[#0b1020] px-4 py-4">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-slate-300">{t.analyticsSeoKeywords}</span>
-                <span className="text-xl font-semibold tabular-nums text-white">0</span>
-              </div>
-              {!seo.connected && (
-                <p className="mt-3 text-sm text-slate-500">{t.analyticsSeoOff}</p>
-              )}
-              {seo.connected && googleConnected === true && (
-                <p className="mt-3 text-sm text-emerald-400">{t.analyticsGoogleWaiting || "Google connected — keyword data will appear shortly"}</p>
-              )}
-            </div>
-          )}
-          </>)}
+          {searchTab === "geo" ? <GeoCard company={company} t={t} /> : <SeoCard company={company} t={t} />}
         </div>
       </div>
     </section>

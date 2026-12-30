@@ -406,6 +406,24 @@ public class Tenant {
     @Column(name = "gcal_sync_error", length = 500)
     private String gcalSyncError;
 
+    /** Google Search Console OAuth tokens, AES-256-GCM encrypted (ModelKeyCrypto). */
+    @Type(type = "text") @Column(name = "gsc_access_token")
+    private String gscAccessToken;
+    @Type(type = "text") @Column(name = "gsc_refresh_token")
+    private String gscRefreshToken;
+    @Column(name = "gsc_token_expiry")
+    private Instant gscTokenExpiry;
+    /** Chosen Search Console property, e.g. https://example.com/ or sc-domain:example.com. */
+    @Column(name = "gsc_property", length = 512)
+    private String gscProperty;
+    @Column(name = "gsc_last_sync_at")
+    private Instant gscLastSyncAt;
+    @Column(name = "gsc_sync_error", length = 500)
+    private String gscSyncError;
+    /** Cached Search Console snapshot JSON (performance/queries/pages/sitemaps). */
+    @Type(type = "text") @Column(name = "gsc_cache_json")
+    private String gscCacheJson;
+
     /** Business profile captured in the onboarding wizard (step 1). */
     @Type(type = "text")
     @Column(name = "business_description")
