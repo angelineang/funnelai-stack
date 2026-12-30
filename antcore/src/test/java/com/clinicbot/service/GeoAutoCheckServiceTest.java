@@ -183,6 +183,45 @@ public class GeoAutoCheckServiceTest {
     }
 
     @Test
+    void perplexityLegacyFallbackMappingAndKeyHint() {
+        assertEquals("sonar", GeoAutoCheckService.legacySonarModel("sonar"));
+        assertEquals("sonar", GeoAutoCheckService.legacySonarModel("perplexity/sonar"));
+        assertEquals("sonar-pro", GeoAutoCheckService.legacySonarModel("sonar-pro"));
+        assertEquals("sonar", GeoAutoCheckService.legacySonarModel("fast"));
+        perplexity.setBaseUrl("https://api.perplexity.ai/v1");
+        assertEquals("https://api.perplexity.ai/chat/completions", service().perplexityLegacyEndpoint());
+        perplexity.setBaseUrl("https://api.perplexity.ai/v1/agent");
+        assertEquals("https://api.perplexity.ai/chat/completions", service().perplexityLegacyEndpoint());
+        perplexity.setApiKey("pplx-abcdefgh1234");
+        assertEquals("…1234", service().perplexityKeyHint());
+    }
+
+    @Test
+    void perplexityBothFailedNamesProjectMismatchSanitized() {
+        perplexity.setApiKey("pplx-abcdefgh1234");
+        org.springframework.web.client.HttpClientErrorException agent =
+                org.springframework.web.client.HttpClientErrorException.create(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "Forbidden", null,
+                        "{\"error\":{\"message\":\"The Agent API requires paid credits for pplx-secret\",\"code\":\"insufficient_credits\"}}"
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        org.springframework.web.client.HttpClientErrorException legacy =
+                org.springframework.web.client.HttpClientErrorException.create(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "Forbidden", null,
+                        "{\"error\":{\"message\":\"Forbidden\"}}"
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.charset.StandardCharsets.UTF_8);
+        String err = service().perplexityBothFailed(agent, legacy);
+        assertTrue(err.contains("Agent API HTTP 403"));
+        assertTrue(err.contains("Legacy Sonar fallback HTTP 403"));
+        assertTrue(err.contains("insufficient_credits"));
+        assertTrue(err.contains("same console.perplexity.ai project"));
+        assertTrue(err.contains("…1234"));
+        assertFalse(err.contains("pplx-secret"));
+        assertFalse(err.contains("abcdefgh"));
+    }
+
+    @Test
     void saveQueriesRejectsEmpty() {
         assertThrows(IllegalArgumentException.class,
                 () -> service().saveQueries(tenant(), Arrays.asList(" ", "")));
