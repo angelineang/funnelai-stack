@@ -779,9 +779,15 @@ export function Child({
     };
     loadLeads();
     const leadsTimer = window.setInterval(loadLeads, 30000);
-    api("/api/social/" + company)
-      .then((body: any) => { if (!stopped) setSocialCounts(body); })
-      .catch(() => { if (!stopped) setSocialCounts(null); });
+    const loadSocial = () => {
+      api("/api/social/" + company)
+        .then((body: any) => { if (!stopped) setSocialCounts(body); })
+        .catch(() => { if (!stopped) setSocialCounts(null); });
+    };
+    loadSocial();
+    // Poll like Messenger status: an IG sync finishing (or failing) while
+    // Chatbot is open must surface its banner without a page reload.
+    const socialTimer = window.setInterval(loadSocial, 30000);
     const loadMessengerStatus = () => {
       api("/api/social/" + company + "/facebook-leads")
         .then((body: any) => { if (!stopped) setMessengerStatus(body); })
@@ -789,7 +795,7 @@ export function Child({
     };
     loadMessengerStatus();
     const timer = window.setInterval(loadMessengerStatus, 30000);
-    return () => { stopped = true; window.clearInterval(timer); window.clearInterval(leadsTimer); };
+    return () => { stopped = true; window.clearInterval(timer); window.clearInterval(leadsTimer); window.clearInterval(socialTimer); };
   }, [company]);
 
   useEffect(() => {
@@ -1397,9 +1403,10 @@ export function Child({
                 {channelCounts.Instagram > 0 && <span className="block text-pink-100/70">{channelCounts.Instagram} historical Instagram session(s) kept{socialCounts?.instagramLastSyncedAt ? " · last synced " + new Date(socialCounts.instagramLastSyncedAt).toLocaleString() : ""}.</span>}
               </div>
             )}
-            {channelFilter === "Instagram" && instagramConnected && socialCounts?.instagramSyncError && (
+            {channelFilter === "Instagram" && instagramConnected && (socialCounts?.instagramSyncError
+              || (channelCounts.Instagram === 0 && socialCounts?.instagramLastSyncNote)) && (
               <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
-                {String(socialCounts.instagramSyncError)}
+                {String(socialCounts.instagramSyncError || socialCounts.instagramLastSyncNote)}
               </div>
             )}
             {visibleSessions.length === 0 && (

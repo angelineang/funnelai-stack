@@ -287,7 +287,21 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
         if (job && job.status === "done") {
           const next = await api("/api/dashboard/" + company);
           setData(next);
-          setIgSyncNote((t.instagramLeadsSynced || "Instagram leads synced") + ": " + String(status.instagramLeadCount ?? next.instagramLeadCount ?? 0));
+          // Honest result, never silent success: a partial sync (e.g. Meta
+          // returned 0 conversations or a permission error) must say so.
+          const fetched = Number(job.conversationsFetched ?? job.conversations ?? 0);
+          const imported = Number(job.conversations ?? 0);
+          const messages = Number(job.messagesImported ?? 0);
+          setIgSyncNote((t.instagramLeadsSynced || "Instagram leads synced") + ": "
+            + String(status.instagramLeadCount ?? next.instagramLeadCount ?? 0)
+            + " · Meta returned " + fetched + " DM conversation(s), imported "
+            + imported + " / " + messages + " message(s)");
+          const jobErrors = Array.isArray(job.errors) ? job.errors : [];
+          if (jobErrors.length > 0) {
+            setChannelError(String(jobErrors[0]));
+          } else if (fetched === 0 && (job.instagramSyncNote || status.instagramLastSyncNote)) {
+            setChannelError(String(job.instagramSyncNote || status.instagramLastSyncNote));
+          }
           return;
         }
       }

@@ -112,6 +112,47 @@ class InstagramSyncServiceTest {
     }
 
     @Test
+    void importConversationMessagesDerivesCustomerFromFromTo() throws Exception {
+        // Two-step flow: messages edge only, no participants expansion.
+        // Business-sent newest message: customer is on the "to" side.
+        AtomicReference<Lead> stored = new AtomicReference<Lead>();
+        when(leads.findByTenantIdAndWaUser(eq(7L), eq("igsid-2")))
+                .thenAnswer(inv -> Optional.ofNullable(stored.get()));
+        when(leads.save(any(Lead.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        String json = "[{\"id\":\"m2\",\"message\":\"Yes can\",\"created_time\":\"2026-12-22T02:00:00+0000\","
+                + "\"from\":{\"id\":\"ig-9\",\"username\":\"nuvo.clinic\"},"
+                + "\"to\":{\"data\":[{\"id\":\"igsid-2\",\"username\":\"melvis.ho\"}]}},"
+                + "{\"id\":\"m1\",\"message\":\"Hi price?\",\"created_time\":\"2026-12-22T01:00:00+0000\","
+                + "\"from\":{\"id\":\"igsid-2\",\"username\":\"melvis.ho\"},"
+                + "\"to\":{\"data\":[{\"id\":\"ig-9\"}]}}]";
+        int[] r = service.importConversationMessages(tenant, "ig-9", "page-9",
+                java.time.Instant.parse("2026-12-22T02:00:00Z"), mapper.readTree(json));
+        assertEquals(1, r[0]);
+        assertEquals(2, r[1]);
+        assertEquals("instagram", stored.get().getChannel());
+        assertEquals("@melvis.ho", stored.get().getName());
+        // No customer side at all -> skipped, no lead.
+        int[] none = service.importConversationMessages(tenant, "ig-9", "page-9", null,
+                mapper.readTree("[{\"id\":\"m3\",\"message\":\"x\",\"from\":{\"id\":\"ig-9\"}}]"));
+        assertEquals(0, none[0]);
+    }
+
+    @Test
+    void syncNoteExplainsZeroFetched() {
+        java.util.Map<String, Object> conv = new java.util.LinkedHashMap<String, Object>();
+        conv.put("conversationsFetched", Integer.valueOf(0));
+        conv.put("conversations", Integer.valueOf(0));
+        conv.put("messagesImported", Integer.valueOf(0));
+        conv.put("conversationsSkipped", Integer.valueOf(0));
+        String note = InstagramSyncService.syncNote(conv, new java.util.ArrayList<String>());
+        assertTrue(note.contains("Meta returned 0 conversation(s)"));
+        assertTrue(note.contains("instagram_manage_messages"));
+    }
+
+    @Test
     void mediaPostStoresRealLikeAndCommentCounts() throws Exception {
         AtomicReference<SocialPost> stored = new AtomicReference<SocialPost>();
         when(socialPosts.findByTenantIdAndExternalPostId(eq(7L), any(String.class)))

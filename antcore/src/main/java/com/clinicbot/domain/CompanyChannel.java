@@ -83,6 +83,11 @@ public class CompanyChannel {
     @Column(name = "connection_note")
     private String connectionNote;
 
+    /** Last Instagram DM sync outcome summary (fetched/imported/error). Never a token. */
+    @Type(type = "text")
+    @Column(name = "last_sync_note")
+    private String lastSyncNote;
+
     /** Period the stored counters cover, e.g. days_28 or last_30d. */
     @Column(name = "insights_period", length = 32)
     private String insightsPeriod;
