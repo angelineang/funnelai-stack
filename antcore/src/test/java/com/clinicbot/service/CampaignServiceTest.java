@@ -352,4 +352,88 @@ public class CampaignServiceTest {
         assertEquals("PENDING", CampaignService.normalizeStatus("IN_APPEAL"));
         assertTrue(template(WaTemplate.APPROVED).isApproved());
     }
+
+    @Test
+    void birthdayDueDedupesPerYearAndHandlesFeb29() {
+        Lead lead = lead(1, "60121111111", true);
+        lead.setBirthday("1990-05-20");
+        assertTrue(CampaignService.birthdayDue(lead, java.time.LocalDate.of(2026, 5, 20)));
+        assertTrue(!CampaignService.birthdayDue(lead, java.time.LocalDate.of(2026, 5, 21)));
+        lead.setBirthdayLastSentYear(2026);
+        assertTrue(!CampaignService.birthdayDue(lead, java.time.LocalDate.of(2026, 5, 20)));
+        assertTrue(CampaignService.birthdayDue(lead, java.time.LocalDate.of(2027, 5, 20)));
+        lead.setBirthday("2000-02-29");
+        lead.setBirthdayLastSentYear(null);
+        assertTrue(CampaignService.birthdayDue(lead, java.time.LocalDate.of(2027, 2, 28)));
+        assertEquals("2000-05-20", CampaignService.parseBirthdayInput("20/05").toString());
+        assertEquals("1990-05-20", CampaignService.parseBirthdayInput("20/05/1990").toString());
+        assertNull(CampaignService.parseBirthdayInput("hello"));
+    }
+
+    @Test
+    void birthdayRunSkipsOptOutAndUnapprovedTemplate() {
+        Tenant tenant = tenant();
+        tenant.setBirthdayEnabled(true);
+        Lead optedIn = lead(1, "60121111111", true);
+        optedIn.setBirthday("1990-12-31");
+        Lead optedOut = lead(2, "60122222222", false);
+        optedOut.setBirthday("1990-12-31");
+        Lead unknown = lead(3, "60123333333", null);
+        unknown.setBirthday("1990-12-31");
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Arrays.asList(optedIn, optedOut, unknown));
+        when(templateRepo.findByTenantIdOrderByNameAsc(7L)).thenReturn(Collections.emptyList());
+        Map<String, Object> out = campaigns.runBirthdayAutomation(tenant,
+                java.time.LocalDate.of(2026, 12, 31));
+        assertEquals(1, out.get("due"));
+        assertEquals(0, out.get("sent"));
+        assertTrue(String.valueOf(out.get("error")).contains("not approved"));
+        verify(meta, never()).sendTemplate(anyString(), anyString(), anyString(), anyString(), anyList());
+    }
+
+    @Test
+    void birthdayRunSendsApprovedTemplateOnce() {
+        Tenant tenant = tenant();
+        tenant.setBirthdayEnabled(true);
+        tenant.setBirthdayTreat("RM50 off");
+        Lead optedIn = lead(1, "60121111111", true);
+        optedIn.setBirthday("1990-12-31");
+        WaTemplate tpl = new WaTemplate();
+        tpl.setTenantId(7L);
+        tpl.setName("birthday_treat");
+        tpl.setLanguage("en");
+        tpl.setCategory("MARKETING");
+        tpl.setStatus(WaTemplate.APPROVED);
+        tpl.setBodyText("Happy birthday, {{1}}! {{2}} treat: {{3}}");
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Collections.singletonList(optedIn));
+        when(templateRepo.findByTenantIdOrderByNameAsc(7L))
+                .thenReturn(Collections.singletonList(tpl));
+        when(meta.sendTemplate(anyString(), anyString(), anyString(), anyString(), anyList()))
+                .thenReturn("wamid.1");
+        Map<String, Object> out = campaigns.runBirthdayAutomation(tenant,
+                java.time.LocalDate.of(2026, 12, 31));
+        assertEquals(1, out.get("sent"));
+        assertEquals(Integer.valueOf(2026), optedIn.getBirthdayLastSentYear());
+        // Second run same day: deduped by year.
+        Map<String, Object> again = campaigns.runBirthdayAutomation(tenant,
+                java.time.LocalDate.of(2026, 12, 31));
+        assertEquals(0, again.get("sent"));
+    }
+
+    @Test
+    void consentReplyRecordsOptInAndBirthday() {
+        Tenant tenant = tenant();
+        Lead lead = lead(1, "60121111111", null);
+        lead.setIntakePending("wa_opt_in");
+        when(leadRepo.findByTenantIdAndWaUser(7L, "60121111111")).thenReturn(Optional.of(lead));
+        String reply = campaigns.handleConsentReply(tenant, "60121111111", "YES");
+        assertTrue(reply.contains("birthday"));
+        assertEquals(Boolean.TRUE, lead.getWaOptIn());
+        assertEquals("chat", lead.getWaOptInSource());
+        assertNotNull(lead.getWaOptInAt());
+        String saved = campaigns.handleConsentReply(tenant, "60121111111", "20/05");
+        assertTrue(saved.contains("Saved"));
+        assertEquals("2000-05-20", lead.getBirthday());
+    }
 }

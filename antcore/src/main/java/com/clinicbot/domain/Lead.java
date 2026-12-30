@@ -173,6 +173,18 @@ public class Lead {
     @Column(name = "web_consent_source", length = 64)
     private String webConsentSource;
 
+    /** Birthday yyyy-MM-dd (year may be a placeholder when only day/month known). */
+    @Column(name = "birthday", length = 10)
+    private String birthday;
+
+    /** Last calendar year a birthday treat was sent — dedupe, one per year. */
+    @Column(name = "birthday_last_sent_year")
+    private Integer birthdayLastSentYear;
+
+    /** When the bot last asked for WhatsApp opt-in (ask once, never nag). */
+    @Column(name = "wa_opt_in_asked_at")
+    private Instant waOptInAskedAt;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 

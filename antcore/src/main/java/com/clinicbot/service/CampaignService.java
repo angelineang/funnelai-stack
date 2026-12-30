@@ -26,6 +26,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -569,6 +571,473 @@ public class CampaignService {
         return out;
     }
 
+
+    // ---------- starter templates ----------
+
+    /** One starter template definition with EN/BM/ZH bodies. */
+    static class StarterDef {
+        final String name; final String category;
+        final String en; final String ms; final String zh;
+        final String[] buttonsEn; final String[] buttonsMs; final String[] buttonsZh;
+        StarterDef(String name, String category, String en, String ms, String zh,
+                   String[] buttonsEn, String[] buttonsMs, String[] buttonsZh) {
+            this.name = name; this.category = category;
+            this.en = en; this.ms = ms; this.zh = zh;
+            this.buttonsEn = buttonsEn; this.buttonsMs = buttonsMs; this.buttonsZh = buttonsZh;
+        }
+        String body(String lang) { return "ms".equals(lang) ? ms : "zh_CN".equals(lang) ? zh : en; }
+        String[] buttons(String lang) { return "ms".equals(lang) ? buttonsMs : "zh_CN".equals(lang) ? buttonsZh : buttonsEn; }
+    }
+
+    static final java.util.List<StarterDef> STARTERS = java.util.Arrays.asList(
+        new StarterDef("promo_offer", "MARKETING",
+            "Hi {{1}}, good news from {{2}}: {{3}}. Reply here and our team will help you book. Reply STOP to opt out.",
+            "Hai {{1}}, berita baik daripada {{2}}: {{3}}. Balas di sini dan pasukan kami akan bantu anda membuat tempahan. Balas STOP untuk berhenti.",
+            "您好 {{1}}，{{2}} 有好消息：{{3}}。直接回复这里，我们的团队会帮您预约。回复 STOP 退订。",
+            new String[]{"Book now"}, new String[]{"Tempah sekarang"}, new String[]{"立即预约"}),
+        new StarterDef("birthday_treat", "MARKETING",
+            "Happy birthday, {{1}}! To celebrate, {{2}} has a treat for you: {{3}}. Reply here to claim it with our team. Reply STOP to opt out.",
+            "Selamat hari lahir, {{1}}! Untuk meraikannya, {{2}} ada hadiah untuk anda: {{3}}. Balas di sini untuk menebusnya dengan pasukan kami. Balas STOP untuk berhenti.",
+            "生日快乐，{{1}}！为庆祝您的生日，{{2}} 为您准备了小礼物：{{3}}。回复这里向团队领取。回复 STOP 退订。",
+            new String[]{"Claim my treat"}, new String[]{"Tebus hadiah saya"}, new String[]{"领取礼物"}),
+        new StarterDef("winback", "MARKETING",
+            "Hi {{1}}, we miss you at {{2}}. It has been a while since your last visit — reply here and our team will help you book your next session. Reply STOP to opt out.",
+            "Hai {{1}}, kami rindukan anda di {{2}}. Sudah lama sejak kunjungan terakhir anda — balas di sini dan pasukan kami akan bantu anda menempah sesi seterusnya. Balas STOP untuk berhenti.",
+            "您好 {{1}}，{{2}} 想念您了。距离您上次光临已有一段时间 — 回复这里，我们的团队会帮您预约下一次。回复 STOP 退订。",
+            new String[]{"Book a session"}, new String[]{"Tempah sesi"}, new String[]{"预约一次"}),
+        new StarterDef("stamp_reward_ready", "UTILITY",
+            "Hi {{1}}, your stamp card at {{2}} is full — your reward is ready to redeem on your next visit. Reply here to book with our team.",
+            "Hai {{1}}, kad setem anda di {{2}} sudah penuh — ganjaran anda sedia ditebus pada kunjungan seterusnya. Balas di sini untuk menempah dengan pasukan kami.",
+            "您好 {{1}}，您在 {{2}} 的集章卡已集满 — 下次光临时即可兑换奖励。回复这里向团队预约。",
+            new String[]{"Book now"}, new String[]{"Tempah sekarang"}, new String[]{"立即预约"})
+    );
+
+    public static final String BIRTHDAY_TEMPLATE_NAME = "birthday_treat";
+
+    /**
+     * One-click starter pack: creates + submits each starter template to Meta
+     * (EN/BM/ZH). Idempotent — APPROVED/PENDING are left alone, REJECTED/PAUSED
+     * are reported with Meta's reason and never auto-resubmitted (name cooldown).
+     * appointment_reminder is ensured by the existing reminder flow.
+     */
+    @Transactional
+    public Map<String, Object> createStarterTemplates(Tenant tenant) {
+        try {
+            syncFromMeta(tenant);
+        } catch (RuntimeException ex) {
+            log.warn("Starter pack sync failed tenant={}: {}", tenant.getCode(), ex.getMessage());
+        }
+        String[] languages = {"en", "ms", "zh_CN"};
+        List<Map<String, Object>> results = new ArrayList<Map<String, Object>>();
+        int submitted = 0;
+        int skipped = 0;
+        for (StarterDef def : STARTERS) {
+            for (String lang : languages) {
+                Map<String, Object> row = new LinkedHashMap<String, Object>();
+                row.put("name", def.name);
+                row.put("language", lang);
+                row.put("category", def.category);
+                WaTemplate existing = templateRepo
+                        .findByTenantIdAndNameAndLanguage(tenant.getId(), def.name, lang)
+                        .orElse(null);
+                String status = existing == null ? null
+                        : String.valueOf(existing.getStatus()).toUpperCase();
+                if (status != null && !WaTemplate.LOCAL_DRAFT.equals(status)) {
+                    row.put("status", status);
+                    row.put("note", WaTemplate.APPROVED.equals(status) ? "Already approved."
+                            : WaTemplate.PENDING.equals(status) ? "Already submitted, waiting for Meta approval."
+                            : "Meta status is " + status
+                                    + (existing.getRejectionReason() == null ? ""
+                                            : " (" + existing.getRejectionReason() + ")")
+                                    + " — fix in Meta Business Suite; not auto-resubmitted.");
+                    skipped++;
+                    results.add(row);
+                    continue;
+                }
+                Map<String, Object> body = new HashMap<String, Object>();
+                body.put("name", def.name);
+                body.put("language", lang);
+                body.put("category", def.category);
+                body.put("bodyText", def.body(lang));
+                body.put("buttons", java.util.Arrays.asList(def.buttons(lang)));
+                try {
+                    Map<String, Object> out = createTemplate(tenant, body);
+                    WaTemplate created = templateRepo
+                            .findByTenantIdAndNameAndLanguage(tenant.getId(), def.name, lang)
+                            .orElse(existing);
+                    row.put("status", created == null ? "FAILED"
+                            : String.valueOf(created.getStatus()).toUpperCase());
+                    row.put("note", out.get("note"));
+                    if (WaTemplate.PENDING.equals(row.get("status"))) {
+                        submitted++;
+                    } else {
+                        skipped++;
+                    }
+                } catch (RuntimeException ex) {
+                    row.put("status", "FAILED");
+                    row.put("note", ex.getMessage());
+                    skipped++;
+                }
+                results.add(row);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("results", results);
+        out.put("submitted", submitted);
+        out.put("skipped", skipped);
+        out.put("note", "Submitted templates need Meta approval before they can send. "
+                + "Use Sync from Meta to refresh approval status. appointment_reminder is created automatically by booking reminders.");
+        return out;
+    }
+
+    // ---------- birthday automation ----------
+
+    public Map<String, Object> birthdayView(Tenant tenant) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("enabled", Boolean.TRUE.equals(tenant.getBirthdayEnabled()));
+        out.put("treat", tenant.getBirthdayTreat());
+        out.put("daysBefore", tenant.getBirthdayDaysBefore() == null ? 0 : tenant.getBirthdayDaysBefore());
+        out.put("templateName", tenant.getBirthdayTemplateName() == null
+                ? BIRTHDAY_TEMPLATE_NAME : tenant.getBirthdayTemplateName());
+        out.put("lastRunAt", iso(tenant.getBirthdayLastRunAt()));
+        out.put("lastSentCount", tenant.getBirthdayLastSentCount());
+        out.put("lastError", tenant.getBirthdayLastError());
+        LocalDate target = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"))
+                .plusDays(tenant.getBirthdayDaysBefore() == null ? 0 : tenant.getBirthdayDaysBefore());
+        int due = 0;
+        int withBirthday = 0;
+        for (Lead lead : leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
+            if (parseBirthday(lead.getBirthday()) != null) {
+                withBirthday++;
+                if (birthdayDue(lead, target) && Boolean.TRUE.equals(lead.getWaOptIn())
+                        && phoneFor(lead) != null) {
+                    due++;
+                }
+            }
+        }
+        out.put("contactsWithBirthday", withBirthday);
+        out.put("dueNextRun", due);
+        WaTemplate template = approvedTemplateByName(tenant, String.valueOf(out.get("templateName")));
+        out.put("templateApproved", template != null);
+        out.put("templateStatus", templateStatusByName(tenant, String.valueOf(out.get("templateName"))));
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> updateBirthdaySettings(Tenant tenant, Map<String, Object> body) {
+        if (body.containsKey("enabled")) {
+            tenant.setBirthdayEnabled(Boolean.TRUE.equals(body.get("enabled")));
+        }
+        if (body.containsKey("treat")) {
+            tenant.setBirthdayTreat(emptyToNull(text(body.get("treat"), "")));
+        }
+        if (body.containsKey("daysBefore")) {
+            int days = 0;
+            try {
+                days = Integer.parseInt(String.valueOf(body.get("daysBefore")).trim());
+            } catch (Exception ignored) {
+                days = 0;
+            }
+            tenant.setBirthdayDaysBefore(Math.max(0, Math.min(30, days)));
+        }
+        if (body.containsKey("templateName")) {
+            tenant.setBirthdayTemplateName(emptyToNull(text(body.get("templateName"), "")));
+        }
+        tenantRepo.save(tenant);
+        return birthdayView(tenant);
+    }
+
+    /** Staff edits a contact birthday (yyyy-MM-dd or dd/mm[/yyyy]); blank clears. */
+    @Transactional
+    public Lead setBirthday(Tenant tenant, Long leadId, String birthday) {
+        Lead lead = leadRepo.findById(leadId).orElse(null);
+        if (lead == null || !tenant.getId().equals(lead.getTenantId())) {
+            throw new IllegalArgumentException("Contact not found.");
+        }
+        if (birthday == null || birthday.trim().isEmpty()) {
+            lead.setBirthday(null);
+        } else {
+            LocalDate parsed = parseBirthdayInput(birthday);
+            if (parsed == null) {
+                throw new IllegalArgumentException("Birthday must be a date like 1990-05-20 or 20/05.");
+            }
+            lead.setBirthday(parsed.toString());
+        }
+        return leadRepo.save(lead);
+    }
+
+    static LocalDate parseBirthday(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Accepts yyyy-MM-dd, dd/mm/yyyy, dd-mm-yyyy, dd/mm, dd-mm (year optional). */
+    static LocalDate parseBirthdayInput(String value) {
+        if (value == null) {
+            return null;
+        }
+        String v = value.trim();
+        LocalDate iso = parseBirthday(v);
+        if (iso != null) {
+            return iso;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(\\d{1,2})[/\\-.](\\d{1,2})(?:[/\\-.](\\d{2,4}))?$").matcher(v);
+        if (!m.matches()) {
+            return null;
+        }
+        int day = Integer.parseInt(m.group(1));
+        int month = Integer.parseInt(m.group(2));
+        int year = m.group(3) == null ? 2000 : Integer.parseInt(m.group(3));
+        if (year < 100) {
+            year += year <= 30 ? 2000 : 1900;
+        }
+        try {
+            return LocalDate.of(year, month, day);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Due when month/day matches target (Feb 29 celebrates Feb 28 in non-leap years), once per year. */
+    static boolean birthdayDue(Lead lead, LocalDate target) {
+        LocalDate birthday = parseBirthday(lead.getBirthday());
+        if (birthday == null || target == null) {
+            return false;
+        }
+        if (lead.getBirthdayLastSentYear() != null
+                && lead.getBirthdayLastSentYear().intValue() == target.getYear()) {
+            return false;
+        }
+        int day = birthday.getDayOfMonth();
+        if (birthday.getMonthValue() == 2 && day == 29 && !target.isLeapYear()) {
+            day = 28;
+        }
+        return birthday.getMonthValue() == target.getMonthValue() && day == target.getDayOfMonth();
+    }
+
+    WaTemplate approvedTemplateByName(Tenant tenant, String name) {
+        WaTemplate fallback = null;
+        for (WaTemplate t : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
+            if (!name.equalsIgnoreCase(String.valueOf(t.getName())) || !t.isApproved()) {
+                continue;
+            }
+            if ("en".equalsIgnoreCase(String.valueOf(t.getLanguage()))) {
+                return t;
+            }
+            if (fallback == null) {
+                fallback = t;
+            }
+        }
+        return fallback;
+    }
+
+    private String templateStatusByName(Tenant tenant, String name) {
+        String status = null;
+        for (WaTemplate t : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
+            if (name.equalsIgnoreCase(String.valueOf(t.getName()))) {
+                if (t.isApproved()) {
+                    return WaTemplate.APPROVED;
+                }
+                status = String.valueOf(t.getStatus()).toUpperCase();
+            }
+        }
+        return status;
+    }
+
+    @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Kuala_Lumpur")
+    public void sendBirthdayTreatsDaily() {
+        for (Tenant tenant : tenantRepo.findAll()) {
+            if (tenant.isRemoved() || !Boolean.TRUE.equals(tenant.getBirthdayEnabled())) {
+                continue;
+            }
+            try {
+                runBirthdayAutomation(tenant, LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
+            } catch (RuntimeException ex) {
+                log.warn("Birthday automation failed tenant={}: {}", tenant.getCode(), ex.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Sends the birthday template to opted-in contacts whose birthday falls
+     * daysBefore days from today. One per contact per year; opt-out and
+     * no-phone contacts are never sent. Only an APPROVED template sends.
+     */
+    @Transactional
+    public Map<String, Object> runBirthdayAutomation(Tenant tenant, LocalDate today) {
+        int daysBefore = tenant.getBirthdayDaysBefore() == null ? 0 : tenant.getBirthdayDaysBefore();
+        LocalDate target = today.plusDays(daysBefore);
+        String templateName = tenant.getBirthdayTemplateName() == null
+                || tenant.getBirthdayTemplateName().trim().isEmpty()
+                ? BIRTHDAY_TEMPLATE_NAME : tenant.getBirthdayTemplateName().trim();
+        WaTemplate template = approvedTemplateByName(tenant, templateName);
+        int sent = 0;
+        int failed = 0;
+        int due = 0;
+        String error = null;
+        List<Lead> leads = leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenant.getId());
+        for (Lead lead : leads) {
+            if (!birthdayDue(lead, target) || !Boolean.TRUE.equals(lead.getWaOptIn())) {
+                continue;
+            }
+            String phone = phoneFor(lead);
+            if (phone == null) {
+                continue;
+            }
+            due++;
+            if (template == null) {
+                continue;
+            }
+            try {
+                List<String> variables = new ArrayList<String>();
+                int vars = WaTemplate.countVariables(template.getBodyText());
+                String treat = tenant.getBirthdayTreat() == null
+                        || tenant.getBirthdayTreat().trim().isEmpty()
+                        ? "a birthday treat" : tenant.getBirthdayTreat().trim();
+                String[] values = {
+                        lead.getName() == null || lead.getName().trim().isEmpty()
+                                ? "there" : lead.getName().trim(),
+                        tenant.getName(), treat};
+                for (int i = 0; i < vars; i++) {
+                    variables.add(values[Math.min(i, values.length - 1)]);
+                }
+                String phoneNumberId = tenant.getMetaPhoneNumberId() != null
+                        && !tenant.getMetaPhoneNumberId().trim().isEmpty()
+                        ? tenant.getMetaPhoneNumberId().trim() : tenant.getWhatsappFrom();
+                meta.sendTemplate(phoneNumberId, phone, template.getName(),
+                        template.getLanguage(), variables);
+                lead.setBirthdayLastSentYear(target.getYear());
+                leadRepo.save(lead);
+                sent++;
+            } catch (RuntimeException ex) {
+                failed++;
+                error = ex.getMessage();
+                log.warn("Birthday send failed tenant={} lead={}: {}",
+                        tenant.getCode(), lead.getId(), ex.getMessage());
+            }
+        }
+        if (template == null && due > 0) {
+            String status = templateStatusByName(tenant, templateName);
+            error = "Birthday template \"" + templateName + "\" is not approved yet"
+                    + (status == null ? " (not created — use Create starter templates)"
+                            : " (Meta status: " + status + ")")
+                    + ", so " + due + " birthday message(s) were not sent.";
+        }
+        tenant.setBirthdayLastRunAt(Instant.now());
+        tenant.setBirthdayLastSentCount(sent);
+        tenant.setBirthdayLastError(error);
+        tenantRepo.save(tenant);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("due", due);
+        out.put("sent", sent);
+        out.put("failed", failed);
+        out.put("error", error);
+        out.put("birthday", birthdayView(tenant));
+        return out;
+    }
+
+    // ---------- opt-in / birthday capture in chat ----------
+
+    static boolean isYes(String text) {
+        if (text == null) return false;
+        String v = text.trim().toLowerCase().replaceAll("[.!。]+$", "").trim();
+        return v.equals("yes") || v.equals("ya") || v.equals("ok") || v.equals("okay")
+                || v.equals("sure") || v.equals("boleh") || v.equals("好") || v.equals("好的")
+                || v.equals("可以") || v.equals("要");
+    }
+
+    static boolean isNo(String text) {
+        if (text == null) return false;
+        String v = text.trim().toLowerCase().replaceAll("[.!。]+$", "").trim();
+        return v.equals("no") || v.equals("tidak") || v.equals("tak nak") || v.equals("不要")
+                || v.equals("不用") || v.equals("不必");
+    }
+
+    /**
+     * Handles a reply to the bot's opt-in / birthday question. Returns the
+     * confirmation to send, or null for normal bot flow. Consent is recorded
+     * with timestamp + source "chat".
+     */
+    @Transactional
+    public String handleConsentReply(Tenant tenant, String waUser, String text) {
+        Lead lead = leadRepo.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        if (lead == null || lead.getIntakePending() == null) {
+            return null;
+        }
+        if ("wa_opt_in".equals(lead.getIntakePending())) {
+            if (isYes(text)) {
+                applyOptIn(lead, true, "chat");
+                if (parseBirthday(lead.getBirthday()) == null) {
+                    lead.setIntakePending("birthday");
+                    leadRepo.save(lead);
+                    return "Thank you! You'll receive our offers and birthday treats here. "
+                            + "May I know your birthday (day/month, e.g. 20/05) so we can send your birthday treat?";
+                }
+                lead.setIntakePending(null);
+                leadRepo.save(lead);
+                return "Thank you! You'll receive our offers and birthday treats here. Reply STOP anytime to opt out.";
+            }
+            if (isNo(text)) {
+                applyOptIn(lead, false, "chat");
+                lead.setIntakePending(null);
+                leadRepo.save(lead);
+                return "No problem — we won't send you offers. You can reply START anytime if you change your mind.";
+            }
+            lead.setIntakePending(null);
+            leadRepo.save(lead);
+            return null;
+        }
+        if ("birthday".equals(lead.getIntakePending())) {
+            LocalDate parsed = parseBirthdayInput(text);
+            lead.setIntakePending(null);
+            if (parsed != null) {
+                lead.setBirthday(parsed.toString());
+                leadRepo.save(lead);
+                return "Saved — we'll send your birthday treat when the day comes. Thank you!";
+            }
+            leadRepo.save(lead);
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * After a booking reply, politely asks once for opt-in (and birthday).
+     * Returns the follow-up message to send, or null when not appropriate:
+     * already decided, already asked, or the reply was not about a booking.
+     */
+    @Transactional
+    public String maybeAskOptIn(Tenant tenant, String waUser, String botAnswer) {
+        if (botAnswer == null) {
+            return null;
+        }
+        String answer = botAnswer.toLowerCase();
+        boolean bookingReply = answer.contains("team for confirmation")
+                || answer.contains("booking is confirmed")
+                || answer.contains("booking request")
+                || answer.contains("预约") || answer.contains("tempahan");
+        if (!bookingReply) {
+            return null;
+        }
+        Lead lead = leadRepo.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
+        if (lead == null || lead.getWaOptIn() != null || lead.getWaOptInAskedAt() != null
+                || lead.getIntakePending() != null) {
+            return null;
+        }
+        lead.setWaOptInAskedAt(Instant.now());
+        lead.setIntakePending("wa_opt_in");
+        leadRepo.save(lead);
+        return "One quick thing: would you like to receive our offers and a birthday treat "
+                + "on WhatsApp? Reply YES to subscribe or NO to skip. You can reply STOP anytime.";
+    }
+
     // ---------- campaigns ----------
 
     public Map<String, Object> preview(Tenant tenant, Map<String, Object> segment, Long templateId) {
@@ -1099,6 +1568,7 @@ public class CampaignService {
         out.put("optIn", lead.getWaOptIn());
         out.put("optInAt", iso(lead.getWaOptInAt()));
         out.put("optInSource", lead.getWaOptInSource());
+        out.put("birthday", lead.getBirthday());
         out.put("lastMessageAt", iso(lead.getLastMessageAt()));
         return out;
     }

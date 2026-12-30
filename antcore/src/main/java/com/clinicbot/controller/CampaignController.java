@@ -74,6 +74,7 @@ public class CampaignController {
         rates.put("AUTHENTICATION", meta.rateRm("AUTHENTICATION"));
         out.put("ratesRm", rates);
         out.put("presets", campaigns.presetCounts(tenant));
+        out.put("birthday", campaigns.birthdayView(tenant));
 
         List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>();
         for (WaTemplate template : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
@@ -235,6 +236,48 @@ public class CampaignController {
         Map<String, Object> out = overview(auth, tenantCode);
         out.put("synced", synced);
         return out;
+    }
+
+    /** One-click starter pack: promo/birthday/winback/stamp templates EN/BM/ZH submitted to Meta. */
+    @PostMapping("/{tenantCode}/templates/starters")
+    public Map<String, Object> starterTemplates(@RequestHeader(value = "Authorization", required = false) String auth,
+                                                @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        Map<String, Object> result = campaigns.createStarterTemplates(tenant);
+        Map<String, Object> out = overview(auth, tenantCode);
+        out.put("starterResult", result);
+        return out;
+    }
+
+    // ---------- birthday automation ----------
+
+    @PatchMapping("/{tenantCode}/birthday")
+    public Map<String, Object> birthdaySettings(@RequestHeader(value = "Authorization", required = false) String auth,
+                                                @PathVariable String tenantCode,
+                                                @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("birthday", campaigns.updateBirthdaySettings(tenant, body));
+        return out;
+    }
+
+    /** Run today's birthday sends now (same rules as the daily 9am job). */
+    @PostMapping("/{tenantCode}/birthday/run")
+    public Map<String, Object> birthdayRun(@RequestHeader(value = "Authorization", required = false) String auth,
+                                           @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        return campaigns.runBirthdayAutomation(tenant,
+                LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
+    }
+
+    @PatchMapping("/{tenantCode}/audience/{leadId}/birthday")
+    public Map<String, Object> leadBirthday(@RequestHeader(value = "Authorization", required = false) String auth,
+                                            @PathVariable String tenantCode, @PathVariable Long leadId,
+                                            @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        Object value = body.get("birthday");
+        return campaigns.leadView(campaigns.setBirthday(tenant, leadId,
+                value == null ? null : String.valueOf(value)));
     }
 
     @PostMapping("/{tenantCode}/templates")

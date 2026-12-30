@@ -53,7 +53,17 @@ const STR: Record<string, Record<string, string>> = {
     tokenMissing: "META_ACCESS_TOKEN is not set on the server — live sends will fail until it is added.",
     wabaMissing: "No WhatsApp Business Account ID yet — template sync/create needs it (below, Templates tab).",
     yourBusiness: "Your Business", online: "online · WhatsApp Business", previewPlaceholder: "Pick a template to preview the message.",
-    duplicateWarn: "Possible duplicate", notApproved: "This template is not approved by Meta yet, so it cannot be broadcast."
+    duplicateWarn: "Possible duplicate", notApproved: "This template is not approved by Meta yet, so it cannot be broadcast.",
+    starters: "Create starter templates", startersSub: "One click creates promo_offer, birthday_treat, winback and stamp_reward_ready in English, Bahasa Malaysia and Chinese, and submits them to Meta for approval. appointment_reminder is created automatically by booking reminders.",
+    startersGuide: "How templates work: 1) Create starter templates (or sync existing ones). 2) Meta reviews them — usually minutes to a day. 3) Click Sync from Meta to refresh APPROVED / PENDING / REJECTED status. 4) Only APPROVED templates can broadcast. Rejected templates show Meta's reason and must be fixed in Meta Business Suite.",
+    startersDone: "Starter templates submitted — sync later to check Meta approval.",
+    birthdayTitle: "Birthday automation", birthdaySub: "Every day at 9am, opted-in contacts with a birthday get the birthday_treat template. One per person per year; STOP/opt-out always honoured.",
+    birthdayEnable: "Enable birthday automation", birthdayTreat: "Birthday treat (fills {{3}})", birthdayTreatPh: "e.g. RM50 off any treatment this month",
+    birthdayDays: "Send days before birthday (0 = on the day)", birthdayTemplate: "Birthday template",
+    birthdayPreview: "Preview", birthdayDue: "due next run", birthdayWith: "contacts with birthday saved",
+    birthdayLast: "Last run", birthdaySent: "sent", birthdayRunNow: "Run now", birthdaySaved: "Birthday settings saved.",
+    birthdayNotApproved: "Birthday template is not approved by Meta yet — create starter templates, wait for approval, then sync.",
+    birthdayCol: "Birthday", birthdaySave: "Save"
   },
   ms: {
     title: "Kempen WhatsApp", intro: "Hantar templat WhatsApp yang diluluskan kepada kontak yang opt-in, dengan kos ditunjuk sebelum hantar dan tempahan/hasil dijejak selepasnya.",
@@ -97,7 +107,17 @@ const STR: Record<string, Record<string, string>> = {
     tokenMissing: "META_ACCESS_TOKEN belum ditetapkan pada pelayan — hantaran sebenar akan gagal sehingga ditambah.",
     wabaMissing: "Belum ada ID Akaun Perniagaan WhatsApp — segerak/cipta templat memerlukannya (tab Templat di bawah).",
     yourBusiness: "Perniagaan Anda", online: "dalam talian · WhatsApp Business", previewPlaceholder: "Pilih templat untuk pratonton mesej.",
-    duplicateWarn: "Mungkin pendua", notApproved: "Templat ini belum diluluskan Meta, jadi tidak boleh disiarkan."
+    duplicateWarn: "Mungkin pendua", notApproved: "Templat ini belum diluluskan Meta, jadi tidak boleh disiarkan.",
+    starters: "Cipta templat permulaan", startersSub: "Satu klik mencipta promo_offer, birthday_treat, winback dan stamp_reward_ready dalam Bahasa Inggeris, Bahasa Malaysia dan Cina, dan menghantarnya ke Meta untuk kelulusan. appointment_reminder dicipta automatik oleh peringatan tempahan.",
+    startersGuide: "Cara templat berfungsi: 1) Cipta templat permulaan (atau segerak yang sedia ada). 2) Meta menyemaknya — biasanya beberapa minit hingga sehari. 3) Klik Segerak dari Meta untuk status APPROVED / PENDING / REJECTED. 4) Hanya templat APPROVED boleh disiarkan. Templat ditolak menunjukkan sebab Meta dan mesti dibaiki dalam Meta Business Suite.",
+    startersDone: "Templat permulaan dihantar — segerak kemudian untuk semak kelulusan Meta.",
+    birthdayTitle: "Automasi hari lahir", birthdaySub: "Setiap hari 9 pagi, kontak opt-in yang menyambut hari lahir menerima templat birthday_treat. Sekali seorang setahun; STOP/opt-out sentiasa dihormati.",
+    birthdayEnable: "Aktifkan automasi hari lahir", birthdayTreat: "Hadiah hari lahir (mengisi {{3}})", birthdayTreatPh: "cth. diskaun RM50 untuk mana-mana rawatan bulan ini",
+    birthdayDays: "Hantar hari sebelum hari lahir (0 = pada hari itu)", birthdayTemplate: "Templat hari lahir",
+    birthdayPreview: "Pratonton", birthdayDue: "akan dihantar larian seterusnya", birthdayWith: "kontak dengan hari lahir disimpan",
+    birthdayLast: "Larian terakhir", birthdaySent: "dihantar", birthdayRunNow: "Jalankan sekarang", birthdaySaved: "Tetapan hari lahir disimpan.",
+    birthdayNotApproved: "Templat hari lahir belum diluluskan Meta — cipta templat permulaan, tunggu kelulusan, kemudian segerak.",
+    birthdayCol: "Hari lahir", birthdaySave: "Simpan"
   },
   zh: {
     title: "WhatsApp 活动", intro: "向已订阅联系人广播已批准的 WhatsApp 模板，发送前显示费用，发送后追踪预约与收入。",
@@ -141,7 +161,17 @@ const STR: Record<string, Record<string, string>> = {
     tokenMissing: "服务器未设置 META_ACCESS_TOKEN — 添加前真实发送会失败。",
     wabaMissing: "还没有 WhatsApp 商业账户 ID — 模板同步/创建需要它（见下方模板页）。",
     yourBusiness: "你的商家", online: "在线 · WhatsApp Business", previewPlaceholder: "选择模板预览消息。",
-    duplicateWarn: "可能重复", notApproved: "此模板尚未获 Meta 批准，不能广播。"
+    duplicateWarn: "可能重复", notApproved: "此模板尚未获 Meta 批准，不能广播。",
+    starters: "创建入门模板包", startersSub: "一键创建 promo_offer、birthday_treat、winback、stamp_reward_ready（英文、马来文、中文），并提交 Meta 批准。appointment_reminder 由预约提醒自动创建。",
+    startersGuide: "模板流程：1）创建入门模板（或同步已有模板）。2）Meta 审核 — 通常几分钟到一天。3）点「从 Meta 同步」刷新 APPROVED / PENDING / REJECTED 状态。4）只有 APPROVED 模板可广播。被拒模板会显示 Meta 原因，需在 Meta Business Suite 修正。",
+    startersDone: "入门模板已提交 — 稍后同步查看 Meta 批准状态。",
+    birthdayTitle: "生日自动化", birthdaySub: "每天早上 9 点，已订阅且当天生日的联系人会收到 birthday_treat 模板。每人每年一次；STOP/退订永远尊重。",
+    birthdayEnable: "启用生日自动化", birthdayTreat: "生日礼物（填入 {{3}}）", birthdayTreatPh: "例如：本月任何疗程减 RM50",
+    birthdayDays: "提前几天发送（0 = 生日当天）", birthdayTemplate: "生日模板",
+    birthdayPreview: "预览", birthdayDue: "下次运行将发送", birthdayWith: "位联系人已存生日",
+    birthdayLast: "上次运行", birthdaySent: "已发送", birthdayRunNow: "立即运行", birthdaySaved: "生日设置已保存。",
+    birthdayNotApproved: "生日模板尚未获 Meta 批准 — 先创建入门模板，等批准后同步。",
+    birthdayCol: "生日", birthdaySave: "保存"
   }
 };
 
@@ -186,6 +216,9 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [audFilter, setAudFilter] = useState({ channel: "any", stage: "any", tag: "", optIn: "any", converted: "any" });
   const [attest, setAttest] = useState(false);
   const [wabaSaved, setWabaSaved] = useState("");
+  const [bday, setBday] = useState<any>({ enabled: false, treat: "", daysBefore: 0, templateName: "birthday_treat" });
+  const [bdaySaved, setBdaySaved] = useState<any>(null);
+  const [starterResult, setStarterResult] = useState<any>(null);
   const busyRef = useRef(false);
 
   const templates = data?.templates || [];
@@ -198,6 +231,11 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     setData(overview);
     setWabaId(overview.wabaId || "");
     setWabaSaved(overview.wabaId || "");
+    if (overview.birthday) {
+      const form = { enabled: !!overview.birthday.enabled, treat: overview.birthday.treat || "",
+        daysBefore: overview.birthday.daysBefore ?? 0, templateName: overview.birthday.templateName || "birthday_treat" };
+      setBday(form); setBdaySaved(form);
+    }
     return overview;
   }
   useEffect(() => {
@@ -370,6 +408,48 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
 
       {tab === "campaigns" && (
         <>
+          <div className={card}>
+            <h2 className="text-lg font-bold text-ivory">{s.birthdayTitle}</h2>
+            <p className="mt-1 text-sm text-slate-400">{s.birthdaySub}</p>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <label className="flex items-center gap-2 text-sm text-slate-200">
+                <input type="checkbox" checked={!!bday.enabled} onChange={(e) => setBday({ ...bday, enabled: e.target.checked })} /> {s.birthdayEnable}
+              </label>
+              <div><span className={label}>{s.birthdayTemplate}</span>
+                <select className={input} value={bday.templateName} onChange={(e) => setBday({ ...bday, templateName: e.target.value })}>
+                  <option value="birthday_treat">birthday_treat</option>
+                  {templates.filter((t: any) => t.name !== "birthday_treat").map((t: any) => (
+                    <option key={t.id} value={t.name}>{t.name} · {t.language} · {t.status}</option>
+                  ))}
+                </select></div>
+              <div><span className={label}>{s.birthdayTreat}</span>
+                <input className={input} value={bday.treat} placeholder={s.birthdayTreatPh}
+                  onChange={(e) => setBday({ ...bday, treat: e.target.value })} /></div>
+              <div><span className={label}>{s.birthdayDays}</span>
+                <input className={input} type="number" min={0} max={30} value={bday.daysBefore}
+                  onChange={(e) => setBday({ ...bday, daysBefore: Number(e.target.value) })} /></div>
+            </div>
+            <p className="mt-3 rounded-xl border border-slate-800 bg-[#0d1424] px-3 py-2 text-sm text-slate-300">
+              {s.birthdayPreview}: Happy birthday, Aisha! … {bday.treat || "a birthday treat"} · {data.birthday?.dueNextRun ?? 0} {s.birthdayDue} · {data.birthday?.contactsWithBirthday ?? 0} {s.birthdayWith}
+              {data.birthday?.lastRunAt ? " · " + s.birthdayLast + " " + fmtDate(data.birthday.lastRunAt) + " · " + (data.birthday.lastSentCount ?? 0) + " " + s.birthdaySent : ""}
+            </p>
+            {data.birthday && !data.birthday.templateApproved && (
+              <p className="mt-2 text-sm text-amber-200">{s.birthdayNotApproved}{data.birthday.templateStatus ? " (" + data.birthday.templateStatus + ")" : ""}</p>
+            )}
+            {data.birthday?.lastError && <p className="mt-1 text-sm text-rose-300">{data.birthday.lastError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty(bdaySaved, bday), valid: true })}
+                onClick={() => run(() => api("/api/campaigns/" + company + "/birthday", {
+                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bday)
+                }), s.birthdaySaved)}>{s.save}</button>
+              <button className={ghostBtn} disabled={busy}
+                onClick={async () => {
+                  const result = await run(() => api("/api/campaigns/" + company + "/birthday/run", { method: "POST" }), s.birthdayTitle);
+                  if (result) setNote(s.birthdaySent + ": " + (result.sent ?? 0) + (result.error ? " · " + result.error : ""));
+                }}>{s.birthdayRunNow}</button>
+            </div>
+          </div>
+
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
             <div className={card}>
               <h2 className="text-lg font-bold text-ivory">{s.newCampaign}</h2>
@@ -547,6 +627,21 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               <button className={goldBtn} disabled={busy} onClick={() => run(() => api("/api/campaigns/" + company + "/templates/sync", { method: "POST" }), s.synced)}>{s.sync}</button>
             </div>
             <p className="mt-1 text-sm text-slate-400">{s.templatesSub}</p>
+            <div className="mt-3 rounded-xl border border-[rgba(216,180,106,.35)] bg-[#171204] p-3">
+              <p className="text-sm text-amber-100">{s.startersSub}</p>
+              <p className="mt-1 text-xs text-slate-400">{s.startersGuide}</p>
+              <button className={goldBtn + " mt-3"} disabled={busy} onClick={async () => {
+                const result = await run(() => api("/api/campaigns/" + company + "/templates/starters", { method: "POST" }), s.startersDone);
+                if (result?.starterResult) setStarterResult(result.starterResult);
+              }}>{busy ? "…" : s.starters}</button>
+              {starterResult?.results && (
+                <div className="mt-3 space-y-1 text-xs text-slate-300">
+                  {starterResult.results.map((r: any, i: number) => (
+                    <div key={i}><b className="text-ivory">{r.name}</b> · {r.language} · <span className={statusPill(r.status)}>{r.status}</span> {r.note || ""}</div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="mt-4">
               <span className={label}>{s.waba}</span>
               <div className="flex gap-2">
@@ -559,7 +654,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               <p className="mt-1 text-xs text-slate-500">{s.wabaHint}</p>
             </div>
             <div className="mt-4 space-y-2">
-              {templates.length === 0 && <p className="text-sm text-slate-500">{s.noTemplates}</p>}
+              {templates.length === 0 && <p className="text-sm text-slate-500">{s.noTemplates} {s.startersGuide}</p>}
               {templates.map((t: any) => (
                 <div key={t.id} className="rounded-xl border border-slate-800 bg-[#0d1424] p-3">
                   <b className="text-sm text-ivory">{t.name}</b>{" "}
@@ -658,7 +753,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                 <th className="px-3 py-2">{s.contact}</th><th className="px-3 py-2">{s.phone}</th>
                 <th className="px-3 py-2">{s.channel}</th><th className="px-3 py-2">{s.stage}</th>
                 <th className="px-3 py-2">{s.tag}</th><th className="px-3 py-2">{s.optInFilter}</th>
-                <th className="px-3 py-2">{s.lastMessage}</th>
+                <th className="px-3 py-2">{s.birthdayCol}</th><th className="px-3 py-2">{s.lastMessage}</th>
               </tr></thead>
               <tbody>
                 {contacts.map((c: any) => (
@@ -679,6 +774,21 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                         }}>
                         {c.optIn === true ? s.optedIn : c.optIn === false ? s.optedOut : s.unknown}
                       </button>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className="flex items-center gap-1">
+                        <input type="date" className="rounded border border-slate-700 bg-[#0d1424] px-2 py-1 text-xs text-slate-100"
+                          defaultValue={c.birthday || ""} id={"bday-" + c.id} />
+                        <button disabled={busy} className="text-xs font-semibold text-amber-200"
+                          onClick={async () => {
+                            const el = document.getElementById("bday-" + c.id) as HTMLInputElement | null;
+                            await run(() => api("/api/campaigns/" + company + "/audience/" + c.id + "/birthday", {
+                              method: "PATCH", headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ birthday: el?.value || "" })
+                            }), s.birthdaySaved);
+                            loadAudience().catch(() => undefined);
+                          }}>{s.birthdaySave}</button>
+                      </span>
                     </td>
                     <td className="px-3 py-2 text-slate-500">{fmtDate(c.lastMessageAt)}</td>
                   </tr>

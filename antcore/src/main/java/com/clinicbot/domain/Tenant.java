@@ -585,6 +585,23 @@ public class Tenant {
     @Column(name = "widget_consent_text")
     private String widgetConsentText;
 
+    /** Birthday automation (WhatsApp Campaigns): daily birthday treat to opted-in. */
+    @Column(name = "birthday_enabled")
+    private Boolean birthdayEnabled;
+    @Column(name = "birthday_treat", length = 255)
+    private String birthdayTreat;
+    @Column(name = "birthday_days_before")
+    private Integer birthdayDaysBefore;
+    @Column(name = "birthday_template_name", length = 128)
+    private String birthdayTemplateName;
+    @Column(name = "birthday_last_run_at")
+    private Instant birthdayLastRunAt;
+    @Column(name = "birthday_last_sent_count")
+    private Integer birthdayLastSentCount;
+    @Type(type = "text")
+    @Column(name = "birthday_last_error")
+    private String birthdayLastError;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

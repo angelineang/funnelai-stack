@@ -367,6 +367,12 @@ public class WhatsAppInboundService {
                 metaWhatsAppService.sendText(phoneNumberId, waUser, optReply);
                 return new AskResult(optReply, "neutral", false, 0, false);
             }
+            // Reply to the bot's opt-in / birthday question (YES/NO, birthday date).
+            String consentReply = campaignService.handleConsentReply(tenant, fromWaUser, text);
+            if (consentReply != null) {
+                metaWhatsAppService.sendText(phoneNumberId, waUser, consentReply);
+                return new AskResult(consentReply, "neutral", false, 0, false);
+            }
             // Credit a campaign reply (first inbound within 30 days of the send).
             try {
                 campaignService.noteInboundReply(tenant, fromWaUser);
@@ -374,12 +380,24 @@ public class WhatsAppInboundService {
                 log.warn("Campaign reply tracking failed for {}: {}", fromWaUser, ex.getMessage());
             }
         }
-        return customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
+        AskResult result = customerMessageService.handle(tenant, fromWaUser, text, new ReplySender() {
             @Override
             public String send(String message) {
                 return metaWhatsAppService.sendText(phoneNumberId, waUser, message);
             }
         }, "whatsapp", profileName);
+        // After a booking reply, ask once for WhatsApp opt-in + birthday.
+        if (campaignService != null && result != null) {
+            try {
+                String ask = campaignService.maybeAskOptIn(tenant, fromWaUser, result.getAnswer());
+                if (ask != null) {
+                    metaWhatsAppService.sendText(phoneNumberId, waUser, ask);
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Opt-in ask failed for {}: {}", fromWaUser, ex.getMessage());
+            }
+        }
+        return result;
     }
 
     /** The voice note arrived, but no words could be heard. Ask them to type it. */
