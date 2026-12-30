@@ -20,6 +20,24 @@ function tagKey(rows: any[]) {
   return rows.map((row) => [row?.id || "", row?.label || "", row?.phrases || "", row?.explicitOnly ? "1" : "0"].join("\t")).join("\n");
 }
 
+/** CRM booking requests: dated rows only, newest preferred date first. */
+function bookingRequestsForCrm(rows: any[]): any[] {
+  const dateKey = (row: any) => {
+    const m = String(row?.preferredDate || "").match(/\d{4}-\d{2}-\d{2}/);
+    if (m) return m[0];
+    const slot = row?.slotStart ? String(row.slotStart).slice(0, 10) : "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(slot) ? slot : "";
+  };
+  return (rows || [])
+    .filter((row: any) => row.status !== "SUPERSEDED" && (String(row?.preferredDate || "").trim() !== "" || dateKey(row) !== ""))
+    .map((row: any) => row.preferredDate ? row : { ...row, preferredDate: dateKey(row) })
+    .sort((a: any, b: any) =>
+      (dateKey(b) ? 1 : 0) - (dateKey(a) ? 1 : 0)
+      || dateKey(b).localeCompare(dateKey(a))
+      || String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      || Number(b.id || 0) - Number(a.id || 0));
+}
+
 /**
  * CRM & Integrations: Booking requests + CRM Integration only.
  * Prospects/conversations live in Chatbot (one home, no duplicate CRM
@@ -49,7 +67,7 @@ export function Crm({ company, t, initialTab }: {
 
   async function loadRequests() {
     const data = await api("/api/bookings/" + company);
-    setRequests((data.bookings || []).filter((row: any) => row.status !== "SUPERSEDED"));
+    setRequests(bookingRequestsForCrm(data.bookings || []));
   }
   async function confirmRequest(id: number) {
     if (!action.start("confirm-" + id)) return;

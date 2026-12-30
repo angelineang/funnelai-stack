@@ -414,8 +414,76 @@ public class ConversationController {
             rows.add(LeadViews.bookingDetail(b, leadsByWa.get(b.getWaUser())));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("bookings", rows);
+        out.put("bookings", bookingRequestsForCrm(rows));
         return out;
+    }
+
+    /**
+     * CRM Booking requests: only real requests with a preferred date,
+     * newest preferred date first. Backfilled/expired leads with no date
+     * are not booking requests and must not bury dated rows. A confirmed
+     * slot supplies the date when the captured preferred date is blank.
+     */
+    static List<Map<String, Object>> bookingRequestsForCrm(List<Map<String, Object>> rows) {
+        List<Map<String, Object>> dated = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> row : rows) {
+            if (row == null) continue;
+            Object preferred = row.get("preferredDate");
+            if ((preferred == null || preferred.toString().trim().isEmpty())
+                    && row.get("slotStart") instanceof Instant) {
+                java.time.ZonedDateTime slot = ((Instant) row.get("slotStart"))
+                        .atZone(ZoneId.of("Asia/Kuala_Lumpur"));
+                row.put("preferredDate", slot.toLocalDate().toString());
+                Object time = row.get("preferredTime");
+                if (time == null || time.toString().trim().isEmpty()) {
+                    row.put("preferredTime", slot.toLocalTime().toString());
+                }
+                preferred = row.get("preferredDate");
+            }
+            if (preferred != null && !preferred.toString().trim().isEmpty()) {
+                dated.add(row);
+            }
+        }
+        Collections.sort(dated, new Comparator<Map<String, Object>>() {
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                LocalDate da = preferredLocalDate(a.get("preferredDate"));
+                LocalDate db = preferredLocalDate(b.get("preferredDate"));
+                if (da != null && db != null) {
+                    int byDate = db.compareTo(da);
+                    if (byDate != 0) return byDate;
+                } else if (da != null) {
+                    return -1;
+                } else if (db != null) {
+                    return 1;
+                }
+                Instant ca = a.get("createdAt") instanceof Instant ? (Instant) a.get("createdAt") : null;
+                Instant cb = b.get("createdAt") instanceof Instant ? (Instant) b.get("createdAt") : null;
+                if (ca != null && cb != null) {
+                    int byCreated = cb.compareTo(ca);
+                    if (byCreated != 0) return byCreated;
+                } else if (ca != null) {
+                    return -1;
+                } else if (cb != null) {
+                    return 1;
+                }
+                long ia = a.get("id") instanceof Number ? ((Number) a.get("id")).longValue() : 0L;
+                long ib = b.get("id") instanceof Number ? ((Number) b.get("id")).longValue() : 0L;
+                return Long.compare(ib, ia);
+            }
+        });
+        return dated;
+    }
+
+    private static LocalDate preferredLocalDate(Object value) {
+        if (value == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d{4}-\\d{2}-\\d{2})").matcher(value.toString());
+        if (!m.find()) return null;
+        try {
+            return LocalDate.parse(m.group(1));
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
     }
 
     /** The team checked a request that arrived in the customer's own message and confirms it. */
