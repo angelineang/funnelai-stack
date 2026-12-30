@@ -59,6 +59,19 @@ public class AppProperties {
         private int promptTopK = 3;
         /** Hard cap on characters per passage in the prompt after trimming. */
         private int maxChunkChars = 700;
+        /**
+         * Stage B explicit context budget (estimated tokens). Generous by
+         * default so normal prompts pack unchanged; evidence is allocated
+         * before rules/history so history can never crowd it out.
+         * 0 disables packing (still measured and recorded).
+         */
+        private int contextTokenBudget = 8000;
+        /** Tokens held back for the model's reply. */
+        private int answerReserveTokens = 700;
+        /** Cap for rules/history (extra instructions) inside the budget. */
+        private int rulesHistoryCapTokens = 2000;
+        /** Cap for packed evidence passages inside the budget. */
+        private int evidenceCapTokens = 3000;
     }
 
     /**

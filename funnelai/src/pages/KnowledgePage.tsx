@@ -42,6 +42,8 @@ function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
 
 export function Knowledge({ company, t }: { company: string; t: Record<string, string> }) {
   const [rows, setRows] = useState<KnowledgeRecord[]>([]);
+  const [conflicts, setConflicts] = useState<any[]>([]);
+  const [tombstones, setTombstones] = useState<any[]>([]);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [textSnap, setTextSnap] = useState("\n");
@@ -89,6 +91,8 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
     const chunks = data.chunks || [];
     const next = sortKnowledgeByDate(groupKnowledge(chunks), "desc");
     setRows(next);
+    setConflicts(Array.isArray(data.conflicts) ? data.conflicts : []);
+    setTombstones(Array.isArray(data.tombstones) ? data.tombstones : []);
     setSelected((prev) => prev.filter((id) => next.some((row) => row.id === id)));
     setQuota({
       used: typeof data.used === "number" ? data.used : chunks.length,
@@ -105,6 +109,8 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   useEffect(() => {
     setInitialLoading(true);
     setRows([]);
+    setConflicts([]);
+    setTombstones([]);
     setQuota(null);
     setSelected([]);
     setViewing(null);
@@ -263,11 +269,14 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       else for (let n = 0; n < row.chunkIds.length; n++) tokens.push(String(row.chunkIds[n]));
     }
     try {
-      await api("/api/knowledge/" + company + "/delete", {
+      const deleted = await api("/api/knowledge/" + company + "/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: tokens })
       });
+      if (deleted && deleted.verifiedRemoved === true) {
+        setNote(t.knowledgeDeleteVerified || "Deleted and verified — the bot can no longer find this knowledge. Cached answers were cleared.");
+      }
       setSelected((prev) => prev.filter((id) => rowIds.indexOf(id) < 0));
       listToken.current += 1;
       await load();
@@ -426,6 +435,37 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
         </div>
       )}
 
+      {conflicts.length > 0 && (
+        <div className="mt-4 rounded-xl border border-amber-400/40 bg-amber-950/30 p-4" role="status">
+          <h2 className="text-sm font-semibold text-amber-200">
+            {t.knowledgeConflictsTitle || "Knowledge conflicts — newest version wins"}
+          </h2>
+          <p className="mt-1 text-xs text-amber-100/80">
+            {t.knowledgeConflictsLead || "The bot already answers with the newer value. Delete or re-upload the older document if it should not stay on record."}
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-100">
+            {conflicts.slice(0, 10).map((conflict: any, index: number) => (
+              <li key={index} className="break-words">{String(conflict.message || "")}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {tombstones.length > 0 && (
+        <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <h2 className="text-sm text-slate-300">{t.knowledgeTombstonesTitle || "Recently deleted / replaced (audit)"}</h2>
+          <ul className="mt-2 space-y-1 text-xs text-slate-400">
+            {tombstones.slice(0, 10).map((stone: any, index: number) => (
+              <li key={index} className="break-words">
+                {String(stone.reason || "")} · {String(stone.title || stone.source || "Knowledge")}
+                {stone.version ? " · v" + String(stone.version) : ""}
+                {stone.chunksRemoved ? " · " + String(stone.chunksRemoved) + " sections" : ""}
+                {stone.deletedAt ? " · " + formatKnowledgeDate(String(stone.deletedAt)) : ""}
+                {stone.actor ? " · " + String(stone.actor) : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
@@ -481,6 +521,11 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                       {row.status === "EXTRACTING" && (
                         <span className="shrink-0 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
                           {t.knowledgeExtracting}
+                        </span>
+                      )}
+                      {row.superseded && (
+                        <span className="shrink-0 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
+                          {t.knowledgeSuperseded || "Superseded — bot uses newer version"}
                         </span>
                       )}
                       {row.status === "FAILED" && (

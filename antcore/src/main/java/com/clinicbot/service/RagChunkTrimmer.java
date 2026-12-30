@@ -299,6 +299,10 @@ public final class RagChunkTrimmer {
         copy.setLexical(passage.getLexical());
         copy.setKeyword(passage.isKeyword());
         copy.setNeighbor(passage.isNeighbor());
+        copy.setVersion(passage.getVersion());
+        copy.setEffectiveAt(passage.getEffectiveAt());
+        copy.setSectionPath(passage.getSectionPath());
+        copy.setSuperseded(passage.isSuperseded());
         return copy;
     }
 }

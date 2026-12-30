@@ -20,7 +20,11 @@ import com.clinicbot.service.ConversationService;
 import com.clinicbot.service.CustomerMessageService;
 import com.clinicbot.service.FacebookMessengerService;
 import com.clinicbot.service.KnowledgeFileStore;
+import com.clinicbot.domain.KnowledgeTombstone;
+import com.clinicbot.repository.KnowledgeTombstoneRepository;
+import com.clinicbot.service.KnowledgeConflictDetector;
 import com.clinicbot.service.KnowledgeQuota;
+import com.clinicbot.service.KnowledgeTombstones;
 import com.clinicbot.service.PortalAuthService;
 import com.clinicbot.service.SubscriptionBillingService;
 import com.clinicbot.service.TelemetryService;
@@ -75,6 +79,12 @@ public class ConversationController {
         this.customerPayments = customerPayments;
     }
     private ChatLogRepository chatLogRepository;
+    private KnowledgeTombstoneRepository knowledgeTombstoneRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setKnowledgeTombstoneRepository(KnowledgeTombstoneRepository repository) {
+        this.knowledgeTombstoneRepository = repository;
+    }
     private com.clinicbot.service.LoyaltyService loyaltyService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -687,7 +697,9 @@ public class ConversationController {
         }
         Set<String> seen = new HashSet<String>();
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        for (KnowledgeChunk c : knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+        List<KnowledgeChunk> allChunks =
+                knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        for (KnowledgeChunk c : allChunks) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("id", c.getId());
             row.put("title", c.getTitle());
@@ -708,6 +720,9 @@ public class ConversationController {
             row.put("pipelineVersion", c.getPipelineVersion());
             row.put("uploadedBy", c.getUploadedBy());
             row.put("branchId", c.getBranchId());
+            // Stage B: superseded chunks stay visible to staff, hidden from the bot.
+            row.put("supersededAt", c.getSupersededAt() == null ? null : c.getSupersededAt().toString());
+            row.put("supersededBy", c.getSupersededBy());
             String key = c.getDocumentKey() == null ? "" : c.getDocumentKey().trim();
             if (!key.isEmpty()) {
                 seen.add(key);
@@ -733,6 +748,27 @@ public class ConversationController {
         out.put("included", limit < 0 ? null : Integer.valueOf(limit));
         out.put("unlimited", Boolean.valueOf(limit < 0));
         out.put("paid", Boolean.valueOf(!"REGULAR".equals(tenant.getKnowledgePlan())));
+        // Stage B staff warnings: same-topic conflicts (old vs new values,
+        // newest wins) and the tombstone audit of deleted/replaced documents.
+        List<KnowledgeConflictDetector.View> views = new ArrayList<KnowledgeConflictDetector.View>();
+        for (int i = 0; i < allChunks.size() && i < 3000; i++) {
+            views.add(KnowledgeConflictDetector.ofChunk(allChunks.get(i)));
+        }
+        List<Map<String, Object>> conflicts = new ArrayList<Map<String, Object>>();
+        for (KnowledgeConflictDetector.Conflict conflict
+                : KnowledgeConflictDetector.detect(views, 20)) {
+            conflicts.add(conflict.toMap());
+        }
+        out.put("conflicts", conflicts);
+        List<Map<String, Object>> tombstones = new ArrayList<Map<String, Object>>();
+        if (knowledgeTombstoneRepository != null) {
+            List<KnowledgeTombstone> stones =
+                    knowledgeTombstoneRepository.findByTenantIdOrderByDeletedAtDesc(tenant.getId());
+            for (int i = 0; i < stones.size() && i < 20; i++) {
+                tombstones.add(KnowledgeTombstones.view(stones.get(i)));
+            }
+        }
+        out.put("tombstones", tombstones);
         return out;
     }
 
@@ -782,25 +818,48 @@ public class ConversationController {
         return out;
     }
 
+    /**
+     * Stage B delete: tombstone first, chunks/documents/files removed, QA
+     * cache cleared, then verified — a retrieval query for each deleted
+     * document key must return 0 rows before success is reported.
+     */
     private Map<String, Object> finishKnowledgeDelete(Tenant tenant, List<?> ids) {
-        int removed = deleteKnowledgeIds(tenant.getId(), ids);
-        if (removed == 0) {
+        DeleteOutcome outcome = deleteKnowledgeIds(tenant, ids);
+        if (outcome.removed == 0) {
             throw new IllegalArgumentException("Knowledge chunk not found");
         }
         int cleared = qaCacheEntryRepository.deleteByTenant(tenant.getId());
+        knowledgeChunkRepository.flush();
+        long remaining = 0L;
+        for (String key : outcome.documentKeys) {
+            remaining += knowledgeChunkRepository.countByTenantIdAndDocumentKey(tenant.getId(), key);
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("status", "deleted");
-        out.put("removed", Integer.valueOf(removed));
+        out.put("removed", Integer.valueOf(outcome.removed));
         out.put("cacheCleared", cleared);
+        out.put("verifiedRemoved", Boolean.valueOf(remaining == 0L));
+        out.put("remainingChunks", Long.valueOf(remaining));
+        List<Map<String, Object>> stones = new ArrayList<Map<String, Object>>();
+        for (KnowledgeTombstone stone : outcome.tombstones) {
+            stones.add(KnowledgeTombstones.view(stone));
+        }
+        out.put("tombstones", stones);
         return out;
     }
 
-    private int deleteKnowledgeIds(Long tenantId, List<?> ids) {
+    private static final class DeleteOutcome {
+        private int removed;
+        private final Set<String> documentKeys = new HashSet<String>();
+        private final List<KnowledgeTombstone> tombstones = new ArrayList<KnowledgeTombstone>();
+    }
+
+    private DeleteOutcome deleteKnowledgeIds(Tenant tenant, List<?> ids) {
+        DeleteOutcome outcome = new DeleteOutcome();
         Set<String> seenKeys = new HashSet<String>();
         Set<Long> seenChunks = new HashSet<Long>();
-        int removed = 0;
         if (ids == null) {
-            return 0;
+            return outcome;
         }
         for (int i = 0; i < ids.size(); i++) {
             String token = knowledgeToken(ids.get(i));
@@ -812,7 +871,8 @@ public class ConversationController {
                 if (!seenChunks.add(chunkId)) {
                     continue;
                 }
-                KnowledgeChunk chunk = knowledgeChunkRepository.findByIdAndTenantId(chunkId, tenantId).orElse(null);
+                KnowledgeChunk chunk = knowledgeChunkRepository
+                        .findByIdAndTenantId(chunkId, tenant.getId()).orElse(null);
                 if (chunk == null) {
                     continue;
                 }
@@ -821,26 +881,37 @@ public class ConversationController {
                     if (!seenKeys.add(key)) {
                         continue;
                     }
-                    removed += deleteDocument(tenantId, key);
+                    outcome.removed += deleteDocument(tenant, key, outcome);
                 } else {
+                    List<KnowledgeChunk> one = new ArrayList<KnowledgeChunk>();
+                    one.add(chunk);
+                    outcome.tombstones.addAll(KnowledgeTombstones.record(
+                            knowledgeTombstoneRepository, tenant.getId(), one,
+                            KnowledgeTombstone.DELETED, tenant.getCode(), null, null));
                     knowledgeChunkRepository.delete(chunk);
-                    removed++;
+                    outcome.removed++;
                 }
             } else if (seenKeys.add(token)) {
-                removed += deleteDocument(tenantId, token);
+                outcome.removed += deleteDocument(tenant, token, outcome);
             }
         }
-        return removed;
+        return outcome;
     }
 
-    private int deleteDocument(Long tenantId, String documentKey) {
-        List<KnowledgeChunk> all = knowledgeChunkRepository.findByTenantIdAndDocumentKey(tenantId, documentKey);
+    private int deleteDocument(Tenant tenant, String documentKey, DeleteOutcome outcome) {
+        List<KnowledgeChunk> all =
+                knowledgeChunkRepository.findByTenantIdAndDocumentKey(tenant.getId(), documentKey);
         int removed = 0;
         if (!all.isEmpty()) {
+            outcome.tombstones.addAll(KnowledgeTombstones.record(
+                    knowledgeTombstoneRepository, tenant.getId(), all,
+                    KnowledgeTombstone.DELETED, tenant.getCode(), null, null));
             knowledgeChunkRepository.deleteAll(all);
             removed = all.size();
+            outcome.documentKeys.add(documentKey);
         }
-        List<KnowledgeDocument> docs = knowledgeDocumentRepository.findByTenantIdAndDocumentKey(tenantId, documentKey);
+        List<KnowledgeDocument> docs =
+                knowledgeDocumentRepository.findByTenantIdAndDocumentKey(tenant.getId(), documentKey);
         if (!docs.isEmpty()) {
             for (int i = 0; i < docs.size(); i++) {
                 knowledgeFileStore.delete(docs.get(i).getStorageKey());
@@ -848,6 +919,7 @@ public class ConversationController {
             knowledgeDocumentRepository.deleteAll(docs);
             if (removed == 0) {
                 removed = docs.size();
+                outcome.documentKeys.add(documentKey);
             }
         }
         return removed;

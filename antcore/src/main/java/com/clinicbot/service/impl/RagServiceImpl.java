@@ -17,6 +17,8 @@ import com.clinicbot.service.FaqCacheNormalizer;
 import com.clinicbot.service.FollowUpSearch;
 import com.clinicbot.service.GraphNeighbors;
 import com.clinicbot.service.KnowledgeChunkMeta;
+import com.clinicbot.service.ContextBudgetAllocator;
+import com.clinicbot.service.KnowledgeConflictDetector;
 import com.clinicbot.service.KnowledgeContentHash;
 import com.clinicbot.service.LatestPricePicker;
 import com.clinicbot.service.LlmChatService;
@@ -93,6 +95,8 @@ public class RagServiceImpl implements RagService {
     private final CompanyVoiceService companyVoiceService;
     private final TelemetryService telemetryService;
     private final ChatbotAgentRepository chatbotAgentRepository;
+    /** Stage B context-budget record for the reply being built on this thread. */
+    private final ThreadLocal<String> contextBudget = new ThreadLocal<String>();
 
     public RagServiceImpl(OpenAiClientService openAiClientService,
                       LlmChatService llmChatService,
@@ -255,6 +259,7 @@ public class RagServiceImpl implements RagService {
             return;
         }
         applyRerankUsage(row);
+        applyContextBudget(row);
         row.setAnswer(answer == null ? "" : answer);
         if (emotion != null && !emotion.trim().isEmpty()) {
             row.setEmotion(emotion);
@@ -287,6 +292,7 @@ public class RagServiceImpl implements RagService {
                                ChatLog openTurn) {
         // Rerank usage is per-turn: never carry a previous turn/draft/probe into this reply.
         rerankService.clearTurnUsage();
+        contextBudget.remove();
         String emotion = emotionOf(tenant, question);
         // Semantic greetings skip knowledge retrieval — "Halo" alone is hello, not Halo laser.
         if (semanticGreeting.isGreeting(question)) {
@@ -348,6 +354,12 @@ public class RagServiceImpl implements RagService {
                     promotionRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()),
                     LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
         }
+        // Stage B: same-topic conflicts resolve to the newest effective
+        // version; older conflicting passages never reach the prompt, so
+        // the bot cannot silently merge two versions of the truth.
+        KnowledgeConflictDetector.FilterResult conflictFilter =
+                KnowledgeConflictDetector.filterPassages(kept);
+        kept = conflictFilter.kept;
         List<String> chunks = contents(kept);
         logRetrieve(tenant, true, before, chunks.size(), !chunks.isEmpty(), "ask");
         String detected = localeService.replyLocale(question, tenant.getLocale());
@@ -370,8 +382,11 @@ public class RagServiceImpl implements RagService {
                     + "Do not say you cannot provide the exact price, and do not send the customer to another number. "
                     + "Do not invent a price that is not stored.";
         }
-        if (extraInstructions != null && !extraInstructions.isEmpty()) {
-            system = system + "\n" + extraInstructions;
+        if (!conflictFilter.conflicts.isEmpty() && !allowGeneral) {
+            system = system + "\nCONTEXT already carries the newest version of a fact that "
+                    + "changed (for example updated hours or policy). Answer with the newest "
+                    + "value only; you may briefly note it is the updated information. "
+                    + "Never quote the older value.";
         }
         int promptTopK = Math.max(1, appProperties.getRag().getPromptTopK());
         // Detail asks keep the wider set: the product-naming chunk is often not top-3.
@@ -381,6 +396,20 @@ public class RagServiceImpl implements RagService {
         // Trim around the topic-enriched search, not the vague question, so lines
         // naming the product beside the offer title are not cut away.
         kept = RagChunkTrimmer.trimAll(search, kept, appProperties.getRag().getMaxChunkChars());
+        // Stage B token budget: system/rules are kept whole, the answer
+        // reserve is held back, evidence is packed by score, and
+        // rules/history is capped so it can never crowd evidence out.
+        ContextBudgetAllocator.Plan budget = ContextBudgetAllocator.pack(
+                system, extraInstructions, kept, question,
+                appProperties.getRag().getContextTokenBudget(),
+                appProperties.getRag().getAnswerReserveTokens(),
+                appProperties.getRag().getRulesHistoryCapTokens(),
+                appProperties.getRag().getEvidenceCapTokens());
+        kept = budget.passages;
+        if (budget.rulesText != null && !budget.rulesText.isEmpty()) {
+            system = system + "\n" + budget.rulesText;
+        }
+        contextBudget.set(budget.summary());
         String userPrompt = buildUserPrompt(kept, question);
         String pinned = agent == null ? "" : agent.getLlmProvider();
         String difficulty = difficultyOf(intent, question, emotion, kept);
@@ -1023,7 +1052,7 @@ public class RagServiceImpl implements RagService {
         java.util.Map<String, KnowledgeChunk> byContent = new java.util.LinkedHashMap<String, KnowledgeChunk>();
         for (int i = 0; i < matched.size(); i++) {
             KnowledgeChunk chunk = matched.get(i);
-            if (!branchVisible(chunk.getBranchId(), branchId)) {
+            if (chunk.getSupersededAt() != null || !branchVisible(chunk.getBranchId(), branchId)) {
                 continue;
             }
             if (chunk.getContent() != null && !byContent.containsKey(chunk.getContent())) {
@@ -1067,6 +1096,7 @@ public class RagServiceImpl implements RagService {
             for (int n = 0; n < neighbors.size() && added < 6; n++) {
                 KnowledgeChunk neighbor = findChunk(document, neighbors.get(n));
                 if (neighbor == null || neighbor.getContent() == null
+                        || neighbor.getSupersededAt() != null
                         || !branchVisible(neighbor.getBranchId(), branchId)
                         || !seen.add(neighbor.getContent())) {
                     continue;
@@ -1229,6 +1259,10 @@ public class RagServiceImpl implements RagService {
             passage.setLexical(c.lexical);
             passage.setKeyword(c.keywordHit);
             passage.setNeighbor(c.graphHop);
+            passage.setVersion(c.version);
+            passage.setEffectiveAt(c.effectiveAt);
+            passage.setSectionPath(c.sectionPath);
+            passage.setSuperseded(c.superseded);
             out.add(passage);
         }
         return out;
@@ -1370,7 +1404,7 @@ public class RagServiceImpl implements RagService {
     private List<Candidate> exactCandidates(Long tenantId, Long branchId, float[] vector) {
         List<Candidate> candidates = new ArrayList<Candidate>();
         for (KnowledgeChunk chunk : knowledgeChunkRepository.findByTenantId(tenantId)) {
-            if (!branchVisible(chunk.getBranchId(), branchId)) {
+            if (chunk.getSupersededAt() != null || !branchVisible(chunk.getBranchId(), branchId)) {
                 continue;
             }
             double cosine = VectorUtils.cosineSimilarity(vector, VectorUtils.fromJson(chunk.getEmbeddingJson()));
@@ -1575,10 +1609,18 @@ public class RagServiceImpl implements RagService {
         java.util.Map<String, KnowledgeChunk> byContent = new java.util.LinkedHashMap<String, KnowledgeChunk>();
         for (int i = 0; i < matched.size(); i++) {
             KnowledgeChunk chunk = matched.get(i);
-            if (!branchVisible(chunk.getBranchId(), branchId)) {
+            if (!branchVisible(chunk.getBranchId(), branchId) || chunk.getContent() == null) {
                 continue;
             }
-            if (chunk.getContent() != null && !byContent.containsKey(chunk.getContent())) {
+            // Identical text in several versions: label it from the newest
+            // current chunk, never from a superseded one.
+            KnowledgeChunk current = byContent.get(chunk.getContent());
+            if (current == null
+                    || (current.getSupersededAt() != null && chunk.getSupersededAt() == null)
+                    || (current.getSupersededAt() == null && chunk.getSupersededAt() == null
+                    && KnowledgeConflictDetector.isNewer(
+                    KnowledgeConflictDetector.ofChunk(chunk),
+                    KnowledgeConflictDetector.ofChunk(current)))) {
                 byContent.put(chunk.getContent(), chunk);
             }
         }
@@ -1599,6 +1641,10 @@ public class RagServiceImpl implements RagService {
             }
             candidate.documentKey = chunk.getDocumentKey();
             candidate.uploadedAt = chunk.getCreatedAt();
+            candidate.version = chunk.getVersion();
+            candidate.effectiveAt = chunk.getEffectiveAt();
+            candidate.sectionPath = chunk.getSectionPath();
+            candidate.superseded = chunk.getSupersededAt() != null;
         }
     }
 
@@ -1656,6 +1702,7 @@ public class RagServiceImpl implements RagService {
         log.setTokensUsed(tokens);
         log.setLowConfidence(lowConfidence);
         applyRerankUsage(log);
+        applyContextBudget(log);
         applyMeta(log, intent, deterministic, outcome, cacheHit, tokens);
         if (model != null && !model.trim().isEmpty()) {
             String name = model.trim();
@@ -1690,6 +1737,15 @@ public class RagServiceImpl implements RagService {
         row.setRerankDocuments(usage.documents);
         row.setRerankEstimatedTokens((int) Math.min(Integer.MAX_VALUE, usage.estimatedTokens));
         row.setRerankLatencyMs((int) Math.min(Integer.MAX_VALUE, usage.latencyMs));
+    }
+
+    /** Persist this turn's context-budget record; consuming clears it. */
+    private void applyContextBudget(ChatLog row) {
+        String summary = contextBudget.get();
+        contextBudget.remove();
+        if (summary != null && !summary.isEmpty()) {
+            row.setContextBudget(summary);
+        }
     }
 
     /** Chat rows must always carry an identity; blank becomes a visible unknown bucket. */
@@ -1734,6 +1790,10 @@ public class RagServiceImpl implements RagService {
         private String source;
         private String documentKey;
         private Instant uploadedAt;
+        private Integer version;
+        private Instant effectiveAt;
+        private String sectionPath;
+        private boolean superseded;
 
         private Candidate(String content, double cosine) {
             this.content = content;

@@ -33,7 +33,7 @@ public class PgVectorSql {
     static final String NEAREST_CHUNKS_SQL =
             "SELECT content, (embedding <=> CAST(? AS vector)) AS distance "
                     + "FROM knowledge_chunk "
-                    + "WHERE tenant_id = ? AND embedding IS NOT NULL "
+                    + "WHERE tenant_id = ? AND embedding IS NOT NULL AND superseded_at IS NULL "
                     + "ORDER BY embedding <=> CAST(? AS vector) "
                     + "LIMIT ?";
 
@@ -45,7 +45,7 @@ public class PgVectorSql {
     static final String NEAREST_CHUNKS_BRANCH_SQL =
             "SELECT content, (embedding <=> CAST(? AS vector)) AS distance "
                     + "FROM knowledge_chunk "
-                    + "WHERE tenant_id = ? AND (branch_id IS NULL OR branch_id = ?) "
+                    + "WHERE tenant_id = ? AND superseded_at IS NULL AND (branch_id IS NULL OR branch_id = ?) "
                     + "AND embedding IS NOT NULL "
                     + "ORDER BY embedding <=> CAST(? AS vector) "
                     + "LIMIT ?";

@@ -44,6 +44,9 @@ public final class LatestPricePicker {
     public static List<RagPassage> apply(String question, List<RagPassage> kept,
                                          List<KnowledgeChunk> chunksNewestFirst,
                                          List<Promotion> promotions, LocalDate today) {
+        // Stage B: superseded chunks never win a price, even if a caller
+        // still passes them in the newest-first list.
+        chunksNewestFirst = currentOnly(chunksNewestFirst);
         List<RagPassage> out = new ArrayList<RagPassage>();
         if (kept != null) {
             out.addAll(kept);
@@ -338,6 +341,10 @@ public final class LatestPricePicker {
         passage.setSource(chunk.getSource());
         passage.setDocumentKey(chunk.getDocumentKey());
         passage.setUploadedAt(chunk.getCreatedAt());
+        passage.setVersion(chunk.getVersion());
+        passage.setEffectiveAt(chunk.getEffectiveAt());
+        passage.setSectionPath(chunk.getSectionPath());
+        passage.setSuperseded(chunk.getSupersededAt() != null);
         passage.setKeyword(true);
         return passage;
     }
@@ -350,6 +357,19 @@ public final class LatestPricePicker {
         passage.setContent(details.isEmpty() ? promo.getTitle() : promo.getTitle() + "\n" + details);
         passage.setKeyword(true);
         return passage;
+    }
+
+    static List<KnowledgeChunk> currentOnly(List<KnowledgeChunk> chunks) {
+        List<KnowledgeChunk> out = new ArrayList<KnowledgeChunk>();
+        if (chunks != null) {
+            for (int i = 0; i < chunks.size(); i++) {
+                KnowledgeChunk chunk = chunks.get(i);
+                if (chunk != null && chunk.getSupersededAt() == null) {
+                    out.add(chunk);
+                }
+            }
+        }
+        return out;
     }
 
     private static String promoText(Promotion promo) {

@@ -156,6 +156,7 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
   const today = usage?.today || {};
   const rerank = usage?.rerank || {};
   const rerankToday = usage?.rerankToday || {};
+  const contextBudget = usage?.contextBudget || {};
   const daily: any[] = Array.isArray(usage?.daily) ? usage.daily : [];
   const maxTokens = Math.max(1, ...daily.map((d: any) => finiteNumber(d.tokens) ?? 0));
   const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
@@ -268,6 +269,15 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
                 <div className="text-xs text-slate-400">Failures: {num(rerank.failures)} (fallback keeps vector order)</div></div>
             </div>
           </div>
+          {Number(contextBudget.replies || 0) > 0 && (
+            <p className="mt-3 text-xs text-slate-400">
+              Context budget (est. tokens/reply): system {num(contextBudget.avgSystemTokens)} ·
+              rules/history {num(contextBudget.avgRulesHistoryTokens)} ·
+              evidence {num(contextBudget.avgEvidenceTokens)} ·
+              passages packed {num(contextBudget.packedPassages)}, dropped {num(contextBudget.droppedPassages)} ·
+              history trimmed on {num(contextBudget.rulesTrimmedReplies)} replies
+            </p>
+          )}
           <p className="mt-3 text-xs text-slate-500">{t.tokenUsageEstimateNote || "Cost is an estimate from configurable per-provider prices, not billing."}</p>
         </>
       )}

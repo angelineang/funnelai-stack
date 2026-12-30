@@ -45,7 +45,7 @@ class KnowledgeQuotaTest {
         assertEquals(KnowledgeQuota.UPGRADE_MESSAGE, denied.getMessage());
         assertEquals(KnowledgeQuota.INCLUDED, chunks.count(7L));
         verify(chunks.rag, times(KnowledgeQuota.INCLUDED))
-                .ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString());
+                .ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString(), any(KnowledgeChunkMeta.class));
 
         chunks.counts.put(7L, Integer.valueOf(KnowledgeQuota.INCLUDED - 1));
         assertEquals(1, chunks.service.ingestText(tenant, "After delete", "A deleted row frees one slot.", "manual"));
@@ -67,7 +67,7 @@ class KnowledgeQuotaTest {
         assertThrows(KnowledgeQuotaException.class, () ->
                 chunks.service.ingestText(tenant, "Price list", text.toString(), "prices.txt"));
         assertEquals(18, chunks.count(4L));
-        verify(chunks.rag, never()).ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(chunks.rag, never()).ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString(), any(KnowledgeChunkMeta.class));
     }
 
     @Test
@@ -137,7 +137,8 @@ class KnowledgeQuotaTest {
         ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> docTitles = ArgumentCaptor.forClass(String.class);
         verify(chunks.rag, times(4)).ingest(
-                any(Tenant.class), titles.capture(), anyString(), eq("prices.txt"), keys.capture(), docTitles.capture());
+                any(Tenant.class), titles.capture(), anyString(), eq("prices.txt"), keys.capture(), docTitles.capture(),
+                any(KnowledgeChunkMeta.class));
 
         assertEquals("Price list (1)", titles.getAllValues().get(0));
         assertEquals("Price list (2)", titles.getAllValues().get(1));
@@ -187,7 +188,7 @@ class KnowledgeQuotaTest {
                 Integer stored = counts.get(saved.getId());
                 counts.put(saved.getId(), Integer.valueOf(stored == null ? 1 : stored.intValue() + 1));
                 return null;
-            }).when(rag).ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString());
+            }).when(rag).ingest(any(Tenant.class), anyString(), anyString(), anyString(), anyString(), anyString(), any(KnowledgeChunkMeta.class));
             service = new KnowledgeIngestService(
                     rag,
                     repo,

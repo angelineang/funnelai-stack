@@ -48,6 +48,8 @@ public final class MenuPriceQuote {
         if (item == null || item.isEmpty() || newestFirst == null) {
             return null;
         }
+        // Stage B: a superseded price list must never quote again.
+        newestFirst = LatestPricePicker.currentOnly(newestFirst);
         KnowledgeChunk named = newestNamed(item, newestFirst);
         if (named == null) {
             return null;

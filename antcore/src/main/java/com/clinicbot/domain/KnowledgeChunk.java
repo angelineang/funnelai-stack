@@ -93,4 +93,15 @@ public class KnowledgeChunk {
     @Column(name = "uploaded_by", length = 255)
     private String uploadedBy;
 
+    // Stage B conflict handling. Nullable: null means this chunk is current.
+    // Set when a newer same-topic chunk states a different fact (hours,
+    // policy, date, number, price); retrieval excludes superseded chunks so
+    // the bot uses the newest value instead of silently merging both.
+    @Column(name = "superseded_at")
+    private Instant supersededAt;
+
+    /** Document key of the newer version that superseded this chunk. */
+    @Column(name = "superseded_by", length = 64)
+    private String supersededBy;
+
 }

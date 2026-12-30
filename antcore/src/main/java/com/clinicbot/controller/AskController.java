@@ -105,6 +105,8 @@ public class AskController {
         if (result.getWarning() != null) {
             out.put("warning", result.getWarning());
         }
+        out.put("conflicts", result.getConflicts());
+        out.put("supersededChunks", Integer.valueOf(result.getSupersededChunks()));
     }
 
     @PostMapping("/ingest/file")

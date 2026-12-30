@@ -23,4 +23,10 @@ public class RagPassage {
     private double lexical;
     private boolean keyword;
     private boolean neighbor;
+    // Stage B governance metadata copied from the stored chunk, used by
+    // conflict filtering (newest effective version wins).
+    private Integer version;
+    private Instant effectiveAt;
+    private String sectionPath;
+    private boolean superseded;
 }

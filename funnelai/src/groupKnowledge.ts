@@ -22,6 +22,8 @@ export type KnowledgeChunkInput = {
   chunkIndex?: number | null;
   pipelineVersion?: string | null;
   uploadedBy?: string | null;
+  supersededAt?: string | null;
+  supersededBy?: string | null;
 };
 
 export type KnowledgeStatus = "" | "EXTRACTING" | "FAILED";
@@ -51,6 +53,7 @@ export type KnowledgeRecord = {
   sectionPaths: string[];
   uploadedBy: string;
   documentHash: string;
+  superseded: boolean;
 };
 
 const MAX_PART = 40;
@@ -247,7 +250,8 @@ function toRecord(chunks: KnowledgeChunkInput[], documentKey: string): Knowledge
     effectiveAt: effectiveOf(ordered),
     sectionPaths: sectionPathsOf(ordered),
     uploadedBy: firstText(ordered, (chunk) => chunk.uploadedBy),
-    documentHash: firstText(ordered, (chunk) => chunk.documentHash)
+    documentHash: firstText(ordered, (chunk) => chunk.documentHash),
+    superseded: ordered.length > 0 && ordered.every((chunk) => !!textOf(chunk.supersededAt))
   };
 }
 
@@ -320,7 +324,8 @@ function fromGrouped(row: KnowledgeChunkInput): KnowledgeRecord {
     effectiveAt: effectiveOf([row]),
     sectionPaths: sectionPathsOf([row]),
     uploadedBy: firstText([row], (chunk) => chunk.uploadedBy),
-    documentHash: firstText([row], (chunk) => chunk.documentHash)
+    documentHash: firstText([row], (chunk) => chunk.documentHash),
+    superseded: !!textOf(row.supersededAt)
   };
 }
 

@@ -227,6 +227,13 @@ app:
     # Context diet: passages placed in the prompt after rerank, and per-passage char cap.
     prompt-top-k: ${RAG_PROMPT_TOP_K:3}
     max-chunk-chars: ${RAG_MAX_CHUNK_CHARS:700}
+    # Stage B context budget (estimated tokens): system/rules kept whole,
+    # answer reserve held back, evidence packed by score, rules/history
+    # capped so it can never crowd evidence out. 0 disables packing.
+    context-token-budget: ${RAG_CONTEXT_TOKEN_BUDGET:8000}
+    answer-reserve-tokens: ${RAG_ANSWER_RESERVE_TOKENS:700}
+    rules-history-cap-tokens: ${RAG_RULES_HISTORY_CAP_TOKENS:2000}
+    evidence-cap-tokens: ${RAG_EVIDENCE_CAP_TOKENS:3000}
   token-usage:
     # ESTIMATES only (RM per 1k total tokens, blended) for the dashboard, not billing.
     alert-threshold: 0.30

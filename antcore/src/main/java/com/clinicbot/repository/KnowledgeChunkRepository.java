@@ -10,7 +10,7 @@ import java.util.Optional;
 
 public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk, Long> {
     /** Text only. The embedding JSON is about 15 KB per chunk and must not be loaded per message. */
-    @Query("select c.content from KnowledgeChunk c where c.tenantId = :tenantId")
+    @Query("select c.content from KnowledgeChunk c where c.tenantId = :tenantId and c.supersededAt is null")
     List<String> findContentsByTenantId(@Param("tenantId") Long tenantId);
     List<KnowledgeChunk> findByTenantId(Long tenantId);
     List<KnowledgeChunk> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
@@ -25,10 +25,12 @@ public interface KnowledgeChunkRepository extends JpaRepository<KnowledgeChunk, 
     List<KnowledgeChunk> findByTenantIdAndSourceAndDocumentTitle(Long tenantId, String source, String documentTitle);
     /** Keyword corpus for one branch: branch chunks plus company-wide (null branch) chunks. */
     @Query("select c.content from KnowledgeChunk c where c.tenantId = :tenantId "
-            + "and (c.branchId is null or c.branchId = :branchId)")
+            + "and c.supersededAt is null and (c.branchId is null or c.branchId = :branchId)")
     List<String> findContentsByTenantIdForBranch(@Param("tenantId") Long tenantId,
                                                  @Param("branchId") Long branchId);
     Optional<KnowledgeChunk> findByIdAndTenantId(Long id, Long tenantId);
+    /** Delete verification: must be 0 after a document delete/replace swap. */
+    long countByTenantIdAndDocumentKey(Long tenantId, String documentKey);
     @Query("select count(c), coalesce(max(c.id),0) from KnowledgeChunk c where c.tenantId = :tenantId")
     List<Object[]> countAndMaxId(@Param("tenantId") Long tenantId);
 }

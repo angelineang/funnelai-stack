@@ -1,8 +1,10 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.KnowledgeChunk;
 import com.clinicbot.domain.KnowledgeSuggestion;
 import com.clinicbot.domain.LearningDigest;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.repository.KnowledgeChunkRepository;
 import com.clinicbot.repository.LearningDigestRepository;
 import com.clinicbot.repository.TenantRepository;
 import org.slf4j.Logger;
@@ -36,6 +38,12 @@ public class LearningDigestService {
     private final CorrectionLearningService correctionLearningService;
     private final LearningDigestRepository digestRepository;
     private final TenantRepository tenantRepository;
+    private KnowledgeChunkRepository knowledgeChunkRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setKnowledgeChunkRepository(KnowledgeChunkRepository repository) {
+        this.knowledgeChunkRepository = repository;
+    }
 
     public LearningDigestService(CorrectionLearningService correctionLearningService,
                                  LearningDigestRepository digestRepository,
@@ -155,7 +163,35 @@ public class LearningDigestService {
             }
         }
         out.put("topQuestions", top);
+        // Stage B: knowledge conflicts staff should review (old vs new
+        // values; the bot already uses the newest). Computed live so a
+        // conflict resolved by a re-upload disappears immediately.
+        List<Map<String, Object>> conflicts = knowledgeConflicts(tenant);
+        out.put("knowledgeConflicts", conflicts);
+        out.put("knowledgeConflictCount", Integer.valueOf(conflicts.size()));
         out.put("generatedAt", d.getCreatedAt() == null ? null : d.getCreatedAt().toString());
+        return out;
+    }
+
+    /** Same-topic fact conflicts in stored knowledge, newest version winning. */
+    List<Map<String, Object>> knowledgeConflicts(Tenant tenant) {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        if (knowledgeChunkRepository == null || tenant == null || tenant.getId() == null) {
+            return out;
+        }
+        List<KnowledgeChunk> chunks =
+                knowledgeChunkRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        if (chunks == null) {
+            return out;
+        }
+        List<KnowledgeConflictDetector.View> views = new ArrayList<KnowledgeConflictDetector.View>();
+        for (int i = 0; i < chunks.size() && i < 3000; i++) {
+            views.add(KnowledgeConflictDetector.ofChunk(chunks.get(i)));
+        }
+        for (KnowledgeConflictDetector.Conflict conflict
+                : KnowledgeConflictDetector.detect(views, TOP_LIMIT)) {
+            out.add(conflict.toMap());
+        }
         return out;
     }
 

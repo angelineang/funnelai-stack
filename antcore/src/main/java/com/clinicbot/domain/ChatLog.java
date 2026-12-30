@@ -133,6 +133,15 @@ public class ChatLog {
     @Column(name = "outbound_external_id", length = 128)
     private String outboundExternalId;
 
+    /**
+     * Stage B context-budget record for this reply (estimated tokens per
+     * bucket: system/rules/evidence/question/answer reserve, passages
+     * packed/dropped). Null on old rows and non-RAG replies.
+     */
+    @Type(type = "text")
+    @Column(name = "context_budget")
+    private String contextBudget;
+
     /** PLATFORM (Smart Routing credits) or BYOK (tenant's own key). Null on old rows. */
     @Column(name = "key_source", length = 16)
     private String keySource;

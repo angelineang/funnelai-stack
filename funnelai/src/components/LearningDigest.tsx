@@ -66,6 +66,8 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
     return null;
   }
   const pending = Number(digest.pendingCount || 0);
+  const knowledgeConflicts: any[] = Array.isArray(digest.knowledgeConflicts)
+    ? digest.knowledgeConflicts : [];
 
   function dismiss() {
     try {
@@ -106,6 +108,19 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
                 </ul>
               )}
             </>
+          )}
+          {knowledgeConflicts.length > 0 && (
+            <div className="mt-2">
+              <p className="text-sm font-medium text-amber-200">
+                {(t.digestConflictsTitle || "Knowledge conflicts ({n}) — bot uses the newest version")
+                  .replace("{n}", String(knowledgeConflicts.length))}
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-300">
+                {knowledgeConflicts.slice(0, 5).map((conflict: any, i: number) => (
+                  <li key={i} className="break-words">{String(conflict.message || "")}</li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">

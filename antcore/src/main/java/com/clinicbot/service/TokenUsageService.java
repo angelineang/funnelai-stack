@@ -134,6 +134,9 @@ public class TokenUsageService {
         // Auxiliary rerank split: estimated, excluded from tokens/cost above.
         out.put("rerank", rerankView(total));
         out.put("rerankToday", rerankView(todayAgg));
+        // Stage B context budget: estimated prompt buckets per reply.
+        out.put("contextBudget", contextBudgetView(total));
+        out.put("contextBudgetToday", contextBudgetView(todayAgg));
         out.put("pricePer1kRm", prices == null ? new LinkedHashMap<String, Double>() : prices.getPricePer1kRm());
         return out;
     }
@@ -218,6 +221,62 @@ public class TokenUsageService {
         if (row.getRerankCalls() > 0) {
             agg.repliesWithRerank++;
         }
+        addContextBudget(agg, row.getContextBudget());
+    }
+
+    /** Parses the Stage B budget record stored on the chat row; ignores old/malformed rows. */
+    private static void addContextBudget(Agg agg, String summary) {
+        if (summary == null || summary.trim().isEmpty()) {
+            return;
+        }
+        boolean seen = false;
+        for (String part : summary.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            long value;
+            try {
+                value = Long.parseLong(part.substring(eq + 1).trim());
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            String key = part.substring(0, eq).trim();
+            if ("system".equals(key)) {
+                agg.budgetSystemTokens += value;
+                seen = true;
+            } else if ("rules".equals(key)) {
+                agg.budgetRulesTokens += value;
+            } else if ("evidence".equals(key)) {
+                agg.budgetEvidenceTokens += value;
+            } else if ("packed".equals(key)) {
+                agg.budgetPackedPassages += value;
+            } else if ("dropped".equals(key)) {
+                agg.budgetDroppedPassages += value;
+            } else if ("rulesTrimmed".equals(key) && value > 0) {
+                agg.budgetRulesTrimmed++;
+            }
+        }
+        if (seen) {
+            agg.budgetReplies++;
+        }
+    }
+
+    private static Map<String, Object> contextBudgetView(Agg agg) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("replies", agg.budgetReplies);
+        out.put("avgSystemTokens", avg(agg.budgetSystemTokens, agg.budgetReplies));
+        out.put("avgRulesHistoryTokens", avg(agg.budgetRulesTokens, agg.budgetReplies));
+        out.put("avgEvidenceTokens", avg(agg.budgetEvidenceTokens, agg.budgetReplies));
+        out.put("packedPassages", agg.budgetPackedPassages);
+        out.put("droppedPassages", agg.budgetDroppedPassages);
+        out.put("rulesTrimmedReplies", agg.budgetRulesTrimmed);
+        out.put("estimated", true);
+        return out;
+    }
+
+    private static long avg(long total, int count) {
+        return count == 0 ? 0L : Math.round((double) total / (double) count);
     }
 
     /**
@@ -341,6 +400,13 @@ public class TokenUsageService {
         long rerankEstimatedTokens;
         long rerankLatencyMs;
         int repliesWithRerank;
+        int budgetReplies;
+        long budgetSystemTokens;
+        long budgetRulesTokens;
+        long budgetEvidenceTokens;
+        long budgetPackedPassages;
+        long budgetDroppedPassages;
+        int budgetRulesTrimmed;
 
         double tokensPerReply() {
             return replies == 0 ? 0 : (double) tokens / replies;
