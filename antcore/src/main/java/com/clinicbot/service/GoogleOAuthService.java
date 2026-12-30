@@ -84,7 +84,7 @@ public class GoogleOAuthService {
     }
 
     /** Normalise a feature csv/list; empty or unknown-only falls back to all features. */
-    static List<String> parseFeatures(String csv) {
+    public static List<String> parseFeatures(String csv) {
         Set<String> out = new LinkedHashSet<String>();
         if (csv != null) {
             for (String part : csv.split(",")) {
