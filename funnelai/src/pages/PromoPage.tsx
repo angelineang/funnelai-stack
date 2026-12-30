@@ -252,12 +252,56 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
           body: JSON.stringify({ enabled: false })
         });
       }
+      setDetailPromo(null);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       action.finish();
     }
+  }
+
+  async function activate(id: number): Promise<boolean> {
+    if (!action.start("on:" + id)) return false;
+    setError("");
+    setNote("");
+    try {
+      await api("/api/promotions/" + company + "/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: true })
+      });
+      await load();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      action.finish();
+    }
+  }
+
+  const activateFirstCopy = lang === "zh"
+    ? { title: "先启用这个 promo？", message: "这个 promo 未启用。现在启用并继续创建活动？", confirm: "启用并创建" }
+    : lang === "ms"
+      ? { title: "Aktifkan promo ini dahulu?", message: "Promo ini tidak aktif. Aktifkan sekarang dan teruskan untuk cipta kempen?", confirm: "Aktifkan & cipta" }
+      : { title: "Activate this promo first?", message: "This promo is inactive. Activate it now and continue to create the campaign?", confirm: "Activate & create" };
+
+  function requestCreateCampaign(promo: any) {
+    if (!onCreateCampaign || action.held()) return;
+    if (promo.active) {
+      onCreateCampaign(promo.id);
+      return;
+    }
+    confirmGate.ask({
+      kind: "deactivate",
+      title: activateFirstCopy.title,
+      message: activateFirstCopy.message,
+      confirmLabel: activateFirstCopy.confirm,
+      run: async () => {
+        if (await activate(promo.id)) onCreateCampaign(promo.id);
+      }
+    });
   }
 
   async function cancelSchedule(id: number) {
@@ -282,6 +326,10 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
   }
 
   const field = "mt-1 w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100";
+  // Fixed widths so every row's actions line up: Create campaign / Edit / Deactivate-or-Activate.
+  const actCreate = "inline-flex w-[140px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap overflow-hidden rounded-full bg-gold-grad px-2 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60";
+  const actEdit = "inline-flex w-[68px] shrink-0 items-center justify-center whitespace-nowrap overflow-hidden rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-60 " + hoverSlate;
+  const actToggle = "inline-flex w-[112px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap overflow-hidden rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-60 " + hoverSlate;
 
   return (
     <section>
@@ -429,13 +477,25 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
           <div><dt className="text-xs text-slate-500">{t.promoEnds || "Ends"}</dt><dd className="mt-1 text-slate-200">{detailPromo.endsOn || "—"}</dd></div>
           <div className="md:col-span-2"><dt className="text-xs text-slate-500">{t.promoScheduleBox || "Schedule?"}</dt><dd className="mt-1 text-slate-200">{(() => { const linked = rows.filter((row) => String(row.promotionId) === String(detailPromo.id)); return linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", "); })()}</dd></div>
         </dl>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className="rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-bold text-[#1a1206]" disabled={action.busy !== ""} onClick={() => openEdit(detailPromo)}>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {onCreateCampaign && (
+            <button type="button" className={actCreate} disabled={action.busy !== ""} onClick={() => requestCreateCampaign(detailPromo)}>
+              {action.busy === "on:" + detailPromo.id && <BusySpinner />}
+              {t.createCampaign || "Create campaign"}
+            </button>
+          )}
+          <button type="button" className={actEdit} disabled={action.busy !== ""} onClick={() => openEdit(detailPromo)}>
             {t.promoEdit || "Edit"}
           </button>
-          {onCreateCampaign && detailPromo.active && (
-            <button type="button" className="rounded-full border border-[rgba(216,180,106,.45)] px-3 py-2 text-sm font-semibold text-amber-100" onClick={() => onCreateCampaign(detailPromo.id)}>
-              {t.createCampaign || "Create campaign"}
+          {detailPromo.active ? (
+            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={() => requestDeactivate(detailPromo.id)}>
+              {action.busy === "off:" + detailPromo.id && <BusySpinner onDark />}
+              {action.busy === "off:" + detailPromo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
+            </button>
+          ) : (
+            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={() => { void activate(detailPromo.id).then((ok) => { if (ok) setDetailPromo({ ...detailPromo, active: true }); }); }}>
+              {action.busy === "on:" + detailPromo.id && <BusySpinner onDark />}
+              {action.busy === "on:" + detailPromo.id ? t.actionWorking : (t.usersActivate || "Activate")}
             </button>
           )}
         </div>
@@ -445,10 +505,10 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
         <h2 className="px-4 pt-4 text-sm text-slate-300">{t.promotions || "Promo events"}</h2>
-        {(action.busy.indexOf("off:") === 0 || action.busy.indexOf("cancel:") === 0) && <div className="px-4"><BusyLine label={t.actionWorking} /></div>}
+        {(action.busy.indexOf("off:") === 0 || action.busy.indexOf("on:") === 0 || action.busy.indexOf("cancel:") === 0) && <div className="px-4"><BusyLine label={t.actionWorking} /></div>}
         {promos.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">{t.promoScheduleNone || "No promo events yet."}</p>}
         {promos.length > 0 && (
-          <table className="mt-3 w-full min-w-[880px] text-left text-sm">
+          <table className="mt-3 w-full min-w-[1080px] text-left text-sm">
             <thead>
               <tr className="border-y border-slate-800 text-xs text-slate-400">
                 <th className="px-4 py-2 font-medium">{t.promoTitle || "Title"}</th>
@@ -458,7 +518,7 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
                 <th className="px-4 py-2 font-medium">{t.promoStarts || "Starts"}</th>
                 <th className="px-4 py-2 font-medium">{t.promoEnds || "Ends"}</th>
                 <th className="px-4 py-2 font-medium">{t.promoScheduleBox || "Schedule?"}</th>
-                <th className="px-4 py-2 font-medium"></th>
+                <th className="w-[368px] px-4 py-2 font-medium"></th>
               </tr>
             </thead>
             <tbody>
@@ -473,25 +533,36 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
                     <td className="px-4 py-2 text-slate-300">{promo.startsOn || "—"}</td>
                     <td className="px-4 py-2 text-slate-300">{promo.endsOn || "—"}{promo.expired ? " · " + (t.promoExpired || "Expired") : ""}{!promo.active ? " · " + t.inactive : ""}</td>
                     <td className="px-4 py-2 text-slate-300">{linked.length === 0 ? "—" : linked.map((row) => modeLabel(row.mode) + " · " + periodText(row) + (row.enabled === false ? " · " + t.inactive : "")).join(", ")}</td>
-                    <td className="px-4 py-2">
-                      <div className="flex gap-2">
-                        {onCreateCampaign && promo.active && (
-                          <button type="button" className="rounded-full bg-gold-grad px-2 py-1 text-xs font-bold text-[#1a1206]" onClick={(e) => { e.stopPropagation(); onCreateCampaign(promo.id); }}>
-                            {t.createCampaign || "Create campaign"}
+                    <td className="w-[368px] px-4 py-2">
+                      <div className="flex flex-col items-end gap-2">
+                        <div className="flex items-center justify-end gap-2">
+                          {onCreateCampaign ? (
+                            <button type="button" className={actCreate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestCreateCampaign(promo); }}>
+                              {action.busy === "on:" + promo.id && <BusySpinner />}
+                              {t.createCampaign || "Create campaign"}
+                            </button>
+                          ) : (
+                            <span className="w-[140px] shrink-0" />
+                          )}
+                          <button type="button" className={actEdit} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); openEdit(promo); }}>
+                            {t.promoEdit || "Edit"}
                           </button>
-                        )}
-                        <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-xs " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); openEdit(promo); }}>
-                          {t.promoEdit || "Edit"}
-                        </button>
-                        {promo.active && (
-                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestDeactivate(promo.id); }}>
-                            {action.busy === "off:" + promo.id && <BusySpinner onDark />}
-                            {action.busy === "off:" + promo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
-                            {action.busy === "off:" + promo.id && <SavingDots />}
-                          </button>
-                        )}
+                          {promo.active ? (
+                            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestDeactivate(promo.id); }}>
+                              {action.busy === "off:" + promo.id && <BusySpinner onDark />}
+                              {action.busy === "off:" + promo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
+                              {action.busy === "off:" + promo.id && <SavingDots />}
+                            </button>
+                          ) : (
+                            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); void activate(promo.id); }}>
+                              {action.busy === "on:" + promo.id && <BusySpinner onDark />}
+                              {action.busy === "on:" + promo.id ? t.actionWorking : (t.usersActivate || "Activate")}
+                              {action.busy === "on:" + promo.id && <SavingDots />}
+                            </button>
+                          )}
+                        </div>
                         {linked.some((row) => row.enabled !== false) && (
-                          <button type="button" className={"inline-flex items-center gap-2 rounded bg-slate-800 px-2 py-1 text-xs disabled:opacity-70 " + hoverSlate} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); void cancelSchedule(promo.id); }}>
+                          <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); void cancelSchedule(promo.id); }}>
                             {action.busy === "cancel:" + promo.id && <BusySpinner onDark />}
                             {action.busy === "cancel:" + promo.id ? t.actionWorking : (t.promoScheduleCancel || "Cancel")}
                             {action.busy === "cancel:" + promo.id && <SavingDots />}
