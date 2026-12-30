@@ -18,6 +18,7 @@ import {
 import type { Colony, Lang } from "../lib/types";
 import { PwaPanel } from "../components/PwaPanel";
 import { WalletSetupPanel } from "../components/WalletSetupPanel";
+import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 const GOOGLE_FEATURES = [
   { id: "calendar", labelKey: "googleFeatureCalendar", label: "Booking calendar", descKey: "googleFeatureCalendarDesc", desc: "Push confirmed bookings to Google Calendar and block busy times." },
@@ -31,6 +32,8 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
   const [busy, setBusy] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const checkStatus = () =>
     api("/api/oauth/google/hub?company=" + company)
@@ -47,9 +50,10 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
           });
         }
       })
-      .catch(() => setStatus({ connected: false, features: {} }));
+      .catch((err: any) => { setStatus({ connected: false, features: {} }); setLoadError(String(err?.message || err || "Could not load Google status.")); })
+      .finally(() => setInitialLoading(false));
 
-  useEffect(() => { checkStatus(); }, [company]);
+  useEffect(() => { setInitialLoading(true); setStatus(null); setLoadError(""); checkStatus(); }, [company]);
 
   const chosen = GOOGLE_FEATURES.filter((f) => selected[f.id]).map((f) => f.id);
 
@@ -91,6 +95,7 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
   };
 
   const connected = status?.connected === true;
+  const showSkeleton = initialLoading && !status;
   const accountEmail = typeof status?.connectedEmail === "string" ? status.connectedEmail : "";
   const accountName = typeof status?.connectedName === "string" ? status.connectedName : "";
 
@@ -105,11 +110,21 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
           <span className={"ml-auto inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium " + (status?.needsReconnect ? "border-amber-400/50 bg-amber-400/10 text-amber-200" : "border-gold-500/40 bg-gold-500/10 text-gold-200")}><span className={"h-1.5 w-1.5 shrink-0 rounded-full " + (status?.needsReconnect ? "bg-amber-400" : "bg-emerald-400")} aria-hidden="true" /><span className="min-w-0 break-all">{status?.needsReconnect ? (t.googleNeedsReconnect || "Needs reconnect") + (accountEmail ? " · " + accountEmail : "") : accountEmail ? ((t.analyticsConnectedAs || "Connected as") + " " + (accountName ? accountName + " \u00b7 " : "") + accountEmail) : (t.analyticsGoogleConnected || "Google connected")}</span></span>
         ) : status ? (
           <span className="ml-auto rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">Not connected</span>
-        ) : null}
+        ) : <SkeletonBlock className="ml-auto h-6 w-28 rounded-full" />}
       </div>
       <p className="mt-1 text-sm text-slate-400">
         {t.googleHubSubtitle || "One Google login for Calendar, Search Console and Business Profile. Tick what to enable, connect once — one reconnect fixes all."}
       </p>
+      {loadError && !showSkeleton && (
+        <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-rose-300">
+          <span>{loadError}</span>
+          <button type="button" className="rounded-full border border-rose-300/50 px-3 py-1 text-xs font-semibold"
+            onClick={() => { setLoadError(""); setStatus(null); setInitialLoading(true); checkStatus(); }}>
+            {t.retry || "Retry"}
+          </button>
+        </p>
+      )}
+      {showSkeleton ? <SkeletonRows count={3} className="mt-4" /> : (
       <div className="mt-4 space-y-2">
         {GOOGLE_FEATURES.map((f) => {
           const fs = status?.features?.[f.id];
@@ -142,9 +157,10 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
           );
         })}
       </div>
+      )}
       <p className="mt-3 text-[11px] text-slate-500">{t.googleHubTestingNote || "While Google verification is pending (Testing mode), Google expires connections after about 7 days. One reconnect here restores every ticked feature. Revoking access inside your Google account disconnects all features at once."}</p>
       <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" onClick={handleConnect} disabled={connecting || chosen.length === 0} aria-busy={connecting}
+        <button type="button" onClick={handleConnect} disabled={connecting || showSkeleton || chosen.length === 0} aria-busy={connecting}
           className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-2 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
           {connecting && <BusySpinner />}
           {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : connected ? (t.googleReconnectAll || "Reconnect Google (all ticked)") : (t.analyticsConnectGoogle || "Connect Google")}
@@ -206,6 +222,8 @@ export function Billing({
   const [stopOpen, setStopOpen] = useState(false);
   const [stopImmediate, setStopImmediate] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const action = useActionLock();
   const current = billingColony(status && status.colony ? status.colony : colony, company);
   const stripeOn = !!(status && status.stripeConfigured === true);
@@ -223,14 +241,23 @@ export function Billing({
     : tokenLabel.toLowerCase().indexOf("byok") >= 0;
 
   useEffect(() => {
+    setInitialLoading(true);
+    setHistoryLoaded(false);
+    setStatus(null);
+    setHistory([]);
+    const loadHistory = api("/api/billing/" + company + "/history")
+      .then((body) => setHistory(Array.isArray(body.history) ? body.history : []))
+      .catch(() => setHistory([]))
+      .finally(() => setHistoryLoaded(true));
     const sessionId = new URLSearchParams(window.location.search).get("session_id");
     if (!sessionId) {
-      api("/api/billing/" + company).then(setStatus).catch((err) => setError(String(err.message || err)));
-      api("/api/billing/" + company + "/history")
-        .then((body) => setHistory(Array.isArray(body.history) ? body.history : []))
-        .catch(() => setHistory([]));
+      void Promise.allSettled([
+        api("/api/billing/" + company).then(setStatus).catch((err) => setError(String(err.message || err))),
+        loadHistory
+      ]).finally(() => setInitialLoading(false));
       return;
     }
+    void loadHistory;
     api("/api/billing/confirm?session_id=" + encodeURIComponent(sessionId))
       .then((body) => {
         setMessage(body.message || "");
@@ -243,7 +270,8 @@ export function Billing({
         if (next) onColony(next);
         window.history.replaceState({}, "", window.location.pathname);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Checkout confirm failed"));
+      .catch((err) => setError(err instanceof Error ? err.message : "Checkout confirm failed"))
+      .finally(() => setInitialLoading(false));
   }, [company]);
 
   const rank = (id: string) => PLAN_IDS.indexOf(id as (typeof PLAN_IDS)[number]);
@@ -271,6 +299,7 @@ export function Billing({
     setStatus(nextStatus);
     const body = await api("/api/billing/" + company + "/history").catch(() => null);
     if (body) setHistory(Array.isArray(body.history) ? body.history : []);
+    setHistoryLoaded(true);
     if (String(nextStatus.status || "").toUpperCase() === "ACTIVE" || String(nextStatus.status || "").toUpperCase() === "TRIALING") {
       sessionStorage.setItem("subscriptionExpired", "0");
       window.dispatchEvent(new Event("funnelai-subscription"));
@@ -325,6 +354,7 @@ export function Billing({
     }
   }
 
+  const showSkeleton = initialLoading && !status;
   const subtitle = status
     ? fill(t.billingSubtitle, {
         colony: planName(current),
@@ -337,6 +367,7 @@ export function Billing({
     <section>
       <h1 className="font-display text-5xl leading-none text-[#f4eee2]">{t.billingTitle}</h1>
       <div className="mt-3 h-px w-24 bg-gold-grad" aria-hidden="true" />
+      {showSkeleton && <SkeletonBlock className="mt-2 h-4 w-72 max-w-full" />}
       {subtitle && <p className="mt-2 max-w-3xl text-sm text-slate-400">{subtitle}</p>}
       {onReopenSetup && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.3)] bg-card-grad px-4 py-3 shadow-card">
@@ -435,6 +466,9 @@ export function Billing({
         </span>
         <span className="text-sm text-slate-400">{interval === "year" ? t.billingYearlyNote : t.billingMonthlyNote}</span>
       </div>
+      {showSkeleton ? (
+        <SkeletonCards count={4} gridClassName="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4" />
+      ) : (
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {PLAN_IDS.map((id) => {
           const key = planCopyKey(id);
@@ -514,10 +548,12 @@ export function Billing({
           );
         })}
       </div>
+      )}
       {action.busy !== "" && <BusyLine label={t.actionWorking} />}
       <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
         <h2 className="font-display text-2xl text-[#f4eee2]">{t.billingManage}</h2>
         <p className="mt-1 text-sm text-slate-400">{t.billingManageLine}</p>
+        {showSkeleton && <SkeletonRows count={1} className="mt-4" />}
         <button
           type="button"
           className="mt-4 inline-flex items-center gap-2 rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.1)] disabled:opacity-50"
@@ -561,7 +597,9 @@ export function Billing({
       )}
       <div className="mt-6 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-4">
         <h2 className="font-display text-2xl text-[#f4eee2]">{t.billingHistory}</h2>
-        {history.filter((row) => String(row.status || "").toUpperCase() === "PAID").length === 0 ? (
+        {(initialLoading || !historyLoaded) && history.length === 0 ? (
+          <SkeletonRows count={3} className="mt-3" />
+        ) : history.filter((row) => String(row.status || "").toUpperCase() === "PAID").length === 0 ? (
           <p className="mt-2 text-sm text-slate-400">{t.billingHistoryEmpty}</p>
         ) : (
           <ul className="mt-3 divide-y divide-[rgba(216,180,106,.12)]">
@@ -641,7 +679,19 @@ export function Billing({
         </div>
       )}
       {message && <p className="mt-4 rounded-[16px] border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{message}</p>}
-      {error && <p className="mt-4 rounded-[16px] border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}
+      {error && (
+        <p className="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
+          <span>{error}</span>
+          <button type="button" className="rounded-full border border-rose-300/50 px-3 py-1 text-xs font-semibold"
+            onClick={() => {
+              setError("");
+              if (!status) setInitialLoading(true);
+              refreshBilling().catch((err) => setError(err instanceof Error ? err.message : String(err))).finally(() => setInitialLoading(false));
+            }}>
+            {t.retry || "Retry"}
+          </button>
+        </p>
+      )}
       {canManageWalletSetup && (
         <div className="mt-6">
           <WalletSetupPanel lang={lang || "en"} />

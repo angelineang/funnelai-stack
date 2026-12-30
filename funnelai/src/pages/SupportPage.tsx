@@ -19,6 +19,7 @@ import {
 } from "../lib/support";
 import { completionPercent, fixPageForHealthCode, pickNextAction } from "../lib/onboarding";
 import type { Lang } from "../lib/types";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60";
 const ghostBtn = "rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-100 disabled:opacity-60 " + hoverSlate;
@@ -48,6 +49,9 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
   const s = supportCopy(lang);
   const [tab, setTab] = useState<Tab>("tickets");
   const [data, setData] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
@@ -82,24 +86,40 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
     setError("");
     api("/api/support/" + company)
       .then(setData)
-      .catch((e: any) => setError(e.message || s.loadError));
+      .catch((e: any) => setError(e.message || s.loadError))
+      .finally(() => setInitialLoading(false));
   }
-  useEffect(load, [company]);
+  useEffect(() => {
+    setData(null);
+    setQueueData(null);
+    setInitialLoading(true);
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
 
   // Onboarding health card: same state the setup wizard uses, honest error if it cannot load.
-  useEffect(() => {
-    setOnboarding(null);
+  const [onboardingLoading, setOnboardingLoading] = useState(true);
+  function loadOnboarding() {
+    setOnboardingLoading(true);
     setOnboardingError(false);
     api("/api/onboarding/" + company)
       .then(setOnboarding)
-      .catch(() => setOnboardingError(true));
+      .catch(() => setOnboardingError(true))
+      .finally(() => setOnboardingLoading(false));
+  }
+  useEffect(() => {
+    setOnboarding(null);
+    loadOnboarding();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
   const isAdminUser = !!(data && data.isAdmin);
   function loadQueue(filter: string) {
+    setQueueLoading(true);
     api("/api/support/" + company + "/queue?filter=" + encodeURIComponent(filter))
       .then(setQueueData)
-      .catch((e: any) => setError(e.message || s.loadError));
+      .catch((e: any) => setError(e.message || s.loadError))
+      .finally(() => setQueueLoading(false));
   }
   useEffect(() => {
     if (isAdminUser) loadQueue(queueFilter);
@@ -189,10 +209,13 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
     if (openId === id) { setOpenId(0); setDetail(null); return; }
     setOpenId(id);
     setDetail(null);
+    setDetailLoading(true);
     try {
       setDetail(await api("/api/support/" + company + "/tickets/" + id));
     } catch (e: any) {
       setError(e.message || s.loadError);
+    } finally {
+      setDetailLoading(false);
     }
   }
 
@@ -244,7 +267,6 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, data]);
 
-  if (!data && !error) return <div className="p-6 text-slate-300">…</div>;
   const isAdmin = !!(data && data.isAdmin);
   const tickets: any[] = (data && data.tickets) || [];
   const ownTickets = isAdmin ? tickets.filter((t) => t.tenantCode === company) : tickets;
@@ -286,6 +308,9 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
             <span>{s.created} {fmtDate(t.createdAt)}</span>
           </span>
         </button>
+        {openId === t.id && detailLoading && (!detail || detail.id !== t.id) && (
+          <SkeletonRows count={3} className="mt-3" />
+        )}
         {openId === t.id && detail && detail.id === t.id && (
           <div className="mt-3 space-y-3 border-t border-slate-800 pt-3">
             {(detail.messages || []).map((m: any) => (
@@ -377,7 +402,14 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         </div>
         <button type="button" className={ghostBtn} onClick={load}>{s.refresh}</button>
       </div>
-      {error && <div className="rounded-xl border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">
+          <span>{error}</span>
+          <button type="button" className={ghostBtn} onClick={() => { if (!data) setInitialLoading(true); load(); if (isAdmin) loadQueue(queueFilter); }}>
+            {(s as any).retry || s.refresh}
+          </button>
+        </div>
+      )}
       {note && <div className="rounded-xl border border-[rgba(216,180,106,.4)] bg-[#14213c] p-3 text-sm text-[#f1dba4]">{note}</div>}
 
       <section className={cardCls}>
@@ -385,9 +417,14 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
           <div>
             <h2 className="text-base font-bold text-[#f5eedd]">{s.setupHealth}</h2>
             {onboardingError ? (
-              <p className="mt-1 text-sm text-amber-200">{s.setupLoadError}</p>
+              <p className="mt-1 flex flex-wrap items-center gap-3 text-sm text-amber-200">
+                <span>{s.setupLoadError}</span>
+                <button type="button" className={ghostBtn} onClick={loadOnboarding}>{(s as any).retry || s.refresh}</button>
+              </p>
             ) : !onboarding ? (
-              <p className="mt-1 text-sm text-slate-400">…</p>
+              onboardingLoading ? <SkeletonRows count={2} className="mt-2" /> : (
+                <button type="button" className={ghostBtn + " mt-2"} onClick={loadOnboarding}>{(s as any).retry || s.refresh}</button>
+              )
             ) : (
               <p className="mt-1 text-sm text-slate-300">
                 {completionPercent(onboarding) >= 100 || onboarding.completed
@@ -440,6 +477,13 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         })()}
       </section>
 
+      {initialLoading && !data && (
+        <>
+          <SkeletonCards count={3} gridClassName="grid gap-3 sm:grid-cols-3" />
+          <SkeletonRows count={4} />
+        </>
+      )}
+      {data && (
       <div className="flex flex-wrap gap-2" role="tablist">
         {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id}
@@ -448,8 +492,9 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
           </button>
         ))}
       </div>
+      )}
 
-      {tab === "tickets" && (
+      {data && tab === "tickets" && (
         <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
           <section className={cardCls}>
             <h2 className="text-base font-bold text-[#f5eedd]">{s.newTicket}</h2>
@@ -508,7 +553,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         </div>
       )}
 
-      {tab === "queue" && isAdmin && (
+      {data && tab === "queue" && isAdmin && (
         <section className={cardCls}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#f5eedd]">{s.adminQueue}</h2>
@@ -523,7 +568,9 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
               ))}
             </div>
           </div>
-          {filterQueue(queueTickets, queueFilter, nowMs).length === 0
+          {queueLoading && !queueData ? (
+            <SkeletonRows count={4} className="mt-3" />
+          ) : filterQueue(queueTickets, queueFilter, nowMs).length === 0
             && <p className="mt-3 text-sm text-slate-400">{s.noTickets}</p>}
           <div className="mt-3 space-y-3">
             {filterQueue(queueTickets, queueFilter, nowMs).map((t) => renderTicket(t, true))}
@@ -531,7 +578,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         </section>
       )}
 
-      {tab === "help" && (
+      {data && tab === "help" && (
         <section className={cardCls}>
           <input className={inputCls} placeholder={s.helpSearch} value={helpQuery}
             onChange={(e) => { setHelpQuery(e.target.value); setOpenGuideId(""); }} />
@@ -588,7 +635,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         </section>
       )}
 
-      {tab === "status" && (
+      {data && tab === "status" && (
         <section className={cardCls}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#f5eedd]">
@@ -674,7 +721,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         </section>
       )}
 
-      {tab === "export" && (
+      {data && tab === "export" && (
         !isAdmin ? <section className={cardCls}><p className="text-sm text-slate-300">{s.exportOnRequest}</p></section> : (
           <div className="grid gap-5 lg:grid-cols-2">
             <section className={cardCls}>
@@ -728,7 +775,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
         )
       )}
 
-      {tab === "audit" && isAdmin && (
+      {data && tab === "audit" && isAdmin && (
           <section className={cardCls}>
             <h2 className="text-base font-bold text-[#f5eedd]">{s.auditTitle}</h2>
             <p className="mt-1 text-sm text-slate-400">{s.auditHint}</p>
@@ -738,6 +785,9 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
                 onKeyDown={(e) => { if (e.key === "Enter") loadAudit(); }} />
               <button type="button" className={goldBtn} disabled={busy !== ""} onClick={loadAudit}>{s.refresh}</button>
             </div>
+            {auditRows === null ? (
+              <SkeletonRows count={5} className="mt-4" />
+            ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-xs text-slate-300">
                 <thead>
@@ -761,6 +811,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
                 </tbody>
               </table>
             </div>
+            )}
           </section>
       )}
     </div>

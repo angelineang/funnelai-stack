@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { SkeletonRows } from "../components/Skeleton";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
@@ -172,6 +173,8 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [ready, setReady] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [reloadTick, setReloadTick] = useState(0);
   const action = useActionLock();
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
   const companyRef = useRef(company);
@@ -186,6 +189,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
     let ignore = false;
     readyRef.current = false;
     setReady(false);
+    setInitialLoading(true);
     setDraft(null);
     setPicked({});
     setQuestions([]);
@@ -202,11 +206,14 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
       })
       .catch((err) => {
         if (!ignore) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!ignore) setInitialLoading(false);
       });
     return () => {
       ignore = true;
     };
-  }, [company]);
+  }, [company, reloadTick]);
 
   useEffect(() => {
     if (!draft) return;
@@ -404,7 +411,15 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
         </div>
       </div>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.intakeIntro}</p>
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {error && (
+        <p className="mt-2 flex flex-wrap items-center gap-3 text-sm text-red-300">
+          <span>{error}</span>
+          {!ready && (
+            <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+              onClick={() => setReloadTick((n) => n + 1)}>{t.retry || "Retry"}</button>
+          )}
+        </p>
+      )}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
       <div className="mt-4 flex flex-wrap gap-2 border-b border-slate-800 pb-3" role="tablist">
@@ -414,6 +429,9 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
 
       <div className="mt-4" role="tabpanel">
         {action.busy === "save" && <BusyLine label={t.knowledgeSaving} />}
+        {initialLoading && !ready ? (
+          <SkeletonRows count={5} />
+        ) : !ready && error ? null : (
         <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
           <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
             <thead>
@@ -481,6 +499,7 @@ export function Intake({ company, t }: { company: string; t: Record<string, stri
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {draft && (

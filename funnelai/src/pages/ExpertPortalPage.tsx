@@ -5,6 +5,7 @@ import {
   rateText, rm, statusLabel
 } from "../lib/marketplace";
 import type { Lang } from "../lib/types";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import {
   Chip, JobMoney, MessageThread, cardCls, fmtDate, ghostBtn, goldBtn,
   inputCls, labelCls
@@ -54,6 +55,10 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [tab, setTab] = useState<"dashboard" | "jobs" | "profile">("dashboard");
   const [expert, setExpert] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(() => {
+    try { return !!sessionStorage.getItem("expertToken"); } catch { return false; }
+  });
+  const [dataLoading, setDataLoading] = useState(false);
   const [dashboard, setDashboard] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [form, setForm] = useState<any>(emptyForm);
@@ -76,12 +81,18 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
   }
 
   async function loadAll() {
-    const me = await expertApi("/api/marketplace/expert/me");
-    setExpert(me);
-    setForm(formFromExpert(me));
-    setDashboard(await expertApi("/api/marketplace/expert/dashboard"));
-    const res = await expertApi("/api/marketplace/expert/jobs");
-    setJobs(res.jobs || []);
+    setDataLoading(true);
+    try {
+      const me = await expertApi("/api/marketplace/expert/me");
+      setExpert(me);
+      setForm(formFromExpert(me));
+      setDashboard(await expertApi("/api/marketplace/expert/dashboard"));
+      const res = await expertApi("/api/marketplace/expert/jobs");
+      setJobs(res.jobs || []);
+    } finally {
+      setDataLoading(false);
+      setInitialLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -99,7 +110,9 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
       loadAll().catch(() => {
         sessionStorage.removeItem("expertToken");
         setExpert(null);
-      });
+      }).finally(() => setInitialLoading(false));
+    } else {
+      setInitialLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -343,7 +356,14 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
         {note && <p className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
         {error && <p className="mt-4 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
 
-        {!expert && (
+        {initialLoading && !expert && (
+          <div className="mt-6 space-y-4">
+            <SkeletonCards count={3} gridClassName="grid gap-3 md:grid-cols-3" />
+            <SkeletonRows count={4} />
+          </div>
+        )}
+
+        {!expert && !initialLoading && (
           <div className={cardCls + " mt-6"}>
             <div className="mb-4 flex gap-2">
               <button type="button" onClick={() => setMode("signup")}
@@ -440,6 +460,12 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
               ))}
             </div>
 
+            {tab === "dashboard" && !dashboard && dataLoading && (
+              <>
+                <SkeletonCards count={6} gridClassName="mt-4 grid gap-3 md:grid-cols-3" />
+                <SkeletonRows count={3} className="mt-4" />
+              </>
+            )}
             {tab === "dashboard" && dashboard && (
               <>
                 <div className="mt-4 grid gap-3 md:grid-cols-3">
@@ -488,7 +514,8 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
 
             {tab === "jobs" && (
               <div className="mt-4 space-y-3">
-                {jobs.length === 0 && <div className={cardCls + " text-sm text-slate-300"}>{copy.noExpertJobs}</div>}
+                {dataLoading && jobs.length === 0 && <SkeletonRows count={3} />}
+                {!dataLoading && jobs.length === 0 && <div className={cardCls + " text-sm text-slate-300"}>{copy.noExpertJobs}</div>}
                 {jobs.map((job: any) => (
                   <article key={job.id} className={cardCls}>
                     <div className="flex flex-wrap items-center justify-between gap-2">

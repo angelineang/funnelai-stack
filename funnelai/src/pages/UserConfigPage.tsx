@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { SkeletonRows } from "../components/Skeleton";
 import { companyDeactivateMessage, confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { useActionLock } from "../lib/actionLock";
@@ -200,6 +201,7 @@ function signedInCompany() {
 
 export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; lang: Lang; onColony: (code: string) => void }) {
   const [data, setData] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [tab, setTab] = useState<"company" | "role" | "permission" | "user">(sessionSuperuser() ? "company" : "user");
@@ -273,7 +275,11 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   );
 
   async function load() {
-    setData(await api("/api/admin/directory"));
+    try {
+      setData(await api("/api/admin/directory"));
+    } finally {
+      setInitialLoading(false);
+    }
   }
   useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, []);
   function selectTab(next: "company" | "role" | "permission" | "user") {
@@ -711,7 +717,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
         </div>
         {tab !== "permission" && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            <button type="button" className={newClass} disabled={blockCompanyBulk || action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
+            <button type="button" className={newClass} disabled={blockCompanyBulk || (initialLoading && !data) || action.busy !== ""} onClick={openCurrentNew}>{t.usersNew || "+ New"}</button>
             <DisabledHint hint={!blockCompanyBulk && nonePicked ? (t.selectRecordToDeactivate || "Please select a record to deactivate") : undefined}>
               <button type="button" className={newClass} disabled={blockCompanyBulk || nonePicked || action.busy !== ""} onClick={deactivateCurrentSelected}>{deactivateSelectedLabel()}</button>
             </DisabledHint>
@@ -729,10 +735,19 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
         <button type="button" className={tabClass("role")} onClick={() => selectTab("role")}>{t.usersRole}</button>
         <button type="button" className={tabClass("permission")} onClick={() => selectTab("permission")}>{t.usersPermission}</button>
       </div>
-      {error && <p className="rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</p>}
+      {error && (
+        <p className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
+          <span>{error}</span>
+          <button type="button" className="rounded-full border border-rose-300/50 px-3 py-1 text-xs font-semibold"
+            onClick={() => { setError(""); if (!data) setInitialLoading(true); load().catch((err) => setError(String(err.message || err))); }}>
+            {t.retry || "Retry"}
+          </button>
+        </p>
+      )}
+      {initialLoading && !data && <SkeletonRows count={6} />}
       {note && <p className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{note}</p>}
 
-      {superuser && tab === "company" && (
+      {data && superuser && tab === "company" && (
         <div>
           {superuser && companyOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setCompanyOpen(false)}>
@@ -850,6 +865,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
               </form>
               <div className="mt-6">
                 <p className="mb-2 text-sm tabular-nums text-slate-300">{companyReady ? recordCountText(companyPeople.length, companyPeople.length) : ""}</p>
+                {!companyReady && <SkeletonRows count={3} className="mb-3" />}
                 <div className="max-h-48 overflow-y-auto overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
                   <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
                     <thead>
@@ -881,7 +897,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
         </div>
       )}
 
-      {tab === "role" && (
+      {data && tab === "role" && (
         <div>
           {roleOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setRoleOpen(false)}>
@@ -1030,7 +1046,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
         </div>
       )}
 
-      {tab === "permission" && (
+      {data && tab === "permission" && (
         <div className="overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-card">
           <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
             <thead>
@@ -1054,7 +1070,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
         </div>
       )}
 
-      {tab === "user" && (
+      {data && tab === "user" && (
         <div>
           {userOpen && (
             <FloatPanel title={t.usersNew || "+ New"} onClose={() => setUserOpen(false)}>

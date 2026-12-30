@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { hoverSlate } from "../lib/hover";
 import { PAYMENT_METHODS, depositAmount, methodLabel, paymentsCopy, rm, statusLabel } from "../lib/payments";
 import type { Lang } from "../lib/types";
@@ -41,6 +42,8 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   const [promos, setPromos] = useState<any[]>([]);
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [createLoading, setCreateLoading] = useState(true);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState("");
@@ -109,13 +112,26 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
     return out;
   }
 
-  useEffect(() => {
+  async function reloadInitial() {
     setError("");
-    load().catch((e: any) => setError(e.message || s.loadError));
-    api("/api/leads/" + company).then((d: any) => setLeads(d.leads || [])).catch(() => setLeads([]));
-    api("/api/bookings/" + company).then((d: any) => setBookings(d.bookings || [])).catch(() => setBookings([]));
-    api("/api/promotions/" + company).then((d: any) => setPromos(d.promotions || [])).catch(() => setPromos([]));
-    api("/api/campaigns/" + company).then((d: any) => setCampaigns(d.campaigns || [])).catch(() => setCampaigns([]));
+    if (!data) setInitialLoading(true);
+    try {
+      await load();
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    } finally {
+      setInitialLoading(false);
+    }
+  }
+  useEffect(() => {
+    void reloadInitial();
+    setCreateLoading(true);
+    Promise.allSettled([
+      api("/api/leads/" + company).then((d: any) => setLeads(d.leads || [])).catch(() => setLeads([])),
+      api("/api/bookings/" + company).then((d: any) => setBookings(d.bookings || [])).catch(() => setBookings([])),
+      api("/api/promotions/" + company).then((d: any) => setPromos(d.promotions || [])).catch(() => setPromos([])),
+      api("/api/campaigns/" + company).then((d: any) => setCampaigns(d.campaigns || [])).catch(() => setCampaigns([]))
+    ]).finally(() => setCreateLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
@@ -217,16 +233,27 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
       <div>
         <h1 className="text-2xl font-semibold text-[#f4e4b8]">{s.title}</h1>
         <p className="mt-1 text-sm text-slate-400">
-          {(config.tenantName || company) + " · Asia/Kuala_Lumpur · " + s.gateway + ": " + gatewayLabel
-            + " · " + s.billplzNot}
+          {initialLoading && !data
+            ? company + " · Asia/Kuala_Lumpur"
+            : (config.tenantName || company) + " · Asia/Kuala_Lumpur · " + s.gateway + ": " + gatewayLabel
+              + " · " + s.billplzNot}
         </p>
       </div>
       {paidBanner && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{s.paidBanner}</p>}
       {cancelledBanner && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{s.cancelledBanner}</p>}
       {config.mockPayment && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{s.mockBanner}</p>}
-      {error && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</p>}
+      {error && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{(s as any).retry || "Retry"}</button></p>}
       {note && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{note}</p>}
 
+      {initialLoading && !data ? (
+        <div className="space-y-5">
+          <SkeletonCards count={4} gridClassName="grid grid-cols-2 gap-3 xl:grid-cols-4" />
+          <SkeletonCards count={2} gridClassName="grid gap-5 lg:grid-cols-2" />
+          <SkeletonRows count={4} />
+          <SkeletonRows count={3} />
+        </div>
+      ) : data && (<>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {kpis.map((kpi) => (
           <div key={kpi.label} className={cardCls}>
@@ -623,8 +650,12 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
         )}
       </section>
 
+      </>)}
       <section className={cardCls} ref={createRef}>
         <h2 className="text-lg text-slate-100">{s.createTitle}</h2>
+        {(initialLoading || createLoading) && leads.length === 0 && bookings.length === 0 && promos.length === 0 && campaigns.length === 0 ? (
+          <SkeletonRows count={3} className="mt-3" />
+        ) : (<>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           <label className="text-sm text-slate-300">{s.customer}
             <select className={inputCls + " mt-1"} value={leadId} onChange={(e) => setLeadId(e.target.value)}>
@@ -693,6 +724,7 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
           }, s.copied)}>
           {busy === "create" ? s.creating : s.create}
         </button>
+        </>)}
       </section>
     </div>
   );

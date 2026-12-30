@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
+import { SkeletonRows } from "../components/Skeleton";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -46,6 +47,7 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
   const eventValid = eventForm.title.trim() !== "" && eventForm.startsOn !== "" && stampValid && scheduleValid && datesValid;
   const eventDirty = formChanged && eventValid;
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [formError, setFormError] = useState("");
   const [note, setNote] = useState("");
   const action = useActionLock();
@@ -78,8 +80,20 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
     return "";
   }
 
+  async function reloadInitial() {
+    setError("");
+    if (promos.length === 0) setInitialLoading(true);
+    try {
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInitialLoading(false);
+    }
+  }
   useEffect(() => {
-    load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    void reloadInitial();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
   function modeLabel(mode: string) {
@@ -353,7 +367,8 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
         </button>
       </div>
       <p className="mt-2 max-w-3xl text-sm text-slate-500">{t.promoScheduleHint}</p>
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {error && <p className="mt-2 text-sm text-red-300">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{t.retry || "Retry"}</button></p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
       {adding && (
       <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4">
@@ -506,7 +521,9 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
         <h2 className="px-4 pt-4 text-sm text-slate-300">{t.promotions || "Promo events"}</h2>
         {(action.busy.indexOf("off:") === 0 || action.busy.indexOf("on:") === 0 || action.busy.indexOf("cancel:") === 0) && <div className="px-4"><BusyLine label={t.actionWorking} /></div>}
-        {promos.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">{t.promoScheduleNone || "No promo events yet."}</p>}
+        {initialLoading && promos.length === 0
+          ? <div className="px-4 pb-4"><SkeletonRows count={4} className="mt-3" /></div>
+          : promos.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">{t.promoScheduleNone || "No promo events yet."}</p>}
         {promos.length > 0 && (
           <table className="mt-3 w-full min-w-[1080px] text-left text-sm">
             <thead>

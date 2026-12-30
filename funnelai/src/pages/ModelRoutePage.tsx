@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../lib/api";
 import { EngineLogo } from "../components/EngineLogo";
 import { hoverSlate } from "../lib/hover";
@@ -410,23 +411,29 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
   const [routingRules, setRoutingRules] = useState<any[]>([]);
   const [routingLoaded, setRoutingLoaded] = useState(false);
   const [industries, setIndustries] = useState<IndustryRow[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [note, setNote] = useState("");
 
   function loadIndustries() {
     return api("/api/admin/routing-rules/industry")
       .then((b) => setIndustries(b.industries || []))
-      .catch(() => {});
+      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setInitialLoading(false));
+  }
+
+  function loadRouting() {
+    return api("/api/admin/routing-rules")
+      .then((b) => setRoutingRules(b.rules || []))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setRoutingLoaded(true));
   }
 
   useEffect(() => {
-    api("/api/admin/routing-rules")
-      .then((b) => {
-        setRoutingRules(b.rules || []);
-        setRoutingLoaded(true);
-      })
-      .catch(() => setRoutingLoaded(true));
-    loadIndustries();
+    void loadRouting();
+    void loadIndustries();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const selected = selectedId ? industries.find((row) => row.id === selectedId) || null : null;
@@ -463,7 +470,20 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
         {note && <p className="mt-1 text-xs text-amber-400">{note}</p>}
       </div>
 
-      {!routingLoaded && <p className="text-sm text-slate-400">Loading…</p>}
+      {loadError && !initialLoading && (
+        <p className="flex flex-wrap items-center gap-3 text-sm text-red-300">
+          <span>{loadError}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => { setLoadError(""); if (industries.length === 0) setInitialLoading(true); setRoutingLoaded(false); void loadRouting(); void loadIndustries(); }}>
+            {t.retry || "Retry"}
+          </button>
+        </p>
+      )}
+      {(initialLoading || !routingLoaded) && industries.length === 0 ? (
+        <SkeletonRows count={6} />
+      ) : industries.length === 0 && !loadError ? (
+        <p className="text-sm text-slate-400">{t.routingEmpty || "No industries yet."}</p>
+      ) : (
 
       <div className="overflow-hidden rounded-xl border border-slate-700">
         <table className="w-full text-left text-sm">
@@ -506,8 +526,9 @@ export function ModelRoute({ t }: { t: Record<string, string> }) {
           </tbody>
         </table>
       </div>
+      )}
 
-      {routingLoaded && (
+      {routingLoaded && !initialLoading && industries.length > 0 && (
         <div className="flex gap-2">
           <button type="button"
             className={"rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 " + hoverSlate}

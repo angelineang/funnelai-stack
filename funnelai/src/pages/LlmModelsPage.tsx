@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BusySpinner, SavingDots } from "../components/Busy";
 import { EngineLogo } from "../components/EngineLogo";
+import { SkeletonRows } from "../components/Skeleton";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -111,10 +112,10 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
     setVoiceDrafts(next);
   }
 
-  useEffect(() => {
+  function loadModels() {
     setLoading(true);
     setError("");
-    Promise.all([api("/api/admin/llm-models"), api("/api/admin/video-models"), api("/api/admin/voice-models")])
+    return Promise.all([api("/api/admin/llm-models"), api("/api/admin/video-models"), api("/api/admin/voice-models")])
       .then(([chat, video, voice]) => {
         applyChat(chat);
         applyVideo(video);
@@ -122,6 +123,11 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    void loadModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const dirtyPrices = useMemo(() => {
@@ -254,9 +260,9 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
     }
   }
 
-  if (loading && rows.length === 0 && videoRows.length === 0 && voiceRows.length === 0) {
-    return <p className="text-slate-300">{t.loading || "Loading…"}</p>;
-  }
+  const allEmpty = rows.length === 0 && videoRows.length === 0 && voiceRows.length === 0;
+  const showSkeleton = loading && allEmpty;
+  const showLoadError = !loading && !!error && allEmpty;
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-4">
@@ -308,10 +314,20 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
         </div>
       </div>
 
-      {error && <p className="shrink-0 text-sm text-red-300">{error}</p>}
+      {error && (
+        <p className="flex shrink-0 flex-wrap items-center gap-3 text-sm text-red-300">
+          <span>{error}</span>
+          {allEmpty && (
+            <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate} onClick={() => void loadModels()}>
+              {t.retry || "Retry"}
+            </button>
+          )}
+        </p>
+      )}
+      {showSkeleton && <SkeletonRows count={8} />}
       {note && <p className="shrink-0 text-sm text-emerald-300">{note}</p>}
 
-      {tab === "chat" && (
+      {tab === "chat" && !showSkeleton && !showLoadError && (
         <>
           <p className="shrink-0 text-sm text-slate-400">
             {t.modelsHint || "Pick a chat model for each platform LLM. Leave as env default to keep the server setting."}
@@ -436,7 +452,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
         </>
       )}
 
-      {tab === "video" && (
+      {tab === "video" && !showSkeleton && !showLoadError && (
         <>
           <p className="shrink-0 text-sm text-slate-400">
             {t.videoModelsHint ||
@@ -558,7 +574,7 @@ export function LlmModels({ t }: { t: Record<string, string> }) {
         </>
       )}
 
-      {tab === "voice" && (
+      {tab === "voice" && !showSkeleton && !showLoadError && (
         <>
           <p className="shrink-0 text-sm text-slate-400">
             {t.voiceModelsHint ||

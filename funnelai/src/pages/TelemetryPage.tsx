@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 
@@ -150,6 +151,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
   const [selected, setSelected] = useState<TelemetryRow | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [reloadTick, setReloadTick] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -238,7 +240,7 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       .finally(() => {
         if (requestId === requestRef.current) setLoading(false);
       });
-  }, [companyFilter, category, module, fromLocal, toLocal, usernameFilter]);
+  }, [companyFilter, category, module, fromLocal, toLocal, usernameFilter, reloadTick]);
 
   const loadMore = useCallback(() => {
     if (loadingMoreRef.current || !hasMore) return;
@@ -473,15 +475,23 @@ export function Telemetry({ company, t }: { company: string; t: Record<string, s
       </form>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card">
-        {error && <p className="shrink-0 p-4 text-sm text-red-300">{error}</p>}
-        {loading && !error && <p className="shrink-0 p-4 text-sm text-slate-500">Loading…</p>}
+        {error && (
+          <p className="flex shrink-0 flex-wrap items-center gap-3 p-4 text-sm text-red-300">
+            <span>{error}</span>
+            <button type="button" className="rounded border border-slate-700 px-3 py-1 text-xs text-slate-200"
+              onClick={() => setReloadTick((n) => n + 1)}>
+              {t.retry || "Retry"}
+            </button>
+          </p>
+        )}
+        {loading && telemetry.length === 0 && !error && <SkeletonRows count={8} className="shrink-0 p-4" />}
         {!loading && !error && telemetry.length === 0 && (
           <p className="shrink-0 p-4 text-sm text-slate-500">
             {(t.telemetryEmpty || "No telemetry entries yet.")
               + (companyFilter ? " (" + companyFilter + ")" : "")}
           </p>
         )}
-        {!loading && telemetry.length > 0 && (
+        {telemetry.length > 0 && (
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
             <table className="w-full min-w-[80rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-slate-900/95 text-xs uppercase tracking-wide text-slate-400 backdrop-blur">

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
+import { SkeletonRows } from "../components/Skeleton";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -55,6 +56,7 @@ export function Crm({ company, t, initialTab }: {
   const [requests, setRequests] = useState<any[]>([]);
   const [promos, setPromos] = useState<any[]>([]);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [note, setNote] = useState("");
   const [tagRows, setTagRows] = useState<any[]>([]);
   const [tagSnap, setTagSnap] = useState("");
@@ -101,9 +103,20 @@ export function Crm({ company, t, initialTab }: {
     setTagRows(tags);
     setTagSnap(tagKey(tags));
   }
+  async function reloadInitial() {
+    setError("");
+    if (requests.length === 0 && promos.length === 0 && tagRows.length === 0) setInitialLoading(true);
+    try {
+      await Promise.all([loadRequests(), loadPromos(), loadTags()]);
+    } catch (err: any) {
+      setError(String(err.message || err));
+    } finally {
+      setInitialLoading(false);
+    }
+  }
   useEffect(() => {
-    Promise.all([loadRequests(), loadPromos(), loadTags()])
-      .catch((err) => setError(String(err.message || err)));
+    void reloadInitial();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
   function requestDeactivatePromo(id: number) {
@@ -162,7 +175,8 @@ export function Crm({ company, t, initialTab }: {
   return (
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.crm}</h1>
-      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+      {error && <p className="mt-2 text-sm text-red-300">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{t.retry || "Retry"}</button></p>}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
       <div className="mt-4 flex border-b border-slate-700">
         <button type="button" className={tabClass(tab === "requests")} onClick={() => { setTab("requests"); loadRequests().catch((err) => setError(String(err.message || err))); }}>
@@ -175,7 +189,9 @@ export function Crm({ company, t, initialTab }: {
 
       {tab === "requests" && (
         <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-          {requests.length === 0 && <p className="p-4 text-sm text-slate-500">{t.bookingEmpty || "No booking requests yet."}</p>}
+          {initialLoading && requests.length === 0
+            ? <div className="p-4"><SkeletonRows count={4} /></div>
+            : requests.length === 0 && <p className="p-4 text-sm text-slate-500">{t.bookingEmpty || "No booking requests yet."}</p>}
           {requests.length > 0 && (
             <table className="w-full min-w-[52rem] border-collapse text-left text-sm">
               <thead>
@@ -266,7 +282,9 @@ export function Crm({ company, t, initialTab }: {
         </div>
         <p className="mt-1 text-sm text-slate-400">{t.crmTagsIntro}</p>
         <p className="mt-1 text-xs text-slate-500">{t.crmTagsDragHint || "Drag the handle to change tag order."}</p>
-        {tagRows.length === 0 && <p className="mt-3 text-sm text-slate-500">{t.crmTagsEmpty}</p>}
+        {initialLoading && tagRows.length === 0
+          ? <SkeletonRows count={3} className="mt-3" />
+          : tagRows.length === 0 && <p className="mt-3 text-sm text-slate-500">{t.crmTagsEmpty}</p>}
         <ul className="mt-3 space-y-2">
           {tagRows.map((row, index) => (
             <li
@@ -331,6 +349,7 @@ export function Crm({ company, t, initialTab }: {
 
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <h2 className="text-sm text-slate-300">{t.promotions}</h2>
+        {initialLoading && promos.length === 0 && <SkeletonRows count={3} className="mt-3" />}
         <ul className="mt-3 space-y-2 text-sm">
           {promos.map((promo) => (
             <li key={promo.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-900 px-3 py-2">

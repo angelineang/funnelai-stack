@@ -2,6 +2,7 @@ import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { industryLabel } from "../lib/industries";
 import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "../lib/logo";
 import type { Lang } from "../lib/types";
+import { SkeletonRows } from "../components/Skeleton";
 
 function roleLabel(roles: string[], t: Record<string, string>) {
   if (roles.indexOf("superuser") >= 0) return t.roleSuperuser || "Superuser";
@@ -80,6 +81,9 @@ export function UserDetails({
   return (
     <section className="mx-auto max-w-lg">
       <h1 id="account-details-title" className="pr-10 text-2xl font-medium text-white">{t.accountTitle || "User details"}</h1>
+      {!displayName.trim() && !email.trim() && !username.trim() && !company.trim() ? (
+        <SkeletonRows count={6} className="mt-6" />
+      ) : (
       <dl className="mt-6 space-y-4 text-sm">
         <Field label={t.accountName || "Name"} value={displayName.trim()} />
         <Field label={t.accountEmail || "Email"} value={email} />
@@ -88,6 +92,7 @@ export function UserDetails({
         <Field label={t.usersIndustry || "Industry"} value={industryLabel(industry, lang) || industry || "—"} />
         <Field label={t.accountRole || "Role"} value={roleLabel(roles, t)} />
       </dl>
+      )}
       <div className="mt-8">
         {shown && !broken ? (
           <img src={shown} alt="Company logo" className="mb-4 h-16 max-w-full object-contain object-left" onError={() => setBroken(true)} />

@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { domainsToText, widgetCopy } from "../lib/widget";
 import type { Lang } from "../lib/types";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60";
 const ghostBtn = "rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-100 disabled:opacity-60 " + hoverSlate;
@@ -14,6 +15,7 @@ const labelCls = "mb-1 block text-xs font-semibold text-[#f1dba4]";
 export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
   const s = widgetCopy(lang);
   const [data, setData] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
@@ -38,9 +40,21 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
     setSavedForm(JSON.parse(JSON.stringify(nextForm)));
   }
 
+  async function load() {
+    try {
+      apply(await api("/api/widget/" + company));
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    } finally {
+      setInitialLoading(false);
+    }
+  }
+
   useEffect(() => {
     setError("");
-    api("/api/widget/" + company).then(apply).catch((e: any) => setError(e.message || s.loadError));
+    setData(null);
+    setInitialLoading(true);
+    void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
@@ -89,7 +103,36 @@ export function WidgetPage({ company, lang }: { company: string; lang: Lang }) {
     }
   }
 
-  if (!data && !error) return <div className="p-6 text-slate-300">…</div>;
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-5">
+        <div>
+          <h1 className="text-2xl font-bold text-[#f5eedd]">{s.title}</h1>
+          <p className="mt-1 text-sm text-slate-400">{s.sub}</p>
+        </div>
+        {error ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">
+            <span>{error}</span>
+            <button type="button" className={ghostBtn} onClick={() => { setError(""); setInitialLoading(true); void load(); }}>
+              {(s as any).retry || "Retry"}
+            </button>
+          </div>
+        ) : initialLoading ? (
+          <>
+            <div className="grid gap-5 md:grid-cols-2">
+              <section className={cardCls}><SkeletonRows count={5} /></section>
+              <section className={cardCls}><SkeletonRows count={5} /></section>
+            </div>
+            <section className={cardCls}>
+              <h2 className="text-sm font-bold uppercase tracking-wide text-[#f1dba4]">{s.analytics}</h2>
+              <SkeletonCards count={6} gridClassName="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3" />
+              <SkeletonRows count={3} className="mt-4" />
+            </section>
+          </>
+        ) : null}
+      </div>
+    );
+  }
   const a = (data && data.analytics) || {};
   const stats: Array<[string, any]> = [
     [s.leads, a.leads || 0],

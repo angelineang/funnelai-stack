@@ -16,6 +16,7 @@ import {
   type PushType
 } from "../lib/pwa";
 import type { Lang } from "../lib/types";
+import { SkeletonRows } from "./Skeleton";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50";
 const ghostBtn = "rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)] disabled:opacity-50";
@@ -28,6 +29,8 @@ const ghostBtn = "rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2 t
 export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
   const c = pwaCopy(lang);
   const [status, setStatus] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [deviceOn, setDeviceOn] = useState<boolean | null>(null);
   const [keyChanged, setKeyChanged] = useState(false);
   const [busy, setBusy] = useState("");
@@ -42,8 +45,10 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
     try {
       body = await api("/api/pwa/" + company);
       setStatus(body);
-    } catch {
-      setStatus(null);
+      setLoadError("");
+    } catch (err) {
+      setStatus((current: any) => current);
+      setLoadError(err instanceof Error ? err.message : c.loadError);
     }
     try {
       const sub = await currentPushSubscription();
@@ -53,7 +58,15 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
       setKeyChanged(!!sub && !!key && !matches);
     } catch {
       setDeviceOn(false);
+    } finally {
+      setInitialLoading(false);
     }
+  }, [company, c.loadError]);
+
+  useEffect(() => {
+    setStatus(null);
+    setDeviceOn(null);
+    setInitialLoading(true);
   }, [company]);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -242,6 +255,18 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
         </div>
       )}
 
+      {loadError && !status && !initialLoading && (
+        <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
+          <span>{loadError}</span>
+          <button type="button" className={ghostBtn} onClick={() => { setLoadError(""); setInitialLoading(true); void refresh(); }}>
+            {(c as any).retry || c.refresh || "Retry"}
+          </button>
+        </p>
+      )}
+      {initialLoading && !status ? (
+        <SkeletonRows count={2} className="mt-3" />
+      ) : (
+      <>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold " + (deviceOn ? "border border-gold-500/40 bg-gold-500/10 text-gold-200" : "bg-slate-800 text-slate-400")}>
           <span className={"h-1.5 w-1.5 rounded-full " + (deviceOn ? "bg-emerald-400" : "bg-slate-500")} aria-hidden="true" />
@@ -278,7 +303,12 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
       {status && status.canRotate === true && (
         <p className="mt-2 text-xs text-amber-200/80">{c.rotationWarning}</p>
       )}
+      </>
+      )}
 
+      {initialLoading && !status ? (
+        <SkeletonRows count={3} className="mt-4" />
+      ) : (
       <div className="mt-4 divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-[#0b1426]/60">
         {typeRows.map((row) => (
           <label key={row.id} className="flex cursor-pointer items-center gap-3 px-4 py-3">
@@ -296,6 +326,7 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
           </label>
         ))}
       </div>
+      )}
 
       {message && <p className="mt-3 text-sm text-emerald-300">{message}</p>}
       {error && <p className="mt-3 text-sm text-red-300">{error}</p>}

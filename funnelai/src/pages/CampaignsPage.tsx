@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
 const input = "w-full rounded-lg border border-slate-700 bg-[#0d1424] px-3 py-2 text-sm text-slate-100";
@@ -195,6 +196,8 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [data, setData] = useState<any>(null);
   const [tab, setTab] = useState<"campaigns" | "templates" | "audience">("campaigns");
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [audienceLoading, setAudienceLoading] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -238,8 +241,11 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     }
     return overview;
   }
-  useEffect(() => {
-    load().then((overview) => {
+  async function reloadInitial() {
+    setError("");
+    if (!data) setInitialLoading(true);
+    try {
+      const overview = await load();
       const fromPromo = sessionStorage.getItem("campaignPromoId");
       if (fromPromo) {
         sessionStorage.removeItem("campaignPromoId");
@@ -249,7 +255,14 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
       const firstApproved = (overview.templates || []).find((t: any) => t.status === "APPROVED")
         || (overview.templates || [])[0];
       if (firstApproved) setTemplateId(String(firstApproved.id));
-    }).catch((e: any) => setError(e.message || "Failed to load"));
+    } catch (e: any) {
+      setError(e.message || "Failed to load");
+    } finally {
+      setInitialLoading(false);
+    }
+  }
+  useEffect(() => {
+    void reloadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
@@ -360,17 +373,21 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     const query = "?channel=" + audFilter.channel + "&stage=" + audFilter.stage
       + "&tag=" + encodeURIComponent(audFilter.tag) + "&optIn=" + audFilter.optIn
       + "&converted=" + audFilter.converted;
-    const result = await api("/api/campaigns/" + company + "/audience" + query);
-    setContacts(result.contacts || []);
+    setAudienceLoading(true);
+    try {
+      const result = await api("/api/campaigns/" + company + "/audience" + query);
+      setContacts(result.contacts || []);
+    } finally {
+      setAudienceLoading(false);
+    }
   }
   useEffect(() => {
     if (tab === "audience") loadAudience().catch((e: any) => setError(e.message || "Failed"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, audFilter]);
 
-  if (!data) return <div className="p-6 text-slate-300">{error || s.loading}</div>;
-  const month = data.month || {};
-  const presets = data.presets || {};
+  const month = data?.month || {};
+  const presets = data?.presets || {};
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -379,14 +396,18 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
         <p className="mt-1 text-sm text-slate-400">{s.intro}</p>
         <p className="mt-2 rounded-xl border border-[rgba(216,180,106,.35)] bg-[#171204] px-4 py-3 text-sm text-amber-100">{s.distinction}</p>
       </div>
-      {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</div>}
+      {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{(s as any).retry || "Retry"}</button></div>}
       {note && <div className="rounded-xl border border-[rgba(216,180,106,.4)] bg-[#171204] px-4 py-3 text-sm text-amber-100">{note}</div>}
-      {data.mockMeta && <div className="rounded-xl border border-sky-500/40 bg-sky-950/40 px-4 py-3 text-sm text-sky-200">{s.mockNote}</div>}
-      {!data.mockMeta && !data.tokenConfigured && <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">{s.tokenMissing}</div>}
-      {!data.wabaConfigured && <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">{s.wabaMissing}</div>}
+      {data?.mockMeta && <div className="rounded-xl border border-sky-500/40 bg-sky-950/40 px-4 py-3 text-sm text-sky-200">{s.mockNote}</div>}
+      {data && !data.mockMeta && !data.tokenConfigured && <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">{s.tokenMissing}</div>}
+      {data && !data.wabaConfigured && <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">{s.wabaMissing}</div>}
 
+      {initialLoading && !data
+        ? <SkeletonCards count={4} gridClassName="grid gap-3 md:grid-cols-4" />
+        : data && (
       <div className="grid gap-3 md:grid-cols-4">
-        {[
+        {[ 
           [s.sentMonth, String(month.sent || 0), (month.campaigns || 0) + " " + s.campaigns],
           [s.readRate, (month.readRate || 0) + "%", s.deliveredRead],
           [s.replies, String(month.replied || 0), s.botWindow],
@@ -399,6 +420,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
           </div>
         ))}
       </div>
+        )}
 
       <div className="flex flex-wrap gap-2">
         {([["campaigns", s.tabCampaigns], ["templates", s.tabTemplates], ["audience", s.tabAudience]] as const).map(([key, text]) => (
@@ -406,7 +428,13 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
         ))}
       </div>
 
-      {tab === "campaigns" && (
+      {initialLoading && !data && (
+        <div className="space-y-5">
+          <SkeletonCards count={2} gridClassName="grid gap-5 lg:grid-cols-2" />
+          <SkeletonRows count={4} />
+        </div>
+      )}
+      {data && tab === "campaigns" && (
         <>
           <div className={card}>
             <h2 className="text-lg font-bold text-ivory">{s.birthdayTitle}</h2>
@@ -619,7 +647,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
         </>
       )}
 
-      {tab === "templates" && (
+      {data && tab === "templates" && (
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <div className={card}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -706,7 +734,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
         </div>
       )}
 
-      {tab === "audience" && (
+      {data && tab === "audience" && (
         <div className={card}>
           <h2 className="text-lg font-bold text-ivory">{s.audienceTitle}</h2>
           <p className="mt-1 text-sm text-slate-400">{s.audienceSub}</p>
@@ -747,6 +775,9 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               loadAudience().catch(() => undefined);
             }}>{s.bulkOptIn}</button>
           </div>
+          {audienceLoading && contacts.length === 0
+            ? <SkeletonRows count={4} className="mt-4" />
+            : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead><tr className="border-y border-slate-800 text-xs text-slate-400">
@@ -796,6 +827,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               </tbody>
             </table>
           </div>
+            )}
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import {
   MARKET_CATEGORIES, MARKET_LANGUAGES, availabilityLabel, categoryLabel,
   languageLabel, marketCopy, payoutLabel, rateText, rm,
@@ -75,6 +76,9 @@ export function Marketplace({ company, lang }:
   const [data, setData] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [browseLoading, setBrowseLoading] = useState(true);
+  const [jobsLoading, setJobsLoading] = useState(true);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const busyRef = useRef("");
@@ -106,19 +110,40 @@ export function Marketplace({ company, lang }:
     if (language) params.set("language", language);
     if (availableOnly) params.set("availableOnly", "true");
     params.set("sort", sort);
-    setData(await api("/api/marketplace/" + company + "?" + params.toString()));
+    setBrowseLoading(true);
+    try {
+      setData(await api("/api/marketplace/" + company + "?" + params.toString()));
+    } finally {
+      setBrowseLoading(false);
+    }
   }
   async function loadJobs() {
-    const res = await api("/api/marketplace/" + company + "/jobs");
-    setJobs(res.jobs || []);
+    setJobsLoading(true);
+    try {
+      const res = await api("/api/marketplace/" + company + "/jobs");
+      setJobs(res.jobs || []);
+    } finally {
+      setJobsLoading(false);
+    }
   }
   async function refresh() {
     await loadBrowse();
     await loadJobs();
   }
 
+  async function reloadInitial() {
+    setError("");
+    if (!data && jobs.length === 0) setInitialLoading(true);
+    try {
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInitialLoading(false);
+    }
+  }
   useEffect(() => {
-    refresh().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    void reloadInitial();
     // Stripe return: confirm server-side, never trust the browser claim alone.
     const params = new URLSearchParams(window.location.search);
     const sessionId = params.get("session_id");
@@ -127,7 +152,7 @@ export function Marketplace({ company, lang }:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tenantCode: company, sessionId })
-      }).then(() => { setNote(copy.paidNote); setTab("jobs"); return refresh(); })
+      }).then(() => { setNote(copy.paidNote); setTab("jobs"); return reloadInitial(); })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
       window.history.replaceState({}, "", window.location.pathname + "?page=market");
     } else if (params.get("marketCancelled")) {
@@ -201,13 +226,14 @@ export function Marketplace({ company, lang }:
             className={"rounded-full px-4 py-2 text-sm font-semibold " + (tab === id
               ? "bg-gold-grad text-[#1a1206] shadow-gold"
               : "border border-slate-600 text-slate-200 " + hoverSlate)}>
-            {id === "browse" ? copy.tabBrowse : copy.tabJobs + " (" + jobs.length + ")"}
+            {id === "browse" ? copy.tabBrowse : copy.tabJobs + (initialLoading && jobs.length === 0 ? "" : " (" + jobs.length + ")")}
           </button>
         ))}
       </div>
 
       {note && <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
-      {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
+      {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{(copy as any).retry || "Retry"}</button></p>}
 
       {tab === "browse" && (
         <>
@@ -235,8 +261,10 @@ export function Marketplace({ company, lang }:
             {copy.availableOnly}
           </label>
 
-          {!data && <p className="mt-4 text-sm text-slate-400">{copy.loading}</p>}
-          {data && experts.length === 0 && (
+          {(initialLoading || browseLoading) && experts.length === 0 && (
+            <SkeletonCards count={6} gridClassName="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3" />
+          )}
+          {data && !browseLoading && experts.length === 0 && (
             <div className={cardCls + " mt-4 text-sm text-slate-300"}>{copy.noExperts}</div>
           )}
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -285,7 +313,9 @@ export function Marketplace({ company, lang }:
 
       {tab === "jobs" && (
         <div className="mt-4 space-y-3">
-          {jobs.length === 0 && <div className={cardCls + " text-sm text-slate-300"}>{copy.noJobs}</div>}
+          {(initialLoading || jobsLoading) && jobs.length === 0
+            ? <SkeletonRows count={3} />
+            : jobs.length === 0 && <div className={cardCls + " text-sm text-slate-300"}>{copy.noJobs}</div>}
           {jobs.map((job: any) => (
             <article key={job.id} className={cardCls}>
               <div className="flex flex-wrap items-center justify-between gap-2">

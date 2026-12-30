@@ -5,7 +5,7 @@ import { platformLabel } from "../lib/platforms";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
 import { completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
-import { SkeletonCards } from "../components/Skeleton";
+import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 function shown(value: unknown) {
   if (value == null) return "";
@@ -53,6 +53,9 @@ function canConnectAccounts() {
 
 export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLeads, onNavigate }: { company: string; t: Record<string, string>; onOpenBookingRequests?: () => void; onOpenFacebookLeads?: () => void; onNavigate?: (target: string, waUser?: string) => void }) {
   const [data, setData] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [setupLoading, setSetupLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [setup, setSetup] = useState<any>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [setupCompleteDismissed, setSetupCompleteDismissed] = useState(false);
@@ -104,8 +107,15 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     setConnectValue("");
     setChannelError("");
     setOpenMenu("");
-    api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)));
-    api("/api/onboarding/" + company).then(setSetup).catch(() => setSetup(null));
+    setData(null);
+    setSetup(null);
+    setError("");
+    setInitialLoading(true);
+    setSetupLoading(true);
+    api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)))
+      .finally(() => setInitialLoading(false));
+    api("/api/onboarding/" + company).then(setSetup).catch(() => setSetup(null))
+      .finally(() => setSetupLoading(false));
   }, [company]);
 
   useEffect(() => {
@@ -165,13 +175,26 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     setDetail({ kind, title });
     setDetailData(null);
     setDetailError("");
+    setDetailLoading(true);
     api("/api/dashboard/" + company + "/detail?kind=" + encodeURIComponent(kind))
       .then(setDetailData)
-      .catch((err) => setDetailError(String(err.message || err)));
+      .catch((err) => setDetailError(String(err.message || err)))
+      .finally(() => setDetailLoading(false));
+  }
+
+  function reloadDashboard() {
+    setError("");
+    setInitialLoading(true);
+    setSetupLoading(true);
+    api("/api/dashboard/" + company).then(setData).catch((err) => setError(String(err.message || err)))
+      .finally(() => setInitialLoading(false));
+    api("/api/onboarding/" + company).then(setSetup).catch(() => setSetup(null))
+      .finally(() => setSetupLoading(false));
   }
 
   const setupBanners = (
     <>
+      {setupLoading && !setup && <SkeletonBlock className="mt-4 h-20 w-full rounded-[20px]" />}
       {showSetupCompleteBanner(setup, setupCompleteDismissed) && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
           <div className="min-w-56 flex-1">
@@ -225,8 +248,15 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       <section>
         <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
         {setupBanners}
-        {error && <p className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</p>}
-        {!error && (
+        {error && (
+          <p className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+            <span>{error}</span>
+            <button type="button" className={"rounded border border-rose-300/50 px-3 py-1 text-xs font-semibold " + hoverSlate} onClick={reloadDashboard}>
+              {t.retry || "Retry"}
+            </button>
+          </p>
+        )}
+        {initialLoading && !error && (
           <>
             <SkeletonCards count={4} gridClassName="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" />
             <h2 className="mt-6 text-lg">{t.todayOps || "Today"}</h2>
@@ -690,8 +720,14 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                 ×
               </button>
             </div>
-            {!detailData && !detailError && <p className="mt-4 text-sm text-slate-400">{t.dashLoading || "Loading…"}</p>}
-            {detailError && <p className="mt-4 text-sm text-red-300">{detailError}</p>}
+            {detailLoading && !detailData && !detailError && <SkeletonRows count={5} className="mt-4" />}
+            {detailError && (
+              <p className="mt-4 flex flex-wrap items-center gap-3 text-sm text-red-300">
+                <span>{detailError}</span>
+                <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+                  onClick={() => openDetail(detail.kind, detail.title)}>{t.retry || "Retry"}</button>
+              </p>
+            )}
             {detailData && detailData.note && <p className="mt-3 text-sm text-slate-300">{shown(detailData.note)}</p>}
             {detailData && Array.isArray(detailData.rows) && detailData.rows.length === 0 && !detailData.note && (
               <p className="mt-4 text-sm text-slate-500">{t.dashDetailEmpty || "Nothing here yet."}</p>

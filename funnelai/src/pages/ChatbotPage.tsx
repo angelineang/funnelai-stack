@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AwaitingBotBubble, SavingDots } from "../components/Busy";
+import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { PERSONALITIES } from "../components/CreateChatbotDialog";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
@@ -584,6 +585,7 @@ export function Child({
   const [stampOpen, setStampOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileData, setProfileData] = useState<any>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [profileNote, setProfileNote] = useState("");
   const [stampAdding, setStampAdding] = useState(false);
   const [stampRemoving, setStampRemoving] = useState<any | null>(null);
@@ -631,6 +633,8 @@ export function Child({
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
   const [activity, setActivity] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [agentsLoading, setAgentsLoading] = useState(true);
   const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
   const [channelFilter, setChannelFilter] = useState("All");
   const [socialCounts, setSocialCounts] = useState<any>(null);
@@ -729,6 +733,27 @@ export function Child({
     }
   }
 
+  function openProfile(waUser: string) {
+    setProfileOpen(true);
+    setProfileData(null);
+    setProfileNote("");
+    if (!waUser) { setProfileLoading(false); return; }
+    setProfileLoading(true);
+    api("/api/leads/" + company + "/" + encodeURIComponent(waUser) + "/profile")
+      .then((body: any) => setProfileData(body))
+      .catch((err: any) => setProfileNote(String(err.message || err)))
+      .finally(() => setProfileLoading(false));
+  }
+
+  function retryConversation() {
+    setInitialLoading(true);
+    setThreadError("");
+    loadDashboard(company)
+      .then((body) => { if (body && companyRef.current === company) applyDashboard(body); })
+      .catch((err) => { if (companyRef.current === company) setThreadError(err instanceof Error ? err.message : String(err)); })
+      .finally(() => { if (companyRef.current === company) setInitialLoading(false); });
+  }
+
   const name = firstName(displayName);
   const quota = tokenQuota(colony, company);
   const tokens = usage.tokensMonth;
@@ -740,6 +765,7 @@ export function Child({
 
   useEffect(() => {
     let stopped = false;
+    setAgentsLoading(true);
     api("/api/child/" + company + "/agents")
       .then((body) => {
         if (stopped || companyRef.current !== company) return;
@@ -758,7 +784,8 @@ export function Child({
       })
       .catch((err) => {
         if (!stopped && companyRef.current === company) setError(String(err.message || err));
-      });
+      })
+      .finally(() => { if (!stopped && companyRef.current === company) setAgentsLoading(false); });
     return () => {
       stopped = true;
     };
@@ -766,6 +793,7 @@ export function Child({
 
   useEffect(() => {
     let stopped = false;
+    setInitialLoading(true);
     setActivity(null);
     setChannelFilter("All");
     setSessionSearch("");
@@ -789,7 +817,8 @@ export function Child({
       .catch((err) => {
         if (stopped || companyRef.current !== company) return;
         setThreadError(err instanceof Error ? err.message : String(err));
-      });
+      })
+      .finally(() => { if (!stopped && companyRef.current === company) setInitialLoading(false); });
     return () => {
       stopped = true;
     };
@@ -1362,24 +1391,39 @@ export function Child({
         <article className="flex flex-col justify-between gap-4 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-5 shadow-card sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
             <div className="text-xs text-slate-500">{t.chatThisMonth} · {t.chatTokensUsed}</div>
+            {agentsLoading ? (
+              <SkeletonBlock className="mt-2 h-9 w-40" />
+            ) : (
             <div className="mt-2">
               <span className="text-3xl font-semibold text-white">{tokens.toLocaleString("en-US")}</span>
               <span className="text-lg text-slate-400"> / {quota.toLocaleString("en-US")}</span>
             </div>
+            )}
             <div className="mt-3 h-1.5 max-w-md overflow-hidden rounded-full bg-slate-800">
               <div className="h-full bg-gold-grad" style={{ width: Math.min(100, Math.max(0, pct)) + "%" }} />
             </div>
-            <p className="mt-2 text-xs text-slate-500">{fill(t.chatQuotaLine, { pct, colony: planColony(colony, company) })}</p>
+            {agentsLoading
+              ? <SkeletonBlock className="mt-2 h-3 w-48 max-w-full" />
+              : <p className="mt-2 text-xs text-slate-500">{fill(t.chatQuotaLine, { pct, colony: planColony(colony, company) })}</p>}
           </div>
           <div className="shrink-0 sm:text-right">
             <div className="text-xs text-slate-500">{t.chatCacheRate}</div>
-            <div className="mt-1 text-3xl font-semibold text-[#f1dba4]">{rate}%</div>
-            <p className="mt-1 text-xs text-slate-500">{fill(t.chatServed, { n: cacheHits.toLocaleString("en-US") })}</p>
+            {agentsLoading ? (
+              <SkeletonBlock className="mt-1 h-9 w-20 sm:ml-auto" />
+            ) : (
+              <>
+                <div className="mt-1 text-3xl font-semibold text-[#f1dba4]">{rate}%</div>
+                <p className="mt-1 text-xs text-slate-500">{fill(t.chatServed, { n: cacheHits.toLocaleString("en-US") })}</p>
+              </>
+            )}
           </div>
         </article>
         <section className="rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-5 shadow-card">
           <h2 className="text-sm font-medium text-white">{t.chatCharacter || "Character"}</h2>
           <p className="mt-1 text-sm text-slate-400">{t.chatCharacterLead || "Pick any combination. Customers hear this voice."}</p>
+          {agentsLoading && characters.length === 0 ? (
+            <SkeletonCards count={6} gridClassName="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3" />
+          ) : (
           <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3" role="group" aria-label={t.chatCharacter || "Character"}>
             {PERSONALITIES.map((item) => {
               const selected = characters.indexOf(item.id) >= 0;
@@ -1406,6 +1450,7 @@ export function Child({
               );
             })}
           </div>
+          )}
           <div className="mt-3 flex items-center gap-3">
             <button
               type="button"
@@ -1442,13 +1487,33 @@ export function Child({
       )}
       {panel === "conversation" && (
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {!activity && !threadError && <div className="flex flex-1 items-center justify-center rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-8 text-sm text-slate-400">Loading…</div>}
-      {!activity && threadError && <p className="text-sm text-red-300">{threadError}</p>}
-      {sessions.length === 0 && activity && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p></div>}
+      {initialLoading && sessions.length === 0 && (
+        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
+          <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
+            <div className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</div>
+            <SkeletonRows count={5} className="mt-2" />
+          </div>
+          <div className="min-h-0 overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-4 shadow-card">
+            <SkeletonRows count={5} />
+          </div>
+        </div>
+      )}
+      {!initialLoading && !activity && threadError && sessions.length === 0 && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-8 text-center">
+          <p className="max-w-sm text-sm text-red-300">{threadError}</p>
+          <button type="button" onClick={retryConversation}
+            className="rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105">
+            {lang === "zh" ? "重试" : lang === "ms" ? "Cuba lagi" : "Retry"}
+          </button>
+        </div>
+      )}
+      {sessions.length === 0 && activity && !initialLoading && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p></div>}
       {(sessions.length > 0 || socialCounts) && (
         <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
           <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
-            <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span><span className="rounded-full border border-[rgba(216,180,106,.3)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4]">{visibleSessions.length}/{sessions.length}</span></div>
+            <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span>{initialLoading && sessions.length === 0
+                ? <SkeletonBlock className="h-5 w-10" />
+                : <span className="rounded-full border border-[rgba(216,180,106,.3)] px-2 py-0.5 text-[10px] font-semibold text-[#f1dba4]">{visibleSessions.length}/{sessions.length}</span>}</div>
             {messengerStatus?.facebookConnected && (<div className="px-1 pb-1 text-[10px] text-slate-400">Messenger sync fallback every 1 min{messengerStatus.messengerLastSyncAt ? " · last " + new Date(messengerStatus.messengerLastSyncAt).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : ""}{messengerStatus.messengerLastSyncError ? " · error: " + messengerStatus.messengerLastSyncError : ""}</div>)}
             <div className="relative mt-2">
               <input
@@ -1468,7 +1533,7 @@ export function Child({
               {channelChips.map((chip) => (
                 <button key={chip.id} type="button" onClick={() => setChannelFilter(chip.id)}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${channelFilter === chip.id ? "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold" : "border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"}`}>
-                  {chip.label} {chip.count}
+                  {chip.label}{initialLoading ? "" : " " + chip.count}
                   {chip.pending > 0 && (
                     <span className="rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">
                       {chip.pending > 9 ? "9+" : chip.pending}
@@ -1483,7 +1548,7 @@ export function Child({
                 </button>
               )}
             </div>
-            {channelFilter === "Instagram" && !instagramConnected && (
+            {channelFilter === "Instagram" && socialCounts && !instagramConnected && (
               <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
                 {socialCounts?.instagramConnectionNote || t.connectInstagramPrompt || "Instagram is not connected. Connect Facebook as the Page admin (Darryl for Nuvo Clinic) from Dashboard / Social Publisher — Instagram connects together automatically and DMs/comments auto-sync."}
                 {channelCounts.Instagram > 0 && <span className="block text-pink-100/70">{channelCounts.Instagram} historical Instagram session(s) kept{socialCounts?.instagramLastSyncedAt ? " · last synced " + new Date(socialCounts.instagramLastSyncedAt).toLocaleString() : ""}.</span>}
@@ -1495,7 +1560,10 @@ export function Child({
                 {String(socialCounts.instagramSyncError || socialCounts.instagramLastSyncNote)}
               </div>
             )}
-            {groupedSessions.length === 0 && (
+            {initialLoading && groupedSessions.length === 0 && (
+              <SkeletonRows count={5} className="mt-3" />
+            )}
+            {!initialLoading && groupedSessions.length === 0 && (
               <div className="mt-3 rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
                 {t.noSessionsMatch || "No sessions match this filter."}
               </div>
@@ -1555,7 +1623,12 @@ export function Child({
               })}
             </div>}
           </div>
-          {!selected && (
+          {!selected && initialLoading && (
+            <div className="min-h-0 overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-4 shadow-card">
+              <SkeletonRows count={5} />
+            </div>
+          )}
+          {!selected && !initialLoading && (
             <div className="flex min-h-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center">
               <p className="max-w-sm text-sm text-slate-400">{t.noSessionsMatch || "No sessions match this filter."}</p>
               <button type="button" onClick={() => { setChannelFilter("All"); setSessionSearch(""); }}
@@ -1568,26 +1641,12 @@ export function Child({
           <div className="flex min-h-0 flex-col overflow-hidden rounded-[20px] border border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0d1830_0%,#060b16_100%)] shadow-card">
             <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[rgba(216,180,106,.16)] bg-[rgba(6,11,22,.45)] px-4 py-3">
               <button type="button" title="View profile" className="shrink-0 rounded-full hover:opacity-85"
-                onClick={() => {
-                  const waUser = sessionWaUser(selected);
-                  setProfileOpen(true); setProfileData(null); setProfileNote("");
-                  if (!waUser) return;
-                  api("/api/leads/" + company + "/" + encodeURIComponent(waUser) + "/profile")
-                    .then((body: any) => setProfileData(body))
-                    .catch((err: any) => setProfileNote(String(err.message || err)));
-                }}>
+                onClick={() => openProfile(sessionWaUser(selected))}>
                 <Avatar label={initialsOf(selected.name || selected.contact || selected.key)} tone="customer" />
               </button>
               <div className="min-w-0 flex-1">
                 <button type="button" title="View profile" className="block max-w-full truncate text-left font-semibold text-[#f4eee2] hover:underline"
-                  onClick={() => {
-                    const waUser = sessionWaUser(selected);
-                    setProfileOpen(true); setProfileData(null); setProfileNote("");
-                    if (!waUser) return;
-                    api("/api/leads/" + company + "/" + encodeURIComponent(waUser) + "/profile")
-                      .then((body: any) => setProfileData(body))
-                      .catch((err: any) => setProfileNote(String(err.message || err)));
-                  }}>{shown(selected.name) || realContact(selected.facts) || maskChannelId(selected.key)}</button>
+                  onClick={() => openProfile(sessionWaUser(selected))}>{shown(selected.name) || realContact(selected.facts) || maskChannelId(selected.key)}</button>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <ChannelBadge channel={sessionChannel(selected)} />
                   <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (selected.handover ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/12 text-emerald-300")}>{sessionStatus(selected, t)}</span>
@@ -1710,7 +1769,8 @@ export function Child({
               onScroll={onThreadScroll}
               onWheel={onThreadWheel}
             >
-              {historyBusy && <p className="mb-3 text-center text-[11px] font-medium tracking-wide text-slate-500">Loading…</p>}
+              {historyBusy && <SkeletonRows count={2} className="mb-3" />}
+              {initialLoading && threadMessages.length === 0 && <SkeletonRows count={5} />}
               <div className="space-y-3">
                 {threadPieces(threadMessages).map((piece) => piece.kind === "date" ? (
                   <div key={piece.key} className="flex justify-center py-1">
@@ -1936,8 +1996,18 @@ export function Child({
               {usernameHandle(profileData || selected.facts) && (
                 <div className="flex justify-between gap-3"><span className="text-slate-400">WhatsApp username</span><span className="text-slate-100">{usernameHandle(profileData || selected.facts)}</span></div>
               )}
-              {!profileData && !profileNote && <div className="text-slate-400">Loading profile…</div>}
-              {profileNote && <div className="text-amber-300">{profileNote}</div>}
+              {profileLoading && !profileData && <SkeletonRows count={3} />}
+              {profileNote && (
+                <div className="flex flex-wrap items-center gap-2 text-amber-300">
+                  {profileNote}
+                  {!profileData && !profileLoading && (
+                    <button type="button" onClick={() => openProfile(sessionWaUser(selected))}
+                      className="rounded-full border border-[rgba(216,180,106,.45)] px-2.5 py-0.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]">
+                      {lang === "zh" ? "重试" : lang === "ms" ? "Cuba lagi" : "Retry"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <PaymentHistory company={company} t={t}
               leadId={(profileData && profileData.leadId) || selected.facts.leadId || selected.facts.id} />
@@ -2064,7 +2134,7 @@ export function Child({
                     )}
                   </div>
                 </div>
-                {stampBusy && stampCards.length === 0 && <p className="mt-2 text-xs text-slate-500">{t.actionWorking || "Working"}…</p>}
+                {stampBusy && stampCards.length === 0 && <SkeletonRows count={3} className="mt-2" />}
                 {!stampBusy && activeCards.length === 0 && (
                   <div className="mt-3 w-[92%] rounded-2xl border border-dashed border-[rgba(216,180,106,.35)] bg-[linear-gradient(160deg,rgba(28,44,78,.55),rgba(11,20,38,.55))] p-5 sm:w-[78%]">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">{t.stampCard || "Stamp card"}</div>

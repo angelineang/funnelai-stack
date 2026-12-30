@@ -3,6 +3,7 @@ import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKn
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
+import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -35,6 +36,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [quota, setQuota] = useState<{ used: number; included: number | null; paid: boolean; plan: string; unlimited: boolean } | null>(null);
   const [plansOpen, setPlansOpen] = useState(false);
   const [composer, setComposer] = useState<"" | "text" | "file">("");
@@ -69,6 +71,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   async function load() {
     const token = listToken.current;
     const gen = ++loadGen.current;
+    try {
     const data = await api("/api/knowledge/" + company);
     if (token !== listToken.current || gen !== loadGen.current) return;
     const chunks = data.chunks || [];
@@ -82,9 +85,14 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       plan: data.plan || "REGULAR",
       unlimited: data.unlimited === true
     });
+    } finally {
+      if (gen === loadGen.current) setInitialLoading(false);
+    }
   }
 
   useEffect(() => {
+    setInitialLoading(true);
+    setRows([]);
     setQuota(null);
     setSelected([]);
     setViewing(null);
@@ -300,6 +308,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           </button>
         </div>
       </div>
+      {initialLoading && !quota && <SkeletonBlock className="mt-2 h-4 w-48" />}
       {quota && (
         <p className="mt-2 text-sm text-slate-300">
           {quota.unlimited
@@ -344,7 +353,17 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           </div>
         </div>
       )}
-      {(atLimit || error) && <p className="mt-2 text-sm text-red-300">{atLimit ? t.knowledgeLimit : error}</p>}
+      {(atLimit || error) && (
+        <p className="mt-2 flex flex-wrap items-center gap-3 text-sm text-red-300">
+          <span>{atLimit ? t.knowledgeLimit : error}</span>
+          {error && !atLimit && (
+            <button type="button" className={"rounded border border-red-400/50 px-3 py-1 text-xs font-semibold text-red-100 " + hoverSlate}
+              onClick={() => { setError(""); if (rows.length === 0) setInitialLoading(true); load().catch((err) => setError(err instanceof Error ? err.message : String(err))); }}>
+              {t.retry || "Retry"}
+            </button>
+          )}
+        </p>
+      )}
       {note && <p className="mt-2 text-sm text-emerald-300">{note}</p>}
 
       {composer !== "" && (
@@ -426,6 +445,9 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
             <span>{t.knowledgeDeleting}<SavingDots /></span>
           </div>
         )}
+        {initialLoading && rows.length === 0 ? (
+          <SkeletonRows count={4} className="mt-3" />
+        ) : (
         <ul className="mt-3 space-y-2 text-sm">
           {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
           {rows.map((row) => {
@@ -484,6 +506,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
             );
           })}
         </ul>
+        )}
       </div>
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setViewing(null)}>

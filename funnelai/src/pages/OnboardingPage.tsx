@@ -5,6 +5,7 @@ import { industries, industryLabel } from "../lib/industries";
 import { clampStep, completionPercent, pickNextAction, resumeStep, stepForHealthCode, stepStatus } from "../lib/onboarding";
 import type { Lang } from "../lib/types";
 import { MetaConnectGuide } from "../components/MetaConnect";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
 const input = "w-full rounded-lg border border-slate-700 bg-[#0d1424] px-3 py-2 text-sm text-slate-100";
@@ -230,6 +231,8 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
 }) {
   const c = copy[lang] || copy.en;
   const [state, setState] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [calendarLoading, setCalendarLoading] = useState(false);
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -272,20 +275,19 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
   }
 
   async function load(resume?: boolean) {
-    const next = await api("/api/onboarding/" + company);
-    applyState(next, resume);
-    return next;
+    try {
+      const next = await api("/api/onboarding/" + company);
+      applyState(next, resume);
+      return next;
+    } finally {
+      setInitialLoading(false);
+    }
   }
 
-  useEffect(() => {
-    setError("");
-    load(true).catch((err) => setError(String(err.message || c.loadFailed)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [company]);
-
-  useEffect(() => {
-    if (step !== 5) return;
-    api("/api/calendar/" + company).then((data: any) => {
+  async function loadCalendar() {
+    setCalendarLoading(true);
+    try {
+      const data: any = await api("/api/calendar/" + company);
       setCalendar(data);
       const rows = (data.hours || []).filter((h: any) => h.resourceId == null);
       const mapped = [1, 2, 3, 4, 5, 6, 7].map((dow) => {
@@ -294,7 +296,26 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
       });
       setHours(mapped);
       setHoursSaved(JSON.parse(JSON.stringify(mapped)));
-    }).catch((err) => setError(String(err.message || err)));
+    } catch (err: any) {
+      setError(String(err.message || err));
+    } finally {
+      setCalendarLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setError("");
+    setState(null);
+    setCalendar(null);
+    setInitialLoading(true);
+    load(true).catch((err) => setError(String(err.message || c.loadFailed)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company]);
+
+  useEffect(() => {
+    if (step !== 5) return;
+    void loadCalendar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, company]);
 
   async function run(action: () => Promise<any>, after?: (result: any) => void) {
@@ -337,8 +358,27 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
   }
 
   if (!state) {
-    return <section><h1 className="text-4xl leading-none text-[#f4eee2]">{c.title}</h1>
-      {error ? <p className="mt-4 text-red-300">{error}</p> : <p className="mt-4 text-slate-400">{c.working}</p>}</section>;
+    return (
+      <section className="mx-auto max-w-4xl">
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{c.title}</h1>
+        <p className="mt-2 text-sm text-slate-400">{c.subtitle}</p>
+        {error && !initialLoading ? (
+          <p className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-200">
+            <span>{error}</span>
+            <button type="button" className={ghostBtn}
+              onClick={() => { setError(""); setInitialLoading(true); load(true).catch((err) => setError(String(err.message || c.loadFailed))); }}>
+              {(c as any).retry || (t as any).retry || "Retry"}
+            </button>
+          </p>
+        ) : (
+          <>
+            <SkeletonCards count={1} gridClassName="mt-4 grid" />
+            <SkeletonRows count={2} className="mt-5" />
+            <div className={card + " mt-5"}><SkeletonRows count={5} /></div>
+          </>
+        )}
+      </section>
+    );
   }
 
   const doneSteps: number[] = state.doneSteps || [];
@@ -661,7 +701,16 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 )}
               </>
             )}
-            {!calendar ? <p className="mt-3 text-slate-400">{c.working}</p> : (
+            {!calendar ? (
+              calendarLoading ? <SkeletonRows count={5} className="mt-3" /> : (
+                <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
+                  <span>{error || c.loadFailed}</span>
+                  <button type="button" className={ghostBtn} onClick={() => { setError(""); void loadCalendar(); }}>
+                    {(c as any).retry || (t as any).retry || "Retry"}
+                  </button>
+                </p>
+              )
+            ) : (
               <>
                 <label className="mt-3 flex items-center gap-2 text-sm text-slate-200">
                   <input type="checkbox" checked={!!calendar.enabled}

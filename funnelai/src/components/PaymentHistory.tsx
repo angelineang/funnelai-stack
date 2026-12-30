@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { SkeletonRows } from "./Skeleton";
 
 function when(value: unknown) {
   const date = new Date(String(value || ""));
@@ -30,14 +31,20 @@ export function PaymentHistory({ company, leadId, t }: {
 }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
-    if (!leadId) { setData(null); setError(""); return; }
+    if (!leadId) { setData(null); setError(""); setInitialLoading(false); return; }
     let live = true;
+    setInitialLoading(true);
+    setData(null);
+    setError("");
     api("/api/payments/" + company + "/lead/" + leadId)
       .then((out: any) => { if (live) { setData(out); setError(""); } })
-      .catch((err: any) => { if (live) { setData(null); setError(String(err.message || err)); } });
+      .catch((err: any) => { if (live) { setData(null); setError(String(err.message || err)); } })
+      .finally(() => { if (live) setInitialLoading(false); });
     return () => { live = false; };
-  }, [company, leadId]);
+  }, [company, leadId, reloadKey]);
   if (!leadId) return null;
   const rows: any[] = (data && data.payments) || [];
   return (
@@ -46,18 +53,21 @@ export function PaymentHistory({ company, leadId, t }: {
         <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">
           {t.paymentHistory || "Payment history"}
         </span>
+        {data && (
         <span className="text-xs text-slate-300">
           {t.paymentTotalPaid || "Total paid (net)"}:{" "}
           <span className="font-semibold text-[#f4e4b8]">
-            RM{Number((data && data.totalPaidRm) || 0).toFixed(2)}
+            RM{Number(data.totalPaidRm || 0).toFixed(2)}
           </span>
         </span>
+        )}
       </div>
-      {error ? (
-        <p className="mt-1 text-xs text-rose-300">{error}</p>
-      ) : !data ? (
-        <p className="mt-1 text-xs text-slate-500">…</p>
-      ) : rows.length === 0 ? (
+      {initialLoading && !data ? (
+        <SkeletonRows count={2} className="mt-2" />
+      ) : error ? (
+        <p className="mt-1 text-xs text-rose-300">{error}{" "}
+          <button type="button" className="underline" onClick={() => setReloadKey((k) => k + 1)}>{t.retry || "Retry"}</button></p>
+      ) : !data || rows.length === 0 ? (
         <p className="mt-1 text-xs text-slate-500">
           {t.paymentHistoryEmpty || "No payments for this customer yet."}
         </p>

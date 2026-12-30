@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import type { Lang } from "../lib/types";
 
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-lift";
@@ -19,6 +20,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
   const [data, setData] = useState<any>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const blank = { id: null as number | null, name: "", area: "", openingHours: "", whatsapp: "", inheritKnowledgePricing: true };
@@ -30,8 +32,19 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
     setData(out);
     return out;
   }
+  async function reloadInitial() {
+    setError("");
+    if (!data) setInitialLoading(true);
+    try {
+      await load(selected);
+    } catch (e: any) {
+      setError(e.message || "Could not load branches");
+    } finally {
+      setInitialLoading(false);
+    }
+  }
   useEffect(() => {
-    load(selected).catch((e: any) => setError(e.message || "Could not load branches"));
+    void reloadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, selected]);
 
@@ -71,9 +84,19 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
       <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
         🛡 Team-confirm preserved: a booking request at any branch holds the slot as <em>pending team confirm</em> — the bot never auto-confirms outside a configured branch calendar.
       </p>
-      {error && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</p>}
+      {error && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>Retry</button></p>}
       {note && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{note}</p>}
 
+      {initialLoading && !data ? (
+        <div className="space-y-5">
+          <SkeletonCards count={4} gridClassName="grid grid-cols-2 gap-3 xl:grid-cols-4" />
+          <SkeletonCards count={2} gridClassName="grid gap-5 lg:grid-cols-2" />
+          <SkeletonRows count={4} />
+          <SkeletonCards count={5} gridClassName="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" />
+          <SkeletonCards count={2} gridClassName="grid gap-5 lg:grid-cols-2" />
+        </div>
+      ) : data && (<>
       <section className={card}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -307,6 +330,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
           </div>
         </section>
       </div>
+      </>)}
       <span className="hidden">{lang}</span>
     </div>
   );

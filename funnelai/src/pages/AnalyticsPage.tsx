@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { countryLabel } from "../lib/countryName";
 import { BusyLine, BusySpinner } from "../components/Busy";
+import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
 type RevenueGrain = "week" | "month" | "quarter";
 
@@ -68,7 +69,7 @@ function AnalyticsMetric({ label, value, change }: { label: string; value: numbe
     <div className="min-w-0 rounded-2xl border border-slate-800 bg-[#0f1a31] px-4 py-4">
       <div className="break-words text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
       {value == null ? (
-        <div className="mt-3 h-9 w-20 animate-pulse rounded-lg bg-slate-800" aria-label="Loading" />
+        <SkeletonBlock className="mt-3 h-9 w-20" />
       ) : (
         <div className="mt-3 text-3xl font-semibold tabular-nums tracking-tight text-white">{value.toLocaleString()}</div>
       )}
@@ -134,14 +135,23 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
   const [days, setDays] = useState(30);
   const [usage, setUsage] = useState<any>(null);
   const [usageError, setUsageError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [reloadTick, setReloadTick] = useState(0);
+  useEffect(() => {
+    setUsage(null);
+    setInitialLoading(true);
+  }, [company]);
   useEffect(() => {
     let live = true;
     setUsageError("");
+    if (!usage) setInitialLoading(true);
     api("/api/token-usage/" + company + "?days=" + days)
       .then((res: any) => { if (live) setUsage(res); })
-      .catch((err: any) => { if (live) setUsageError(String(err.message || err)); });
+      .catch((err: any) => { if (live) setUsageError(String(err.message || err)); })
+      .finally(() => { if (live) setInitialLoading(false); });
     return () => { live = false; };
-  }, [company, days]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company, days, reloadTick]);
   const total = usage?.total || {};
   const today = usage?.today || {};
   const rerank = usage?.rerank || {};
@@ -167,8 +177,19 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
           ))}
         </div>
       </div>
-      {usageError && <p className="mt-3 text-sm text-rose-300">{usageError}</p>}
-      {!usage && !usageError && <p className="mt-3 text-sm text-slate-400">Loading…</p>}
+      {usageError && (
+        <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-rose-300">
+          <span>{usageError}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => setReloadTick((n) => n + 1)}>{t.retry || "Retry"}</button>
+        </p>
+      )}
+      {initialLoading && !usage && !usageError && (
+        <>
+          <SkeletonCards count={4} gridClassName="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4" />
+          <SkeletonRows count={3} className="mt-4" />
+        </>
+      )}
       {usage && (
         <>
           {usage.alert === true && (
@@ -431,12 +452,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
     }
   };
   if (!seo && !seoError) {
-    return (
-      <div className="mt-4 space-y-2" aria-label="Loading">
-        <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
-        <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
-      </div>
-    );
+    return <SkeletonRows count={4} className="mt-4" />;
   }
   const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
   const totals = (label: string, range: any) => range ? (
@@ -475,7 +491,13 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
   ) : null;
   return (
     <div className="mt-4">
-      {seoError && <p className="mb-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{seoError}</p>}
+      {seoError && (
+        <p className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">
+          <span>{seoError}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => { setSeoError(""); void load(); }}>{t.retry || "Retry"}</button>
+        </p>
+      )}
       {seo && seo.configured === false && (
         <p className="rounded-xl bg-[#0b1020] px-4 py-4 text-sm text-slate-400">{String(seo.note || t.analyticsSeoOff)}</p>
       )}
@@ -647,12 +669,7 @@ function GbpCard({ company }: { company: string }) {
     }
   };
   if (!gbp && !gbpError) {
-    return (
-      <div className="mt-4 space-y-2" aria-label="Loading">
-        <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
-        <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
-      </div>
-    );
+    return <SkeletonRows count={4} className="mt-4" />;
   }
   const num = (v: unknown) => (finiteNumber(v) ?? 0).toLocaleString();
   const metrics = gbp && gbp.performance ? gbp.performance.metrics || {} : {};
@@ -671,7 +688,13 @@ function GbpCard({ company }: { company: string }) {
   };
   return (
     <div className="mt-4">
-      {gbpError && <p className="mb-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{gbpError}</p>}
+      {gbpError && (
+        <p className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">
+          <span>{gbpError}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => { setGbpError(""); void load(); }}>Retry</button>
+        </p>
+      )}
       {gbp && gbp.configured === false && (
         <p className="rounded-xl bg-[#0b1020] px-4 py-4 text-sm text-slate-400">{String(gbp.note || "Google Business Profile is not configured on the server yet.")}</p>
       )}
@@ -829,6 +852,7 @@ function GbpCard({ company }: { company: string }) {
 function GeoCard({ company, t }: { company: string; t: Record<string, string> }) {
   const [geo, setGeo] = useState<any>(null);
   const [geoError, setGeoError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [engine, setEngine] = useState("CHATGPT");
   const [query, setQuery] = useState("");
   const [mentioned, setMentioned] = useState(false);
@@ -841,8 +865,9 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   const load = () => api("/api/analytics/" + company + "/geo").then((data: any) => {
     setGeo(data);
     if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
-  }).catch((err: any) => setGeoError(String(err.message || err)));
-  useEffect(() => { load(); }, [company]);
+  }).catch((err: any) => setGeoError(String(err.message || err)))
+    .finally(() => setInitialLoading(false));
+  useEffect(() => { setGeo(null); setGeoError(""); setInitialLoading(true); load(); }, [company]);
   const postGeo = async (path: string, body?: any, action = "") => {
     if (busy) return;
     setBusy(true); setBusyAction(action); setGeoError(""); setRunMsg("");
@@ -900,8 +925,19 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   const inputCls = "min-w-0 rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500";
   return (
     <div className="mt-4 space-y-4">
-      {geoError && <p className="text-sm text-rose-300">{geoError}</p>}
-      {!geo && !geoError && <p className="text-sm text-slate-400">Loading…</p>}
+      {geoError && (
+        <p className="flex flex-wrap items-center gap-3 text-sm text-rose-300">
+          <span>{geoError}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => { setGeoError(""); if (!geo) setInitialLoading(true); void load(); }}>{t.retry || "Retry"}</button>
+        </p>
+      )}
+      {initialLoading && !geo && !geoError && (
+        <>
+          <SkeletonCards count={4} gridClassName="grid grid-cols-2 gap-3 lg:grid-cols-4" />
+          <SkeletonRows count={3} />
+        </>
+      )}
       {geo && (
         <>
           {geo.hasData ? (
@@ -1481,12 +1517,15 @@ function SocialInsightsCard({ company, t }: { company: string; t: Record<string,
           {busy && <BusySpinner />}{busy ? (t.analyticsSocialSyncing || "Syncing…") : (t.analyticsSocialRefresh || "Refresh")}
         </button>
       </div>
-      {error && <p className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{error}</p>}
+      {error && (
+        <p className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">
+          <span>{error}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => void refresh()}>{t.retry || "Retry"}</button>
+        </p>
+      )}
       {!data && !error && (
-        <div className="mt-3 grid gap-3 lg:grid-cols-2" aria-label="Loading">
-          <div className="h-40 animate-pulse rounded-xl bg-slate-800/70" />
-          <div className="h-40 animate-pulse rounded-xl bg-slate-800/50" />
-        </div>
+        <SkeletonCards count={2} gridClassName="mt-3 grid gap-3 lg:grid-cols-2" />
       )}
       {data && (
         <>
@@ -1636,12 +1675,15 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
         </button>
       </div>
       {generating && <BusyLine label={t.analyticsReportGenerating || "Generating report…"} />}
-      {error && <p role="alert" className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">
+          <span>{error}</span>
+          <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+            onClick={() => { setError(""); if (!reports || reports.length === 0) setReports(null); void load(); }}>{t.retry || "Retry"}</button>
+        </p>
+      )}
       {reports === null ? (
-        <div className="mt-4 space-y-2" aria-label="Loading">
-          <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
-          <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
-        </div>
+        <SkeletonRows count={3} className="mt-4" />
       ) : reports.length === 0 ? (
         <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
       ) : (
@@ -1709,6 +1751,8 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
 export function Analytics({ company, t, lang = "en" }: { company: string; t: Record<string, string>; lang?: string }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [reloadTick, setReloadTick] = useState(0);
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleAccount, setGoogleAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
@@ -1732,12 +1776,15 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
     let live = true;
     setData(null);
     setError("");
+    setInitialLoading(true);
     api("/api/analytics/" + company)
       .then((res: any) => { if (live) setData(res); })
-      .catch((err: any) => { if (live) setError(String(err.message || err)); });
+      .catch((err: any) => { if (live) setError(String(err.message || err)); })
+      .finally(() => { if (live) setInitialLoading(false); });
     checkGoogleStatus();
     return () => { live = false; };
-  }, [company]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company, reloadTick]);
 
   const handleConnectGoogle = () => {
     if (googleConnecting) return;
@@ -1778,7 +1825,7 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
   };
   // Page shell renders immediately; sections fill in as their data arrives.
   // TokenUsageCard and GeoCard fetch independently in parallel.
-  const loading = !data && !error;
+  const loading = initialLoading && !data && !error;
   const impressions = data ? (finiteNumber(data.impressions) ?? 0) : null;
   const clicks = data ? (finiteNumber(data.clicks) ?? 0) : null;
   const conversions = data ? (finiteNumber(data.conversionNumerator) ?? finiteNumber(data.funnel?.counts?.CONVERTED) ?? 0) : null;
@@ -1786,12 +1833,13 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
   const savings = data ? (finiteNumber(data.aiCostSavings) ?? finiteNumber(data.costSavings) ?? finiteNumber(data.savings) ?? 0) : null;
   const points = data ? readRevenuePoints(data, grain) : null;
   const sectionState = error ? (
-    <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-rose-300">{error}</p>
+    <p className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-rose-300">
+      <span>{error}</span>
+      <button type="button" className={"rounded border border-slate-700 px-3 py-1 text-xs text-slate-200 " + hoverSlate}
+        onClick={() => setReloadTick((n) => n + 1)}>{t.retry || "Retry"}</button>
+    </p>
   ) : (
-    <div className="mt-4 space-y-2" aria-label="Loading">
-      <div className="h-12 animate-pulse rounded-xl bg-slate-800/70" />
-      <div className="h-12 animate-pulse rounded-xl bg-slate-800/50" />
-    </div>
+    <SkeletonRows count={4} className="mt-4" />
   );
   const grains: { id: RevenueGrain; label: string }[] = [
     { id: "week", label: t.analyticsWeekly },
@@ -1865,6 +1913,7 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
                     : (t.analyticsGoogleConnected || "Google connected")}
                 </span>
               )}
+              {googleConnected === null && <SkeletonBlock className="h-6 w-36 rounded-full" />}
               {googleConnected === false && (
                 <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">
                   {t.analyticsGoogleOff || "Google not connected"}

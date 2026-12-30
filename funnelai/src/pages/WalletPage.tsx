@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { walletCopy } from "../lib/wallet";
 import { WalletPanel } from "../components/WalletPanel";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import type { Lang } from "../lib/types";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-50";
@@ -30,6 +31,7 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
   const s = walletCopy(lang) as any;
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -65,9 +67,19 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
     setSaved(next);
   }
 
+  async function reloadInitial() {
+    setError("");
+    if (!data) setInitialLoading(true);
+    try {
+      apply(await api("/api/wallet/" + company + "/overview"));
+    } catch (e: any) {
+      setError(e.message || s.loadError);
+    } finally {
+      setInitialLoading(false);
+    }
+  }
   useEffect(() => {
-    api("/api/wallet/" + company + "/overview").then(apply)
-      .catch((e: any) => setError(e.message || s.loadError));
+    void reloadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
@@ -159,9 +171,17 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
         <p className="mt-1 max-w-3xl text-sm text-slate-400">{s.sub}</p>
         <p className="mt-1 text-xs text-slate-500">{s.setupByAdmin}</p>
       </div>
-      {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</div>}
+      {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{(s as any).retry || "Retry"}</button></div>}
       {note && <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{note}</div>}
 
+      {initialLoading && !data ? (
+        <div className="space-y-5">
+          <SkeletonCards count={4} gridClassName="grid grid-cols-2 gap-3 xl:grid-cols-4" />
+          <SkeletonCards count={2} gridClassName="grid gap-3 md:grid-cols-2" />
+          <SkeletonRows count={5} />
+        </div>
+      ) : data && (<>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
           [s.issued, kpi.issued ?? 0, ""],
@@ -293,6 +313,7 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
         </section>
       </div>
 
+      </>)}
       <WalletPanel company={company} lang={lang} />
     </div>
   );

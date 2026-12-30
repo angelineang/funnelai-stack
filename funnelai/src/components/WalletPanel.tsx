@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { Lang } from "../lib/types";
 import { walletCopy } from "../lib/wallet";
+import { SkeletonRows } from "./Skeleton";
 
 const panel = "rounded-[20px] border border-[rgba(216,180,106,.3)] bg-[linear-gradient(160deg,#1c2c4e_0%,#101c35_55%,#0b1426_100%)] p-5 shadow-card";
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-xs font-bold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:cursor-default disabled:opacity-50 disabled:shadow-none";
@@ -22,6 +23,7 @@ function StatusChip({ ok, label }: { ok: boolean; label: string }) {
 export function WalletPanel({ company, lang }: { company: string; lang: Lang }) {
   const s = walletCopy(lang);
   const [status, setStatus] = useState<any | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<any | null>(null);
@@ -32,14 +34,17 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
   const streamRef = useRef<any>(null);
   const timerRef = useRef<any>(null);
 
+  const [statusReloadKey, setStatusReloadKey] = useState(0);
   useEffect(() => {
     let live = true;
+    if (!status) setInitialLoading(true);
     api("/api/wallet/" + company + "/status")
-      .then((body) => { if (live) setStatus(body); })
-      .catch((err) => { if (live) setError(String(err.message || s.loadError)); });
+      .then((body) => { if (live) { setStatus(body); setError(""); } })
+      .catch((err) => { if (live) setError(String(err.message || s.loadError)); })
+      .finally(() => { if (live) setInitialLoading(false); });
     return () => { live = false; stopCamera(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [company]);
+  }, [company, statusReloadKey]);
 
   function stopCamera() {
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
@@ -149,6 +154,9 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
           <h2 className="text-lg font-bold text-[#f4eee2]">{s.title}</h2>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{s.sub}</p>
         </div>
+        {initialLoading && !status && (
+          <div className="w-40 shrink-0"><SkeletonRows count={2} /></div>
+        )}
         {status && (
           <div className="flex flex-col items-end gap-1.5">
             <span className="flex items-center gap-2 text-xs text-slate-300">{s.apple}
@@ -187,7 +195,9 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
         {cameraOn && (
           <video ref={videoRef} playsInline muted className="mt-3 w-full max-w-md rounded-2xl border border-[rgba(216,180,106,.35)]" />
         )}
-        {error && <p className="mt-3 text-sm text-rose-300">{error}</p>}
+        {error && <p className="mt-3 text-sm text-rose-300">{error}
+          {!status && <>{" "}<button type="button" className="underline" onClick={() => setStatusReloadKey((k) => k + 1)}>{(s as any).retry || "Retry"}</button></>}
+        </p>}
         {note && <p className="mt-3 text-sm text-emerald-300">{note}</p>}
         {preview && card && (
           <div className="mt-4 rounded-2xl border border-[rgba(216,180,106,.3)] bg-[rgba(6,11,22,.5)] p-4">
@@ -235,6 +245,8 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
 }) {
   const s = walletCopy(lang);
   const [links, setLinks] = useState<any | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [linksReloadKey, setLinksReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -242,6 +254,7 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
   useEffect(() => {
     let live = true;
     setBusy(true);
+    if (!links) setInitialLoading(true);
     setError("");
     api("/api/wallet/" + company + "/links", {
       method: "POST",
@@ -250,9 +263,10 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
     })
       .then((body) => { if (live) setLinks(body); })
       .catch((err: any) => { if (live) setError(String(err.message || err)); })
-      .finally(() => { if (live) setBusy(false); });
+      .finally(() => { if (live) { setBusy(false); setInitialLoading(false); } });
     return () => { live = false; };
-  }, [company, waUser, programId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company, waUser, programId, linksReloadKey]);
 
   const wrapBtn = "min-w-0 max-w-full whitespace-normal break-words text-center leading-snug";
   const appleReady = Boolean(links && links.appleConfigured);
@@ -265,6 +279,9 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
 
   return (
     <div className="w-full min-w-0">
+      {initialLoading && !links ? (
+        <SkeletonRows count={1} />
+      ) : (
       <div className="flex flex-wrap gap-2">
         {appleReady ? (
           <a className={goldBtn + " inline-block " + wrapBtn} href={links.appleUrl}>
@@ -307,6 +324,7 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
           </a>
         )}
       </div>
+      )}
       {links && (!appleReady || !googleReady) && (
         <p className="mt-2 break-words text-xs leading-relaxed text-amber-300">
           {s.walletSetupNote}
@@ -322,7 +340,9 @@ export function WalletCardButtons({ company, lang, waUser, programId }: {
           {s.manualCode}: <b className="tracking-widest text-[#f1dba4]">{links.manualCode}</b>
         </p>
       )}
-      {error && <p className="mt-2 break-words text-xs text-rose-300">{error}</p>}
+      {error && <p className="mt-2 break-words text-xs text-rose-300">{error}
+        {!links && <>{" "}<button type="button" className="underline" onClick={() => setLinksReloadKey((k) => k + 1)}>{(s as any).retry || "Retry"}</button></>}
+      </p>}
     </div>
   );
 }

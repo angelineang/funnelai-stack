@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
+import { SkeletonBlock, SkeletonRows } from "./Skeleton";
 
 /**
  * Daily learning digest (09:00 Asia/Kuala_Lumpur, portal only).
@@ -11,19 +12,29 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
   const [digest, setDigest] = useState<any>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const load = useCallback(() => {
-    if (!company) return;
+    if (!company) { setInitialLoading(false); return; }
     api("/api/bot/" + company + "/learning-digest")
       .then((d) => {
         setDigest(d);
+        setLoadError("");
         try {
           setDismissed(localStorage.getItem("learningDigestDismissed:" + company + ":" + d.date) === "1");
         } catch {
           setDismissed(false);
         }
       })
-      .catch(() => setDigest(null));
+      .catch((err) => { setDigest(null); setLoadError(err instanceof Error ? err.message : String(err)); })
+      .finally(() => setInitialLoading(false));
+  }, [company]);
+
+  useEffect(() => {
+    setDigest(null);
+    setLoadError("");
+    setInitialLoading(true);
   }, [company]);
 
   useEffect(() => {
@@ -33,7 +44,27 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
     return () => window.removeEventListener("learning-digest-changed", onChanged);
   }, [load]);
 
-  if (!digest || dismissed) return null;
+  if (dismissed) return null;
+  if (!digest) {
+    if (initialLoading) {
+      return (
+        <div className="mt-4 rounded-[20px] border border-[rgba(216,180,106,.35)] bg-card-grad p-4 shadow-lift">
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-200">{t.digestTitle || "Bot learning digest"}</p>
+          <SkeletonRows count={2} className="mt-3" />
+        </div>
+      );
+    }
+    if (loadError) {
+      return (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-200">
+          <span>{loadError}</span>
+          <button type="button" className={"rounded border border-slate-600 px-3 py-1 text-xs text-slate-100 " + hoverSlate}
+            onClick={() => { setLoadError(""); setInitialLoading(true); load(); }}>{t.retry || "Retry"}</button>
+        </div>
+      );
+    }
+    return null;
+  }
   const pending = Number(digest.pendingCount || 0);
 
   function dismiss() {
@@ -122,15 +153,23 @@ export function LearningDigestCard({ company, t }: { company: string; t: Record<
 export function LearningReviewButton({ company, t }: { company: string; t: Record<string, string> }) {
   const [pending, setPending] = useState<number | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const load = useCallback(() => {
     if (!company) {
       setPending(null);
+      setInitialLoading(false);
       return;
     }
     api("/api/bot/" + company + "/learning-digest")
       .then((d) => setPending(Number(d.pendingCount || 0)))
-      .catch(() => setPending(null));
+      .catch(() => setPending(null))
+      .finally(() => setInitialLoading(false));
+  }, [company]);
+
+  useEffect(() => {
+    setPending(null);
+    setInitialLoading(true);
   }, [company]);
 
   useEffect(() => {
@@ -140,7 +179,9 @@ export function LearningReviewButton({ company, t }: { company: string; t: Recor
     return () => window.removeEventListener("learning-digest-changed", onChanged);
   }, [load]);
 
-  if (pending === null) return null;
+  if (pending === null) {
+    return initialLoading ? <SkeletonBlock className="ml-auto h-9 w-28 shrink-0 rounded-full" /> : null;
+  }
   const active = pending > 0;
 
   return (
@@ -184,6 +225,7 @@ export function LearningReviewButton({ company, t }: { company: string; t: Recor
 
 function LearningReviewModal({ company, t, onClose }: { company: string; t: Record<string, string>; onClose: () => void }) {
   const [items, setItems] = useState<any[] | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -191,7 +233,8 @@ function LearningReviewModal({ company, t, onClose }: { company: string; t: Reco
   const load = useCallback(() => {
     api("/api/bot/" + company + "/suggestions")
       .then((d) => setItems(Array.isArray(d.suggestions) ? d.suggestions : []))
-      .catch((err) => setError(String(err.message || err)));
+      .catch((err) => setError(String(err.message || err)))
+      .finally(() => setInitialLoading(false));
   }, [company]);
 
   useEffect(load, [load]);
@@ -243,8 +286,16 @@ function LearningReviewModal({ company, t, onClose }: { company: string; t: Reco
         <p className="mt-1 text-sm text-slate-400">
           {t.digestReviewLead || "Approve to add to the bot's knowledge. Nothing is learned until you approve."}
         </p>
-        {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
-        {items === null && !error && <p className="mt-4 text-sm text-slate-400">Loading…</p>}
+        {error && (
+          <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
+            <span>{error}</span>
+            {items === null && (
+              <button type="button" className={"rounded border border-slate-600 px-3 py-1 text-xs text-slate-100 " + hoverSlate}
+                onClick={() => { setError(""); setInitialLoading(true); load(); }}>{t.retry || "Retry"}</button>
+            )}
+          </p>
+        )}
+        {initialLoading && items === null && !error && <SkeletonRows count={4} className="mt-4" />}
         {items !== null && items.length === 0 && (
           <p className="mt-4 text-sm text-slate-300">{t.digestAllClear || "All clear — nothing waiting."}</p>
         )}

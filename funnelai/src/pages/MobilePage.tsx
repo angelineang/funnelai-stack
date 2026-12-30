@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PwaPanel } from "../components/PwaPanel";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { api } from "../lib/api";
 import { badgeLabel, pwaCopy, setAppBadge } from "../lib/pwa";
 import type { Lang } from "../lib/types";
@@ -41,6 +42,7 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
     }
   });
   const [data, setData] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState("");
   const [reply, setReply] = useState("");
@@ -58,8 +60,15 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
       setAppBadge(total);
     } catch (err) {
       setError(err instanceof Error ? err.message : c.loadError);
+    } finally {
+      setInitialLoading(false);
     }
   }, [company, c.loadError]);
+
+  useEffect(() => {
+    setData(null);
+    setInitialLoading(true);
+  }, [company]);
 
   useEffect(() => {
     void refresh();
@@ -141,6 +150,9 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
         </button>
       </div>
 
+      {initialLoading && !data ? (
+        <SkeletonCards count={3} gridClassName="mt-4 grid grid-cols-3 gap-2 sm:gap-3" />
+      ) : (
       <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
         {badgeCards.map((card) => (
           <button key={card.label} type="button" onClick={() => setTab(card.target)}
@@ -152,6 +164,7 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
           </button>
         ))}
       </div>
+      )}
 
       <div className="mt-4 flex gap-2" role="tablist" aria-label={c.mobile}>
         <button type="button" role="tab" aria-selected={tab === "inbox"}
@@ -176,9 +189,16 @@ export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
         </button>
       </div>
 
-      {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+      {error && (
+        <p className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
+          <span>{error}</span>
+          <button type="button" className={ghostBtn} onClick={() => { if (!data) setInitialLoading(true); void refresh(); }}>
+            {(c as any).retry || c.refresh}
+          </button>
+        </p>
+      )}
       {message && <p className="mt-3 text-sm text-emerald-300">{message}</p>}
-      {!data && !error && <p className="mt-4 text-sm text-slate-400">{c.loading}</p>}
+      {initialLoading && !data && !error && <SkeletonRows count={4} className="mt-4" />}
 
       {tab === "inbox" && data && (
         <div className="mt-4 space-y-2">

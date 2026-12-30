@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BusySpinner } from "../components/Busy";
+import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import type { Lang } from "../lib/types";
@@ -178,6 +179,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
 }) {
   const s = STR[lang] || STR.en;
   const [data, setData] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
@@ -199,6 +201,8 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : s.loadFailed);
+    } finally {
+      setInitialLoading(false);
     }
   }
   useEffect(() => { load(); }, [company]);
@@ -396,6 +400,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </div>
           <button type="button" className={goldBtn} onClick={openCreate}>{s.newRule}</button>
         </div>
+        {initialLoading && !data ? (
+          <SkeletonCards count={4} gridClassName="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4" />
+        ) : (
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {statCards.map((item) => (
             <div key={item.label} className="rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1426] px-4 py-3">
@@ -404,16 +411,27 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
             </div>
           ))}
         </div>
-        <p className="mt-3 text-xs text-slate-500">
-          {stats.failed ?? 0} {s.failed} · {stats.rateLimited ?? 0} {s.rateLimited} · {data?.dmSentLastHour ?? 0} {s.dmLastHour}
-        </p>
+        )}
+        {initialLoading && !data
+          ? <SkeletonBlock className="mt-3 h-3 w-56 max-w-full" />
+          : (
+            <p className="mt-3 text-xs text-slate-500">
+              {stats.failed ?? 0} {s.failed} · {stats.rateLimited ?? 0} {s.rateLimited} · {data?.dmSentLastHour ?? 0} {s.dmLastHour}
+            </p>
+          )}
         <p className="mt-2 rounded-lg border border-slate-800 bg-[#0b1426] px-3 py-2 text-xs leading-5 text-slate-400">{s.safeguards}</p>
         {data?.mock && <p className="mt-2 text-xs text-amber-200/90">{s.mockNote}</p>}
-        {!facebookConnected && <p className="mt-2 text-xs text-amber-200/90">{s.fbNotConnected}</p>}
-        {!instagramConnected && <p className="mt-2 text-xs text-amber-200/90">{s.igNotConnected}</p>}
-        {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+        {!initialLoading && !facebookConnected && <p className="mt-2 text-xs text-amber-200/90">{s.fbNotConnected}</p>}
+        {!initialLoading && !instagramConnected && <p className="mt-2 text-xs text-amber-200/90">{s.igNotConnected}</p>}
+        {error && (
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-red-300">
+            {error}
+            <button type="button" className={ghostBtn} onClick={() => { setInitialLoading(!data); load(); }}>
+              {lang === "zh" ? "重试" : lang === "ms" ? "Cuba lagi" : "Retry"}
+            </button>
+          </p>
+        )}
         {note && <p className="mt-3 text-sm text-emerald-200">{note}</p>}
-        {!data && !error && <p className="mt-3 text-sm text-slate-400">{s.loading}</p>}
       </section>
 
       <section className={card}>
@@ -424,12 +442,14 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
               <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{pending.length}</span>
             )}
           </h3>
-          <button type="button" className={goldBtn} disabled={busy !== "" || pending.length === 0} onClick={runNow}>
+          <button type="button" className={goldBtn} disabled={busy !== "" || pending.length === 0 || (initialLoading && !data)} onClick={runNow}>
             {busy === "run" && <BusySpinner onDark />}
             {busy === "run" ? s.running : s.runNow}
           </button>
         </div>
-        {pending.length === 0 ? (
+        {initialLoading && !data ? (
+          <SkeletonRows count={3} className="mt-3" />
+        ) : pending.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">{s.pendingEmpty}</p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
@@ -463,7 +483,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
 
       <section className={card}>
         <h3 className="text-base font-medium text-slate-100">{s.rules}</h3>
-        {rules.length === 0 ? (
+        {initialLoading && !data ? (
+          <SkeletonRows count={3} className="mt-3" />
+        ) : rules.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">{s.noRules}</p>
         ) : (
           <ul className="mt-3 space-y-3">
@@ -593,7 +615,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
 
       <section className={card}>
         <h3 className="text-base font-medium text-slate-100">{s.history}</h3>
-        {runs.length === 0 ? (
+        {initialLoading && !data ? (
+          <SkeletonRows count={3} className="mt-3" />
+        ) : runs.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">{s.historyEmpty}</p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">

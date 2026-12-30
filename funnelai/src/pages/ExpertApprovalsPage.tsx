@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import {
   categoryLabel, expertStatusLabel, marketCopy, rateText, rm, statusLabel
 } from "../lib/marketplace";
@@ -18,6 +19,7 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
   const copy = marketCopy(lang);
   const [admin, setAdmin] = useState<any>(null);
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const busyRef = useRef("");
@@ -50,8 +52,19 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
     }
   }
 
+  async function reloadInitial() {
+    setError("");
+    if (!admin) setInitialLoading(true);
+    try {
+      await loadAdmin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInitialLoading(false);
+    }
+  }
   useEffect(() => {
-    loadAdmin().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    void reloadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -75,8 +88,15 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
       <p className="mt-2 max-w-3xl text-sm text-slate-400">{copy.approvalsSub}</p>
 
       {note && <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
-      {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
-      {!admin && !error && <p className="mt-4 text-sm text-slate-400">{copy.loading}</p>}
+      {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}{" "}
+        <button type="button" className="underline" onClick={() => void reloadInitial()}>{(copy as any).retry || "Retry"}</button></p>}
+      {initialLoading && !admin && (
+        <div className="mt-4 space-y-4">
+          <SkeletonCards count={3} gridClassName="grid gap-3 md:grid-cols-3" />
+          <SkeletonRows count={4} />
+          <SkeletonRows count={3} />
+        </div>
+      )}
 
       {admin && (
         <div className="mt-4 space-y-4">

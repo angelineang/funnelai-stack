@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { SkeletonRows } from "./Skeleton";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60";
 const ghostBtn = "rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-100 disabled:opacity-60";
@@ -23,15 +24,22 @@ export function VoiceBubble({ company, chatId, side, transcript, detectedLanguag
   const [lang, setLang] = useState("EN");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [src, setSrc] = useState("");
+  const [loadingAudio, setLoadingAudio] = useState(false);
 
   async function toggle() {
     if (!chatId) return;
     if (playing && audioRef.current) { audioRef.current.pause(); setPlaying(false); return; }
     if (!src) {
+      setLoadingAudio(true);
       const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
-      const res = await fetch("/api/inbox/" + company + "/media/" + chatId + "?side=" + side, {
-        headers: token ? { Authorization: "Bearer " + token } : {}
-      });
+      let res: Response;
+      try {
+        res = await fetch("/api/inbox/" + company + "/media/" + chatId + "?side=" + side, {
+          headers: token ? { Authorization: "Bearer " + token } : {}
+        });
+      } finally {
+        setLoadingAudio(false);
+      }
       if (!res.ok) return;
       const url = URL.createObjectURL(await res.blob());
       setSrc(url);
@@ -51,11 +59,11 @@ export function VoiceBubble({ company, chatId, side, transcript, detectedLanguag
   return (
     <div className="mb-2">
       <div className="flex items-center gap-3">
-        <button type="button" aria-label="Play voice note" onClick={toggle}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold-grad text-[#1a1206] shadow-gold">
-          {playing ? "❚❚" : "▶"}
+        <button type="button" aria-label="Play voice note" onClick={toggle} disabled={loadingAudio} aria-busy={loadingAudio}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold-grad text-[#1a1206] shadow-gold disabled:opacity-60">
+          {loadingAudio ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#1a1206] border-t-transparent" aria-hidden="true" /> : playing ? "❚❚" : "▶"}
         </button>
-        <Waveform />
+        <span className={loadingAudio ? "animate-pulse" : ""}><Waveform /></span>
         <span className="font-mono text-[11px] opacity-80">{channelLabel || "Voice note"}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -163,9 +171,22 @@ export function BotVoiceSettings({ company }: { company: string }) {
   const [settings, setSettings] = useState<any>(null);
   const [showNotConfigured, setShowNotConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  function loadSettings() {
+    setLoadError("");
+    api("/api/voice-notes/" + company)
+      .then(setSettings)
+      .catch((err) => { setSettings(null); setLoadError(err instanceof Error ? err.message : String(err)); })
+      .finally(() => setInitialLoading(false));
+  }
 
   useEffect(() => {
-    api("/api/voice-notes/" + company).then(setSettings).catch(() => setSettings(null));
+    setSettings(null);
+    setInitialLoading(true);
+    loadSettings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
 
   async function save(patch: any) {
@@ -185,7 +206,34 @@ export function BotVoiceSettings({ company }: { company: string }) {
     } catch { /* keep optimistic */ } finally { setBusy(false); }
   }
 
-  if (!settings) return null;
+  if (!settings) {
+    if (initialLoading) {
+      return (
+        <div className="space-y-3">
+          <div className={card}>
+            <h3 className="text-sm font-semibold text-slate-100">Bot voice reply settings</h3>
+            <SkeletonRows count={4} className="mt-3" />
+          </div>
+          <div className={card}>
+            <h3 className="text-sm font-semibold text-slate-100">Honest state: transcription not configured</h3>
+            <SkeletonRows count={2} className="mt-3" />
+          </div>
+        </div>
+      );
+    }
+    if (loadError) {
+      return (
+        <div className={card}>
+          <h3 className="text-sm font-semibold text-slate-100">Bot voice reply settings</h3>
+          <p className="mt-2 flex flex-wrap items-center gap-3 text-sm text-rose-300">
+            <span>{loadError}</span>
+            <button type="button" className={ghostBtn} onClick={() => { setInitialLoading(true); loadSettings(); }}>Retry</button>
+          </p>
+        </div>
+      );
+    }
+    return null;
+  }
   const notice = !settings.botVoiceEnabled
     ? "Bot voice OFF: bot always replies in text, even to voice notes. Staff can still send voice replies manually."
     : settings.textFallback

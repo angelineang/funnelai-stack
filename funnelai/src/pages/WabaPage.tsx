@@ -4,6 +4,7 @@ import { hoverSlate } from "../lib/hover";
 import type { Lang } from "../lib/types";
 import { wabaText } from "../lib/waba";
 import { BusyLine, BusySpinner } from "../components/Busy";
+import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
 
 declare global {
   interface Window {
@@ -27,6 +28,7 @@ function when(value: any): string {
 export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
   const s = wabaText(lang);
   const [status, setStatus] = useState<any>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
@@ -46,10 +48,15 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
       }));
     } catch (err) {
       setError(err instanceof Error ? err.message : s.notConnected);
+    } finally {
+      setInitialLoading(false);
     }
   }
 
   useEffect(() => {
+    setInitialLoading(true);
+    setStatus(null);
+    setError("");
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company]);
@@ -148,6 +155,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
   );
   const valid = /^[0-9]{5,32}$/.test(form.wabaId.trim()) && /^[0-9]{5,32}$/.test(form.phoneNumberId.trim());
   const embeddedReady = status?.embeddedSignup?.ready === true;
+  const showSkeleton = initialLoading && !status;
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
@@ -155,17 +163,28 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         <h2 className="text-xl font-bold text-slate-100">{s.title}</h2>
         <p className="mt-1 text-sm text-slate-400">{s.sub}</p>
         {status?.mockMeta && <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100">{s.mock}</p>}
-        {error && <p className="mt-2 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-200">{error}</p>}
+        {error && (
+          <p className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-200">
+            <span>{error}</span>
+            <button type="button" className={slateBtn} onClick={() => { setError(""); if (!status) setInitialLoading(true); void load(); }}>
+              {(s as any).retry || "Retry"}
+            </button>
+          </p>
+        )}
         {notice && !error && <p className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">{notice}</p>}
       </div>
 
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-slate-100">{s.status}</h3>
+          {showSkeleton ? <SkeletonBlock className="h-6 w-24 rounded-full" /> : (
           <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (status?.connected ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200")}>
             {status?.connected ? s.connected : s.notConnected}
           </span>
+          )}
         </div>
+        {showSkeleton ? <SkeletonRows count={4} className="mt-3" /> : (
+        <>
         <dl className="mt-3 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
           <div><dt className="text-xs text-slate-500">{s.wabaId}</dt><dd>{status?.wabaId || "—"}</dd></div>
           <div><dt className="text-xs text-slate-500">{s.phoneNumberId}</dt><dd>{status?.phoneNumberId || "—"}</dd></div>
@@ -187,10 +206,14 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
             {busy === "templates" ? s.saving : s.templatesSync}
           </button>
         </div>
+        </>
+        )}
       </section>
 
       <section className={cardCls}>
         <h3 className="font-semibold text-slate-100">{s.embedded}</h3>
+        {showSkeleton ? <SkeletonRows count={2} className="mt-3" /> : (
+        <>
         <p className="mt-1 text-sm text-slate-400">{embeddedReady ? s.embeddedHint : s.embeddedNotReady}</p>
         <button type="button" className={goldBtn + " mt-3 inline-flex items-center gap-2"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={startEmbedded}>
           {busy === "embedded" && <BusySpinner />}
@@ -198,11 +221,15 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         </button>
         {busy === "embedded" && <BusyLine label={s.connecting} />}
         {busy === "embedded" && <p className="mt-2 text-xs text-slate-400">{s.connectingHint}</p>}
+        </>
+        )}
       </section>
 
       <section className={cardCls}>
         <h3 className="font-semibold text-slate-100">{s.manual}</h3>
         <p className="mt-1 text-sm text-slate-400">{s.manualHint}</p>
+        {showSkeleton ? <SkeletonRows count={3} className="mt-3" /> : (
+        <>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={labelCls}>{s.wabaId}
             <input className={inputCls + " mt-1"} value={form.wabaId} inputMode="numeric"
@@ -226,16 +253,20 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
           onClick={() => void run("manual", "/setup/manual", form)}>
           {busy === "manual" ? s.saving : s.save}
         </button>
+        </>
+        )}
       </section>
 
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-slate-100">{s.templates}</h3>
-          <span className="text-xs text-slate-500">{s.lastSync}: {when(status?.templatesSyncedAt)}{status?.templatesCount != null ? " · " + status.templatesCount : ""}</span>
+          {!showSkeleton && <span className="text-xs text-slate-500">{s.lastSync}: {when(status?.templatesSyncedAt)}{status?.templatesCount != null ? " · " + status.templatesCount : ""}</span>}
         </div>
-        {(!status?.templates || status.templates.length === 0) && (
+        {showSkeleton && <SkeletonRows count={3} className="mt-3" />}
+        {!showSkeleton && (!status?.templates || status.templates.length === 0) && (
           <p className="mt-2 text-sm text-slate-400">{s.templatesEmpty}</p>
         )}
+        {!showSkeleton && (
         <ul className="mt-2 divide-y divide-slate-800">
           {(status?.templates || []).map((row: any) => (
             <li key={row.name + row.language} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
@@ -244,11 +275,14 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
             </li>
           ))}
         </ul>
+        )}
       </section>
 
       <section className={cardCls}>
         <h3 className="font-semibold text-slate-100">{s.test}</h3>
         <p className="mt-1 text-sm text-slate-400">{s.testHint}</p>
+        {showSkeleton ? <SkeletonRows count={2} className="mt-3" /> : (
+        <>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={labelCls}>{s.testTo}
             <input className={inputCls + " mt-1"} value={test.to} inputMode="tel"
@@ -263,6 +297,8 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
           onClick={() => void run("test", "/setup/test-send", test)}>
           {busy === "test" ? s.saving : s.testSend}
         </button>
+        </>
+        )}
       </section>
     </div>
   );

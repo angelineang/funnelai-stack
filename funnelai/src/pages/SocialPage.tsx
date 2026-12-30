@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
+import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { fieldKey } from "../lib/fieldKey";
@@ -123,6 +124,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [commandNote, setCommandNote] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [platformsLoading, setPlatformsLoading] = useState(true);
   const [openMenu, setOpenMenu] = useState("");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
   const [postComments, setPostComments] = useState<any[]>([]);
@@ -282,11 +285,6 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     } catch (err) {
       socialError = err instanceof Error ? err.message : String(err);
     }
-    try {
-      dash = await api("/api/dashboard/" + company);
-    } catch {
-      dash = null;
-    }
     if (social) {
       setPosts(social.posts || []);
       postsPageRef.current = 0;
@@ -319,6 +317,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       setPendingIgComments(typeof social.pendingInstagramComments === "number" ? social.pendingInstagramComments : 0);
       setAutomationPending(typeof social.automationPendingMatched === "number" ? social.automationPendingMatched : 0);
     }
+    // Posts/comments/latest/auto-post are in (or failed); platforms still
+    // wait on the dashboard call below and keep their own skeleton.
+    setInitialLoading(false);
+    try {
+      dash = await api("/api/dashboard/" + company);
+    } catch {
+      dash = null;
+    }
     const catalog = social && social.platforms && social.platforms.some((row: any) => row.code)
       ? social.platforms
       : fallbackPlatforms;
@@ -338,9 +344,14 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         state: linked ? "connected" : "not-connected"
       };
     }));
+    setPlatformsLoading(false);
     setError(socialError && !dash ? socialError : "");
   }
-  useEffect(() => { load().catch((err) => setError(String(err.message || err))); }, [company]);
+  useEffect(() => {
+    setInitialLoading(true);
+    setPlatformsLoading(true);
+    load().catch((err) => { setInitialLoading(false); setPlatformsLoading(false); setError(String(err.message || err)); });
+  }, [company]);
 
   useEffect(() => {
     if ((tab !== "posts" && tab !== "comments" && tab !== "automation") || (!facebookConnected && !instagramConnected) || !company) return;
@@ -931,6 +942,16 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setTab("comments");
   }
 
+  const loadError = error ? (
+    <p className="flex flex-wrap items-center gap-2 text-sm text-red-300">
+      {error}
+      <button type="button" className="rounded-full border border-red-500/40 px-3 py-1 text-xs font-semibold text-red-200 hover:bg-red-950/40"
+        onClick={() => { setInitialLoading(posts.length === 0 && comments.length === 0); setPlatformsLoading(true); load().catch(() => undefined); }}>
+        {lang === "zh" ? "重试" : lang === "ms" ? "Cuba lagi" : "Retry"}
+      </button>
+    </p>
+  ) : null;
+
   return (
     <section className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -982,12 +1003,17 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         </div>
         {commandNote && <p className="mt-3 text-sm text-slate-400">{commandNote}</p>}
       </form>
-      {error && <p className="text-sm text-red-300">{error}</p>}
+      {loadError}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-medium text-slate-100">{t.posts}</h2>
-          <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}{postsTotal > posts.length ? " / " + postsTotal : ""}</span>
+          {initialLoading && posts.length === 0
+            ? <SkeletonBlock className="h-5 w-10" />
+            : <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}{postsTotal > posts.length ? " / " + postsTotal : ""}</span>}
         </div>
+        {initialLoading && posts.length === 0 ? (
+          <SkeletonRows count={4} className="mt-4" />
+        ) : (
         <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
           {[...posts]
             .sort((a, b) => actionTime(b.postedAt || b.scheduledAt || b.createdAt) - actionTime(a.postedAt || a.scheduledAt || a.createdAt))
@@ -1049,6 +1075,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           })}
           {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
         </ul>
+        )}
         <div ref={postsSentinelRef} data-page={postsPage} className="py-3 text-center text-xs text-slate-500">
           {loadingMore === "posts" ? (t.loadingMore || "Loading more…") : postsHasMore ? (
             <button type="button" onClick={() => loadMorePosts()} className="rounded-full border border-gold-500/40 px-4 py-1.5 text-xs font-medium text-gold-200 hover:bg-gold-500/10">
@@ -1067,6 +1094,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             {t.openReply || "Reply"}
           </button>
         </div>
+        {initialLoading && latestActions.length === 0 ? (
+          <SkeletonRows count={4} className="mt-3" />
+        ) : (
         <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto">
           {latestActions.map((item) => (
             <li key={item.id}>
@@ -1084,9 +1114,13 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
           ))}
           {latestActions.length === 0 && <li className="px-2 py-3 text-xs text-slate-500">{t.latestEmpty || "No posts or AI replies yet."}</li>}
         </ol>
+        )}
       </aside>
       <div className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <h2 className="text-base font-medium text-slate-100">Platforms</h2>
+        {platformsLoading ? (
+          <SkeletonRows count={5} className="mt-4" />
+        ) : (
         <ul className="mt-4 rounded-xl border border-slate-800">
           {platforms.map((row) => {
             const linked = row.connected === true;
@@ -1169,6 +1203,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             );
           })}
         </ul>
+        )}
         {igEnableError && <p className="mt-3 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm leading-5 text-red-200">{igEnableError}</p>}
         {note && <p className="mt-3 text-sm text-slate-300">{note}</p>}
       </div>
@@ -1177,7 +1212,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       )}
       {tab === "comments" && (
       <div className="space-y-6">
-      {error && <p className="text-sm text-red-300">{error}</p>}
+      {loadError}
       {note && <p className="text-sm text-slate-300">{note}</p>}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1188,7 +1223,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 {pendingComments > 10 ? "10+" : pendingComments} {t.pendingReply || "Pending reply"}
               </span>
             )}
-            <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}{commentsTotal > comments.length ? " / " + commentsTotal : ""}</span>
+            {initialLoading && comments.length === 0
+              ? <SkeletonBlock className="h-5 w-10" />
+              : <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{comments.length}{commentsTotal > comments.length ? " / " + commentsTotal : ""}</span>}
             <button
               type="button"
               className={"inline-flex items-center gap-2 rounded-full border border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-200 disabled:opacity-60 " + hoverSlateMid}
@@ -1214,7 +1251,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             {authorDiagnostic.lastError ? " (" + String(authorDiagnostic.lastError) + ")" : ""}
           </p>
         )}
-        {!instagramConnected && (
+        {!initialLoading && !instagramConnected && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <p className="text-xs text-amber-200/90">{t.igConnectForComments || "Connect Instagram to fetch its posts and comments here."}</p>
             <button
@@ -1252,7 +1289,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             </button>
           ))}
         </div>
-        {(() => {
+        {initialLoading && comments.length === 0 ? (
+          <SkeletonRows count={4} className="mt-4" />
+        ) : (() => {
           const isPending = (row: any) => !row.fromPage && (String(row.replyStatus || "PENDING") === "PENDING" || String(row.replyStatus || "") === "FAILED");
           const inTab = (row: any) => commentTab === "All"
             || String(row.platform || "FACEBOOK").toUpperCase() === commentTab;
@@ -1381,14 +1420,22 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       )}
       {tab === "autopost" && (
       <div className="space-y-6">
-      {error && <p className="text-sm text-red-300">{error}</p>}
+      {loadError}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-base font-medium text-slate-100">{t.autoPost}</h2>
-            <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "border border-gold-500/40 bg-gold-500/10 text-gold-200" : "border border-slate-700 text-slate-400")}>
-              {autoPostLive ? (t.live || "Live") : (t.inactive || "Inactive")}
-            </span>
+            {initialLoading && autoPostWeek.length === 0 && !autoPostEnabled
+              ? <SkeletonBlock className="h-5 w-16 shrink-0" />
+              : (
+                <span className={"shrink-0 rounded-full px-2.5 py-0.5 text-[11px] " + (autoPostLive ? "border border-gold-500/40 bg-gold-500/10 text-gold-200" : "border border-slate-700 text-slate-400")}>
+                  {autoPostLive ? (t.live || "Live") : (t.inactive || "Inactive")}
+                </span>
+              )}
           </div>
+          {initialLoading && autoPostWeek.length === 0 && !autoPostEnabled ? (
+            <SkeletonRows count={3} className="mt-4" />
+          ) : (
+          <>
           <p className="mt-2 text-sm leading-6 text-slate-400">
             {facebookConnected
               ? (t.autoPostReady || "When live, antcore schedules one AI Facebook post on selected weekdays (Asia/Kuala_Lumpur). Uses the Page token from Facebook Connect.")
@@ -1451,6 +1498,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               );
             })}
           </div>
+          </>
+          )}
       </section>
       </div>
       )}
@@ -1849,10 +1898,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 </p>
               )}
               {postInsightsLoading && !postInsights?.metrics && (
-                <p className="mt-2 flex items-center gap-2 text-sm text-slate-400">
-                  <BusySpinner onDark />
-                  {lang === "zh" ? "正在加载帖子数据…" : lang === "ms" ? "Memuatkan insights pos…" : "Loading post insights…"}
-                </p>
+                <SkeletonRows count={2} className="mt-2" />
               )}
             </div>
             )}
@@ -1879,10 +1925,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
                     {lang === "zh" ? "点赞的人" : lang === "ms" ? "Yang menyukai" : "Liked by"}
                   </p>
-                  {likersLoading && (
-                    <p className="mt-2 flex items-center gap-2 text-sm text-slate-400">
-                      <BusySpinner onDark /> {lang === "zh" ? "加载中…" : lang === "ms" ? "Memuatkan…" : "Loading…"}
-                    </p>
+                  {likersLoading && likers.length === 0 && (
+                    <SkeletonRows count={2} className="mt-2" />
                   )}
                   {!likersLoading && likersError && <p className="mt-2 text-sm text-red-300">{likersError}</p>}
                   {!likersLoading && !likersError && likersMeta && likersMeta.available === false && (
@@ -1930,6 +1974,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                     </p>
                   )}
                 </div>
+              )}
+              {postCommentsLoading && postComments.length === 0 && (
+                <SkeletonRows count={3} className="mt-3" />
               )}
               {!postCommentsLoading && postComments.length === 0 && !postCommentsError && (
                 <p className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-4 text-center text-sm text-slate-500">

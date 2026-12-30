@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { fileToBase64, sourceLabel, walletSetupCopy, type WalletSetupCopy } from "../lib/walletSetup";
 import type { Lang } from "../lib/types";
+import { SkeletonBlock, SkeletonRows } from "./Skeleton";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-60";
 const ghostBtn = "rounded-full border border-slate-600 px-3 py-1.5 text-xs text-slate-100 disabled:opacity-60 " + hoverSlate;
@@ -23,9 +24,14 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
   const [tab, setTab] = useState<Platform>("google");
   const [status, setStatus] = useState<any>(null);
   const [loadError, setLoadError] = useState("");
+  const [initialLoading, setInitialLoading] = useState(true);
 
   async function load() {
-    setStatus(await api("/api/wallet/admin/config"));
+    try {
+      setStatus(await api("/api/wallet/admin/config"));
+    } finally {
+      setInitialLoading(false);
+    }
   }
   useEffect(() => {
     load().catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
@@ -36,7 +42,7 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
       className={"rounded-full px-4 py-2 text-sm font-bold transition " + (tab === id
         ? "bg-gold-grad text-[#1a1206] shadow-gold"
         : "border border-slate-600 text-slate-100 " + hoverSlate)}>
-      {label} · {ready ? copy.ready : copy.notReady}
+      {label}{initialLoading && !status ? "" : " · " + (ready ? copy.ready : copy.notReady)}
     </button>
   );
 
@@ -51,33 +57,46 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
           {copy.encryptionMissing}
         </p>
       )}
-      {loadError && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{loadError}</p>}
+      {loadError && (
+        <p className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">
+          <span>{loadError}</span>
+          <button type="button" className={ghostBtn}
+            onClick={() => { setLoadError(""); if (!status) setInitialLoading(true); load().catch((err) => setLoadError(err instanceof Error ? err.message : String(err))); }}>
+            {(copy as any).retry || "Retry"}
+          </button>
+        </p>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {tabBtn("google", copy.googleSetup, !!(status && status.googleConfigured))}
         {tabBtn("apple", copy.appleSetup, !!(status && status.appleConfigured))}
+        {initialLoading && !status ? (
+          <SkeletonBlock className="h-9 w-44 rounded-full" />
+        ) : (
         <span className="rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-2 text-xs text-[#f1dba4]">
           {copy.token}: {status && status.tokenConfigured ? copy.set : copy.notSet}
           {status ? " · " + sourceLabel(copy, status.tokenSource) : ""}
         </span>
+        )}
       </div>
       <p className="mt-1 text-xs text-slate-500">{copy.tokenAuto}</p>
 
       {/* Both panels stay mounted so unsaved input survives tab switches. */}
       <div className={tab === "google" ? "" : "hidden"}>
-        <PlatformPanel platform="google" copy={copy} status={status} onStatus={setStatus} reload={load} />
+        <PlatformPanel platform="google" copy={copy} status={status} loading={initialLoading && !status} onStatus={setStatus} reload={load} />
       </div>
       <div className={tab === "apple" ? "" : "hidden"}>
-        <PlatformPanel platform="apple" copy={copy} status={status} onStatus={setStatus} reload={load} />
+        <PlatformPanel platform="apple" copy={copy} status={status} loading={initialLoading && !status} onStatus={setStatus} reload={load} />
       </div>
     </section>
   );
 }
 
-function PlatformPanel({ platform, copy, status, onStatus, reload }: {
+function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
   platform: Platform;
   copy: WalletSetupCopy;
   status: any;
+  loading: boolean;
   onStatus: (next: any) => void;
   reload: () => Promise<void>;
 }) {
@@ -184,7 +203,9 @@ function PlatformPanel({ platform, copy, status, onStatus, reload }: {
       {note && <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
       {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
 
-      {platform === "google" ? (
+      {loading ? (
+        <SkeletonRows count={4} className="mt-3" />
+      ) : platform === "google" ? (
         <div className="mt-2 grid gap-3 md:grid-cols-2">
           {textField("issuerId", copy.issuerId)}
           {fileField("googleServiceAccountJsonBase64", copy.googleJson, ".json")}
@@ -243,6 +264,7 @@ function PlatformPanel({ platform, copy, status, onStatus, reload }: {
       )}
 
       <h3 className="mt-6 text-lg text-[#f4eee2]">{copy.steps}</h3>
+      {loading ? <SkeletonRows count={3} className="mt-2" /> : (
       <ol className="mt-2 space-y-3">
         {steps.map((step: any) => (
           <li key={step.id} className="rounded-xl bg-slate-900 p-3 text-sm text-slate-200">
@@ -257,6 +279,7 @@ function PlatformPanel({ platform, copy, status, onStatus, reload }: {
           </li>
         ))}
       </ol>
+      )}
     </div>
   );
 }
