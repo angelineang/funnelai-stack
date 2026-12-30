@@ -1069,6 +1069,141 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   );
 }
 
+const SOCIAL_METRIC_LABELS: Record<string, string> = {
+  views: "Views", viewers: "Viewers", reach: "Reach", interactions: "Interactions",
+  visits: "Page visits", videoViews: "Video views", follows: "New follows",
+  unfollows: "Unfollows", conversations: "Conversations started",
+  accountsEngaged: "Accounts engaged", profileTaps: "Profile link taps",
+  followers: "Net followers"
+};
+
+function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string> }) {
+  if (!data) return null;
+  const metrics = data.metrics && typeof data.metrics === "object" ? data.metrics : {};
+  const keys = Object.keys(SOCIAL_METRIC_LABELS).filter((k) => metrics[k]);
+  const viewsSeries = Array.isArray(metrics.views?.series) ? metrics.views.series : [];
+  const secondKey = metrics.viewers ? "viewers" : metrics.reach ? "reach" : metrics.interactions ? "interactions" : "";
+  const secondSeries = secondKey && Array.isArray(metrics[secondKey]?.series) ? metrics[secondKey].series : [];
+  const secondByDate: Record<string, number> = {};
+  secondSeries.forEach((p: any) => { secondByDate[String(p.date)] = finiteNumber(p.value) ?? 0; });
+  return (
+    <div className="min-w-0 rounded-xl bg-[#0b1020] px-3 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium text-white">
+          {data.platform === "facebook" ? "Facebook" : "Instagram"}
+          {data.accountName ? <span className="ml-2 text-xs font-normal text-slate-400">{String(data.accountName)}</span> : null}
+        </h3>
+        {data.connected === true
+          ? <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-[11px] font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />{t.analyticsSocialConnected || "Connected"}</span>
+          : <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-400">{data.historical ? (t.analyticsSocialHistorical || "Not connected · historical data") : (t.analyticsSocialNotConnected || "Not connected")}</span>}
+        {data.lastSyncAt && <span className="text-[11px] text-slate-500">{(t.analyticsSocialSynced || "Synced") + " " + new Date(String(data.lastSyncAt)).toLocaleString()}</span>}
+        {data.followersTotal != null && <span className="text-[11px] text-slate-400">{(t.analyticsSocialFollowers || "Followers") + ": " + (finiteNumber(data.followersTotal) ?? 0).toLocaleString()}</span>}
+      </div>
+      {data.connected === true && data.permission === "missing" && (
+        <p className="mt-2 text-xs text-amber-300">
+          {(t.analyticsSocialPermissionMissing || "Insights permission missing — reconnect Facebook granting") + " " + String(data.permissionName || "") + "."}
+        </p>
+      )}
+      {data.error && <p className="mt-2 break-words text-xs text-amber-300">{String(data.error)}</p>}
+      {keys.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-500">
+          {data.connected === true
+            ? (t.analyticsSocialNoData || "No insights synced yet — click Refresh.")
+            : (t.analyticsSocialConnectHint || "Connect Facebook (Instagram connects together) to sync insights.")}
+        </p>
+      ) : (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {keys.map((key) => {
+              const metric = metrics[key] || {};
+              const change = finiteNumber(metric.changePct);
+              return (
+                <div key={key} className="min-w-0 rounded-lg bg-[#0f1a31] px-3 py-2">
+                  <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{SOCIAL_METRIC_LABELS[key]}</div>
+                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-xl font-semibold tabular-nums text-white">{(finiteNumber(metric.current) ?? 0).toLocaleString()}</span>
+                    {change != null && (
+                      <span className={`text-xs font-medium ${change < 0 ? "text-rose-400" : "text-emerald-400"}`}>
+                        {(change < 0 ? "↓ " : "↑ ") + Math.abs(change).toFixed(1) + "%"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500">{(t.analyticsSocialPrev30 || "prev 30d") + ": " + (finiteNumber(metric.previous) ?? 0).toLocaleString()}</div>
+                </div>
+              );
+            })}
+          </div>
+          <TrendChart title={(t.analyticsSocialTrend || "Views trend (30d)")}
+            primaryLabel="Views" secondaryLabel={secondKey ? SOCIAL_METRIC_LABELS[secondKey] : "—"}
+            emptyLabel={t.analyticsSocialNoTrend || "No daily trend yet — click Refresh."}
+            points={viewsSeries.map((p: any) => ({
+              date: String(p.date), primary: finiteNumber(p.value) ?? 0,
+              secondary: secondByDate[String(p.date)] ?? 0
+            }))} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function SocialInsightsCard({ company, t }: { company: string; t: Record<string, string> }) {
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const base = "/api/analytics/" + company + "/social-insights";
+  useEffect(() => {
+    let live = true;
+    setData(null);
+    setError("");
+    api(base).then((res: any) => { if (live) setData(res); })
+      .catch((err: any) => { if (live) setError(String(err.message || err)); });
+    return () => { live = false; };
+  }, [company]);
+  const refresh = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setData(await api(base + "/sync", { method: "POST" }));
+    } catch (err: any) {
+      setError(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-medium text-white">{t.analyticsSocialTitle || "Social Insights — Facebook & Instagram"}</h2>
+          <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+            {t.analyticsSocialExplain || "Views, follows, interactions and visits for the last 30 days vs the previous 30 days, from Meta. Updated daily."}
+          </p>
+        </div>
+        <button type="button" disabled={busy} onClick={refresh}
+          className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-40">
+          {busy ? (t.actionWorking || "Working…") : (t.analyticsSocialRefresh || "Refresh")}
+        </button>
+      </div>
+      {error && <p className="mt-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm text-rose-300">{error}</p>}
+      {!data && !error && (
+        <div className="mt-3 grid gap-3 lg:grid-cols-2" aria-label="Loading">
+          <div className="h-40 animate-pulse rounded-xl bg-slate-800/70" />
+          <div className="h-40 animate-pulse rounded-xl bg-slate-800/50" />
+        </div>
+      )}
+      {data && (
+        <>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <SocialPlatformPanel data={data.facebook} t={t} />
+            <SocialPlatformPanel data={data.instagram} t={t} />
+          </div>
+          {data.note && <p className="mt-3 text-xs text-slate-500">{String(data.note)}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Analytics({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
@@ -1287,6 +1422,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
           {searchTab === "geo" ? <GeoCard company={company} t={t} /> : searchTab === "gbp" ? <GbpCard company={company} /> : <SeoCard company={company} t={t} />}
         </div>
       </div>
+      <SocialInsightsCard company={company} t={t} />
     </section>
   );
 }

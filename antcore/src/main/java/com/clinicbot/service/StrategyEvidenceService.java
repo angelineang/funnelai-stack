@@ -20,7 +20,8 @@ import java.util.Map;
  *
  * Reads only cached/derived data that already exists for the company:
  * Google Search Console cache, GEO check results, Google Business Profile
- * cache, funnel/lead/booking/payment aggregates and the chat learning
+ * cache, Facebook/Instagram insights cache, funnel/lead/booking/payment
+ * aggregates and the chat learning
  * digest. A source with no data is reported unavailable (with the exact
  * enable step) and contributes nothing to the prompt — numbers are never
  * invented, and a failing source never blocks strategy generation.
@@ -35,6 +36,7 @@ public class StrategyEvidenceService {
         public String promptSection = "";
     }
 
+    private final SocialInsightsService socialInsights;
     private final GoogleSearchConsoleService searchConsole;
     private final GoogleBusinessProfileService businessProfile;
     private final GeoReportService geoReport;
@@ -44,7 +46,8 @@ public class StrategyEvidenceService {
     private final BookingRequestRepository bookingRepository;
     private final CustomerPaymentRepository paymentRepository;
 
-    public StrategyEvidenceService(GoogleSearchConsoleService searchConsole,
+    public StrategyEvidenceService(SocialInsightsService socialInsights,
+                                   GoogleSearchConsoleService searchConsole,
                                    GoogleBusinessProfileService businessProfile,
                                    GeoReportService geoReport,
                                    LearningDigestService learningDigest,
@@ -52,6 +55,7 @@ public class StrategyEvidenceService {
                                    LeadRepository leadRepository,
                                    BookingRequestRepository bookingRepository,
                                    CustomerPaymentRepository paymentRepository) {
+        this.socialInsights = socialInsights;
         this.searchConsole = searchConsole;
         this.businessProfile = businessProfile;
         this.geoReport = geoReport;
@@ -68,6 +72,7 @@ public class StrategyEvidenceService {
         seo(tenant, evidence, prompt);
         geo(tenant, evidence, prompt);
         gbp(tenant, evidence, prompt);
+        social(tenant, evidence, prompt);
         funnel(tenant, evidence, prompt);
         chat(tenant, evidence, prompt);
         String section = prompt.toString().trim();
@@ -413,6 +418,71 @@ public class StrategyEvidenceService {
         } catch (RuntimeException e) {
             source(evidence, "funnel", "Funnel", false, "error", "",
                     "Funnel data could not be read.");
+        }
+    }
+
+    // ---- Social (Facebook / Instagram insights cache) -------------------
+
+    private void social(Tenant tenant, Evidence evidence, StringBuilder prompt) {
+        try {
+            Map<String, Object> view = socialInsights.view(tenant);
+            StringBuilder lines = new StringBuilder();
+            String detail = "";
+            for (String platform : new String[]{"facebook", "instagram"}) {
+                Map<String, Object> row = map(view.get(platform));
+                if (row == null) continue;
+                Map<String, Object> metrics = map(row.get("metrics"));
+                if (metrics == null || metrics.isEmpty()) continue;
+                String label = "facebook".equals(platform) ? "Facebook" : "Instagram";
+                lines.append("- ").append(label);
+                if (!str(row.get("accountName")).isEmpty()) {
+                    lines.append(" (").append(str(row.get("accountName"))).append(")");
+                }
+                lines.append(" last 30 days vs previous 30 days:");
+                String[] keys = {"views", "viewers", "reach", "interactions", "visits",
+                        "videoViews", "follows", "unfollows", "conversations", "accountsEngaged"};
+                boolean first = true;
+                for (String key : keys) {
+                    Map<String, Object> metric = map(metrics.get(key));
+                    if (metric == null) continue;
+                    lines.append(first ? " " : "; ");
+                    first = false;
+                    lines.append(key).append(" ").append(num(metric.get("current")));
+                    if (metric.get("changePct") instanceof Number) {
+                        double change = ((Number) metric.get("changePct")).doubleValue();
+                        lines.append(" (").append(change >= 0 ? "+" : "")
+                                .append(String.format(Locale.US, "%.1f", change)).append("%)");
+                    }
+                }
+                if (row.get("followersTotal") instanceof Number) {
+                    lines.append("; total followers ")
+                            .append(num(row.get("followersTotal")));
+                }
+                lines.append("\n");
+                if (detail.isEmpty()) {
+                    Map<String, Object> views = map(metrics.get("views"));
+                    if (views != null) {
+                        detail = label + " views " + num(views.get("current")) + " (30d)";
+                    }
+                }
+            }
+            if (lines.length() == 0) {
+                Map<String, Object> fb = map(view.get("facebook"));
+                boolean connected = fb != null && Boolean.TRUE.equals(fb.get("connected"));
+                source(evidence, "social", "Social", false,
+                        connected ? "no_data" : "not_connected", "",
+                        connected
+                                ? "Facebook/Instagram connected — click Refresh in Analytics \u2192 Social Insights (reconnect Facebook granting read_insights + instagram_manage_insights if permission is missing)."
+                                : "Connect Facebook (Instagram connects together) to sync social insights.");
+                return;
+            }
+            source(evidence, "social", "Social", true, "available", detail, "");
+            prompt.append("Social evidence (Meta Graph API insights, daily totals; "
+                    + "cite the % changes when recommending content cadence/format):\n");
+            prompt.append(lines);
+        } catch (RuntimeException e) {
+            source(evidence, "social", "Social", false, "error", "",
+                    "Social insights could not be read — check Analytics \u2192 Social Insights.");
         }
     }
 

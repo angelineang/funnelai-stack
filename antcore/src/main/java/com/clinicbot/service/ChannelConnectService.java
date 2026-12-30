@@ -63,6 +63,13 @@ public class ChannelConnectService {
 
     private InstagramSyncService instagramSyncService;
 
+    private SocialInsightsService socialInsightsService;
+
+    @Autowired(required = false)
+    public void setSocialInsightsService(SocialInsightsService socialInsightsService) {
+        this.socialInsightsService = socialInsightsService;
+    }
+
     @Autowired(required = false)
     public void setInstagramSyncService(InstagramSyncService instagramSyncService) {
         this.instagramSyncService = instagramSyncService;
@@ -374,8 +381,9 @@ public class ChannelConnectService {
                 continue;
             }
             // Error rows retry after 5 minutes (a reconnect or a Meta-console
-            // permission fix must show up without waiting an hour); ok rows hourly.
-            long retryAfter = "error".equals(row.getInsightsStatus()) ? 300L : 3600L;
+            // permission fix must show up without waiting); ok rows every 6 hours
+            // (full FB/IG insights pull is ~10 Graph calls per channel).
+            long retryAfter = "error".equals(row.getInsightsStatus()) ? 300L : 21600L;
             if (row.getInsightsStatus() == null || row.getSyncedAt() == null || row.getSyncedAt().isBefore(Instant.now().minusSeconds(retryAfter))) {
                 try {
                     pull(row);
@@ -1275,7 +1283,13 @@ public class ChannelConnectService {
             return;
         }
         try {
-            if ("facebook".equals(row.getPlatform())) {
+            if (("facebook".equals(row.getPlatform()) || "instagram".equals(row.getPlatform()))
+                    && socialInsightsService != null) {
+                // Full 30d vs previous-30d insights cache (Analytics + Funnel
+                // Builder); also updates the legacy counters below.
+                socialInsightsService.syncChannel(row);
+                return;
+            } else if ("facebook".equals(row.getPlatform())) {
                 pullFacebook(row);
             } else if ("instagram".equals(row.getPlatform())) {
                 pullInstagram(row);
@@ -1520,10 +1534,13 @@ public class ChannelConnectService {
             // case must be on the app or login returns Invalid Scopes. If a
             // Login for Business config_id is set, add these two permissions
             // to that configuration instead (scope is not sent then).
-            // read_insights: Facebook Page insights (views/engagements) for
-            // Funnel Builder stage metrics. Standard Access testing works for
-            // app-role users / Page admins on reconnect; Advanced Access for
-            // customer Pages belongs to the ads submission, not core review.
+            // read_insights + instagram_manage_insights: FB Page + IG account
+            // insights (views/follows/interactions/visits, 30d vs previous
+            // 30d) for Analytics Social Insights + Funnel Builder strategy.
+            // Standard Access testing works for app-role users / Page admins
+            // on reconnect; Advanced Access for customer Pages belongs to
+            // App Review. With a Login for Business config_id, add both
+            // permissions to that configuration instead (scope not sent).
             // instagram_basic: Enable Instagram from Facebook Page reads the
             // Page's linked IG account with the Page token from THIS login.
             // Without it Meta silently omits instagram_business_account and
@@ -1543,7 +1560,7 @@ public class ChannelConnectService {
             // Login for Business config_id, add both permissions to that
             // configuration instead (scope is not sent then).
             return facebookDialog(platform, state,
-                    "public_profile,instagram_basic,instagram_manage_comments,instagram_manage_messages,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
+                    "public_profile,instagram_basic,instagram_manage_comments,instagram_manage_messages,instagram_manage_insights,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "public_profile,groups_access_member_info");

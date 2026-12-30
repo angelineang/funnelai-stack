@@ -92,6 +92,11 @@ public class CompanyChannel {
     @Column(name = "insights_period", length = 32)
     private String insightsPeriod;
 
+    /** Cached FB/IG insights snapshot JSON (30d vs previous 30d + daily series). */
+    @Type(type = "text")
+    @Column(name = "insights_cache_json")
+    private String insightsCacheJson;
+
     /** A saved display name is not a login. Connect stores a token. */
     public boolean hasLogin() {
         return present(accessToken) || present(pageAccessToken);

@@ -26,6 +26,7 @@ import static org.mockito.Mockito.when;
 
 class StrategyEvidenceServiceTest {
 
+    private SocialInsightsService social;
     private GoogleSearchConsoleService gsc;
     private GoogleBusinessProfileService gbp;
     private GeoReportService geo;
@@ -39,6 +40,7 @@ class StrategyEvidenceServiceTest {
 
     @BeforeEach
     void setUp() {
+        social = mock(SocialInsightsService.class);
         gsc = mock(GoogleSearchConsoleService.class);
         gbp = mock(GoogleBusinessProfileService.class);
         geo = mock(GeoReportService.class);
@@ -47,7 +49,7 @@ class StrategyEvidenceServiceTest {
         leads = mock(LeadRepository.class);
         bookings = mock(BookingRequestRepository.class);
         payments = mock(CustomerPaymentRepository.class);
-        service = new StrategyEvidenceService(gsc, gbp, geo, digest, tracking,
+        service = new StrategyEvidenceService(social, gsc, gbp, geo, digest, tracking,
                 leads, bookings, payments);
         tenant = new Tenant();
         tenant.setId(7L);
@@ -56,6 +58,13 @@ class StrategyEvidenceServiceTest {
         Map<String, Object> empty = new HashMap<String, Object>();
         empty.put("connected", Boolean.FALSE);
         when(gsc.view(tenant)).thenReturn(empty);
+        Map<String, Object> socialEmpty = new HashMap<String, Object>();
+        Map<String, Object> fbEmpty = new HashMap<String, Object>();
+        fbEmpty.put("connected", Boolean.FALSE);
+        fbEmpty.put("metrics", Collections.emptyMap());
+        socialEmpty.put("facebook", fbEmpty);
+        socialEmpty.put("instagram", new HashMap<String, Object>(fbEmpty));
+        when(social.view(tenant)).thenReturn(socialEmpty);
         when(gbp.view(tenant)).thenReturn(new HashMap<String, Object>(empty));
         Map<String, Object> geoEmpty = new HashMap<String, Object>();
         geoEmpty.put("totalChecks", 0);
@@ -87,7 +96,7 @@ class StrategyEvidenceServiceTest {
         StrategyEvidenceService.Evidence evidence = service.build(tenant);
         assertEquals("", evidence.promptSection);
         assertTrue(evidence.availableIds.isEmpty());
-        assertEquals(5, evidence.sources.size());
+        assertEquals(6, evidence.sources.size());
         assertEquals("not_connected", source(evidence, "seo").get("state"));
         assertTrue(String.valueOf(source(evidence, "seo").get("hint"))
                 .contains("Connect Google Search Console"));
@@ -239,10 +248,39 @@ class StrategyEvidenceServiceTest {
     }
 
     @Test
+    void socialInsightsCitedWithPercentChanges() {
+        Map<String, Object> views = new LinkedHashMap<String, Object>();
+        views.put("current", 132900L);
+        views.put("previous", 169900L);
+        views.put("changePct", -21.8d);
+        Map<String, Object> follows = new LinkedHashMap<String, Object>();
+        follows.put("current", 35L);
+        follows.put("previous", 57L);
+        follows.put("changePct", -38.6d);
+        Map<String, Object> metrics = new LinkedHashMap<String, Object>();
+        metrics.put("views", views);
+        metrics.put("follows", follows);
+        Map<String, Object> fb = new LinkedHashMap<String, Object>();
+        fb.put("connected", Boolean.TRUE);
+        fb.put("accountName", "Nuvo Clinic");
+        fb.put("metrics", metrics);
+        Map<String, Object> socialView = new HashMap<String, Object>();
+        socialView.put("facebook", fb);
+        socialView.put("instagram", new HashMap<String, Object>());
+        when(social.view(tenant)).thenReturn(socialView);
+
+        StrategyEvidenceService.Evidence evidence = service.build(tenant);
+        assertEquals(Boolean.TRUE, source(evidence, "social").get("available"));
+        assertTrue(evidence.availableIds.contains("social"));
+        assertTrue(evidence.promptSection.contains("views 132,900 (-21.8%)"));
+        assertTrue(evidence.promptSection.contains("follows 35 (-38.6%)"));
+    }
+
+    @Test
     void failingSourceNeverBlocksOthers() {
         when(gsc.view(tenant)).thenThrow(new RuntimeException("boom"));
         StrategyEvidenceService.Evidence evidence = service.build(tenant);
         assertEquals("error", source(evidence, "seo").get("state"));
-        assertEquals(5, evidence.sources.size());
+        assertEquals(6, evidence.sources.size());
     }
 }

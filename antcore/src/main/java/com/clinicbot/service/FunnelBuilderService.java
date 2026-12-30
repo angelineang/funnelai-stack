@@ -546,7 +546,7 @@ public class FunnelBuilderService {
                 + "Then: Goal, then 3-5 prioritised actions — each action must cite the evidence "
                 + "number behind it (e.g. 'skin clinic jb: 82 impressions, 3 clicks, position 8.0 "
                 + "→ build a JB landing page') and span the relevant areas among SEO, GEO (AI answer "
-                + "visibility), Google Business Profile, content, campaigns and booking conversion. "
+                + "visibility), Google Business Profile, social (Facebook/Instagram insights), content, campaigns and booking conversion. "
                 + "End with KPI to watch and a 7-day next step. Use only facts given; never invent "
                 + "prices, promotions, results or numbers. If a data source is missing, do not guess "
                 + "it — name the one enable step. If a metric is 0 or a channel is not connected, "
