@@ -4,6 +4,7 @@ import { isDirty, submitDisabled } from "../lib/dirty";
 import { integrationsCopy, statusLabel, statusTone } from "../lib/integrations";
 import type { Lang } from "../lib/types";
 import { IntegrationLogo } from "../components/IntegrationLogo";
+import { SkeletonCards } from "../components/Skeleton";
 
 const goldBtn = "rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed";
 const ghostBtn = "rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1.5 text-xs font-semibold text-amber-100 disabled:opacity-50 disabled:cursor-not-allowed";
@@ -91,7 +92,19 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
     }
   }
 
-  if (!data) return <div className="p-6 text-slate-300">{error || "Loading…"}</div>;
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-7xl space-y-5">
+        <div>
+          <h1 className="font-display text-3xl text-ivory">{s.title}</h1>
+          <p className="mt-1 text-sm text-slate-400">{s.subtitle}</p>
+        </div>
+        {error
+          ? <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</div>
+          : <SkeletonCards count={6} gridClassName="grid gap-3 md:grid-cols-2 xl:grid-cols-3" />}
+      </div>
+    );
+  }
   const providers = data.providers || [];
   const metaOf = (id: string) => providers.filter((p: any) => p.id === id)[0];
 

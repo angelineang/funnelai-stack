@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
+import { SkeletonCards } from "../components/Skeleton";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
@@ -117,7 +118,18 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
     }
   }
 
-  if (!data) return <div className="p-6 text-slate-300">{error || "Loading calendar…"}</div>;
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-7xl space-y-5">
+        <div>
+          <h1 className="font-display text-3xl text-ivory">{t.calendar || "Booking calendar"}</h1>
+        </div>
+        {error
+          ? <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</div>
+          : <SkeletonCards count={7} gridClassName="grid gap-3 md:grid-cols-7" />}
+      </div>
+    );
+  }
   const google = data.google || {};
 
   return (

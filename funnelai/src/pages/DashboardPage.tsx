@@ -5,6 +5,7 @@ import { platformLabel } from "../lib/platforms";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
 import { completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
+import { SkeletonCards } from "../components/Skeleton";
 
 function shown(value: unknown) {
   if (value == null) return "";
@@ -169,8 +170,76 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       .catch((err) => setDetailError(String(err.message || err)));
   }
 
-  if (error) return <p className="text-red-300">{error}</p>;
-  if (!data) return <p>Loading…</p>;
+  const setupBanners = (
+    <>
+      {showSetupCompleteBanner(setup, setupCompleteDismissed) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
+          <div className="min-w-56 flex-1">
+            <p className="font-semibold text-[#f1dba4]">{t.setupCompleteTitle || "Setup complete — you are live"}</p>
+            <p className="mt-0.5 text-sm text-slate-300">{t.setupCompleteBody || "Your setup is 100% complete. Reopen the wizard anytime from Settings & Billing."}</p>
+          </div>
+          <button type="button"
+            className="rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2.5 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]"
+            onClick={() => onNavigate && onNavigate("onboarding")}>
+            {t.setupReopen || "Reopen setup wizard"}
+          </button>
+          <button type="button" aria-label={t.setupDismiss || "Dismiss"} title={t.setupDismiss || "Dismiss"}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-[rgba(216,180,106,.14)] hover:text-[#f1dba4]"
+            onClick={() => dismissSetupBanner(true)}>
+            ✕
+          </button>
+        </div>
+      )}
+      {showSetupBanner(setup, setupDismissed) && !isSetupComplete(setup) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
+          <div className="min-w-56 flex-1">
+            <p className="font-semibold text-[#f1dba4]">{t.setupBannerTitle || "Finish setting up your business"}</p>
+            <p className="mt-0.5 text-sm text-slate-300">{t.setupBannerBody || "Complete the 6-step setup so your bot can go live."}</p>
+            <div className="mt-2 h-2 max-w-sm overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full bg-gold-grad" style={{ width: completionPercent(setup) + "%" }} />
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              {completionPercent(setup)}% · {t.setupScore || "Setup score"} {(setup.health && setup.health.score) || 0}/100
+              {" · "}{t.setupNextStep || "Next: step"} {resumeStep(setup)}/6
+            </p>
+          </div>
+          <button type="button"
+            className="rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105"
+            onClick={() => onNavigate && onNavigate("onboarding")}>
+            {t.setupResume || "Resume setup"} →
+          </button>
+          <button type="button" aria-label={t.setupDismiss || "Dismiss"} title={t.setupDismiss || "Dismiss"}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-[rgba(216,180,106,.14)] hover:text-[#f1dba4]"
+            onClick={() => dismissSetupBanner(false)}>
+            ✕
+          </button>
+        </div>
+      )}
+    </>
+  );
+  // Shell-first: layout + skeleton cards render immediately (Analytics
+  // dba6b43 pattern); setup banner fills from its own parallel request,
+  // KPI/platform sections fill when /api/dashboard returns. No fake zeroes.
+  if (!data) {
+    return (
+      <section>
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
+        {setupBanners}
+        {error && <p className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</p>}
+        {!error && (
+          <>
+            <SkeletonCards count={4} gridClassName="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" />
+            <h2 className="mt-6 text-lg">{t.todayOps || "Today"}</h2>
+            <SkeletonCards count={6} gridClassName="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" />
+            <h2 className="mt-6 text-lg">{t.funnelPerformance}</h2>
+            <SkeletonCards count={5} gridClassName="mt-2 grid grid-cols-2 gap-2 md:grid-cols-5" />
+            <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
+            <SkeletonCards count={6} gridClassName="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3" />
+          </>
+        )}
+      </section>
+    );
+  }
   const counts = data.funnel?.counts || {};
   const labels = data.funnel?.labels || {};
 
@@ -361,49 +430,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   return (
     <section>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{t.dashboard}</h1>
-      {showSetupCompleteBanner(setup, setupCompleteDismissed) && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
-          <div className="min-w-56 flex-1">
-            <p className="font-semibold text-[#f1dba4]">{t.setupCompleteTitle || "Setup complete — you are live"}</p>
-            <p className="mt-0.5 text-sm text-slate-300">{t.setupCompleteBody || "Your setup is 100% complete. Reopen the wizard anytime from Settings & Billing."}</p>
-          </div>
-          <button type="button"
-            className="rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2.5 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]"
-            onClick={() => onNavigate && onNavigate("onboarding")}>
-            {t.setupReopen || "Reopen setup wizard"}
-          </button>
-          <button type="button" aria-label={t.setupDismiss || "Dismiss"} title={t.setupDismiss || "Dismiss"}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-[rgba(216,180,106,.14)] hover:text-[#f1dba4]"
-            onClick={() => dismissSetupBanner(true)}>
-            ✕
-          </button>
-        </div>
-      )}
-      {showSetupBanner(setup, setupDismissed) && !isSetupComplete(setup) && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.45)] bg-[linear-gradient(90deg,rgba(216,180,106,.18),rgba(216,180,106,.05))] p-4 shadow-card">
-          <div className="min-w-56 flex-1">
-            <p className="font-semibold text-[#f1dba4]">{t.setupBannerTitle || "Finish setting up your business"}</p>
-            <p className="mt-0.5 text-sm text-slate-300">{t.setupBannerBody || "Complete the 6-step setup so your bot can go live."}</p>
-            <div className="mt-2 h-2 max-w-sm overflow-hidden rounded-full bg-slate-800">
-              <div className="h-full bg-gold-grad" style={{ width: completionPercent(setup) + "%" }} />
-            </div>
-            <p className="mt-1 text-xs text-slate-400">
-              {completionPercent(setup)}% · {t.setupScore || "Setup score"} {(setup.health && setup.health.score) || 0}/100
-              {" · "}{t.setupNextStep || "Next: step"} {resumeStep(setup)}/6
-            </p>
-          </div>
-          <button type="button"
-            className="rounded-full bg-gold-grad px-5 py-2.5 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105"
-            onClick={() => onNavigate && onNavigate("onboarding")}>
-            {t.setupResume || "Resume setup"} →
-          </button>
-          <button type="button" aria-label={t.setupDismiss || "Dismiss"} title={t.setupDismiss || "Dismiss"}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-[rgba(216,180,106,.14)] hover:text-[#f1dba4]"
-            onClick={() => dismissSetupBanner(false)}>
-            ✕
-          </button>
-        </div>
-      )}
+      {setupBanners}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card label={t.totalLeads} value={data.leadCount} viewLabel={t.dashView || "View"} onClick={() => openDetail("leads", t.totalLeads)} />
         <Card label={t.conversion} value={conversion} hint={t.conversionBasis} viewLabel={t.dashView || "View"} onClick={() => openDetail("conversion", t.conversion)} />

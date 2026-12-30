@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BusyLine } from "../components/Busy";
 import { EngineLogo } from "../components/EngineLogo";
+import { SkeletonCards } from "../components/Skeleton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
@@ -222,8 +223,17 @@ export function EngineHub({ company, t }: { company: string; t: Record<string, s
     });
   }
 
-  if (error && !data) return <section>{toast}<p className="text-slate-400">AI Engine Hub could not load.</p></section>;
-  if (!data) return <p>Loading…</p>;
+  if (!data) {
+    return (
+      <section>
+        {toast}
+        <h1 className="text-4xl leading-none text-[#f4eee2]">AI Engine Hub</h1>
+        {error
+          ? <p className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">AI Engine Hub could not load.</p>
+          : <SkeletonCards count={2} gridClassName="mt-5 grid gap-4 md:grid-cols-2" />}
+      </section>
+    );
+  }
 
   const engines = data.engines || [];
   const llmEngines = engines.filter((e: any) => e.group === "llm");

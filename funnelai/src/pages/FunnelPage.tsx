@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
+import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
@@ -126,8 +127,19 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
     }).format(date).replace(",", "");
   }
 
-  if (error && !data) return <p className="text-red-300">{error}</p>;
-  if (!data) return <p>Loading…</p>;
+  if (!data) {
+    return (
+      <section>
+        <h1 className="text-4xl leading-none text-[#f4eee2]">{t.funnel}</h1>
+        {error
+          ? <p className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</p>
+          : <>
+              <SkeletonCards count={5} gridClassName="mt-4 grid grid-cols-2 gap-2 md:grid-cols-5" />
+              <SkeletonRows count={4} className="mt-4" />
+            </>}
+      </section>
+    );
+  }
 
   const allowConnect = canConnectAccounts();
   const selected = (data.stages || []).find((row: any) => row.id === stage) || data.stages?.[0];
