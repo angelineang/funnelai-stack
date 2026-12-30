@@ -111,11 +111,30 @@ public class InstagramSyncService {
         out.put("instagramAccountName", row == null ? null : row.getAccountName());
         out.put("instagramLeadCount", Long.valueOf(tenant == null || tenant.getId() == null
                 ? 0L : leads.countByTenantIdAndChannel(tenant.getId(), "instagram")));
+        // Surface the silent-0 root cause: IG connected via a Facebook login
+        // that never granted instagram_manage_messages can read media but
+        // DM sync imports nothing. Granted scopes are persisted on the
+        // channel, so this survives restarts (unlike the in-memory job).
+        boolean dmMissing = row != null && missingDmPermission(row.getGrantedScopes());
+        out.put("instagramDmPermissionMissing", Boolean.valueOf(dmMissing));
+        String syncError = null;
         if (tenant != null && tenant.getId() != null) {
             Map<String, Object> job = jobs.get(tenant.getId());
             if (job != null) {
                 out.put("instagramSyncJob", new LinkedHashMap<String, Object>(job));
+                Object errors = job.get("errors");
+                if (errors instanceof List && !((List<?>) errors).isEmpty()) {
+                    syncError = String.valueOf(((List<?>) errors).get(0));
+                } else if (job.get("error") != null) {
+                    syncError = String.valueOf(job.get("error"));
+                }
             }
+        }
+        if (dmMissing) {
+            syncError = DM_PERMISSION_MESSAGE;
+        }
+        if (syncError != null) {
+            out.put("instagramSyncError", syncError);
         }
         return out;
     }
@@ -204,11 +223,17 @@ public class InstagramSyncService {
             errors.add("comments: " + safeMsg(ex));
             log.warn("Instagram comment sync failed for {}: {}", tenant.getCode(), safeMsg(ex));
         }
-        if (!blank(pageId)) {
+        if (blank(pageId)) {
+            // Never silently skip DMs: a channel without a Page id cannot
+            // read IG conversations at all.
+            errors.add("conversations: Instagram channel has no linked Facebook Page ID stored. "
+                    + "Reconnect Facebook as the Page admin (grant instagram_basic + "
+                    + "instagram_manage_messages), then Sync Instagram leads again.");
+        } else {
             try {
                 convResult = syncConversations(tenant, igId, pageId, token);
             } catch (RuntimeException ex) {
-                errors.add("conversations: " + safeMsg(ex));
+                errors.add("conversations: " + explainConversationError(ex));
                 log.warn("Instagram conversation sync failed for {}: {}", tenant.getCode(), safeMsg(ex));
             }
         }
@@ -560,6 +585,33 @@ public class InstagramSyncService {
             lead.setReferralSource(source);
         }
         return leads.save(lead);
+    }
+
+    static final String DM_PERMISSION_MESSAGE =
+            "Instagram DMs cannot sync: the stored Facebook login never granted "
+            + "instagram_manage_messages (media/posts still read fine, so IG looks "
+            + "connected with 0 DM sessions). Reconnect Facebook as the Page admin "
+            + "and grant instagram_manage_messages + instagram_manage_comments, "
+            + "or use Connect Instagram, then Sync Instagram leads.";
+
+    /** True only when the granted-scope list is known and lacks the DM scope. */
+    static boolean missingDmPermission(String grantedScopes) {
+        if (grantedScopes == null || grantedScopes.trim().isEmpty()) {
+            return false;
+        }
+        return !("," + grantedScopes.replace(" ", "") + ",")
+                .contains(",instagram_manage_messages,");
+    }
+
+    /** Permission failures get the exact re-grant instruction, not a raw code. */
+    static String explainConversationError(Exception ex) {
+        String msg = safeMsg(ex);
+        String lower = msg.toLowerCase();
+        if (lower.contains("instagram_manage_messages") || lower.contains("(#200)")
+                || lower.contains("(#10)") || lower.contains("permission")) {
+            return msg + " — " + DM_PERMISSION_MESSAGE;
+        }
+        return msg;
     }
 
     private CompanyChannel requireChannel(Tenant tenant) {

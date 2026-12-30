@@ -95,6 +95,10 @@ class ChannelConnectTest {
         // Enable Instagram from Facebook Page reads the linked IG account
         // with this login's Page token: instagram_basic must be granted here.
         assertTrue(facebook.contains("instagram_basic"));
+        // Facebook connect auto-enables linked IG; DM sync needs these or
+        // IG connects with media visible but 0 DM sessions.
+        assertTrue(facebook.contains("instagram_manage_messages"));
+        assertTrue(facebook.contains("instagram_manage_comments"));
         assertTrue(facebook.contains("pages_manage_posts"));
         assertTrue(facebook.contains("pages_read_engagement"));
         assertTrue(facebook.contains("pages_read_user_content"));

@@ -1396,6 +1396,11 @@ export function Child({
                 {t.connectInstagramPrompt || "Instagram is not connected. Connect Instagram as the Page admin (Darryl for Nuvo Clinic) from Dashboard / Funnel Builder — DMs and comments auto-sync on connect."}
               </div>
             )}
+            {channelFilter === "Instagram" && instagramConnected && socialCounts?.instagramSyncError && (
+              <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
+                {String(socialCounts.instagramSyncError)}
+              </div>
+            )}
             {visibleSessions.length === 0 && (
               <div className="mt-3 rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
                 {t.noSessionsMatch || "No sessions match this filter."}

@@ -792,16 +792,25 @@ public class ChannelConnectService {
             // Existing Messenger conversations/comments become CRM leads without waiting for a manual sync.
             facebookLeadSyncService.syncAsync(tenant.getId());
         }
-        if ("facebook".equals(platform) && !page.igId.isEmpty()
-                && !channels.findByTenantIdAndPlatform(tenant.getId(), "instagram").isPresent()) {
+        if ("facebook".equals(platform) && !page.igId.isEmpty()) {
             // The Page already carries a linked IG professional account and
             // this login granted instagram_basic: enable Instagram in the
             // same connect instead of making the admin hunt for the Enable
             // button (whose stored-token route cannot see the IG account
-            // until a login with instagram_basic has happened). Never fail
-            // the Facebook connect over this.
+            // until a login with instagram_basic has happened). Also REFRESH
+            // an existing IG channel for the same IG account: an IG channel
+            // created by an older login may hold a token without
+            // instagram_manage_messages, and skipping it here left DM sync
+            // at 0 forever even after reconnecting Facebook. A different IG
+            // account already connected is left untouched. Never fail the
+            // Facebook connect over this.
             try {
-                saveMetaPage(tenant, "instagram", userToken, page);
+                CompanyChannel existingIg = channels
+                        .findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
+                if (existingIg == null || blank(existingIg.getAccountId())
+                        || page.igId.equals(existingIg.getAccountId())) {
+                    saveMetaPage(tenant, "instagram", userToken, page);
+                }
             } catch (RuntimeException ex) {
                 log.warn("Auto-enable Instagram on Facebook connect failed tenant={}: {}",
                         tenant.getCode(), sanitize(ex.getMessage()));
@@ -1460,8 +1469,18 @@ public class ChannelConnectService {
             // so this cannot trigger Invalid Scopes on its own. With a
             // Login for Business config_id, add instagram_basic to that
             // configuration instead (scope is not sent then).
+            // instagram_manage_messages/comments: Facebook connect auto-enables
+            // the Page's linked IG account (saveMetaPage), and IG DM sync
+            // (/{page}/conversations?platform=instagram) needs
+            // instagram_manage_messages. Requesting only instagram_basic here
+            // connected IG with a token that could read media (20 posts) but
+            // silently imported 0 DMs (Nuvo, 2026-12-30). The Instagram use
+            // case is already on the app (instagram login requests these),
+            // so this cannot trigger Invalid Scopes on its own. With a
+            // Login for Business config_id, add both permissions to that
+            // configuration instead (scope is not sent then).
             return facebookDialog(platform, state,
-                    "public_profile,instagram_basic,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
+                    "public_profile,instagram_basic,instagram_manage_comments,instagram_manage_messages,ads_read,read_insights,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_manage_posts,pages_messaging,pages_manage_metadata,leads_retrieval,pages_manage_ads");
         }
         if ("facebook-groups".equals(platform)) {
             return facebookDialog(platform, state, "public_profile,groups_access_member_info");

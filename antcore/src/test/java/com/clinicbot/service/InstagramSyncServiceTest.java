@@ -130,6 +130,23 @@ class InstagramSyncServiceTest {
     }
 
     @Test
+    void missingDmPermissionOnlyWhenScopesKnownAndLacking() {
+        // Nuvo 2026-12-30: IG auto-enabled from a Facebook login that granted
+        // instagram_basic only -> media read fine, DM sync silently 0.
+        assertTrue(InstagramSyncService.missingDmPermission(
+                "public_profile,instagram_basic,pages_show_list,pages_messaging"));
+        assertFalse(InstagramSyncService.missingDmPermission(
+                "public_profile,instagram_basic,instagram_manage_messages,pages_show_list"));
+        // Unknown scopes (legacy rows) must not false-alarm.
+        assertFalse(InstagramSyncService.missingDmPermission(null));
+        assertFalse(InstagramSyncService.missingDmPermission(""));
+        String explained = InstagramSyncService.explainConversationError(
+                new IllegalStateException("(#200) Requires instagram_manage_messages permission"));
+        assertTrue(explained.contains("Reconnect Facebook as the Page admin"));
+        assertTrue(explained.contains("instagram_manage_messages"));
+    }
+
+    @Test
     void instagramWebhookDetection() {
         assertTrue(InstagramSyncService.isInstagram(
                 "{\"object\":\"instagram\",\"entry\":[{\"id\":\"ig-9\",\"messaging\":[]}]}"));
