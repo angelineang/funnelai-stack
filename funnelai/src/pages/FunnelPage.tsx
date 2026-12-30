@@ -306,7 +306,7 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
               const meta = (
                 <>
                   <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
-                  {generated && <span>· {(t.generatedOn || "Generated")} {generated}</span>}
+                  {generated && <span>· {(t.generatedOn || "Generated")} {generated}{row.createdAtBackfilled ? " (" + (t.dateBackfilled || "date backfilled") + ")" : ""}</span>}
                 </>
               );
               const actions = id !== "" && (

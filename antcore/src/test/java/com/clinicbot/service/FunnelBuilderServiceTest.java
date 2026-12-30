@@ -316,4 +316,18 @@ class FunnelBuilderServiceTest {
         assertEquals("Rejuran", rows.get(0).get("topic"));
         assertEquals("General", rows.get(1).get("topic"));
     }
+
+    @Test
+    void legacyStrategyWithoutCreatedAtIsBackfilledOnceAndPersisted() {
+        tenant.setFunnelStrategies("[{\"id\":\"old1\",\"stage\":\"TOFU\",\"template\":\"beauty\","
+                + "\"title\":\"Old strategy\",\"prompt\":\"Body\",\"source\":\"AI\"}]");
+        Map<String, Object> view = service.view("nuvo");
+        Map<?, ?> row = (Map<?, ?>) ((List<?>) view.get("strategies")).get(0);
+        assertTrue(String.valueOf(row.get("createdAt")).length() > 0);
+        assertEquals(Boolean.TRUE, row.get("createdAtBackfilled"));
+        assertTrue(tenant.getFunnelStrategies().contains("createdAtBackfilled"));
+        String stamped = tenant.getFunnelStrategies();
+        service.view("nuvo");
+        assertEquals(stamped, tenant.getFunnelStrategies());
+    }
 }

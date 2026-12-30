@@ -631,6 +631,24 @@ public class FunnelBuilderService {
     private List<Map<String, Object>> readStrategies(Tenant tenant) {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         ArrayNode items = readItems(tenant);
+        // Backfill once: legacy strategies stored before createdAt existed have
+        // no generation timestamp anywhere (tenant row has no updated_at), so
+        // stamp them at first load after this deploy, persist, and flag
+        // createdAtBackfilled so the UI can label the date honestly.
+        Instant backfillAt = Instant.now();
+        boolean backfilledAny = false;
+        for (JsonNode node : items) {
+            if (node instanceof ObjectNode
+                    && parseInstant(node.path("createdAt").asText("")) == null) {
+                ((ObjectNode) node).put("createdAt", backfillAt.toString());
+                ((ObjectNode) node).put("createdAtBackfilled", true);
+                backfilledAny = true;
+            }
+        }
+        if (backfilledAny) {
+            tenant.setFunnelStrategies(items.toString());
+            tenantRepository.save(tenant);
+        }
         for (JsonNode node : items) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("stage", node.path("stage").asText(""));
@@ -649,10 +667,11 @@ public class FunnelBuilderService {
             }
             row.put("basedOn", basedOn);
             row.put("createdAt", node.path("createdAt").asText(""));
+            row.put("createdAtBackfilled", Boolean.valueOf(node.path("createdAtBackfilled").asBoolean(false)));
             row.put("_idx", Integer.valueOf(rows.size()));
             rows.add(row);
         }
-        // Newest first; legacy rows without createdAt keep reverse-insertion order after dated rows.
+        // Newest first; backfilled legacy rows share one timestamp, reverse-insertion order breaks ties.
         Collections.sort(rows, new Comparator<Map<String, Object>>() {
             public int compare(Map<String, Object> a, Map<String, Object> b) {
                 Instant ai = parseInstant(String.valueOf(a.get("createdAt")));
