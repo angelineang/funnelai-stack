@@ -301,7 +301,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
 
   async function disconnectPlatform(platform: string) {
     if (channelBusy) return;
-    if (!window.confirm(t.disconnectAsk || "Disconnect this account?")) return;
+    const ask = platform === "facebook"
+      ? (t.disconnectFacebookAsk || "Disconnect Facebook and Instagram together? Both logins will be removed, even if Instagram was connected separately. Historical posts, sessions and leads are kept and labelled last synced.")
+      : (t.disconnectAsk || "Disconnect this account? Historical posts, sessions and leads are kept and labelled last synced.");
+    if (!window.confirm(ask)) return;
     const forCompany = company;
     setChannelBusy(platform);
     setChannelError("");
@@ -688,8 +691,9 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
               )}
             </div>
             <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
-            <div className="text-lg">{row.value}</div>
-            <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}</div>
+            <div className={"text-lg" + (!row.connected && Number(row.value) > 0 ? " text-slate-500" : "")}>{row.value}</div>
+            <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}{!row.connected && Number(row.value) > 0 ? " · " + (t.historicalLastSynced || "historical") + (row.lastSyncedAt ? " · " + (t.lastSynced || "last synced") + " " + new Date(row.lastSyncedAt).toLocaleString() : "") : ""}</div>
+            {row.connectionNote && <p className="mt-1 text-[11px] leading-4 text-amber-200/90">{row.connectionNote}</p>}
             {row.connected ? (
               <div className="mt-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 py-0.5 text-xs font-medium text-gold-200">
@@ -734,7 +738,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                 )}
               </div>
             ) : (
-              <p className="mt-1 text-xs text-slate-400">{t.notConnected}</p>
+              <p className="mt-1 text-xs text-slate-400">{t.notConnected}{row.accountName ? " · " + row.accountName : ""}</p>
             )}
             {row.connectable && !row.connected && allowConnect && (
               <button

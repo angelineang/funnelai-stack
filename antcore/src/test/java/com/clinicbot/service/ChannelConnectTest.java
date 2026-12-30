@@ -223,10 +223,77 @@ class ChannelConnectTest {
         assertEquals(null, mine.getMetaPhoneNumberId());
         verify(tenants).save(mine);
 
+        // Historical data retained: login clears, row + last-synced stay.
         CompanyChannel youtube = new CompanyChannel();
+        youtube.setAccessToken("token");
+        youtube.setAccountName("Channel");
+        youtube.setSyncedAt(java.time.Instant.parse("2026-12-30T00:00:00Z"));
         when(channels.findByTenantIdAndPlatform(1L, "youtube-shorts")).thenReturn(Optional.of(youtube));
-        service.disconnect(mine, "youtube-shorts");
-        verify(channels).delete(youtube);
+        Map<String, Object> yt = service.disconnect(mine, "youtube-shorts");
+        assertEquals(Boolean.TRUE, yt.get("historicalDataRetained"));
+        assertEquals(null, youtube.getAccessToken());
+        assertEquals("Channel", youtube.getAccountName());
+        assertTrue(youtube.getSyncedAt() != null);
+        verify(channels).save(youtube);
+        verify(channels, never()).delete(any(CompanyChannel.class));
+    }
+
+    @Test
+    void disconnectFacebookAlsoDisconnectsInstagramTogether() {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        ChannelConnectService service = new ChannelConnectService(
+                new ChannelProperties(), channels, mock(TenantRepository.class), new ObjectMapper());
+        Tenant mine = tenant(1L, "acme");
+        CompanyChannel fb = new CompanyChannel();
+        fb.setPlatform("facebook");
+        fb.setAccessToken("fb-user");
+        fb.setPageAccessToken("fb-page");
+        fb.setGrantedScopes("instagram_basic,instagram_manage_messages");
+        fb.setAccountName("Nuvo Clinic");
+        fb.setSyncedAt(java.time.Instant.parse("2026-12-30T00:00:00Z"));
+        CompanyChannel ig = new CompanyChannel();
+        ig.setPlatform("instagram");
+        ig.setAccessToken("ig-page");
+        ig.setPageAccessToken("ig-page");
+        ig.setGrantedScopes("instagram_basic");
+        ig.setAccountName("@nuvo_clinic");
+        ig.setSyncedAt(java.time.Instant.parse("2026-12-30T00:00:00Z"));
+        when(channels.findByTenantIdAndPlatform(1L, "facebook")).thenReturn(Optional.of(fb));
+        when(channels.findByTenantIdAndPlatform(1L, "instagram")).thenReturn(Optional.of(ig));
+
+        Map<String, Object> out = service.disconnect(mine, "facebook");
+        assertEquals(Boolean.FALSE, out.get("connected"));
+        assertEquals(Boolean.FALSE, out.get("instagramConnected"));
+        assertEquals(Boolean.TRUE, out.get("historicalDataRetained"));
+        assertTrue(String.valueOf(out.get("disconnectedPlatforms")).contains("instagram"));
+        for (CompanyChannel row : new CompanyChannel[]{fb, ig}) {
+            assertEquals(null, row.getAccessToken());
+            assertEquals(null, row.getPageAccessToken());
+            assertEquals(null, row.getGrantedScopes());
+            assertFalse(row.hasLogin());
+            assertTrue(row.getSyncedAt() != null);
+            assertTrue(row.getConnectionNote().contains("Historical"));
+        }
+        assertEquals("@nuvo_clinic", ig.getAccountName());
+        verify(channels).save(fb);
+        verify(channels).save(ig);
+        verify(channels, never()).delete(any(CompanyChannel.class));
+    }
+
+    @Test
+    void instagramNotConnectedNoteNamesReasonAndNextStep() {
+        String declined = ChannelConnectService.instagramNotConnectedNote(
+                "Nuvo Clinic", "public_profile,pages_show_list", false);
+        assertTrue(declined.contains("instagram_basic was not granted"));
+        assertTrue(declined.contains("instagram_manage_messages"));
+        String config = ChannelConnectService.instagramNotConnectedNote(
+                "Nuvo Clinic", "public_profile", true);
+        assertTrue(config.contains("Login for Business configuration"));
+        String noLink = ChannelConnectService.instagramNotConnectedNote(
+                "Nuvo Clinic", "public_profile,instagram_basic,instagram_manage_messages", false);
+        assertTrue(noLink.contains("no Instagram professional account is linked"));
+        assertTrue(noLink.contains("Business Suite"));
+        assertTrue(noLink.contains("connects together automatically"));
     }
 
     @Test

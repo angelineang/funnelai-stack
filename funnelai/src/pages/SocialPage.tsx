@@ -319,7 +319,12 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       return {
         ...row,
         connected: linked,
-        accountName: linked ? String((live && live.accountName) || row.accountName || "") : "",
+        accountName: String((live && live.accountName) || row.accountName || ""),
+        value: live ? live.value : row.value,
+        metric: live ? live.metric : row.metric,
+        lastSyncedAt: live ? live.lastSyncedAt : null,
+        historical: live ? live.historical === true : false,
+        connectionNote: live ? live.connectionNote : null,
         state: linked ? "connected" : "not-connected"
       };
     }));
@@ -425,7 +430,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
 
   async function disconnectPlatform(id: string) {
     if (channelBusy) return;
-    if (!window.confirm(t.disconnectAsk || "Disconnect this account?")) return;
+    const ask = id === "facebook"
+      ? (t.disconnectFacebookAsk || "Disconnect Facebook and Instagram together? Both logins will be removed, even if Instagram was connected separately. Historical posts, sessions and leads are kept and labelled last synced.")
+      : (t.disconnectAsk || "Disconnect this account? Historical posts, sessions and leads are kept and labelled last synced.");
+    if (!window.confirm(ask)) return;
     setChannelBusy(id);
     setError("");
     try {
@@ -1006,12 +1014,16 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
         <ul className="mt-4 rounded-xl border border-slate-800">
           {platforms.map((row) => {
             const linked = row.connected === true;
-            const detail = linked ? String(row.accountName || "") : (t.notConnected || "Not connected");
+            const detail = linked ? String(row.accountName || "")
+              : (t.notConnected || "Not connected")
+                + (row.accountName ? " · " + row.accountName : "")
+                + (Number(row.value) > 0 ? " · " + row.value + " " + (t.posts || "posts") + " · " + (t.historicalLastSynced || "historical") + (row.lastSyncedAt ? " · " + (t.lastSynced || "last synced") + " " + new Date(row.lastSyncedAt).toLocaleString() : "") : "");
             return (
               <li key={row.id} className={"grid grid-cols-[minmax(0,1fr)_auto_2rem] items-center gap-x-2 border-b border-slate-800 bg-[#0b1426] px-3 py-2.5 last:border-b-0" + (openMenu === row.id ? " relative z-20" : "")}>
                 <div className="min-w-0">
                   <div className="truncate text-sm text-slate-100">{platformLabel[row.id] || row.id}</div>
                   <div className={"truncate text-xs " + (linked && detail ? "text-slate-400" : "text-slate-500")}>{detail || "\u00a0"}</div>
+                  {row.connectionNote && <div className="text-[11px] leading-4 text-amber-200/90">{row.connectionNote}</div>}
                 </div>
                 <div>
                   {linked ? (

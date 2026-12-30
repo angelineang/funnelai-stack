@@ -78,6 +78,11 @@ public class CompanyChannel {
     @Column(name = "granted_scopes")
     private String grantedScopes;
 
+    /** Why a paired channel is not connected / disconnected note. Never a token. */
+    @Type(type = "text")
+    @Column(name = "connection_note")
+    private String connectionNote;
+
     /** Period the stored counters cover, e.g. days_28 or last_30d. */
     @Column(name = "insights_period", length = 32)
     private String insightsPeriod;

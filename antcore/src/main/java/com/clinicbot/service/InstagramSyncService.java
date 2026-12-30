@@ -109,6 +109,21 @@ public class InstagramSyncService {
         CompanyChannel row = channelFor(tenant);
         out.put("instagramConnected", Boolean.valueOf(row != null));
         out.put("instagramAccountName", row == null ? null : row.getAccountName());
+        // Combined FB+IG state + historical labelling: a disconnected IG
+        // row keeps identity/last-synced; counts stay, labelled historical.
+        if (tenant != null && tenant.getId() != null) {
+            CompanyChannel igRow = channels.findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
+            CompanyChannel fbRow = channels.findByTenantIdAndPlatform(tenant.getId(), "facebook").orElse(null);
+            out.put("facebookConnected", Boolean.valueOf(fbRow != null && fbRow.hasLogin()));
+            out.put("instagramLastSyncedAt", igRow == null || igRow.getSyncedAt() == null
+                    ? null : igRow.getSyncedAt().toString());
+            out.put("instagramHistoricalAccountName", igRow == null ? null : igRow.getAccountName());
+            String note = igRow == null ? null : igRow.getConnectionNote();
+            if ((note == null || note.trim().isEmpty()) && fbRow != null) {
+                note = fbRow.getConnectionNote();
+            }
+            out.put("instagramConnectionNote", note);
+        }
         out.put("instagramLeadCount", Long.valueOf(tenant == null || tenant.getId() == null
                 ? 0L : leads.countByTenantIdAndChannel(tenant.getId(), "instagram")));
         // Surface the silent-0 root cause: IG connected via a Facebook login

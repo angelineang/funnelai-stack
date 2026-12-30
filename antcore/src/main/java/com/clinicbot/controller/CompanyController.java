@@ -643,8 +643,15 @@ public class CompanyController {
     private static Map<String, Object> channelRow(String id, String metric, Long stored, List<CompanyChannel> linked) {
         CompanyChannel match = findChannel(linked, id);
         boolean connected = match != null && match.hasLogin();
-        String name = connected ? accountName(linked, id) : "";
-        return platform(id, metric, stored, connected, true, name);
+        // Historical data survives disconnect: keep the account name and
+        // last-synced time so counts are labelled, never zeroed or faked live.
+        String name = accountName(linked, id);
+        Map<String, Object> row = platform(id, metric, stored, connected, true, name);
+        row.put("lastSyncedAt", match == null || match.getSyncedAt() == null
+                ? null : match.getSyncedAt().toString());
+        row.put("historical", Boolean.valueOf(!connected && stored != null && stored.longValue() > 0L));
+        row.put("connectionNote", match == null ? null : match.getConnectionNote());
+        return row;
     }
 
     private static CompanyChannel findChannel(List<CompanyChannel> linked, String platform) {

@@ -295,7 +295,15 @@ public class ChannelConnectService {
         return savedView(saved);
     }
 
-    /** Removes this company's saved login. The business account itself is left in place. */
+    /**
+     * Removes this company's saved login(s). The business account itself is
+     * left in place, and historical synced data (posts, sessions, leads) is
+     * RETAINED: only tokens/scopes/status clear, the channel row stays with
+     * its last-synced time so counts can be labelled historical, never
+     * zeroed. Facebook and Instagram move together (Angeline 2026-12-30):
+     * disconnecting Facebook also disconnects Instagram, even if Instagram
+     * was connected standalone.
+     */
     @Transactional
     public Map<String, Object> disconnect(Tenant tenant, String platform) {
         String kind = platform == null ? "" : platform.trim().toLowerCase();
@@ -307,20 +315,64 @@ public class ChannelConnectService {
         if (!"telegram".equals(kind)) {
             kind = normalize(kind);
         }
-        CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), kind).orElse(null);
-        if (row != null) {
-            if ("telegram".equals(kind) && telegramInboundService != null) {
-                telegramInboundService.removeWebhook(row.getAccessToken());
-            }
-            channels.delete(row);
+        List<String> kinds = new ArrayList<String>();
+        kinds.add(kind);
+        if ("facebook".equals(kind)) {
+            kinds.add("instagram");
         }
-        return disconnected(kind);
+        for (String each : kinds) {
+            CompanyChannel row = channels.findByTenantIdAndPlatform(tenant.getId(), each).orElse(null);
+            if (row != null) {
+                if ("telegram".equals(each) && telegramInboundService != null) {
+                    telegramInboundService.removeWebhook(row.getAccessToken());
+                }
+                clearLogin(row, "facebook".equals(kind) && "instagram".equals(each)
+                        ? "Disconnected together with Facebook. Historical posts, sessions and leads are kept."
+                        : "Disconnected. Historical posts, sessions and leads are kept.");
+                channels.save(row);
+            }
+        }
+        Map<String, Object> out = disconnected(kind);
+        out.put("disconnectedPlatforms", kinds);
+        out.put("historicalDataRetained", Boolean.TRUE);
+        if ("facebook".equals(kind)) {
+            out.put("instagramConnected", Boolean.FALSE);
+        }
+        return out;
+    }
+
+    /** Clear login only; account identity + syncedAt stay for historical labelling. */
+    static void clearLogin(CompanyChannel row, String note) {
+        row.setAccessToken(null);
+        row.setPageAccessToken(null);
+        row.setGrantedScopes(null);
+        row.setInsightsStatus(null);
+        row.setInsightsError(null);
+        row.setConnectionNote(note);
+    }
+
+    /** Exact reason Instagram did not connect together with Facebook. */
+    static String instagramNotConnectedNote(String pageName, String grantedScopes, boolean loginForBusiness) {
+        String page = pageName == null || pageName.trim().isEmpty() ? "the connected Facebook Page" : pageName.trim();
+        boolean scopesChecked = grantedScopes != null && !grantedScopes.trim().isEmpty();
+        if (scopesChecked && !scopeGranted(grantedScopes, "instagram_basic")) {
+            return "Facebook connected, Instagram not connected: instagram_basic was not granted"
+                    + (loginForBusiness
+                            ? " — add instagram_basic, instagram_manage_comments and instagram_manage_messages to the Meta Login for Business configuration, then reconnect Facebook."
+                            : " — reconnect Facebook as the Page admin and grant instagram_basic, instagram_manage_comments and instagram_manage_messages.");
+        }
+        return "Facebook connected, Instagram not connected: no Instagram professional account is linked to \"" + page
+                + "\". Link it in Meta Business Suite (Settings > Instagram accounts) or Page Settings > Linked accounts, then reconnect Facebook — Instagram connects together automatically.";
     }
 
     @Transactional
     public List<CompanyChannel> fresh(Long tenantId) {
         List<CompanyChannel> rows = channels.findByTenantId(tenantId);
         for (CompanyChannel row : rows) {
+            if (!row.hasLogin()) {
+                // Disconnected: keep historical counts + last-synced time as-is.
+                continue;
+            }
             // Error rows retry after 5 minutes (a reconnect or a Meta-console
             // permission fix must show up without waiting an hour); ok rows hourly.
             long retryAfter = "error".equals(row.getInsightsStatus()) ? 300L : 3600L;
@@ -785,6 +837,7 @@ public class ChannelConnectService {
         // actually granted, then pulls immediately — never show a stale error.
         saved.setInsightsStatus(null);
         saved.setInsightsError(null);
+        saved.setConnectionNote(null);
         saved.setGrantedScopes(grantedScopes(userToken));
         pull(saved);
         channels.save(saved);
@@ -792,28 +845,38 @@ public class ChannelConnectService {
             // Existing Messenger conversations/comments become CRM leads without waiting for a manual sync.
             facebookLeadSyncService.syncAsync(tenant.getId());
         }
-        if ("facebook".equals(platform) && !page.igId.isEmpty()) {
-            // The Page already carries a linked IG professional account and
-            // this login granted instagram_basic: enable Instagram in the
-            // same connect instead of making the admin hunt for the Enable
-            // button (whose stored-token route cannot see the IG account
-            // until a login with instagram_basic has happened). Also REFRESH
-            // an existing IG channel for the same IG account: an IG channel
-            // created by an older login may hold a token without
-            // instagram_manage_messages, and skipping it here left DM sync
-            // at 0 forever even after reconnecting Facebook. A different IG
-            // account already connected is left untouched. Never fail the
-            // Facebook connect over this.
+        if ("facebook".equals(platform)) {
+            // Facebook and Instagram connect together (Angeline 2026-12-30):
+            // no separate Enable click. A linked IG account replaces any
+            // previous IG connection (same or different account, standalone
+            // or not) with this Page's IG + this login's fresh token/scopes
+            // — an older token without instagram_manage_messages left DM
+            // sync at 0 forever. No linked IG / permission declined: FB
+            // still connects, any stale IG login clears (historical data
+            // kept) and the exact reason is stored for the UI, never silent.
+            // Never fail the Facebook connect over Instagram.
             try {
-                CompanyChannel existingIg = channels
-                        .findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
-                if (existingIg == null || blank(existingIg.getAccountId())
-                        || page.igId.equals(existingIg.getAccountId())) {
+                if (!page.igId.isEmpty()) {
                     saveMetaPage(tenant, "instagram", userToken, page);
+                } else {
+                    CompanyChannel existingIg = channels
+                            .findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
+                    String note = instagramNotConnectedNote(saved.getAccountName(),
+                            saved.getGrantedScopes(), !blank(configIdFor("facebook")));
+                    if (existingIg != null && existingIg.hasLogin()) {
+                        clearLogin(existingIg, note);
+                        channels.save(existingIg);
+                    }
+                    saved.setConnectionNote(note);
+                    channels.save(saved);
                 }
             } catch (RuntimeException ex) {
-                log.warn("Auto-enable Instagram on Facebook connect failed tenant={}: {}",
+                log.warn("Connect Instagram together with Facebook failed tenant={}: {}",
                         tenant.getCode(), sanitize(ex.getMessage()));
+                saved.setConnectionNote("Facebook connected, Instagram not connected: "
+                        + sanitize(ex.getMessage())
+                        + " Reconnect Facebook as the Page admin granting instagram_basic, instagram_manage_comments and instagram_manage_messages.");
+                channels.save(saved);
             }
         }
         if ("instagram".equals(platform) && instagramSyncService != null) {
@@ -1798,6 +1861,13 @@ public class ChannelConnectService {
         out.put("platform", row.getPlatform());
         out.put("connected", Boolean.TRUE);
         out.put("accountName", row.getAccountName());
+        out.put("connectionNote", row.getConnectionNote());
+        if ("facebook".equals(row.getPlatform())) {
+            CompanyChannel ig = channels.findByTenantIdAndPlatform(row.getTenantId(), "instagram").orElse(null);
+            boolean igConnected = ig != null && ig.hasLogin();
+            out.put("instagramConnected", Boolean.valueOf(igConnected));
+            out.put("instagramAccountName", igConnected ? ig.getAccountName() : null);
+        }
         return out;
     }
 

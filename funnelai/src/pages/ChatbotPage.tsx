@@ -1393,7 +1393,8 @@ export function Child({
             </div>
             {channelFilter === "Instagram" && !instagramConnected && (
               <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
-                {t.connectInstagramPrompt || "Instagram is not connected. Connect Instagram as the Page admin (Darryl for Nuvo Clinic) from Dashboard / Funnel Builder — DMs and comments auto-sync on connect."}
+                {socialCounts?.instagramConnectionNote || t.connectInstagramPrompt || "Instagram is not connected. Connect Facebook as the Page admin (Darryl for Nuvo Clinic) from Dashboard / Social Publisher — Instagram connects together automatically and DMs/comments auto-sync."}
+                {channelCounts.Instagram > 0 && <span className="block text-pink-100/70">{channelCounts.Instagram} historical Instagram session(s) kept{socialCounts?.instagramLastSyncedAt ? " · last synced " + new Date(socialCounts.instagramLastSyncedAt).toLocaleString() : ""}.</span>}
               </div>
             )}
             {channelFilter === "Instagram" && instagramConnected && socialCounts?.instagramSyncError && (
