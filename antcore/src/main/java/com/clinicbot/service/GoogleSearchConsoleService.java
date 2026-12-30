@@ -20,6 +20,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
 import java.net.URLEncoder;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -87,7 +88,7 @@ public class GoogleSearchConsoleService {
                     + "?client_id=" + enc(googleProperties.getClientId())
                     + "&redirect_uri=" + enc(redirectUri())
                     + "&response_type=code"
-                    + "&scope=" + enc(SCOPE + " " + GoogleAccountInfo.IDENTITY_SCOPES)
+                    + "&scope=" + enc(SCOPE)
                     + "&access_type=offline&prompt=consent"
                     + "&state=" + enc(STATE_PREFIX + tenant.getId());
         } catch (Exception e) {
@@ -120,9 +121,6 @@ public class GoogleSearchConsoleService {
             tenant.setGscTokenExpiry(Instant.now().plusSeconds(((Number) resp.get("expires_in")).longValue()));
         }
         tenant.setGscSyncError(null);
-        String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
-        tenant.setGscEmail(account[0]);
-        tenant.setGscName(account[1]);
         tenant = tenantRepository.save(tenant);
         try {
             List<Map<String, Object>> properties = listProperties(tenant);
@@ -147,8 +145,6 @@ public class GoogleSearchConsoleService {
         tenant.setGscLastSyncAt(null);
         tenant.setGscSyncError(null);
         tenant.setGscCacheJson(null);
-        tenant.setGscEmail(null);
-        tenant.setGscName(null);
         tenantRepository.save(tenant);
     }
 
@@ -199,21 +195,41 @@ public class GoogleSearchConsoleService {
         try {
             String token = validAccessToken(tenant);
             String property = tenant.getGscProperty();
-            LocalDate end = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(2);
+            LocalDate end = syncEndDate(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
             Map<String, Object> cache = new LinkedHashMap<String, Object>();
             cache.put("property", property);
-            cache.put("range28", totals(token, property, end.minusDays(27), end));
-            cache.put("range90", totals(token, property, end.minusDays(89), end));
-            cache.put("topQueries", dimensionRows(token, property, end.minusDays(89), end, "query", "query", 20));
-            cache.put("topPages", dimensionRows(token, property, end.minusDays(89), end, "page", "page", 20));
-            cache.put("countries", dimensionRows(token, property, end.minusDays(27), end, "country", "country", 10));
-            cache.put("devices", dimensionRows(token, property, end.minusDays(27), end, "device", "device", 5));
-            cache.put("sitemaps", sitemaps(token, property));
+            // Each section loads independently: a failure in one (e.g. sitemaps)
+            // must not discard the rest. Old cache values fill failed sections.
+            Map<String, Object> old = readCache(tenant);
+            List<String> failures = new ArrayList<String>();
+            putSection(cache, old, failures, "range28",
+                    () -> totals(token, property, end.minusDays(27), end));
+            putSection(cache, old, failures, "range90",
+                    () -> totals(token, property, end.minusDays(89), end));
+            putSection(cache, old, failures, "topQueries",
+                    () -> dimensionRows(token, property, end.minusDays(89), end, "query", "query", 20));
+            putSection(cache, old, failures, "topPages",
+                    () -> dimensionRows(token, property, end.minusDays(89), end, "page", "page", 20));
+            putSection(cache, old, failures, "countries",
+                    () -> dimensionRows(token, property, end.minusDays(27), end, "country", "country", 10));
+            putSection(cache, old, failures, "devices",
+                    () -> dimensionRows(token, property, end.minusDays(27), end, "device", "device", 5));
+            putSection(cache, old, failures, "sitemaps",
+                    () -> sitemaps(token, property));
             cache.put("indexNote", "Index coverage totals are not available via the Search Console API; "
                     + "sitemap submitted/indexed counts are from the API. See Search Console for full coverage.");
+            if (failures.size() == 7) {
+                // Nothing loaded: keep the old cache untouched, surface the detail.
+                if (failures.get(0).contains("HTTP 401")) {
+                    throw new IllegalStateException(RECONNECT_MESSAGE);
+                }
+                throw new IllegalStateException(failures.get(0));
+            }
             tenant.setGscCacheJson(mapper.writeValueAsString(cache));
             tenant.setGscLastSyncAt(Instant.now());
-            tenant.setGscSyncError(null);
+            tenant.setGscSyncError(failures.isEmpty() ? null
+                    : "Some Search Console data could not sync (" + failures.get(0)
+                    + ") — showing the rest. Try Refresh.");
             tenantRepository.save(tenant);
         } catch (Exception e) {
             markError(tenant, e);
@@ -273,13 +289,72 @@ public class GoogleSearchConsoleService {
         out.put("syncError", error);
         out.put("needsReconnect", RECONNECT_MESSAGE.equals(error));
         out.put("needsPropertyPick", connected(tenant) && !notBlank(tenant.getGscProperty()));
-        out.put("connectedEmail", connected(tenant) ? tenant.getGscEmail() : null);
-        out.put("connectedName", connected(tenant) ? tenant.getGscName() : null);
         return out;
     }
 
     public Map<String, Object> fetchSeoData(Tenant tenant) {
         return view(tenant);
+    }
+
+    /** GSC data lags ~2-3 days; never ask for today/yesterday. */
+    static LocalDate syncEndDate(LocalDate today) {
+        return today.minusDays(3);
+    }
+
+    private interface SectionLoader {
+        Object load() throws Exception;
+    }
+
+    private void putSection(Map<String, Object> cache, Map<String, Object> old,
+                            List<String> failures, String key, SectionLoader loader) {
+        try {
+            cache.put(key, loader.load());
+        } catch (Exception e) {
+            failures.add(key + ": " + describeError(e));
+            if (old != null && old.get(key) != null) cache.put(key, old.get(key));
+        }
+    }
+
+    /**
+     * Human-readable, sanitized error detail for the UI. Includes Google's own
+     * error message (never tokens/headers) so failures are diagnosable.
+     */
+    static String describeError(Exception e) {
+        if (e instanceof HttpClientErrorException) {
+            HttpClientErrorException http = (HttpClientErrorException) e;
+            int status = http.getStatusCode().value();
+            String detail = googleErrorMessage(http.getResponseBodyAsString());
+            return "HTTP " + status + (detail == null ? "" : ": " + detail);
+        }
+        String msg = e.getMessage();
+        return msg == null || msg.trim().isEmpty() ? e.getClass().getSimpleName() : truncate(msg.trim());
+    }
+
+    static String googleErrorMessage(String body) {
+        if (body == null || body.trim().isEmpty()) return null;
+        try {
+            Map<String, Object> parsed = new ObjectMapper().readValue(body,
+                    new TypeReference<Map<String, Object>>() { });
+            Object error = parsed.get("error");
+            if (error instanceof Map) {
+                Object message = ((Map<?, ?>) error).get("message");
+                if (message != null && !String.valueOf(message).trim().isEmpty()) {
+                    return truncate(String.valueOf(message).trim());
+                }
+            }
+            Object message = parsed.get("message");
+            if (message != null && !String.valueOf(message).trim().isEmpty()) {
+                return truncate(String.valueOf(message).trim());
+            }
+        } catch (Exception ignored) {
+            // Non-JSON body: fall through, do not echo raw bodies to the UI.
+        }
+        return null;
+    }
+
+    private static String truncate(String value) {
+        String clean = value.replaceAll("\\s+", " ");
+        return clean.length() <= 200 ? clean : clean.substring(0, 200) + "...";
     }
 
     private Map<String, Object> totals(String token, String property, LocalDate start, LocalDate end) {
@@ -288,7 +363,7 @@ public class GoogleSearchConsoleService {
         body.put("endDate", end.toString());
         body.put("type", "web");
         Map<String, Object> resp = exchange(HttpMethod.POST,
-                API + "/sites/" + enc(property) + "/searchAnalytics/query", token, body);
+                siteUrl(property, "/searchAnalytics/query"), token, body);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("startDate", start.toString());
         out.put("endDate", end.toString());
@@ -317,7 +392,7 @@ public class GoogleSearchConsoleService {
         body.put("dimensions", Collections.singletonList(dimension));
         body.put("rowLimit", limit);
         Map<String, Object> resp = exchange(HttpMethod.POST,
-                API + "/sites/" + enc(property) + "/searchAnalytics/query", token, body);
+                siteUrl(property, "/searchAnalytics/query"), token, body);
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         for (Map<String, Object> row : rows(resp)) {
             Map<String, Object> item = new LinkedHashMap<String, Object>();
@@ -339,7 +414,7 @@ public class GoogleSearchConsoleService {
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> sitemaps(String token, String property) {
         Map<String, Object> resp = exchange(HttpMethod.GET,
-                API + "/sites/" + enc(property) + "/sitemaps", token, null);
+                siteUrl(property, "/sitemaps"), token, null);
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         Object list = resp == null ? null : resp.get("sitemap");
         if (list instanceof List) {
@@ -411,13 +486,11 @@ public class GoogleSearchConsoleService {
         String message;
         if (RECONNECT_MESSAGE.equals(e.getMessage())) {
             message = RECONNECT_MESSAGE;
-        } else if (e instanceof HttpClientErrorException) {
-            int status = ((HttpClientErrorException) e).getStatusCode().value();
-            message = (status == 401 || status == 403)
-                    ? RECONNECT_MESSAGE
-                    : "Search Console sync failed (HTTP " + status + ") — try Refresh.";
+        } else if (e instanceof HttpClientErrorException
+                && ((HttpClientErrorException) e).getStatusCode().value() == 401) {
+            message = RECONNECT_MESSAGE;
         } else {
-            message = "Search Console sync failed — try Refresh.";
+            message = "Search Console sync failed (" + describeError(e) + ") — try Refresh.";
         }
         log.warn("GSC sync error for tenant {}: {}", tenant.getCode(), message);
         tenant.setGscSyncError(message);
@@ -446,7 +519,16 @@ public class GoogleSearchConsoleService {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setBearerAuth(token);
-        return restTemplate.exchange(url, method, new HttpEntity<Map<String, Object>>(body, headers), Map.class).getBody();
+        // Pass a URI, not a String: RestTemplate re-encodes String URLs as URI
+        // templates, turning the already-encoded siteUrl (%2F) into %252F,
+        // which Google rejects with HTTP 400. A URI is sent as-is.
+        return restTemplate.exchange(URI.create(url), method,
+                new HttpEntity<Map<String, Object>>(body, headers), Map.class).getBody();
+    }
+
+    /** Fully-encoded Search Console API URL for a property (single encoding). */
+    static String siteUrl(String property, String suffix) {
+        return API + "/sites/" + enc(property) + suffix;
     }
 
     private String redirectUri() {

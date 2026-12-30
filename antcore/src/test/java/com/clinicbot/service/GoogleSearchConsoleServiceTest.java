@@ -13,7 +13,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -75,11 +79,17 @@ class GoogleSearchConsoleServiceTest {
         return row;
     }
 
+    private final List<String> requestedUrls = new ArrayList<String>();
+    private final List<Map<String, Object>> requestedBodies = new ArrayList<Map<String, Object>>();
+
     @SuppressWarnings("unchecked")
     private void stubGoogle() {
-        when(rest.exchange(anyString(), any(HttpMethod.class), any(HttpEntity.class), eq(Map.class)))
+        when(rest.exchange(any(URI.class), any(HttpMethod.class), any(HttpEntity.class), eq(Map.class)))
                 .thenAnswer(inv -> {
-                    String url = inv.getArgument(0);
+                    String url = inv.getArgument(0).toString();
+                    requestedUrls.add(url);
+                    HttpEntity<Map<String, Object>> reqEntity = inv.getArgument(2);
+                    if (reqEntity.getBody() != null) requestedBodies.add(reqEntity.getBody());
                     HttpEntity<Map<String, Object>> entity = inv.getArgument(2);
                     Map<String, Object> body = new LinkedHashMap<String, Object>();
                     if (url.endsWith("/sitemaps")) {
@@ -187,26 +197,98 @@ class GoogleSearchConsoleServiceTest {
     }
 
     @Test
-    void viewShowsConnectedAccountAndOldConnectionStaysUnknown() {
-        connect();
-        // Old connection without captured account: honest unknown, never fake.
-        assertNull(service.view(tenant).get("connectedEmail"));
-        tenant.setGscEmail("nuvoclinic.my@gmail.com");
-        tenant.setGscName("Nuvo Clinic");
-        Map<String, Object> view = service.view(tenant);
-        assertEquals("nuvoclinic.my@gmail.com", view.get("connectedEmail"));
-        assertEquals("Nuvo Clinic", view.get("connectedName"));
-        service.disconnect(tenant);
-        assertNull(tenant.getGscEmail());
-        assertNull(service.view(tenant).get("connectedEmail"));
+    void authUrlRequestsOnlyWebmastersReadonly() {
+        String url = service.buildAuthUrl(tenant);
+        assertTrue(url.contains("webmasters.readonly"));
+        assertFalse(url.contains("youtube"));
+        assertTrue(url.contains("state=gsc%3A7"));
     }
 
     @Test
-    void authUrlRequestsWebmastersReadonlyPlusIdentity() {
-        String url = service.buildAuthUrl(tenant);
-        assertTrue(url.contains("webmasters.readonly"));
-        assertTrue(url.contains("openid+email+profile"));
-        assertFalse(url.contains("youtube"));
-        assertTrue(url.contains("state=gsc%3A7"));
+    void siteUrlIsSingleEncoded() {
+        // RestTemplate re-encodes String URLs (%2F -> %252F) and Google 400s;
+        // the service must build a single-encoded URL and pass it as a URI.
+        assertEquals("https://searchconsole.googleapis.com/webmasters/v3/sites/"
+                        + "https%3A%2F%2Fnuvoclinic.com.my%2F/searchAnalytics/query",
+                GoogleSearchConsoleService.siteUrl("https://nuvoclinic.com.my/", "/searchAnalytics/query"));
+        assertEquals("https://searchconsole.googleapis.com/webmasters/v3/sites/"
+                        + "sc-domain%3Aexample.com/sitemaps",
+                GoogleSearchConsoleService.siteUrl("sc-domain:example.com", "/sitemaps"));
+        assertFalse(GoogleSearchConsoleService
+                .siteUrl("https://nuvoclinic.com.my/", "/sitemaps").contains("%25"));
+    }
+
+    @Test
+    void syncWindowEndsThreeDaysAgoAndRequestsAreWellFormed() {
+        assertEquals(LocalDate.of(2026, 12, 27),
+                GoogleSearchConsoleService.syncEndDate(LocalDate.of(2026, 12, 30)));
+        connect();
+        stubGoogle();
+        service.sync(tenant);
+        String expectedEnd = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")).minusDays(3).toString();
+        assertFalse(requestedBodies.isEmpty());
+        for (Map<String, Object> body : requestedBodies) {
+            assertEquals(expectedEnd, body.get("endDate"));
+            assertTrue(String.valueOf(body.get("startDate")).compareTo(expectedEnd) < 0);
+            assertEquals("web", body.get("type"));
+        }
+        for (String url : requestedUrls) {
+            assertFalse(url.contains("%25"), url);
+            assertTrue(url.contains("https%3A%2F%2Fnuvoclinic.com.my%2F"), url);
+        }
+    }
+
+    @Test
+    void googleErrorMessageIsExtractedAndSanitized() {
+        String body = "{\"error\":{\"code\":400,\"message\":\"Invalid site URL\","
+                + "\"status\":\"INVALID_ARGUMENT\"}}";
+        assertEquals("Invalid site URL", GoogleSearchConsoleService.googleErrorMessage(body));
+        assertNull(GoogleSearchConsoleService.googleErrorMessage("<html>oops</html>"));
+        assertNull(GoogleSearchConsoleService.googleErrorMessage(null));
+        HttpClientErrorException e = new HttpClientErrorException(HttpStatus.BAD_REQUEST,
+                "Bad Request", body.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+        assertEquals("HTTP 400: Invalid site URL", GoogleSearchConsoleService.describeError(e));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void partialFailureCachesWhatLoadedAndNamesTheFailure() {
+        connect();
+        when(rest.exchange(any(URI.class), any(HttpMethod.class), any(HttpEntity.class), eq(Map.class)))
+                .thenAnswer(inv -> {
+                    String url = inv.getArgument(0).toString();
+                    if (url.endsWith("/sitemaps")) {
+                        throw new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Bad Request",
+                                "{\"error\":{\"message\":\"Sitemap not found\"}}"
+                                        .getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+                    }
+                    Map<String, Object> body = new LinkedHashMap<String, Object>();
+                    body.put("rows", Collections.singletonList(row(null, 141, 2814, 0.05, 8.1)));
+                    return new ResponseEntity<Map>(body, HttpStatus.OK);
+                });
+        Map<String, Object> view = service.sync(tenant);
+        Map<String, Object> range90 = (Map<String, Object>) view.get("range90");
+        assertEquals(141L, ((Number) range90.get("clicks")).longValue());
+        assertTrue(String.valueOf(view.get("syncError")).contains("sitemaps"));
+        assertTrue(String.valueOf(view.get("syncError")).contains("Sitemap not found"));
+        assertTrue(tenant.getGscLastSyncAt() != null);
+    }
+
+    @Test
+    void totalFailureKeepsOldCacheAndShowsGoogleDetail() {
+        connect();
+        stubGoogle();
+        service.sync(tenant);
+        String cache = tenant.getGscCacheJson();
+        when(rest.exchange(any(URI.class), any(HttpMethod.class), any(HttpEntity.class), eq(Map.class)))
+                .thenThrow(new HttpClientErrorException(HttpStatus.BAD_REQUEST, "Bad Request",
+                        "{\"error\":{\"message\":\"Invalid site URL\"}}"
+                                .getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
+        Map<String, Object> view = service.sync(tenant);
+        assertEquals(cache, tenant.getGscCacheJson());
+        assertTrue(view.get("range90") != null);
+        assertTrue(String.valueOf(view.get("syncError")).contains("HTTP 400"));
+        assertTrue(String.valueOf(view.get("syncError")).contains("Invalid site URL"));
+        assertEquals(Boolean.FALSE, view.get("needsReconnect"));
     }
 }
