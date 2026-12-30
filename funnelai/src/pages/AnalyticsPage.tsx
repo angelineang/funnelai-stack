@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
+import { countryLabel } from "../lib/countryName";
 import { BusyLine, BusySpinner } from "../components/Busy";
 
 type RevenueGrain = "week" | "month" | "quarter";
@@ -499,7 +500,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
       <ul className="mt-1.5 space-y-1">
         {(expanded[title] ? list : list.slice(0, 5)).map((row: any, index: number) => (
           <li key={String(row[keyName]) + index} className="flex items-center justify-between gap-2 rounded-lg bg-[#0b1020] px-2.5 py-1.5">
-            <span className="min-w-0 truncate text-xs text-slate-200" title={String(row[keyName] || "")}>{String(row[keyName] || "")}</span>
+            <span className="min-w-0 truncate text-xs text-slate-200" title={keyName === "country" ? countryLabel(row[keyName]) : String(row[keyName] || "")}>{keyName === "country" ? countryLabel(row[keyName]) : String(row[keyName] || "")}</span>
             <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
               {num(row.clicks)} clicks · {num(row.impressions)} impr · {finiteNumber(row.ctrPercent) ?? 0}%{row.position != null ? " · #" + row.position : ""}
             </span>
@@ -1223,7 +1224,7 @@ function SocialAudience({ demographics, connected, t }: { demographics: any; con
             <div className="space-y-2">
               <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialTopCountries || "Top countries"}</p>
               {countries.slice(0, 5).map((row: any, i: number) => (
-                <SocialBarRow key={String(row.label || i)} label={String(row.label || "—")}
+                <SocialBarRow key={String(row.label || i)} label={row.label ? countryLabel(row.label) : "—"}
                   value={finiteNumber(row.value) ?? 0} percent={finiteNumber(row.percent)} tone="bg-teal-500" />
               ))}
             </div>
