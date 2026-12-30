@@ -1830,10 +1830,22 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   {lang === "zh" ? "还没有帖子数据。" : lang === "ms" ? "Belum ada insights pos." : "No post insights yet."}
                 </p>
               ) : null}
-              {postInsights?.metricErrors && Object.keys(postInsights.metricErrors).length > 0 && (
+              {postInsights?.metricErrors
+                && Object.keys(postInsights.metricErrors).filter((k) => k !== "follows" && k !== "profileVisits").length > 0 && (
                 <p className="mt-2 break-words text-xs leading-5 text-amber-300">
                   {(lang === "zh" ? "部分指标无法同步：" : lang === "ms" ? "Sebahagian metrik tidak dapat disegerakkan: " : "Some metrics could not sync: ")
-                    + Object.keys(postInsights.metricErrors).join(", ")}
+                    + Object.keys(postInsights.metricErrors).filter((k) => k !== "follows" && k !== "profileVisits").join(", ")}
+                </p>
+              )}
+              {((Array.isArray(postInsights?.unavailableMetrics) && postInsights.unavailableMetrics.length > 0)
+                || (postInsights?.metricErrors
+                  && Object.keys(postInsights.metricErrors).some((k) => k === "follows" || k === "profileVisits"))) && (
+                <p className="mt-2 break-words text-xs leading-5 text-slate-500">
+                  {lang === "zh"
+                    ? "Meta 不提供此帖子类型的关注/主页访问数据（Reels 无此指标）。"
+                    : lang === "ms"
+                      ? "Meta tidak menyediakan data follows/profile visits untuk jenis pos ini (tiada untuk Reels)."
+                      : "Meta doesn't provide follows / profile visits for this post type (not available for Reels)."}
                 </p>
               )}
               {postInsightsLoading && !postInsights?.metrics && (

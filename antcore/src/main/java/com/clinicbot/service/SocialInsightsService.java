@@ -855,6 +855,7 @@ public class SocialInsightsService {
         String[][] specs = postMetricSpecs(post);
         Map<String, Object> metrics = new LinkedHashMap<String, Object>();
         Map<String, Object> metricErrors = new LinkedHashMap<String, Object>();
+        java.util.List<String> unavailableMetrics = new java.util.ArrayList<String>();
         Set<String> primary = new LinkedHashSet<String>();
         for (String[] spec : specs) primary.add(spec[1]);
         try {
@@ -883,7 +884,12 @@ public class SocialInsightsService {
                 }
             }
             if (!metrics.containsKey(spec[0]) && lastError != null) {
-                metricErrors.put(spec[0], lastError);
+                // Meta does not provide some metrics for some media types
+                // (e.g. follows/profile_visits are FEED+STORY only, not
+                // REELS): that is unavailable data, not a sync failure,
+                // so it must not surface as a partial-sync warning.
+                if (isUnsupportedMetricError(lastError)) unavailableMetrics.add(spec[0]);
+                else metricErrors.put(spec[0], lastError);
             }
         }
         derivePostMetrics(post, metrics);
@@ -901,6 +907,7 @@ public class SocialInsightsService {
         out.put("externalPostId", post.getExternalPostId());
         out.put("metrics", metrics);
         out.put("metricErrors", metricErrors);
+        out.put("unavailableMetrics", unavailableMetrics);
         out.put("syncedAt", Instant.now().toString());
         if (isStory(post) && post.getPostedAt() != null) {
             out.put("expiresAt", post.getPostedAt().plusSeconds(24L * 3600L).toString());
@@ -931,6 +938,18 @@ public class SocialInsightsService {
                     {"follows", "follows"},
                     {"profileVisits", "profile_visits"}};
         }
+        if (isReelOrVideo(post)) {
+            // follows/profile_visits are FEED+STORY only in Meta's IG media
+            // insights; requesting them for a Reel always errors (#100).
+            return new String[][]{
+                    {"views", "views", "impressions"},
+                    {"reach", "reach"},
+                    {"interactions", "total_interactions"},
+                    {"saved", "saved"},
+                    {"shares", "shares"},
+                    {"likes", "likes"},
+                    {"comments", "comments"}};
+        }
         return new String[][]{
                 {"views", "views", "impressions"},
                 {"reach", "reach"},
@@ -941,6 +960,21 @@ public class SocialInsightsService {
                 {"comments", "comments"},
                 {"follows", "follows"},
                 {"profileVisits", "profile_visits"}};
+    }
+
+    private static boolean isReelOrVideo(SocialPost post) {
+        String type = post == null || post.getMediaType() == null ? ""
+                : post.getMediaType().toUpperCase(Locale.ROOT);
+        return type.contains("REEL") || "VIDEO".equals(type);
+    }
+
+    private static boolean isUnsupportedMetricError(String error) {
+        String msg = error == null ? "" : error.toLowerCase(Locale.ROOT);
+        return msg.contains("not valid for this media")
+                || msg.contains("not supported for this media")
+                || msg.contains("is not a valid metric")
+                || msg.contains("invalid metric")
+                || msg.contains("unknown metric");
     }
 
     private Map<String, Object> postMetricValues(String externalId, String token, String metricsCsv) {
@@ -1431,7 +1465,7 @@ public class SocialInsightsService {
 
     static String describe(RuntimeException e) {
         String msg = e.getMessage() == null ? "" : e.getMessage();
-        msg = msg.replaceAll("(?i)access_token=[^&\\s\"]+", "access_token=<redacted>").trim();
+        msg = msg.replaceAll("(?i)access_token=[^&\\s\"]+", "access_token=***").trim();
         if (msg.length() > 240) msg = msg.substring(0, 237) + "...";
         return msg.isEmpty() ? "Meta request failed" : msg;
     }
