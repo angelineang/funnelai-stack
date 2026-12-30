@@ -195,6 +195,19 @@ public class SocialController {
         }
     }
 
+    /** Who liked/reacted to one post, for the post pop-out (FB reactions; IG honest unavailable). */
+    @GetMapping("/{tenantCode}/posts/{postId}/likers")
+    public ResponseEntity<?> postLikers(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode,
+                                        @PathVariable Long postId) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(socialCommentService.likersForPost(tenant, postId));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
     @PutMapping("/{tenantCode}/auto-post")
     public ResponseEntity<?> setAutoPost(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @PathVariable String tenantCode,

@@ -255,6 +255,154 @@ public class SocialCommentService {
         return out;
     }
 
+/**
+     * Who liked/reacted to one post, for the Social Publisher post pop-out.
+     * Fetched on click only (no sync load). Facebook: Graph
+     * {@code /{post-id}/reactions} with the stored Page token, first 50.
+     * Instagram: the IG Graph API exposes only {@code like_count} for media,
+     * never the liker list, so this returns an honest unavailable state
+     * instead of a fake or empty list. No scraping.
+     */
+    public Map<String, Object> likersForPost(Tenant tenant, Long postId) {
+        SocialPost post = socialPostRepository.findById(postId)
+                .filter(p -> tenant != null && tenant.getId() != null
+                        && tenant.getId().equals(p.getTenantId()))
+                .orElseThrow(() -> new IllegalArgumentException("Post not found."));
+        String platform = post.getPlatform() == null ? "" : post.getPlatform().name();
+        if (post.getPlatform() == SocialPlatform.INSTAGRAM) {
+            return likersUnavailable(platform, post, "instagram-api-no-likers",
+                    "Instagram doesn't share who liked a post via its API — only the like count. "
+                            + "Open the post in Instagram to see likers there.");
+        }
+        if (post.getPlatform() != SocialPlatform.FACEBOOK) {
+            return likersUnavailable(platform, post, "unsupported-platform",
+                    "Liker list is only available for Facebook posts.");
+        }
+        if (blank(post.getExternalPostId())) {
+            return likersUnavailable(platform, post, "not-published",
+                    "This post has not been published to Facebook yet, so there are no likers to show.");
+        }
+        if (appProperties.getMockSocial().isEnabled() || appProperties.getMockMeta().isEnabled()) {
+            return likersUnavailable(platform, post, "mock-mode",
+                    "Mock mode is on, so real Facebook likers are not fetched.");
+        }
+        PageCreds creds;
+        try {
+            creds = requirePage(tenant);
+        } catch (IllegalStateException ex) {
+            return likersUnavailable(platform, post, "facebook-not-connected", ex.getMessage());
+        }
+        try {
+            JsonNode root = fetchReactions(post.getExternalPostId().trim(), creds.token, true);
+            List<Map<String, Object>> likers = likerRows(root.path("data"));
+            long total = root.path("summary").has("total_count")
+                    ? root.path("summary").path("total_count").asLong()
+                    : (post.getLikeCount() == null ? likers.size() : post.getLikeCount().longValue());
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("available", Boolean.TRUE);
+            out.put("platform", platform);
+            out.put("likers", likers);
+            out.put("total", Long.valueOf(total));
+            out.put("hasMore", Boolean.valueOf(total > likers.size()
+                    || !blank(root.path("paging").path("next").asText(""))));
+            out.put("likeCount", post.getLikeCount());
+            return out;
+        } catch (Exception ex) {
+            String detail = graphErrorDetail(ex);
+            log.warn("fb-post-likers tenant={} post={} failed: {}",
+                    tenant.getCode(), postId, clip(detail, 200));
+            return likersUnavailable(platform, post, "graph-error",
+                    "Facebook did not return the liker list. Meta said: " + detail);
+        }
+    }
+
+    private JsonNode fetchReactions(String externalPostId, String token, boolean withPic) throws Exception {
+        URI uri = UriComponentsBuilder.fromHttpUrl(GRAPH + "/" + externalPostId + "/reactions")
+                .queryParam("fields", withPic ? "id,name,type,pic" : "id,name,type")
+                .queryParam("limit", "50")
+                .queryParam("summary", "true")
+                .queryParam("access_token", token)
+                .build().encode().toUri();
+        try {
+            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+            return objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+        } catch (Exception ex) {
+            // Older Graph versions reject the pic field on reactions; retry without it.
+            if (withPic && graphErrorDetail(ex).toLowerCase().contains("pic")) {
+                return fetchReactions(externalPostId, token, false);
+            }
+            throw ex;
+        }
+    }
+
+    /** Reaction nodes -> deduped liker rows (id, name, type, avatar, profile link if given). */
+    static List<Map<String, Object>> likerRows(JsonNode data) {
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        if (data == null || !data.isArray()) {
+            return rows;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (int i = 0; i < data.size(); i++) {
+            JsonNode node = data.get(i);
+            String id = text(node, "id");
+            String name = text(node, "name");
+            String key = !blank(id) ? "id:" + id : "name:" + name;
+            if ((blank(id) && blank(name)) || !seen.add(key)) {
+                continue;
+            }
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", blank(id) ? null : id);
+            row.put("name", blank(name) ? "Facebook user" : name);
+            String type = text(node, "type");
+            row.put("type", blank(type) ? "LIKE" : type);
+            String pic = text(node, "pic");
+            if (blank(pic)) {
+                pic = node.path("picture").path("data").path("url").asText("");
+            }
+            row.put("avatarUrl", blank(pic) ? null : pic.trim());
+            String link = text(node, "link");
+            row.put("profileUrl", blank(link) ? null : link);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static Map<String, Object> likersUnavailable(String platform, SocialPost post,
+                                                         String reason, String message) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("available", Boolean.FALSE);
+        out.put("platform", platform);
+        out.put("reason", reason);
+        out.put("message", message);
+        out.put("likers", new ArrayList<Map<String, Object>>());
+        out.put("total", Long.valueOf(post.getLikeCount() == null ? 0L : post.getLikeCount().longValue()));
+        out.put("hasMore", Boolean.FALSE);
+        out.put("likeCount", post.getLikeCount());
+        return out;
+    }
+
+    /** Meta error message/code from a Graph failure, token stripped. */
+    private String graphErrorDetail(Exception ex) {
+        String body = null;
+        if (ex instanceof org.springframework.web.client.HttpStatusCodeException) {
+            body = ((org.springframework.web.client.HttpStatusCodeException) ex).getResponseBodyAsString();
+        }
+        if (!blank(body)) {
+            try {
+                JsonNode err = objectMapper.readTree(body).path("error");
+                String message = text(err, "message");
+                if (!blank(message)) {
+                    long code = err.path("code").asLong(0L);
+                    return sanitizeMetaError(code > 0L ? message + " (code " + code + ")" : message);
+                }
+            } catch (Exception ignored) {
+                // fall through to exception message
+            }
+        }
+        String detail = sanitizeMetaError(ex.getMessage());
+        return blank(detail) ? "unknown error" : detail;
+    }
+
     @Transactional
     public Map<String, Object> setAutoReply(Tenant tenant, boolean enabled) {
         if (enabled && !facebookConnected(tenant)) {

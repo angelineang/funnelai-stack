@@ -309,6 +309,97 @@ class SocialCommentServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.commentsForPost(tenant, 102L));
     }
 
+@Test
+    void instagramLikersHonestlyUnavailableOnlyCount() {
+        SocialPost post = new SocialPost();
+        post.setId(201L);
+        post.setTenantId(7L);
+        post.setPlatform(SocialPlatform.INSTAGRAM);
+        post.setExternalPostId("18460508875192198");
+        post.setLikeCount(Integer.valueOf(47));
+        when(posts.findById(201L)).thenReturn(Optional.of(post));
+        Map<String, Object> out = service.likersForPost(tenant, 201L);
+        assertEquals(Boolean.FALSE, out.get("available"));
+        assertEquals("instagram-api-no-likers", out.get("reason"));
+        assertTrue(String.valueOf(out.get("message")).contains("only the like count"));
+        assertEquals(Long.valueOf(47L), out.get("total"));
+        assertEquals(0, ((List<?>) out.get("likers")).size());
+    }
+
+    @Test
+    void facebookLikersFromReactionsDedupedWithAvatarAndTotal() {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        com.clinicbot.domain.CompanyChannel channel = new com.clinicbot.domain.CompanyChannel();
+        channel.setTenantId(7L);
+        channel.setPlatform("facebook");
+        channel.setPageId("page1");
+        channel.setPageAccessToken("page-token");
+        when(channels.findByTenantIdAndPlatform(eq(7L), eq("facebook")))
+                .thenReturn(Optional.of(channel));
+        RestTemplate fakeGraph = new RestTemplate();
+        fakeGraph.getInterceptors().add((request, body, execution) -> {
+            String json = "{\"data\":["
+                    + "{\"id\":\"u1\",\"name\":\"Cristal\",\"type\":\"LOVE\",\"pic\":\"https://cdn.example/c.jpg\"},"
+                    + "{\"id\":\"u1\",\"name\":\"Cristal\",\"type\":\"LOVE\"},"
+                    + "{\"id\":\"u2\",\"name\":\"\",\"type\":\"LIKE\"}],"
+                    + "\"summary\":{\"total_count\":47},\"paging\":{\"next\":\"https://graph.example/next\"}}";
+            org.springframework.mock.http.client.MockClientHttpResponse resp =
+                    new org.springframework.mock.http.client.MockClientHttpResponse(
+                            json.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                            org.springframework.http.HttpStatus.OK);
+            resp.getHeaders().setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+            return resp;
+        });
+        SocialCommentService svc = new SocialCommentService(comments, posts, channels,
+                mock(TenantRepository.class), new MetaProperties(), new AppProperties(),
+                mock(RagService.class), mock(TelemetryService.class), fakeGraph);
+        SocialPost post = new SocialPost();
+        post.setId(202L);
+        post.setTenantId(7L);
+        post.setPlatform(SocialPlatform.FACEBOOK);
+        post.setExternalPostId("page1_post1");
+        post.setLikeCount(Integer.valueOf(47));
+        when(posts.findById(202L)).thenReturn(Optional.of(post));
+        Map<String, Object> out = svc.likersForPost(tenant, 202L);
+        assertEquals(Boolean.TRUE, out.get("available"));
+        assertEquals(Long.valueOf(47L), out.get("total"));
+        assertEquals(Boolean.TRUE, out.get("hasMore"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> likers = (List<Map<String, Object>>) out.get("likers");
+        assertEquals(2, likers.size());
+        assertEquals("Cristal", likers.get(0).get("name"));
+        assertEquals("LOVE", likers.get(0).get("type"));
+        assertEquals("https://cdn.example/c.jpg", likers.get(0).get("avatarUrl"));
+        assertEquals("Facebook user", likers.get(1).get("name"));
+    }
+
+    @Test
+    void facebookLikersNotConnectedAndOtherTenant() {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        when(channels.findByTenantIdAndPlatform(eq(7L), eq("facebook")))
+                .thenReturn(Optional.empty());
+        SocialCommentService svc = new SocialCommentService(comments, posts, channels,
+                mock(TenantRepository.class), new MetaProperties(), new AppProperties(),
+                mock(RagService.class), mock(TelemetryService.class), new RestTemplate());
+        SocialPost post = new SocialPost();
+        post.setId(203L);
+        post.setTenantId(7L);
+        post.setPlatform(SocialPlatform.FACEBOOK);
+        post.setExternalPostId("page1_post1");
+        when(posts.findById(203L)).thenReturn(Optional.of(post));
+        Map<String, Object> out = svc.likersForPost(tenant, 203L);
+        assertEquals(Boolean.FALSE, out.get("available"));
+        assertEquals("facebook-not-connected", out.get("reason"));
+
+        SocialPost other = new SocialPost();
+        other.setId(204L);
+        other.setTenantId(8L);
+        other.setPlatform(SocialPlatform.FACEBOOK);
+        other.setExternalPostId("page1_post1");
+        when(posts.findById(204L)).thenReturn(Optional.of(other));
+        assertThrows(IllegalArgumentException.class, () -> svc.likersForPost(tenant, 204L));
+    }
+
     private SocialComment row(Long id, SocialCommentStatus status, boolean fromPage, String at) {
         SocialComment c = new SocialComment();
         c.setId(id);

@@ -128,6 +128,11 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [postComments, setPostComments] = useState<any[]>([]);
   const [postCommentsLoading, setPostCommentsLoading] = useState(false);
   const [postCommentsError, setPostCommentsError] = useState("");
+  const [likersOpen, setLikersOpen] = useState(false);
+  const [likers, setLikers] = useState<any[]>([]);
+  const [likersLoading, setLikersLoading] = useState(false);
+  const [likersError, setLikersError] = useState("");
+  const [likersMeta, setLikersMeta] = useState<any>(null);
   const [enlargedImage, setEnlargedImage] = useState("");
   const [replyOpen, setReplyOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -716,7 +721,33 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     }
   }
 
+  // Likers are fetched on click only (FB reactions; IG API has no liker list).
+  async function toggleLikers() {
+    if (!selectedPost || selectedPost.id == null) return;
+    if (likersOpen) {
+      setLikersOpen(false);
+      return;
+    }
+    setLikersOpen(true);
+    if (likersMeta && !likersError) return;
+    setLikersLoading(true);
+    setLikersError("");
+    try {
+      const body = await api("/api/social/" + company + "/posts/" + selectedPost.id + "/likers");
+      setLikers(Array.isArray(body?.likers) ? body.likers : []);
+      setLikersMeta(body || null);
+    } catch (err) {
+      setLikersError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLikersLoading(false);
+    }
+  }
+
   useEffect(() => {
+    setLikersOpen(false);
+    setLikers([]);
+    setLikersError("");
+    setLikersMeta(null);
     if (!selectedPost) {
       setPostComments([]);
       setPostCommentsError("");
@@ -786,7 +817,8 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       return "https://www.facebook.com/" + encodeURIComponent(id);
     }
     if (platform === "INSTAGRAM") {
-      return "https://www.instagram.com/p/" + encodeURIComponent(id) + "/";
+      // Numeric media id is not a shortcode; only the stored permalink works.
+      return "";
     }
     return "";
   }
@@ -1657,16 +1689,6 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   <dd className="mt-1 text-slate-200">{postWhen(selectedPost.postedAt)}</dd>
                 </div>
               </div>
-              {selectedPost.mediaUrl && (
-                <div>
-                  <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.media || "Media URL"}</dt>
-                  <dd className="mt-1 break-all text-slate-200">
-                    <a className="text-teal-300 underline decoration-teal-700/60 hover:text-teal-200" href={String(selectedPost.mediaUrl)} target="_blank" rel="noreferrer">
-                      {selectedPost.mediaUrl}
-                    </a>
-                  </dd>
-                </div>
-              )}
               {selectedPost.ctaWhatsappLink && (
                 <div>
                   <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.whatsappCta || "WhatsApp link"}</dt>
@@ -1677,20 +1699,6 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   </dd>
                 </div>
               )}
-              <div>
-                <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.externalPostId || "External post id"}</dt>
-                <dd className="mt-1 break-all text-slate-200">
-                  {selectedPost.externalPostId
-                    ? (externalPostHref(selectedPost)
-                      ? (
-                        <a className="text-teal-300 underline decoration-teal-700/60 hover:text-teal-200" href={externalPostHref(selectedPost)} target="_blank" rel="noreferrer">
-                          {selectedPost.externalPostId}
-                        </a>
-                      )
-                      : String(selectedPost.externalPostId))
-                    : "—"}
-                </dd>
-              </div>
               {selectedPost.errorMessage && (
                 <div>
                   <dt className="text-[11px] uppercase tracking-[0.14em] text-slate-500">{t.postError || "Error"}</dt>
@@ -1708,6 +1716,22 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 </div>
               </div>
             </dl>
+            {(selectedPost.mediaUrl || externalPostHref(selectedPost)) && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {selectedPost.mediaUrl && /^https?:\/\//i.test(String(selectedPost.mediaUrl)) && (
+                  <a className="rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"
+                    href={String(selectedPost.mediaUrl)} target="_blank" rel="noreferrer">
+                    {lang === "zh" ? "查看媒体" : lang === "ms" ? "Lihat media" : "View media"}
+                  </a>
+                )}
+                {externalPostHref(selectedPost) && (
+                  <a className="rounded-full bg-gold-grad px-3 py-1.5 text-xs font-bold text-[#1a1206] hover:brightness-105"
+                    href={externalPostHref(selectedPost)} target="_blank" rel="noreferrer">
+                    {lang === "zh" ? "打开帖子" : lang === "ms" ? "Buka pos" : "Open post"}
+                  </a>
+                )}
+              </div>
+            )}
             <div className="mt-5 border-t border-slate-800 pt-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h4 className="text-sm font-medium text-slate-100">
@@ -1715,7 +1739,10 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                   {postComments.length > 0 ? " · " + postComments.length : ""}
                 </h4>
                 {typeof selectedPost.likeCount === "number" && (
-                  <span className="text-xs text-slate-400">♥ {selectedPost.likeCount} likes</span>
+                  <button type="button" onClick={() => toggleLikers()} aria-expanded={likersOpen}
+                    className="rounded-full border border-[rgba(216,180,106,.35)] px-2 py-0.5 text-xs text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]">
+                    ♥ {selectedPost.likeCount} {lang === "zh" ? "赞" : lang === "ms" ? "suka" : "likes"} {likersOpen ? "▴" : "▾"}
+                  </button>
                 )}
                 {typeof selectedPost.commentCount === "number" && (
                   <span className="text-xs text-slate-400">{selectedPost.commentCount} comments</span>
@@ -1723,6 +1750,63 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 {postCommentsLoading && <BusySpinner onDark />}
               </div>
               {postCommentsError && <p className="mt-2 text-xs text-red-300">{postCommentsError}</p>}
+              {likersOpen && (
+                <div className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-3">
+                  <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
+                    {lang === "zh" ? "点赞的人" : lang === "ms" ? "Yang menyukai" : "Liked by"}
+                  </p>
+                  {likersLoading && (
+                    <p className="mt-2 flex items-center gap-2 text-sm text-slate-400">
+                      <BusySpinner onDark /> {lang === "zh" ? "加载中…" : lang === "ms" ? "Memuatkan…" : "Loading…"}
+                    </p>
+                  )}
+                  {!likersLoading && likersError && <p className="mt-2 text-sm text-red-300">{likersError}</p>}
+                  {!likersLoading && !likersError && likersMeta && likersMeta.available === false && (
+                    <p className="mt-2 text-sm leading-6 text-slate-400">{String(likersMeta.message || "")}</p>
+                  )}
+                  {!likersLoading && !likersError && likersMeta && likersMeta.available !== false && likers.length === 0 && (
+                    <p className="mt-2 text-sm text-slate-500">
+                      {lang === "zh" ? "还没有人点赞。" : lang === "ms" ? "Belum ada yang menyukai." : "No likes yet."}
+                    </p>
+                  )}
+                  {likers.length > 0 && (
+                    <ul className="mt-2 max-h-[35vh] divide-y divide-slate-800 overflow-y-auto">
+                      {likers.map((row: any, i: number) => (
+                        <li key={String(row.id || row.name || i)} className="flex items-center gap-3 py-2">
+                          {row.avatarUrl && /^https?:\/\//i.test(String(row.avatarUrl)) ? (
+                            <img src={String(row.avatarUrl)} alt="" referrerPolicy="no-referrer" loading="lazy"
+                              className="h-8 w-8 rounded-full object-cover"
+                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+                          ) : (
+                            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-slate-300">
+                              {String(row.name || "?").slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          {row.profileUrl && /^https?:\/\//i.test(String(row.profileUrl)) ? (
+                            <a className="text-sm text-teal-300 underline decoration-teal-700/60 hover:text-teal-200"
+                              href={String(row.profileUrl)} target="_blank" rel="noreferrer">{row.name}</a>
+                          ) : (
+                            <span className="text-sm text-slate-100">{row.name}</span>
+                          )}
+                          {row.type && String(row.type).toUpperCase() !== "LIKE" && (
+                            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+                              {String(row.type).toLowerCase()}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {!likersLoading && likersMeta && likersMeta.hasMore && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      {(lang === "zh" ? "显示前 " : lang === "ms" ? "Menunjukkan " : "Showing first ")
+                        + likers.length
+                        + (lang === "zh" ? " / 共 " : lang === "ms" ? " daripada " : " of ")
+                        + String(likersMeta.total ?? selectedPost.likeCount ?? likers.length)}
+                    </p>
+                  )}
+                </div>
+              )}
               {!postCommentsLoading && postComments.length === 0 && !postCommentsError && (
                 <p className="mt-3 rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-4 text-center text-sm text-slate-500">
                   {t.noCommentsYet || "No comments yet"}
