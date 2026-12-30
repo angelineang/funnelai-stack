@@ -42,6 +42,7 @@ class FunnelBuilderServiceTest {
     private LeadRepository leads;
     private ChatLogRepository chatLogs;
     private FunnelEventRepository funnelEvents;
+    private StrategyEvidenceService evidenceService;
     private FunnelBuilderService service;
     private Tenant tenant;
 
@@ -56,8 +57,26 @@ class FunnelBuilderServiceTest {
         leads = mock(LeadRepository.class);
         chatLogs = mock(ChatLogRepository.class);
         funnelEvents = mock(FunnelEventRepository.class);
+        evidenceService = mock(StrategyEvidenceService.class);
+        StrategyEvidenceService.Evidence evidence = new StrategyEvidenceService.Evidence();
+        evidence.availableIds.add("seo");
+        evidence.availableIds.add("funnel");
+        evidence.promptSection = "SEO evidence: \"skin clinic jb\": 82 impressions, 3 clicks, position 8.0";
+        Map<String, Object> seoSource = new HashMap<String, Object>();
+        seoSource.put("id", "seo");
+        seoSource.put("label", "SEO");
+        seoSource.put("available", Boolean.TRUE);
+        seoSource.put("hint", "");
+        evidence.sources.add(seoSource);
+        Map<String, Object> gbpSource = new HashMap<String, Object>();
+        gbpSource.put("id", "gbp");
+        gbpSource.put("label", "GBP");
+        gbpSource.put("available", Boolean.FALSE);
+        gbpSource.put("hint", "Google approval pending.");
+        evidence.sources.add(gbpSource);
+        when(evidenceService.build(any(Tenant.class))).thenReturn(evidence);
         service = new FunnelBuilderService(tenantService, tenants, knowledge, tracking, channels,
-                new ObjectMapper(), llm, leads, chatLogs, funnelEvents);
+                new ObjectMapper(), llm, leads, chatLogs, funnelEvents, evidenceService);
         tenant = new Tenant();
         tenant.setId(7L);
         tenant.setCode("nuvo");
@@ -135,11 +154,24 @@ class FunnelBuilderServiceTest {
                 .thenReturn(new OpenAiClientService.LlmResult(
                         "Glow Week Awareness Push\nGoal: reach nearby women.\n- Post a reel.", 321)
                         .withRoute("gemini", "GENERAL"));
+        AtomicReference<String> userPrompt = new AtomicReference<String>();
+        when(llm.chatRoutedDifficulty(eq(tenant), any(String.class), any(String.class),
+                eq(null), any(String.class), eq(null), eq(LlmChatService.DIFFICULTY_COMPLEX)))
+                .thenAnswer(inv -> {
+                    userPrompt.set(inv.getArgument(2));
+                    return new OpenAiClientService.LlmResult(
+                            "Glow Week Awareness Push\nGoal: reach nearby women.\n- Post a reel.", 321)
+                            .withRoute("gemini", "GENERAL");
+                });
         Map<String, Object> view = service.addStrategy("nuvo", "TOFU", "focus reels", "ai");
+        assertTrue(userPrompt.get().contains("skin clinic jb"));
+        assertTrue(userPrompt.get().contains("GBP (Google approval pending.)"));
+        assertTrue(view.containsKey("strategySources"));
         List<?> strategies = (List<?>) view.get("strategies");
         assertEquals(1, strategies.size());
         Map<?, ?> row = (Map<?, ?>) strategies.get(0);
         assertEquals("AI", row.get("source"));
+        assertEquals(java.util.Arrays.asList("seo", "funnel"), row.get("basedOn"));
         assertEquals("Glow Week Awareness Push", row.get("title"));
         assertTrue(String.valueOf(row.get("prompt")).contains("Post a reel"));
         assertEquals(321, savedLog.get().getTokensUsed());

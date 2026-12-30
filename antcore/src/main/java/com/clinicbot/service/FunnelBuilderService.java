@@ -47,6 +47,7 @@ public class FunnelBuilderService {
     private final LeadRepository leadRepository;
     private final ChatLogRepository chatLogRepository;
     private final FunnelEventRepository funnelEventRepository;
+    private final StrategyEvidenceService strategyEvidenceService;
 
     public FunnelBuilderService(TenantService tenantService,
                                 TenantRepository tenantRepository,
@@ -57,7 +58,8 @@ public class FunnelBuilderService {
                                 LlmChatService llmChatService,
                                 LeadRepository leadRepository,
                                 ChatLogRepository chatLogRepository,
-                                FunnelEventRepository funnelEventRepository) {
+                                FunnelEventRepository funnelEventRepository,
+                                StrategyEvidenceService strategyEvidenceService) {
         this.tenantService = tenantService;
         this.tenantRepository = tenantRepository;
         this.knowledgeChunkRepository = knowledgeChunkRepository;
@@ -68,10 +70,15 @@ public class FunnelBuilderService {
         this.leadRepository = leadRepository;
         this.chatLogRepository = chatLogRepository;
         this.funnelEventRepository = funnelEventRepository;
+        this.strategyEvidenceService = strategyEvidenceService;
     }
 
     public Map<String, Object> view(String tenantCode) {
-        Tenant tenant = tenantService.requireByCode(tenantCode);
+        return buildView(tenantService.requireByCode(tenantCode), null);
+    }
+
+    private Map<String, Object> buildView(Tenant tenant,
+                                          StrategyEvidenceService.Evidence evidence) {
         String template = tenant.getIndustryTemplate();
         boolean loaded = "beauty".equals(template);
         Map<String, Object> summary = funnelTrackingService.summary(tenant.getId(), "en");
@@ -187,6 +194,9 @@ public class FunnelBuilderService {
         out.put("channels", channels(linked, tenant));
         out.put("channelInsights", channelInsights(linked));
         out.put("channelSource", sources.toString());
+        StrategyEvidenceService.Evidence ev = evidence == null
+                ? strategyEvidenceService.build(tenant) : evidence;
+        out.put("strategySources", ev.sources);
         return out;
     }
 
@@ -377,6 +387,7 @@ public class FunnelBuilderService {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         ArrayNode items = readItems(tenant);
         ObjectNode item = objectMapper.createObjectNode();
+        StrategyEvidenceService.Evidence evidence = null;
         item.put("id", UUID.randomUUID().toString());
         item.put("stage", stage);
         item.put("template", tenant.getIndustryTemplate());
@@ -388,7 +399,13 @@ public class FunnelBuilderService {
             item.put("prompt", direction);
             item.put("source", "STAFF");
         } else {
-            String generated = generateWithLlm(tenant, stage, direction);
+            evidence = strategyEvidenceService.build(tenant);
+            String generated = generateWithLlm(tenant, stage, direction, evidence);
+            ArrayNode basedOn = objectMapper.createArrayNode();
+            for (String sourceId : evidence.availableIds) {
+                basedOn.add(sourceId);
+            }
+            item.set("basedOn", basedOn);
             String[] parts = splitTitle(generated);
             item.put("title", parts[0]);
             item.put("prompt", parts[1]);
@@ -400,7 +417,7 @@ public class FunnelBuilderService {
         items.add(item);
         tenant.setFunnelStrategies(items.toString());
         tenantRepository.save(tenant);
-        return view(tenantCode);
+        return buildView(tenant, evidence);
     }
 
     @Transactional
@@ -456,8 +473,9 @@ public class FunnelBuilderService {
         return view(tenantCode);
     }
 
-    private String generateWithLlm(Tenant tenant, String stage, String direction) {
-        Map<String, Object> current = view(tenant.getCode());
+    private String generateWithLlm(Tenant tenant, String stage, String direction,
+                                   StrategyEvidenceService.Evidence evidence) {
+        Map<String, Object> current = buildView(tenant, evidence);
         StringBuilder user = new StringBuilder();
         user.append("Business industry: ").append(templateName(tenant.getIndustryTemplate())).append("\n");
         user.append("Funnel stage: ").append(stageLabel(stage)).append("\n");
@@ -485,6 +503,24 @@ public class FunnelBuilderService {
                         .append(", period ").append(row.get("period")).append("\n");
             }
         }
+        if (evidence != null && !evidence.promptSection.isEmpty()) {
+            user.append("Real company data (cite these exact numbers in your actions; "
+                    + "never invent numbers that are not here):\n");
+            user.append(evidence.promptSection).append("\n");
+        }
+        List<String> missing = new ArrayList<String>();
+        if (evidence != null) {
+            for (Map<String, Object> sourceRow : evidence.sources) {
+                if (!Boolean.TRUE.equals(sourceRow.get("available"))) {
+                    missing.add(sourceRow.get("label") + " (" + sourceRow.get("hint") + ")");
+                }
+            }
+        }
+        if (!missing.isEmpty()) {
+            user.append("Data sources NOT available yet (do not guess their numbers; "
+                    + "briefly name the enable step if relevant): ")
+                    .append(String.join("; ", missing)).append("\n");
+        }
         user.append("Business knowledge (use only these facts, never invent prices or offers):\n");
         int budget = 3000;
         for (KnowledgeChunk chunk : knowledgeChunkRepository.findByTenantId(tenant.getId())) {
@@ -505,11 +541,16 @@ public class FunnelBuilderService {
             user.append("Staff direction: ").append(direction).append("\n");
         }
         String system = "You are a marketing strategist for Malaysian businesses. "
-                + "Write one practical funnel-stage strategy. First line: a short title (max 80 chars). "
-                + "Then: Goal, 3-5 concrete actions with content ideas for WhatsApp/Facebook/Instagram, "
-                + "KPI to watch, and a 7-day next step. Use only facts given; never invent prices, "
-                + "promotions, or results. If a metric is 0 or a channel is not connected, say what to fix first. "
-                + "Keep it under 350 words.";
+                + "Write one practical funnel-stage strategy grounded in the real company data given. "
+                + "First line: a short title (max 80 chars). "
+                + "Then: Goal, then 3-5 prioritised actions — each action must cite the evidence "
+                + "number behind it (e.g. 'skin clinic jb: 82 impressions, 3 clicks, position 8.0 "
+                + "→ build a JB landing page') and span the relevant areas among SEO, GEO (AI answer "
+                + "visibility), Google Business Profile, content, campaigns and booking conversion. "
+                + "End with KPI to watch and a 7-day next step. Use only facts given; never invent "
+                + "prices, promotions, results or numbers. If a data source is missing, do not guess "
+                + "it — name the one enable step. If a metric is 0 or a channel is not connected, "
+                + "say what to fix first. Keep it under 450 words.";
         OpenAiClientService.LlmResult result = llmChatService.chatRoutedDifficulty(tenant, system,
                 user.toString(), null, "funnel strategy " + stage, null, LlmChatService.DIFFICULTY_COMPLEX);
         if (result == null || result.isError() || result.getContent() == null
@@ -595,6 +636,14 @@ public class FunnelBuilderService {
             row.put("id", node.path("id").asText(""));
             String source = node.path("source").asText("STAFF");
             row.put("source", source.isEmpty() ? "STAFF" : source);
+            List<String> basedOn = new ArrayList<String>();
+            JsonNode basedOnNode = node.path("basedOn");
+            if (basedOnNode.isArray()) {
+                for (JsonNode entry : basedOnNode) {
+                    basedOn.add(entry.asText(""));
+                }
+            }
+            row.put("basedOn", basedOn);
             rows.add(row);
         }
         return rows;

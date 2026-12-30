@@ -36,6 +36,35 @@ function canConnectAccounts() {
   }
 }
 
+function SourceChips({ sources, t, compact }: { sources: any[]; t: Record<string, string>; compact?: boolean }) {
+  if (!sources || sources.length === 0) return null;
+  const missing = sources.filter((row: any) => !row.available);
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {!compact && <span className="text-xs text-slate-400">{t.strategyBasedOn || "Based on your real data:"}</span>}
+        {sources.map((row: any) => (
+          <span
+            key={row.id}
+            title={row.available ? String(row.detail || "") : String(t["strategyHint_" + row.id + "_" + row.state] || t.strategyHint_error || row.hint || "")}
+            className={`rounded-full border px-2 py-0.5 text-[11px] ${row.available ? "border-gold-500/40 bg-gold-500/10 text-gold-200" : "border-slate-800 bg-[#101828] text-slate-500"}`}
+          >
+            {t["strategySource_" + row.id] || row.label} {row.available ? "✓" : "—"}
+            {row.available && row.detail && !compact ? <span className="text-slate-400"> · {row.detail}</span> : null}
+          </span>
+        ))}
+      </div>
+      {!compact && missing.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-500">
+          {missing.map((row: any) => (
+            <li key={row.id}>{t["strategySource_" + row.id] || row.label}: {t["strategyHint_" + row.id + "_" + row.state] || t.strategyHint_error || row.hint}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function metricText(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -254,6 +283,11 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
                       <>
                         <div className="break-words">{title || text}</div>
                         {text !== "" && text !== title && <div className="mt-1 whitespace-pre-line break-words text-slate-300">{text}</div>}
+                        {isAi && Array.isArray(row.basedOn) && row.basedOn.length > 0 && (
+                          <div className="mt-1.5">
+                            <SourceChips compact t={t} sources={row.basedOn.map((id: string) => ({ id, label: id, available: true, detail: "" }))} />
+                          </div>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                           <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
                           {id !== "" && (
@@ -275,7 +309,10 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
               </li>
             )}
           </ul>
-          <form onSubmit={(e) => generate(e, "ai")} className="mt-4 space-y-2">
+          <div className="mt-4">
+            <SourceChips sources={data.strategySources || []} t={t} />
+          </div>
+          <form onSubmit={(e) => generate(e, "ai")} className="mt-3 space-y-2">
             <textarea className="w-full rounded-lg border border-slate-800 bg-[#101828] p-2 text-sm" rows={2} placeholder={t.promptOptional || "Optional direction for AI (e.g. focus on reels for nearby customers)"} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
             <div className="flex flex-wrap gap-2">
               <button className={"flex flex-1 items-center justify-center gap-2 rounded-lg bg-gold-grad px-4 py-2.5 text-sm font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-70"} type="submit" disabled={action.busy !== ""}>
