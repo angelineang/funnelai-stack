@@ -252,7 +252,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           {!google.configured && <p className="mt-2 text-sm text-amber-200">{google.note}</p>}
           {google.configured && !google.connected && <p className="mt-2 text-sm text-slate-300">Connect to push confirmed bookings to Google and block slots when you're busy there.</p>}
           {google.connected && (
-            <p className="mt-2 text-sm text-emerald-200">Connected{google.calendarId ? " · " + google.calendarId : ""}
+            <p className="mt-2 text-sm text-emerald-200">Connected{google.connectedEmail ? " as " + (google.connectedName ? google.connectedName + " · " : "") + google.connectedEmail : " — account unknown, reconnect to show which Google account this is"}{google.calendarId ? " · " + google.calendarId : ""}
               {google.lastSyncAt ? " · last sync " + new Date(google.lastSyncAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" }) : ""}</p>
           )}
           {google.syncError && <p className="mt-2 text-sm text-rose-300">Sync error: {google.syncError}</p>}

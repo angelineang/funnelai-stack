@@ -45,7 +45,8 @@ public class GoogleCalendarService {
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private static final String API = "https://www.googleapis.com/calendar/v3";
     private static final String SCOPES =
-            "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy";
+            "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy"
+                    + " " + GoogleAccountInfo.IDENTITY_SCOPES;
     public static final String STATE_PREFIX = "gcal:";
 
     private final GoogleProperties googleProperties;
@@ -113,6 +114,9 @@ public class GoogleCalendarService {
         }
         if (!notBlank(tenant.getGcalCalendarId())) tenant.setGcalCalendarId("primary");
         tenant.setGcalSyncError(null);
+        String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
+        tenant.setGcalEmail(account[0]);
+        tenant.setGcalName(account[1]);
         tenant = tenantRepository.save(tenant);
         try { pullBusy(tenant); } catch (Exception e) { markError(tenant, e); }
         return tenant;
@@ -124,6 +128,8 @@ public class GoogleCalendarService {
         tenant.setGcalRefreshToken(null);
         tenant.setGcalTokenExpiry(null);
         tenant.setGcalSyncError(null);
+        tenant.setGcalEmail(null);
+        tenant.setGcalName(null);
         tenantRepository.save(tenant);
         busyRepo.deleteByTenantId(tenant.getId());
     }

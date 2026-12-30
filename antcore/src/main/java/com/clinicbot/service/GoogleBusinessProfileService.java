@@ -116,7 +116,7 @@ public class GoogleBusinessProfileService {
                 + "?client_id=" + enc(googleProperties.getClientId())
                 + "&redirect_uri=" + enc(redirectUri())
                 + "&response_type=code"
-                + "&scope=" + enc(SCOPE)
+                + "&scope=" + enc(SCOPE + " " + GoogleAccountInfo.IDENTITY_SCOPES)
                 + "&access_type=offline&prompt=consent"
                 + "&state=" + enc(STATE_PREFIX + tenant.getId());
     }
@@ -146,6 +146,9 @@ public class GoogleBusinessProfileService {
             tenant.setGbpTokenExpiry(Instant.now().plusSeconds(((Number) resp.get("expires_in")).longValue()));
         }
         tenant.setGbpSyncError(null);
+        String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
+        tenant.setGbpEmail(account[0]);
+        tenant.setGbpName(account[1]);
         tenant = tenantRepository.save(tenant);
         try {
             List<Map<String, Object>> locations = listLocations(tenant);
@@ -175,6 +178,8 @@ public class GoogleBusinessProfileService {
         tenant.setGbpLastSyncAt(null);
         tenant.setGbpSyncError(null);
         tenant.setGbpCacheJson(null);
+        tenant.setGbpEmail(null);
+        tenant.setGbpName(null);
         tenantRepository.save(tenant);
     }
 
@@ -354,6 +359,8 @@ public class GoogleBusinessProfileService {
         out.put("noAccess", NO_ACCESS_MESSAGE.equals(error));
         out.put("needsLocationPick", connected(tenant) && !notBlank(tenant.getGbpLocation())
                 && !APPROVAL_MESSAGE.equals(error) && !NO_ACCESS_MESSAGE.equals(error));
+        out.put("connectedEmail", connected(tenant) ? tenant.getGbpEmail() : null);
+        out.put("connectedName", connected(tenant) ? tenant.getGbpName() : null);
         out.put("scopeNote", SCOPE_NOTE);
         if (!configured()) {
             out.put("note", "Google Business Profile is not configured on the server yet. "

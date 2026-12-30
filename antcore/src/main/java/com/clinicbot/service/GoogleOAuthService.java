@@ -27,7 +27,8 @@ public class GoogleOAuthService {
 
     private static final List<String> SCOPES = Arrays.asList(
             "https://www.googleapis.com/auth/webmasters.readonly",
-            "https://www.googleapis.com/auth/youtube.readonly"
+            "https://www.googleapis.com/auth/youtube.readonly",
+            "openid", "email", "profile"
     );
 
     private final GoogleProperties googleProperties;
@@ -97,6 +98,9 @@ public class GoogleOAuthService {
         if (expiresIn != null) {
             tenant.setGoogleTokenExpiry(Instant.now().plusSeconds(expiresIn.longValue()));
         }
+        String[] account = GoogleAccountInfo.fetch(restTemplate, accessToken);
+        tenant.setGoogleEmail(account[0]);
+        tenant.setGoogleName(account[1]);
 
         return tenantRepository.save(tenant);
     }

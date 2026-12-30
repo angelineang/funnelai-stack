@@ -158,6 +158,8 @@ public class GoogleOAuthController {
             Tenant tenant = tenantRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Tenant not found"));
             result.put("connected", tenant.isGoogleConnected());
+            result.put("connectedEmail", tenant.isGoogleConnected() ? tenant.getGoogleEmail() : null);
+            result.put("connectedName", tenant.isGoogleConnected() ? tenant.getGoogleName() : null);
         } catch (Exception e) {
             result.put("connected", false);
             result.put("error", e.getMessage());
@@ -177,6 +179,8 @@ public class GoogleOAuthController {
             tenant.setGoogleAccessToken(null);
             tenant.setGoogleRefreshToken(null);
             tenant.setGoogleTokenExpiry(null);
+            tenant.setGoogleEmail(null);
+            tenant.setGoogleName(null);
             tenantRepository.save(tenant);
             result.put("disconnected", true);
         } catch (Exception e) {

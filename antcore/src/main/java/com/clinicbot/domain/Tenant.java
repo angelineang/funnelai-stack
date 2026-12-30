@@ -377,6 +377,11 @@ public class Tenant {
 
     @Column(name = "google_token_expiry")
     private Instant googleTokenExpiry;
+    /** Google account behind the legacy Google connection (display only, from userinfo at connect). */
+    @Column(name = "google_email", length = 255)
+    private String googleEmail;
+    @Column(name = "google_name", length = 255)
+    private String googleName;
 
 
     /** Internal booking calendar on/off. Bot offers real slots only when true. */
@@ -401,6 +406,8 @@ public class Tenant {
     private String gcalCalendarId;
     @Column(name = "gcal_email", length = 255)
     private String gcalEmail;
+    @Column(name = "gcal_name", length = 255)
+    private String gcalName;
     @Column(name = "gcal_last_sync_at")
     private Instant gcalLastSyncAt;
     @Column(name = "gcal_sync_error", length = 500)
@@ -416,6 +423,11 @@ public class Tenant {
     /** Chosen Search Console property, e.g. https://example.com/ or sc-domain:example.com. */
     @Column(name = "gsc_property", length = 512)
     private String gscProperty;
+    /** Google account behind the Search Console connection (display only, from userinfo at connect). */
+    @Column(name = "gsc_email", length = 255)
+    private String gscEmail;
+    @Column(name = "gsc_name", length = 255)
+    private String gscName;
     @Column(name = "gsc_last_sync_at")
     private Instant gscLastSyncAt;
     @Column(name = "gsc_sync_error", length = 500)
@@ -438,6 +450,11 @@ public class Tenant {
     private String gbpLocation;
     @Column(name = "gbp_location_title", length = 255)
     private String gbpLocationTitle;
+    /** Google account behind the Business Profile connection (display only, from userinfo at connect). */
+    @Column(name = "gbp_email", length = 255)
+    private String gbpEmail;
+    @Column(name = "gbp_name", length = 255)
+    private String gbpName;
     @Column(name = "gbp_last_sync_at")
     private Instant gbpLastSyncAt;
     @Column(name = "gbp_sync_error", length = 500)

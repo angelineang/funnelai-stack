@@ -287,6 +287,26 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
   );
 }
 
+function ConnectedAccountLine({ email, name, t }: { email: unknown; name: unknown; t?: Record<string, string> }) {
+  const mail = typeof email === "string" && email.trim() ? email.trim() : "";
+  const label = typeof name === "string" && name.trim() ? name.trim() : "";
+  if (!mail) {
+    return (
+      <p className="mt-2 text-xs text-amber-300">
+        {(t && t.analyticsAccountUnknown) || "Connected — account unknown. Reconnect to show which Google account this is."}
+      </p>
+    );
+  }
+  return (
+    <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200">
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+      <span className="min-w-0 break-all">
+        {((t && t.analyticsConnectedAs) || "Connected as") + " " + (label ? label + " · " : "") + mail}
+      </span>
+    </p>
+  );
+}
+
 function SeoCard({ company, t }: { company: string; t: Record<string, string> }) {
   const [seo, setSeo] = useState<any>(null);
   const [seoError, setSeoError] = useState("");
@@ -414,6 +434,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
               {t.analyticsDisconnectGoogle || "Disconnect"}
             </button>
           </div>
+          <ConnectedAccountLine email={seo.connectedEmail} name={seo.connectedName} t={t} />
           {seo.lastSyncAt && <p className="mt-2 text-xs text-slate-500">Last synced {new Date(String(seo.lastSyncAt)).toLocaleString()}</p>}
           {seo.syncError && <p className="mt-2 text-sm text-amber-300">{String(seo.syncError)}</p>}
           {properties.length > 0 && (
@@ -578,6 +599,7 @@ function GbpCard({ company }: { company: string }) {
               Disconnect
             </button>
           </div>
+          <ConnectedAccountLine email={gbp.connectedEmail} name={gbp.connectedName} />
           {gbp.lastSyncAt && <p className="mt-2 text-xs text-slate-500">Last synced {new Date(String(gbp.lastSyncAt)).toLocaleString()}</p>}
           {gbp.needsApproval === true ? (
             <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{String(gbp.syncError || "")}</p>
@@ -821,12 +843,19 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
   const [error, setError] = useState("");
   const [grain, setGrain] = useState<RevenueGrain>("month");
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
+  const [googleAccount, setGoogleAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
   const [googleBusy, setGoogleBusy] = useState(false);
   const [searchTab, setSearchTab] = useState<"seo" | "gbp" | "geo">("seo");
 
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
-      .then((res: any) => setGoogleConnected(res.connected === true))
+      .then((res: any) => {
+        setGoogleConnected(res.connected === true);
+        setGoogleAccount({
+          email: typeof res.connectedEmail === "string" ? res.connectedEmail : "",
+          name: typeof res.connectedName === "string" ? res.connectedName : ""
+        });
+      })
       .catch(() => setGoogleConnected(false));
 
   useEffect(() => {
@@ -861,6 +890,7 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
     try {
       await api("/api/oauth/google/disconnect?company=" + company, { method: "POST" });
       setGoogleConnected(false);
+      setGoogleAccount({ email: "", name: "" });
       api("/api/analytics/" + company).then(setData).catch(() => {});
     } catch {
       // ignore
@@ -933,7 +963,9 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               {googleConnected === true && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                  {t.analyticsGoogleConnected || "Google connected"}
+                  {googleAccount.email
+                    ? (t.analyticsConnectedAs || "Connected as") + " " + (googleAccount.name ? googleAccount.name + " · " : "") + googleAccount.email
+                    : (t.analyticsGoogleConnected || "Google connected")}
                 </span>
               )}
               {googleConnected === false && (
@@ -973,6 +1005,9 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
               )}
             </div>
           </div>
+          {googleConnected === true && !googleAccount.email && (
+            <ConnectedAccountLine email="" name="" t={t} />
+          )}
           {loading || error ? sectionState : reports.length === 0 ? (
             <p className="mt-4 rounded-xl bg-[#0b1020] px-4 py-6 text-sm text-slate-500">{t.analyticsNoReports}</p>
           ) : (
@@ -1000,7 +1035,16 @@ export function Analytics({ company, t }: { company: string; t: Record<string, s
         </div>
         <div className="rounded-2xl border border-[rgba(216,180,106,.18)] bg-[#0f1a31] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
+            <div className="min-w-0">
+              <h2 className="text-base font-medium text-white">{searchTab === "seo" ? t.analyticsSeo : searchTab === "gbp" ? "Google Business Profile" : (t.analyticsGeo || "GEO — AI Visibility")}</h2>
+              <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-400">
+                {searchTab === "seo"
+                  ? (t.analyticsSeoExplain || "SEO = how your website performs in Google Search: clicks, impressions, CTR, average position and top search terms/pages, from Google Search Console, updated daily.")
+                  : searchTab === "gbp"
+                    ? (t.analyticsGbpExplain || "Your Google Maps/Search business listing: rating, reviews, views, calls, direction requests and top search keywords.")
+                    : (t.analyticsGeoExplain || "GEO = whether AI assistants (ChatGPT, Gemini, Perplexity) mention and cite your business — separate from Google Search SEO.")}
+              </p>
+            </div>
             <div className="flex rounded-lg bg-[#0b1020] p-1 text-xs" role="group" aria-label="SEO GBP GEO">
               {(["seo", "gbp", "geo"] as const).map((tab) => (
                 <button key={tab} type="button" aria-pressed={searchTab === tab}

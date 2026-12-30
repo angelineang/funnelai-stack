@@ -262,9 +262,24 @@ class GoogleBusinessProfileServiceTest {
     }
 
     @Test
-    void authUrlRequestsOnlyBusinessManage() {
+    void viewShowsConnectedAccountAndOldConnectionStaysUnknown() {
+        connect();
+        assertNull(service.view(tenant).get("connectedEmail"));
+        tenant.setGbpEmail("nuvoclinic.my@gmail.com");
+        tenant.setGbpName("Nuvo Clinic");
+        Map<String, Object> view = service.view(tenant);
+        assertEquals("nuvoclinic.my@gmail.com", view.get("connectedEmail"));
+        assertEquals("Nuvo Clinic", view.get("connectedName"));
+        service.disconnect(tenant);
+        assertNull(tenant.getGbpEmail());
+        assertNull(service.view(tenant).get("connectedEmail"));
+    }
+
+    @Test
+    void authUrlRequestsBusinessManagePlusIdentity() {
         String url = service.buildAuthUrl(tenant);
         assertTrue(url.contains("business.manage"));
+        assertTrue(url.contains("openid+email+profile"));
         assertFalse(url.contains("youtube"));
         assertFalse(url.contains("webmasters"));
         assertTrue(url.contains("state=gbp%3A7"));

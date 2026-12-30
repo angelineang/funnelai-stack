@@ -427,6 +427,8 @@ public class CalendarController {
         g.put("configured", google.configured());
         g.put("connected", google.connected(tenant));
         g.put("calendarId", tenant.getGcalCalendarId());
+        g.put("connectedEmail", google.connected(tenant) ? tenant.getGcalEmail() : null);
+        g.put("connectedName", google.connected(tenant) ? tenant.getGcalName() : null);
         g.put("lastSyncAt", tenant.getGcalLastSyncAt() == null ? null : tenant.getGcalLastSyncAt().toString());
         g.put("syncError", tenant.getGcalSyncError());
         if (!google.configured()) {

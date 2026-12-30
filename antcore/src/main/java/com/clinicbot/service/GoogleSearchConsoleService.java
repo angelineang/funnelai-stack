@@ -87,7 +87,7 @@ public class GoogleSearchConsoleService {
                     + "?client_id=" + enc(googleProperties.getClientId())
                     + "&redirect_uri=" + enc(redirectUri())
                     + "&response_type=code"
-                    + "&scope=" + enc(SCOPE)
+                    + "&scope=" + enc(SCOPE + " " + GoogleAccountInfo.IDENTITY_SCOPES)
                     + "&access_type=offline&prompt=consent"
                     + "&state=" + enc(STATE_PREFIX + tenant.getId());
         } catch (Exception e) {
@@ -120,6 +120,9 @@ public class GoogleSearchConsoleService {
             tenant.setGscTokenExpiry(Instant.now().plusSeconds(((Number) resp.get("expires_in")).longValue()));
         }
         tenant.setGscSyncError(null);
+        String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
+        tenant.setGscEmail(account[0]);
+        tenant.setGscName(account[1]);
         tenant = tenantRepository.save(tenant);
         try {
             List<Map<String, Object>> properties = listProperties(tenant);
@@ -144,6 +147,8 @@ public class GoogleSearchConsoleService {
         tenant.setGscLastSyncAt(null);
         tenant.setGscSyncError(null);
         tenant.setGscCacheJson(null);
+        tenant.setGscEmail(null);
+        tenant.setGscName(null);
         tenantRepository.save(tenant);
     }
 
@@ -268,6 +273,8 @@ public class GoogleSearchConsoleService {
         out.put("syncError", error);
         out.put("needsReconnect", RECONNECT_MESSAGE.equals(error));
         out.put("needsPropertyPick", connected(tenant) && !notBlank(tenant.getGscProperty()));
+        out.put("connectedEmail", connected(tenant) ? tenant.getGscEmail() : null);
+        out.put("connectedName", connected(tenant) ? tenant.getGscName() : null);
         return out;
     }
 
