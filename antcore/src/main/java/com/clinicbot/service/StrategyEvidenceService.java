@@ -448,8 +448,9 @@ public class StrategyEvidenceService {
                     lines.append(" (").append(str(row.get("accountName"))).append(")");
                 }
                 lines.append(" last 30 days vs previous 30 days:");
-                String[] keys = {"views", "viewers", "reach", "interactions", "visits",
-                        "videoViews", "follows", "unfollows", "conversations", "accountsEngaged"};
+                String[] keys = {"views", "viewsOrganic", "viewsAds", "viewers", "reach",
+                        "interactions", "visits", "videoViews", "follows", "unfollows",
+                        "conversations", "accountsEngaged"};
                 boolean first = true;
                 for (String key : keys) {
                     Map<String, Object> metric = map(metrics.get(key));
@@ -467,7 +468,53 @@ public class StrategyEvidenceService {
                     lines.append("; total followers ")
                             .append(num(row.get("followersTotal")));
                 }
+                Map<String, Object> organic = map(metrics.get("viewsOrganic"));
+                Map<String, Object> ads = map(metrics.get("viewsAds"));
+                if (organic != null && ads != null
+                        && organic.get("current") instanceof Number
+                        && ads.get("current") instanceof Number) {
+                    long organicViews = ((Number) organic.get("current")).longValue();
+                    long adsViews = ((Number) ads.get("current")).longValue();
+                    long splitTotal = organicViews + adsViews;
+                    if (splitTotal > 0) {
+                        lines.append("; organic share of views ")
+                                .append(String.format(Locale.US, "%.1f",
+                                        organicViews * 100.0 / splitTotal))
+                                .append("% (ads ")
+                                .append(String.format(Locale.US, "%.1f",
+                                        adsViews * 100.0 / splitTotal))
+                                .append("%) — judge whether reach is bought or earned");
+                    }
+                }
+                Map<String, Object> watchTime = map(metrics.get("watchTime"));
+                if (watchTime != null && watchTime.get("current") instanceof Number) {
+                    long minutes = ((Number) watchTime.get("current")).longValue() / 60000L;
+                    lines.append("; watch time ").append(minutes / 60).append("h ")
+                            .append(minutes % 60).append("m");
+                    if (watchTime.get("changePct") instanceof Number) {
+                        double change = ((Number) watchTime.get("changePct")).doubleValue();
+                        lines.append(" (").append(change >= 0 ? "+" : "")
+                                .append(String.format(Locale.US, "%.1f", change)).append("%)");
+                    }
+                }
                 lines.append("\n");
+                Map<String, Object> postInsights = map(row.get("postInsights"));
+                List<Map<String, Object>> formats = postInsights == null
+                        ? java.util.Collections.<Map<String, Object>>emptyList()
+                        : maps(postInsights.get("formats"));
+                if (!formats.isEmpty()) {
+                    StringBuilder formatLine = new StringBuilder("- " + label + " content formats (30d):");
+                    boolean firstFormat = true;
+                    for (Map<String, Object> format : formats) {
+                        formatLine.append(firstFormat ? " " : "; ");
+                        firstFormat = false;
+                        formatLine.append(str(format.get("format")))
+                                .append(" views ").append(num(format.get("views")))
+                                .append(", interactions ").append(num(format.get("interactions")))
+                                .append(", published ").append(num(format.get("published")));
+                    }
+                    lines.append(formatLine).append("\n");
+                }
                 if (detail.isEmpty()) {
                     Map<String, Object> views = map(metrics.get("views"));
                     if (views != null) {

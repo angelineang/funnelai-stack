@@ -68,6 +68,8 @@ public class SocialInsightsService {
             {"interactions", "page_post_engagements"},
             {"visits", "page_views_total"},
             {"videoViews", "page_video_views"},
+            // Total watch time in milliseconds (UI formats d/h/m).
+            {"watchTime", "page_video_view_time"},
             {"follows", "page_daily_follows"},
             {"unfollows", "page_daily_unfollows_unique"},
             {"conversations", "page_messages_new_conversations_unique"},
@@ -341,6 +343,27 @@ public class SocialInsightsService {
             } catch (RuntimeException e) {
                 errors.put("followers", describe(e));
             }
+            // Views organic vs ads: page_media_view with the is_from_ads
+            // breakdown (Meta's replacement for page_impressions_paid).
+            try {
+                Map<String, TreeMap<LocalDate, Long>> split =
+                        dailyBreakdownSeries(id, token, "page_media_view", "is_from_ads", since, until);
+                TreeMap<LocalDate, Long> organic = split.get("false");
+                TreeMap<LocalDate, Long> ads = split.get("true");
+                if ((organic == null || organic.isEmpty()) && (ads == null || ads.isEmpty())) {
+                    errors.put("viewsBreakdown",
+                            "Meta returned no organic/ads views breakdown (is_from_ads).");
+                } else {
+                    if (organic != null && !organic.isEmpty()) {
+                        metrics.put("viewsOrganic", summarise(organic, today));
+                    }
+                    if (ads != null && !ads.isEmpty()) {
+                        metrics.put("viewsAds", summarise(ads, today));
+                    }
+                }
+            } catch (RuntimeException e) {
+                errors.put("viewsBreakdown", describe(e));
+            }
         } else {
             instagramViewsReach(id, token, today, until, metrics, errors);
             for (String[] spec : INSTAGRAM_TOTAL_METRICS) {
@@ -391,6 +414,11 @@ public class SocialInsightsService {
             List<Map<String, Object>> kept = (List<Map<String, Object>>) oldCache.get("topPosts");
             topPosts = kept;
             postInsights.put("stale", Boolean.TRUE);
+            if (oldCache.get("postInsights") instanceof Map
+                    && ((Map<?, ?>) oldCache.get("postInsights")).get("formats") != null) {
+                postInsights.put("formats",
+                        ((Map<?, ?>) oldCache.get("postInsights")).get("formats"));
+            }
         }
 
         row.setSyncedAt(Instant.now());
@@ -793,6 +821,7 @@ public class SocialInsightsService {
                 if (cached != null) top.add(topPostRow(post, cached));
             }
         }
+        summary.put("formats", formatBreakdown(recent, top));
         Collections.sort(top, new Comparator<Map<String, Object>>() {
             public int compare(Map<String, Object> a, Map<String, Object> b) {
                 int views = Long.compare(metricValue(b, "views"), metricValue(a, "views"));
@@ -1226,6 +1255,153 @@ public class SocialInsightsService {
     }
 
     // ---- Graph fetching ---------------------------------------------------
+
+    /**
+     * Daily values split by a boolean breakdown (e.g. is_from_ads).
+     * Meta returns this in a few shapes depending on version: values[]
+     * with an object value {"true":x,"false":y}, total_value breakdowns
+     * with dimension_values, or separate entries titled by dimension.
+     * Parse all of them; keys normalised to "true"/"false".
+     */
+    TreeMap<String, TreeMap<LocalDate, Long>> dailyBreakdownSeries(
+            String id, String token, String metric, String breakdown, long since, long until) {
+        String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
+                + "&period=day&breakdown=" + enc(breakdown)
+                + "&since=" + since + "&until=" + until
+                + "&access_token=" + enc(token);
+        JsonNode data = graphGet(url).path("data");
+        TreeMap<String, TreeMap<LocalDate, Long>> out =
+                new TreeMap<String, TreeMap<LocalDate, Long>>();
+        if (!data.isArray()) return out;
+        for (JsonNode entry : data) {
+            if (!metric.equals(entry.path("name").asText(""))) continue;
+            String entryKey = breakdownKey(entry.path("title").asText(""));
+            JsonNode values = entry.path("values");
+            if (values.isArray()) {
+                for (JsonNode value : values) {
+                    LocalDate date = parseDate(value.path("end_time").asText(""));
+                    if (date == null) continue;
+                    JsonNode amount = value.path("value");
+                    if (amount.isObject()) {
+                        java.util.Iterator<Map.Entry<String, JsonNode>> fields = amount.fields();
+                        while (fields.hasNext()) {
+                            Map.Entry<String, JsonNode> field = fields.next();
+                            String key = breakdownKey(field.getKey());
+                            if (key != null && field.getValue().isNumber()) {
+                                addBreakdown(out, key, date, field.getValue().asLong(0));
+                            }
+                        }
+                    } else if (amount.isNumber() && entryKey != null) {
+                        addBreakdown(out, entryKey, date, amount.asLong(0));
+                    }
+                }
+            }
+            JsonNode breakdowns = entry.path("total_value").path("breakdowns");
+            if (breakdowns.isArray()) {
+                for (JsonNode part : breakdowns) {
+                    JsonNode results = part.path("results");
+                    if (!results.isArray()) continue;
+                    for (JsonNode result : results) {
+                        String dim = result.path("dimension_values").isArray()
+                                && result.path("dimension_values").size() > 0
+                                ? result.path("dimension_values").get(0).asText("") : "";
+                        String key = breakdownKey(dim);
+                        if (key != null && result.path("value").isNumber()) {
+                            // No daily split in this shape; bucket at until
+                            // date so current-window totals still land.
+                            LocalDate date = Instant.ofEpochSecond(until)
+                                    .atZone(ZoneId.of("Asia/Kuala_Lumpur")).toLocalDate();
+                            addBreakdown(out, key, date, result.path("value").asLong(0));
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addBreakdown(TreeMap<String, TreeMap<LocalDate, Long>> out,
+                                     String key, LocalDate date, long amount) {
+        TreeMap<LocalDate, Long> series = out.get(key);
+        if (series == null) {
+            series = new TreeMap<LocalDate, Long>();
+            out.put(key, series);
+        }
+        Long existing = series.get(date);
+        series.put(date, Long.valueOf((existing == null ? 0L : existing.longValue()) + amount));
+    }
+
+    static String breakdownKey(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.equals("true") || value.contains("from ads") || value.equals("ads")
+                || value.equals("paid")) return "true";
+        if (value.equals("false") || value.contains("organic") || value.contains("not from ads")
+                || value.equals("non-paid") || value.equals("unpaid")) return "false";
+        return null;
+    }
+
+    /** Content format bucket for a stored post. */
+    static String formatOf(String mediaType, String source) {
+        String type = (mediaType == null ? "" : mediaType).toUpperCase(Locale.ROOT);
+        String src = (source == null ? "" : source).toLowerCase(Locale.ROOT);
+        if (type.contains("REEL") || src.contains("reel")) return "reels";
+        if (type.contains("STORY") || src.contains("story")) return "stories";
+        if (type.contains("VIDEO") || type.contains("LIVE")) return "video";
+        if (type.contains("PHOTO") || type.contains("IMAGE") || type.contains("ALBUM")
+                || type.contains("CAROUSEL")) return "photo";
+        if (type.contains("LINK")) return "link";
+        return "others";
+    }
+
+    /**
+     * Views/interactions/published by content format, from the posts
+     * synced this run (views/interactions only where Meta returned
+     * insights; published counts every stored post in the window).
+     */
+    static List<Map<String, Object>> formatBreakdown(List<SocialPost> recent,
+                                                     List<Map<String, Object>> rows) {
+        Map<String, long[]> totals = new LinkedHashMap<String, long[]>();
+        for (SocialPost post : recent) {
+            if (post.getExternalPostId() == null || post.getExternalPostId().trim().isEmpty()
+                    || post.getExternalPostId().startsWith("mock-")) continue;
+            String format = formatOf(mediaTypeOf(post), post.getSource());
+            long[] bucket = totals.get(format);
+            if (bucket == null) { bucket = new long[3]; totals.put(format, bucket); }
+            bucket[2]++;
+        }
+        for (Map<String, Object> row : rows) {
+            String format = formatOf(String.valueOf(row.get("mediaType")),
+                    String.valueOf(row.get("source")));
+            long[] bucket = totals.get(format);
+            if (bucket == null) { bucket = new long[3]; totals.put(format, bucket); }
+            bucket[0] += metricValue(row, "views");
+            bucket[1] += metricValue(row, "interactions");
+        }
+        long totalViews = 0;
+        for (long[] bucket : totals.values()) totalViews += bucket[0];
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, long[]> entry : totals.entrySet()) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("format", entry.getKey());
+            row.put("views", Long.valueOf(entry.getValue()[0]));
+            row.put("interactions", Long.valueOf(entry.getValue()[1]));
+            row.put("published", Long.valueOf(entry.getValue()[2]));
+            row.put("viewsSharePct", totalViews <= 0 ? null
+                    : Double.valueOf(Math.round(entry.getValue()[0] * 1000.0 / totalViews) / 10.0));
+            out.add(row);
+        }
+        Collections.sort(out, new Comparator<Map<String, Object>>() {
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                int views = Long.compare(((Number) b.get("views")).longValue(),
+                        ((Number) a.get("views")).longValue());
+                return views != 0 ? views : Long.compare(
+                        ((Number) b.get("published")).longValue(),
+                        ((Number) a.get("published")).longValue());
+            }
+        });
+        return out;
+    }
 
     /** Daily values for one metric, keyed by the value's end_time date. */
     TreeMap<LocalDate, Long> dailySeries(String id, String token, String metric,

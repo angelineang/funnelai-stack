@@ -1085,7 +1085,8 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
 
 const SOCIAL_METRIC_LABELS: Record<string, string> = {
   views: "Views", viewers: "Viewers", reach: "Reach", interactions: "Interactions",
-  visits: "Page visits", videoViews: "Video views", follows: "New follows",
+  visits: "Page visits", videoViews: "3-second video views", watchTime: "Watch time",
+  follows: "New follows",
   unfollows: "Unfollows", conversations: "Conversations started",
   accountsEngaged: "Accounts engaged", profileTaps: "Profile link taps",
   followers: "Net followers"
@@ -1100,6 +1101,95 @@ function SocialBarRow({ label, value, percent, tone }: { label: string; value: n
       <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
         <span className={"block h-full rounded-full " + (tone || "bg-gold-grad")} style={{ width: width + "%" }} />
       </span>
+    </div>
+  );
+}
+
+function formatWatchTime(ms: number): string {
+  const minutes = Math.floor(ms / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return days + "d " + hours + "h";
+  if (hours > 0) return hours + "h " + mins + "m";
+  return mins + "m";
+}
+
+function SocialViewsBreakdown({ metrics, errors, t }: { metrics: any; errors: any; t: Record<string, string> }) {
+  const organic = metrics?.viewsOrganic;
+  const ads = metrics?.viewsAds;
+  const error = errors?.viewsBreakdown ? String(errors.viewsBreakdown) : "";
+  if (!organic && !ads && !error) return null;
+  const organicValue = finiteNumber(organic?.current) ?? 0;
+  const adsValue = finiteNumber(ads?.current) ?? 0;
+  const total = organicValue + adsValue;
+  const row = (label: string, metric: any, value: number, tone: string) => {
+    const change = finiteNumber(metric?.changePct);
+    return (
+      <div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+          <span className="text-slate-300">{label}</span>
+          <span className="tabular-nums text-slate-400">
+            <span className="text-sm font-semibold text-white">{value.toLocaleString()}</span>
+            {total > 0 ? " · " + (value * 100 / total).toFixed(1) + "%" : ""}
+            {change != null && <span className={change < 0 ? " text-rose-400" : " text-emerald-400"}>{" " + (change < 0 ? "↓ " : "↑ ") + Math.abs(change).toFixed(1) + "%"}</span>}
+          </span>
+        </div>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-800">
+          <div className={"h-full rounded-full " + tone} style={{ width: (total > 0 ? value * 100 / total : 0) + "%" }} />
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div className="mt-3 rounded-lg bg-[#0f1a31] px-3 py-2.5">
+      <h4 className="text-sm font-medium text-white">{t.analyticsSocialViewsBreakdown || "Views breakdown"}</h4>
+      {(organic || ads) ? (
+        <div className="mt-2 grid gap-2.5">
+          {row(t.analyticsSocialOrganic || "From organic", organic, organicValue, "bg-teal-400")}
+          {row(t.analyticsSocialAds || "From ads", ads, adsValue, "bg-gold-grad")}
+        </div>
+      ) : (
+        <p className="mt-1 break-words text-xs text-amber-300">{error}</p>
+      )}
+    </div>
+  );
+}
+
+function SocialFormats({ formats, t }: { formats: any; t: Record<string, string> }) {
+  const rows = Array.isArray(formats) ? formats.filter((f: any) => f && typeof f === "object") : [];
+  if (rows.length === 0) return null;
+  const labels: Record<string, string> = {
+    reels: "Reels", stories: "Stories", video: "Video", photo: "Photo",
+    link: "Link", others: "Others"
+  };
+  const maxViews = Math.max(1, ...rows.map((f: any) => finiteNumber(f.views) ?? 0));
+  const maxInteractions = Math.max(1, ...rows.map((f: any) => finiteNumber(f.interactions) ?? 0));
+  return (
+    <div className="mt-3 rounded-lg bg-[#0f1a31] px-3 py-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-medium text-white">{t.analyticsSocialFormats || "Top content formats"}</h4>
+        <span className="text-[11px] text-slate-500">{t.analyticsSocialFormatNote || "From posts synced in the last 30 days."}</span>
+      </div>
+      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="grid content-start gap-2">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialViews || "Views"}</p>
+          {rows.map((f: any) => (
+            <SocialBarRow key={"v-" + String(f.format)} label={labels[String(f.format)] || String(f.format)}
+              value={finiteNumber(f.views) ?? 0}
+              percent={finiteNumber(f.viewsSharePct) ?? ((finiteNumber(f.views) ?? 0) * 100 / maxViews)} />
+          ))}
+        </div>
+        <div className="grid content-start gap-2">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.analyticsSocialInteractions || "Interactions"}</p>
+          {rows.map((f: any) => (
+            <SocialBarRow key={"i-" + String(f.format)}
+              label={(labels[String(f.format)] || String(f.format)) + " · " + (finiteNumber(f.published) ?? 0) + " " + (t.analyticsSocialPublished || "published")}
+              value={finiteNumber(f.interactions) ?? 0}
+              percent={(finiteNumber(f.interactions) ?? 0) * 100 / maxInteractions} tone="bg-teal-400" />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1288,20 +1378,22 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
               const change = finiteNumber(metric.changePct);
               return (
                 <div key={key} className="min-w-0 rounded-lg bg-[#0f1a31] px-3 py-2">
-                  <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{SOCIAL_METRIC_LABELS[key]}</div>
+                  <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{key === "watchTime" ? (t.analyticsSocialWatchTime || SOCIAL_METRIC_LABELS[key]) : key === "videoViews" ? (t.analyticsSocial3sViews || SOCIAL_METRIC_LABELS[key]) : SOCIAL_METRIC_LABELS[key]}</div>
                   <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-xl font-semibold tabular-nums text-white">{(finiteNumber(metric.current) ?? 0).toLocaleString()}</span>
+                    <span className="text-xl font-semibold tabular-nums text-white">{key === "watchTime" ? formatWatchTime(finiteNumber(metric.current) ?? 0) : (finiteNumber(metric.current) ?? 0).toLocaleString()}</span>
                     {change != null && (
                       <span className={`text-xs font-medium ${change < 0 ? "text-rose-400" : "text-emerald-400"}`}>
                         {(change < 0 ? "↓ " : "↑ ") + Math.abs(change).toFixed(1) + "%"}
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-500">{(t.analyticsSocialPrev30 || "prev 30d") + ": " + (finiteNumber(metric.previous) ?? 0).toLocaleString()}</div>
+                  <div className="text-[11px] text-slate-500">{(t.analyticsSocialPrev30 || "prev 30d") + ": " + (key === "watchTime" ? formatWatchTime(finiteNumber(metric.previous) ?? 0) : (finiteNumber(metric.previous) ?? 0).toLocaleString())}</div>
                 </div>
               );
             })}
           </div>
+          <SocialViewsBreakdown metrics={metrics} errors={data.metricErrors} t={t} />
+          <SocialFormats formats={data.postInsights?.formats} t={t} />
           <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />
           <TrendChart title={(t.analyticsSocialTrend || "Views trend (30d)")}
             primaryLabel="Views" secondaryLabel={secondKey ? SOCIAL_METRIC_LABELS[secondKey] : "—"}

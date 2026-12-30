@@ -144,9 +144,21 @@ class SocialInsightsServiceTest {
                         return mapper.readTree("{\"data\":[{\"name\":\"" + name
                                 + "\",\"total_value\":{\"value\":327}}]}");
                     }
+                    if (url.contains("breakdown=is_from_ads")) {
+                        LocalDate todayBd = LocalDate.now(java.time.ZoneId.of("Asia/Kuala_Lumpur"));
+                        StringBuilder bdValues = new StringBuilder();
+                        for (int i = 59; i >= 0; i--) {
+                            if (bdValues.length() > 0) bdValues.append(",");
+                            bdValues.append("{\"value\":{\"false\":2,\"true\":8},\"end_time\":\"")
+                                    .append(todayBd.minusDays(i)).append("T08:00:00+0000\"}");
+                        }
+                        return mapper.readTree("{\"data\":[{\"name\":\"page_media_view\","
+                                + "\"values\":[" + bdValues + "]}]}");
+                    }
                     String name = "page_media_view";
                     for (String candidate : new String[]{"page_total_media_view_unique",
                             "page_post_engagements", "page_views_total", "page_video_views",
+                            "page_video_view_time",
                             "page_daily_follows", "page_daily_unfollows_unique",
                             "page_messages_new_conversations_unique", "page_follows",
                             "views", "reach"}) {
@@ -195,6 +207,10 @@ class SocialInsightsServiceTest {
         assertEquals(Long.valueOf(300L), row.getImpressionCount());
         assertTrue(row.getInsightsCacheJson().contains("\"views\""));
         assertTrue(row.getInsightsCacheJson().contains("\"followersTotal\":1059"));
+        // Organic/ads split from is_from_ads breakdown: 2/day organic, 8/day ads.
+        assertTrue(row.getInsightsCacheJson().contains("\"viewsOrganic\":{\"current\":60"));
+        assertTrue(row.getInsightsCacheJson().contains("\"viewsAds\":{\"current\":240"));
+        assertTrue(row.getInsightsCacheJson().contains("\"watchTime\""));
     }
 
     @Test
@@ -427,5 +443,40 @@ class SocialInsightsServiceTest {
         assertEquals(Boolean.FALSE, view.get("syncing"));
         assertNull(view.get("syncError"));
         assertTrue(fb.getInsightsCacheJson().contains("Kuala Lumpur"));
+    }
+
+    @Test
+    void formatBreakdownAggregatesViewsInteractionsPublished() {
+        SocialPost reel = new SocialPost();
+        reel.setExternalPostId("r1");
+        reel.setMediaType("REEL");
+        SocialPost story = new SocialPost();
+        story.setExternalPostId("s1");
+        story.setMediaType("STORY");
+        java.util.Map<String, Object> reelRow = new java.util.LinkedHashMap<String, Object>();
+        reelRow.put("mediaType", "REEL");
+        reelRow.put("source", "facebook");
+        java.util.Map<String, Object> reelMetrics = new java.util.LinkedHashMap<String, Object>();
+        reelMetrics.put("views", Long.valueOf(105202L));
+        reelMetrics.put("interactions", Long.valueOf(319L));
+        reelRow.put("metrics", reelMetrics);
+        java.util.Map<String, Object> storyRow = new java.util.LinkedHashMap<String, Object>();
+        storyRow.put("mediaType", "STORY");
+        storyRow.put("source", "facebook-story");
+        java.util.Map<String, Object> storyMetrics = new java.util.LinkedHashMap<String, Object>();
+        storyMetrics.put("views", Long.valueOf(1000L));
+        storyMetrics.put("interactions", Long.valueOf(26L));
+        storyRow.put("metrics", storyMetrics);
+        java.util.List<java.util.Map<String, Object>> formats =
+                SocialInsightsService.formatBreakdown(
+                        Arrays.asList(reel, story), Arrays.asList(reelRow, storyRow));
+        assertEquals(2, formats.size());
+        assertEquals("reels", formats.get(0).get("format"));
+        assertEquals(Long.valueOf(105202L), formats.get(0).get("views"));
+        assertEquals(Long.valueOf(1L), formats.get(0).get("published"));
+        assertEquals("stories", formats.get(1).get("format"));
+        assertEquals("false", SocialInsightsService.breakdownKey("organic"));
+        assertEquals("true", SocialInsightsService.breakdownKey("true"));
+        assertNull(SocialInsightsService.breakdownKey("followers"));
     }
 }
