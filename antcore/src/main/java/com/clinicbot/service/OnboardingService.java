@@ -602,8 +602,13 @@ public class OnboardingService {
         facts.put("calendarMissing", join(calendarMissing, ","));
         boolean googleConnected = accountValue(tenant.getGcalRefreshToken())
                 || accountValue(tenant.getGoogleRefreshToken());
-        String googleError = tenant.getGcalSyncError();
+        // Sanitized for the UI: legacy rows may hold raw Google error JSON
+        // (invalid_grant with <EOL> markers) — that must never be displayed.
+        String googleError = GoogleCalendarService.friendlySyncError(tenant.getGcalSyncError());
+        boolean googleNeedsReconnect = accountValue(tenant.getGcalRefreshToken())
+                && GoogleCalendarService.isReconnectError(tenant.getGcalSyncError());
         facts.put("googleConnected", Boolean.valueOf(googleConnected));
+        facts.put("googleNeedsReconnect", Boolean.valueOf(googleNeedsReconnect));
         facts.put("googleEmail", tenant.getGcalEmail() == null ? "" : tenant.getGcalEmail());
         facts.put("googleCalendarIdSet", Boolean.valueOf(accountValue(tenant.getGcalCalendarId())));
         facts.put("googleLastSyncAt", tenant.getGcalLastSyncAt() == null

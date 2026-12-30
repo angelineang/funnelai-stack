@@ -68,6 +68,7 @@ const copy: Record<Lang, Record<string, string>> = {
     missingScopes: "Missing permissions", synced: "Last synced",
     billingStatus: "Billing", stripeReady: "Stripe ready", stripeMock: "Mock payment (test mode)",
     googleConnectedLabel: "Google Calendar connected", googleNotConnected: "Google Calendar not connected",
+    googleExpiredLabel: "Google Calendar connection expired — reconnect in Booking calendar (Reconnect Google Calendar) to resume sync. While Google verification is pending (Testing mode), Google expires connections after about 7 days.",
     templateOnlyNote: "Starter template does not count as your real knowledge.",
     metaStepsTitle: "Connect step by step",
     metaStep1: "1. Click Connect and log in with the personal Facebook profile that admins your Page/business — not the Page profile.",
@@ -136,6 +137,7 @@ const copy: Record<Lang, Record<string, string>> = {
     missingScopes: "Kebenaran kurang", synced: "Terakhir disegerakkan",
     billingStatus: "Pengebilan", stripeReady: "Stripe sedia", stripeMock: "Bayaran mock (mod ujian)",
     googleConnectedLabel: "Google Calendar disambung", googleNotConnected: "Google Calendar belum disambung",
+    googleExpiredLabel: "Sambungan Google Calendar telah tamat — sambung semula di Kalendar tempahan (Sambung semula Google Calendar) untuk menyambung penyegerakan. Semasa pengesahan Google belum selesai (mod Testing), Google menamatkan sambungan selepas kira-kira 7 hari.",
     templateOnlyNote: "Templat permulaan tidak dikira sebagai pengetahuan sebenar anda.",
     metaStepsTitle: "Sambung langkah demi langkah",
     metaStep1: "1. Klik Sambung dan log masuk dengan profil Facebook peribadi yang menjadi admin Page/perniagaan anda — bukan profil Page.",
@@ -204,6 +206,7 @@ const copy: Record<Lang, Record<string, string>> = {
     missingScopes: "缺少权限", synced: "上次同步",
     billingStatus: "账单", stripeReady: "Stripe 已就绪", stripeMock: "模拟付款（测试模式）",
     googleConnectedLabel: "Google 日历已连接", googleNotConnected: "Google 日历未连接",
+    googleExpiredLabel: "Google 日历连接已过期——请在预约日历点“重新连接 Google 日历”恢复同步。Google 验证完成前（Testing 模式），Google 约 7 天后会让连接过期。",
     templateOnlyNote: "入门模板不算您的真实知识。",
     metaStepsTitle: "逐步连接",
     metaStep1: "1. 点击连接，用管理您的主页/业务的个人 Facebook 账户登录——不是主页账户。",
@@ -640,12 +643,23 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
         {step === 5 && (
           <div className="mt-4">
             <p className="text-sm text-slate-400">{c.calendarNote}</p>
-            <p className={`mt-2 text-sm ${state.googleConnected ? "text-emerald-300" : "text-slate-400"}`}>
-              {state.googleConnected ? "✓ " + c.googleConnectedLabel + (state.googleEmail ? " · " + state.googleEmail : "") : c.googleNotConnected}
-              {state.googleLastSyncAt ? " · " + c.synced + " " + String(state.googleLastSyncAt).slice(0, 16).replace("T", " ") : ""}
-            </p>
-            {state.googleSyncError && (
-              <p className="mt-1 text-sm text-red-200">✕ {c.googleCalendarError}{state.googleSyncErrorMessage ? ": " + state.googleSyncErrorMessage : ""}</p>
+            {state.googleNeedsReconnect ? (
+              <div role="alert" className="mt-2 rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
+                <p>{"\u26a0 "}{c.googleExpiredLabel}</p>
+                {state.googleLastSyncAt ? (
+                  <p className="mt-1 text-amber-200/80">{c.synced} {String(state.googleLastSyncAt).slice(0, 16).replace("T", " ")}</p>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <p className={`mt-2 text-sm ${state.googleConnected ? "text-emerald-300" : "text-slate-400"}`}>
+                  {state.googleConnected ? "\u2713 " + c.googleConnectedLabel + (state.googleEmail ? " \u00b7 " + state.googleEmail : "") : c.googleNotConnected}
+                  {state.googleLastSyncAt ? " \u00b7 " + c.synced + " " + String(state.googleLastSyncAt).slice(0, 16).replace("T", " ") : ""}
+                </p>
+                {state.googleSyncError && (
+                  <p className="mt-1 text-sm text-red-200">\u2715 {c.googleCalendarError}</p>
+                )}
+              </>
             )}
             {!calendar ? <p className="mt-3 text-slate-400">{c.working}</p> : (
               <>

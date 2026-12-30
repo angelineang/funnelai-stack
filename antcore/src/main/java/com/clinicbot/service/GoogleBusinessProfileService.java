@@ -346,6 +346,10 @@ public class GoogleBusinessProfileService {
         if (out.get("reviews") == null) out.put("reviews", Collections.emptyList());
         if (out.get("keywords") == null) out.put("keywords", Collections.emptyList());
         String error = tenant == null ? null : tenant.getGbpSyncError();
+        // Legacy rows must never show raw Google JSON / <EOL> markers.
+        if (error != null && (error.contains("{") || error.contains("<EOL>"))) {
+            error = error.toLowerCase().contains("invalid_grant") ? RECONNECT_MESSAGE : "Business Profile sync failed — try Refresh.";
+        }
         out.put("configured", configured());
         out.put("connected", connected(tenant));
         out.put("account", tenant == null ? null : tenant.getGbpAccount());
@@ -609,7 +613,7 @@ public class GoogleBusinessProfileService {
             } catch (Exception ignored) {
                 // body unavailable; classify by status alone
             }
-            if (status == 401) return RECONNECT_MESSAGE;
+            if (status == 401 || body.contains("invalid_grant")) return RECONNECT_MESSAGE;
             if (status == 429 || body.contains("quota") || body.contains("resource_exhausted")
                     || body.contains("has not been used") || body.contains("is disabled")
                     || body.contains("service_disabled")) {

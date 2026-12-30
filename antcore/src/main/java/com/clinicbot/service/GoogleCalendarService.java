@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URLEncoder;
@@ -48,6 +49,10 @@ public class GoogleCalendarService {
             "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy"
                     + " " + GoogleAccountInfo.IDENTITY_SCOPES;
     public static final String STATE_PREFIX = "gcal:";
+    static final String RECONNECT_MESSAGE =
+            "Google Calendar connection expired — reconnect Google Calendar to resume sync.";
+    static final String GENERIC_MESSAGE =
+            "Google Calendar sync failed — try Sync now, or reconnect Google Calendar if it keeps failing.";
 
     private final GoogleProperties googleProperties;
     private final AppProperties appProperties;
@@ -73,6 +78,65 @@ public class GoogleCalendarService {
 
     public boolean connected(Tenant tenant) {
         return tenant != null && notBlank(tenant.getGcalRefreshToken());
+    }
+
+    /**
+     * True when Google rejected the refresh token (invalid_grant / revoked /
+     * Testing-mode expiry). Also recognises legacy rows where the raw Google
+     * error JSON was stored, so existing tenants show the reconnect state
+     * immediately instead of green "connected" plus a raw error.
+     */
+    public boolean needsReconnect(Tenant tenant) {
+        return tenant != null && connected(tenant) && isReconnectError(tenant.getGcalSyncError());
+    }
+
+    static boolean isReconnectError(String stored) {
+        if (stored == null) return false;
+        String lower = stored.toLowerCase();
+        return RECONNECT_MESSAGE.equals(stored)
+                || lower.contains("invalid_grant")
+                || lower.contains("token has been expired or revoked");
+    }
+
+    /** Stored sync error made safe for the UI: never raw JSON / exception text. */
+    public String friendlySyncError(Tenant tenant) {
+        if (tenant == null) return null;
+        return friendlySyncError(tenant.getGcalSyncError());
+    }
+
+    static String friendlySyncError(String stored) {
+        if (stored == null || stored.trim().isEmpty()) return null;
+        if (isReconnectError(stored)) return RECONNECT_MESSAGE;
+        String trimmed = stored.trim();
+        // Legacy raw payloads (JSON, <EOL> markers, exception dumps) never reach the UI.
+        if (trimmed.contains("{") || trimmed.contains("<EOL>") || trimmed.contains("Exception")
+                || trimmed.length() > 220) {
+            return GENERIC_MESSAGE;
+        }
+        return trimmed;
+    }
+
+    /** Map any sync failure to a friendly, actionable message. */
+    static String classifyError(Exception e) {
+        if (e != null && RECONNECT_MESSAGE.equals(e.getMessage())) return RECONNECT_MESSAGE;
+        if (e instanceof HttpStatusCodeException) {
+            HttpStatusCodeException http = (HttpStatusCodeException) e;
+            int status = http.getStatusCode().value();
+            String body = "";
+            try {
+                body = http.getResponseBodyAsString() == null
+                        ? "" : http.getResponseBodyAsString().toLowerCase();
+            } catch (Exception ignored) {
+                // body unavailable; classify by status alone
+            }
+            if (status == 401 || body.contains("invalid_grant")
+                    || body.contains("token has been expired or revoked")) {
+                return RECONNECT_MESSAGE;
+            }
+            return "Google Calendar sync failed (HTTP " + status
+                    + ") — try Sync now, or reconnect Google Calendar if it keeps failing.";
+        }
+        return GENERIC_MESSAGE;
     }
 
     public String buildAuthUrl(Tenant tenant) {
@@ -105,10 +169,12 @@ public class GoogleCalendarService {
         }
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new RuntimeException("Tenant not found"));
-        tenant.setGcalAccessToken(crypto.encrypt(String.valueOf(resp.get("access_token"))));
-        if (resp.get("refresh_token") != null) {
-            tenant.setGcalRefreshToken(crypto.encrypt(String.valueOf(resp.get("refresh_token"))));
+        if (resp.get("refresh_token") == null) {
+            throw new RuntimeException(
+                    "Google did not return a refresh token. Please reconnect and approve access.");
         }
+        tenant.setGcalAccessToken(crypto.encrypt(String.valueOf(resp.get("access_token"))));
+        tenant.setGcalRefreshToken(crypto.encrypt(String.valueOf(resp.get("refresh_token"))));
         if (resp.get("expires_in") instanceof Number) {
             tenant.setGcalTokenExpiry(Instant.now().plusSeconds(((Number) resp.get("expires_in")).longValue()));
         }
@@ -136,7 +202,8 @@ public class GoogleCalendarService {
 
     /** Push a confirmed booking to Google; stores the event id. No-op when not connected. */
     public void pushEvent(Tenant tenant, BookingRequest booking) {
-        if (!configured() || !connected(tenant) || booking.getSlotStart() == null) return;
+        if (!configured() || !connected(tenant) || needsReconnect(tenant)
+                || booking.getSlotStart() == null) return;
         try {
             String token = validAccessToken(tenant);
             Map<String, Object> body = eventBody(booking);
@@ -156,12 +223,13 @@ public class GoogleCalendarService {
         } catch (Exception e) {
             markError(tenant, e);
             log.warn("Google Calendar push failed tenant={} booking={}: {}",
-                    tenant.getCode(), booking.getId(), e.getMessage());
+                    tenant.getCode(), booking.getId(), classifyError(e));
         }
     }
 
     public void deleteEvent(Tenant tenant, BookingRequest booking) {
-        if (!configured() || !connected(tenant) || !notBlank(booking.getGoogleEventId())) return;
+        if (!configured() || !connected(tenant) || needsReconnect(tenant)
+                || !notBlank(booking.getGoogleEventId())) return;
         try {
             String token = validAccessToken(tenant);
             exchange(HttpMethod.DELETE,
@@ -172,7 +240,7 @@ public class GoogleCalendarService {
         } catch (Exception e) {
             markError(tenant, e);
             log.warn("Google Calendar delete failed tenant={} booking={}: {}",
-                    tenant.getCode(), booking.getId(), e.getMessage());
+                    tenant.getCode(), booking.getId(), classifyError(e));
         }
     }
 
@@ -180,7 +248,10 @@ public class GoogleCalendarService {
     @SuppressWarnings("unchecked")
     @Transactional
     public int pullBusy(Tenant tenant) {
-        if (!configured() || !connected(tenant)) return 0;
+        // Expired/revoked token: do not keep hammering Google hourly or on
+        // every booking. Sync stays paused (stale) until the tenant reconnects,
+        // which clears the error in handleCallback.
+        if (!configured() || !connected(tenant) || needsReconnect(tenant)) return 0;
         String token = validAccessToken(tenant);
         Instant from = Instant.now();
         Instant to = from.plusSeconds(30L * 86400L);
@@ -253,19 +324,30 @@ public class GoogleCalendarService {
 
     @SuppressWarnings("unchecked")
     private String validAccessToken(Tenant tenant) {
-        if (tenant.getGcalTokenExpiry() != null
-                && Instant.now().isAfter(tenant.getGcalTokenExpiry().minusSeconds(60))
-                && notBlank(tenant.getGcalRefreshToken())) {
+        boolean expiryUnknownOrNear = tenant.getGcalTokenExpiry() == null
+                || Instant.now().isAfter(tenant.getGcalTokenExpiry().minusSeconds(60));
+        if (expiryUnknownOrNear && notBlank(tenant.getGcalRefreshToken())) {
             MultiValueMap<String, String> params = new LinkedMultiValueMap<String, String>();
             params.add("client_id", googleProperties.getClientId());
             params.add("client_secret", googleProperties.getClientSecret());
             params.add("refresh_token", crypto.decrypt(tenant.getGcalRefreshToken()));
             params.add("grant_type", "refresh_token");
-            Map<String, Object> resp = postForm(TOKEN_URL, params);
+            Map<String, Object> resp;
+            try {
+                resp = postForm(TOKEN_URL, params);
+            } catch (HttpStatusCodeException e) {
+                // invalid_grant: refresh token expired/revoked. While the Google
+                // OAuth app is in Testing mode Google expires refresh tokens
+                // after about 7 days; reconnecting (prompt=consent) restores it.
+                throw new IllegalStateException(classifyError(e));
+            }
             if (resp == null || resp.get("access_token") == null) {
-                throw new RuntimeException("Failed to refresh Google Calendar token");
+                throw new IllegalStateException(RECONNECT_MESSAGE);
             }
             tenant.setGcalAccessToken(crypto.encrypt(String.valueOf(resp.get("access_token"))));
+            if (resp.get("refresh_token") != null) {
+                tenant.setGcalRefreshToken(crypto.encrypt(String.valueOf(resp.get("refresh_token"))));
+            }
             if (resp.get("expires_in") instanceof Number) {
                 tenant.setGcalTokenExpiry(Instant.now().plusSeconds(((Number) resp.get("expires_in")).longValue()));
             }
@@ -304,8 +386,9 @@ public class GoogleCalendarService {
     }
 
     private void markError(Tenant tenant, Exception e) {
-        String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-        tenant.setGcalSyncError(msg.length() > 480 ? msg.substring(0, 480) : msg);
+        String msg = classifyError(e);
+        log.warn("Google Calendar sync error tenant={}: {}", tenant.getCode(), msg);
+        tenant.setGcalSyncError(msg);
         try { tenantRepository.save(tenant); } catch (Exception ignored) { }
     }
 

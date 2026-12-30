@@ -267,6 +267,10 @@ public class GoogleSearchConsoleService {
         out.put("lastSyncAt", tenant == null || tenant.getGscLastSyncAt() == null
                 ? null : tenant.getGscLastSyncAt().toString());
         String error = tenant == null ? null : tenant.getGscSyncError();
+        // Legacy rows must never show raw Google JSON / <EOL> markers.
+        if (error != null && (error.contains("{") || error.contains("<EOL>"))) {
+            error = error.toLowerCase().contains("invalid_grant") ? RECONNECT_MESSAGE : "Search Console sync failed — try Refresh.";
+        }
         out.put("syncError", error);
         out.put("needsReconnect", RECONNECT_MESSAGE.equals(error));
         out.put("needsPropertyPick", connected(tenant) && !notBlank(tenant.getGscProperty()));
@@ -493,12 +497,22 @@ public class GoogleSearchConsoleService {
         return crypto.decrypt(tenant.getGscAccessToken());
     }
 
+    static boolean isInvalidGrant(HttpClientErrorException e) {
+        try {
+            String body = e.getResponseBodyAsString();
+            return body != null && body.toLowerCase().contains("invalid_grant");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private void markError(Tenant tenant, Exception e) {
         String message;
         if (RECONNECT_MESSAGE.equals(e.getMessage())) {
             message = RECONNECT_MESSAGE;
         } else if (e instanceof HttpClientErrorException
-                && ((HttpClientErrorException) e).getStatusCode().value() == 401) {
+                && (((HttpClientErrorException) e).getStatusCode().value() == 401
+                    || isInvalidGrant((HttpClientErrorException) e))) {
             message = RECONNECT_MESSAGE;
         } else {
             message = "Search Console sync failed (" + describeError(e) + ") — try Refresh.";

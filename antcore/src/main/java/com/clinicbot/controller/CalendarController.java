@@ -404,11 +404,13 @@ public class CalendarController {
                                           @PathVariable String tenantCode) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
         Map<String, Object> out = googleView(tenant);
-        if (google.configured() && google.connected(tenant)) {
+        if (google.configured() && google.connected(tenant) && !google.needsReconnect(tenant)) {
             try {
                 out.put("busyBlocks", google.pullBusy(tenant));
             } catch (Exception e) {
-                out.put("error", e.getMessage());
+                // pullBusy failures are recorded as a friendly syncError by the
+                // service; never return the raw exception message to the UI.
+                out.put("error", google.friendlySyncError(tenant));
             }
             out.putAll(googleView(tenant));
         }
@@ -430,7 +432,8 @@ public class CalendarController {
         g.put("connectedEmail", google.connected(tenant) ? tenant.getGcalEmail() : null);
         g.put("connectedName", google.connected(tenant) ? tenant.getGcalName() : null);
         g.put("lastSyncAt", tenant.getGcalLastSyncAt() == null ? null : tenant.getGcalLastSyncAt().toString());
-        g.put("syncError", tenant.getGcalSyncError());
+        g.put("needsReconnect", Boolean.valueOf(google.needsReconnect(tenant)));
+        g.put("syncError", google.friendlySyncError(tenant));
         if (!google.configured()) {
             g.put("note", "Google Calendar is not configured on the server yet. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server .env, and add the redirect URI /api/oauth/google/callback in Google Cloud Console.");
         }

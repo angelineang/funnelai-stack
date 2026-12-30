@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.io.UnsupportedEncodingException;
@@ -117,10 +118,18 @@ public class GoogleOAuthService {
         params.add("grant_type", "refresh_token");
 
         HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(params, headers);
-        Map<String, Object> response = restTemplate.postForObject(TOKEN_URL, request, Map.class);
+        Map<String, Object> response;
+        try {
+            response = restTemplate.postForObject(TOKEN_URL, request, Map.class);
+        } catch (HttpStatusCodeException e) {
+            // invalid_grant etc.: friendly reconnect guidance, never raw JSON.
+            throw new RuntimeException(
+                    "Google connection expired — reconnect Google to resume sync.");
+        }
 
         if (response == null || !response.containsKey("access_token")) {
-            throw new RuntimeException("Failed to refresh Google token");
+            throw new RuntimeException(
+                    "Google connection expired — reconnect Google to resume sync.");
         }
 
         String accessToken = (String) response.get("access_token");
