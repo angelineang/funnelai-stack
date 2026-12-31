@@ -1161,11 +1161,14 @@ function formatWatchTime(ms: number): string {
   return mins + "m";
 }
 
-function SocialViewsBreakdown({ metrics, errors, t }: { metrics: any; errors: any; t: Record<string, string> }) {
+function SocialViewsBreakdown({ metrics, errors, diagnostic, t }: { metrics: any; errors: any; diagnostic?: any; t: Record<string, string> }) {
   const organic = metrics?.viewsOrganic;
   const ads = metrics?.viewsAds;
-  const error = errors?.viewsBreakdown ? String(errors.viewsBreakdown) : "";
-  if (!organic && !ads && !error) return null;
+  // Raw Meta diagnostic is tooltip-only; the visible note stays clean.
+  const rawDiagnostic = diagnostic ? String(diagnostic)
+    : errors?.viewsBreakdown ? String(errors.viewsBreakdown) : "";
+  const unavailable = metrics?.viewsBreakdownUnavailable === true || !!rawDiagnostic;
+  if (!organic && !ads && !unavailable) return null;
   const organicValue = finiteNumber(organic?.current) ?? 0;
   const adsValue = finiteNumber(ads?.current) ?? 0;
   const total = organicValue + adsValue;
@@ -1197,9 +1200,14 @@ function SocialViewsBreakdown({ metrics, errors, t }: { metrics: any; errors: an
           {metrics?.viewsBreakdownSource === "posts" && (
             <p className="text-[11px] text-slate-500">{t.analyticsSocialViewsBreakdownPostsNote || "From posts published in the last 30 days (lifetime views); Meta did not return the Page-level split."}</p>
           )}
+          {metrics?.viewsBreakdownSource === "page-total" && (
+            <p className="text-[11px] text-slate-500">{t.analyticsSocialViewsBreakdownTotalNote || "30-day totals from Meta; daily split not returned."}</p>
+          )}
         </div>
       ) : (
-        <p className="mt-1 break-words text-xs text-amber-300">{error}</p>
+        <p className="mt-1 text-xs leading-5 text-slate-500" title={rawDiagnostic || undefined}>
+          {t.analyticsSocialViewsBreakdownUnavailable || "Meta did not return the organic vs ads split for this Page yet. Total views above still include both."}
+        </p>
       )}
     </div>
   );
@@ -1411,7 +1419,9 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
           {(t.analyticsSocialPermissionMissing || "Insights permission missing — reconnect Facebook granting") + " " + String(data.permissionName || "") + "."}
         </p>
       )}
-      {data.error && <p className="mt-2 break-words text-xs text-amber-300">{String(data.error)}</p>}
+      {data.error && (String(data.error).startsWith("Some metrics could not sync")
+        ? <p className="mt-2 text-xs text-slate-500" title={String(data.error)}>{t.analyticsSocialPartialSync || "Some optional metrics are unavailable from Meta right now; the numbers shown are up to date."}</p>
+        : <p className="mt-2 break-words text-xs text-amber-300">{String(data.error)}</p>)}
       {keys.length === 0 && !hasAudience && !hasTopPosts ? (
         <p className="mt-3 text-sm text-slate-500">
           {data.connected === true
@@ -1441,7 +1451,7 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
               );
             })}
           </div>
-          <SocialViewsBreakdown metrics={metrics} errors={data.metricErrors} t={t} />
+          <SocialViewsBreakdown metrics={metrics} errors={data.metricErrors} diagnostic={data.metricDiagnostics?.viewsBreakdown} t={t} />
           <SocialFormats formats={data.postInsights?.formats} t={t} />
           <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />
           <TrendChart title={(t.analyticsSocialTrend || "Views trend (30d)")}

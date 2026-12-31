@@ -223,6 +223,8 @@ class SocialInsightsServiceTest {
         service(channels, "page_video_views").syncChannel(row);
         assertEquals("partial", row.getInsightsStatus());
         assertTrue(row.getInsightsError().contains("videoViews"));
+        // Headline is clean; raw Meta detail stays in cache diagnostics.
+        assertFalse(row.getInsightsError().contains("(#100)"));
         assertTrue(row.getInsightsCacheJson().contains("\"views\""));
         assertFalse(row.getInsightsCacheJson().contains("\"videoViews\":{\"current\""));
     }
@@ -517,5 +519,37 @@ class SocialInsightsServiceTest {
                 .contains("valueType=NUMBER"));
         assertEquals("false", SocialInsightsService.breakdownKey("Not from ads"));
         assertEquals("true", SocialInsightsService.breakdownKey("is_from_ads=true"));
+    }
+
+    @Test
+    void viewsSplitWindowTotalsUsesThirtyDayTotalValueWindows() {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        final long until = 1800000000L;
+        SocialInsightsService svc = new SocialInsightsService(channels, mapper) {
+            @Override
+            protected JsonNode graphGet(String url) {
+                try {
+                    // Daily breakdown ignored by Meta: plain totals only.
+                    if (!url.contains("metric_type=total_value")) {
+                        return mapper.readTree("{\"data\":[{\"name\":\"page_media_view\","
+                                + "\"period\":\"day\",\"values\":[{\"value\":1000}]}]}");
+                    }
+                    boolean current = url.contains("since=" + (until - 30L * 24 * 3600));
+                    long organic = current ? 22719L : 10000L;
+                    long ads = current ? 115955L : 50000L;
+                    return mapper.readTree("{\"data\":[{\"name\":\"page_media_view\","
+                            + "\"total_value\":{\"breakdowns\":[{\"results\":["
+                            + "{\"dimension_values\":[\"0\"],\"value\":" + organic + "},"
+                            + "{\"dimension_values\":[\"1\"],\"value\":" + ads + "}]}]}}]}");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e.getMessage());
+                }
+            }
+        };
+        long[] totals = svc.viewsSplitWindowTotals("12345", "token", until);
+        assertEquals(22719L, totals[0]);
+        assertEquals(115955L, totals[1]);
+        assertEquals(10000L, totals[2]);
+        assertEquals(50000L, totals[3]);
     }
 }

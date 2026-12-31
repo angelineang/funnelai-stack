@@ -65,7 +65,9 @@ public class SocialInsightsService {
      *  parameter metric_type=total_value" even when it is specified.
      *  Newer-version calls fall back to GRAPH on failure. */
     private static final String[] GRAPH_NEWER_FIRST = {
-            "https://graph.facebook.com/v24.0/", "https://graph.facebook.com/v23.0/", GRAPH};
+            "https://graph.facebook.com/v27.0/", "https://graph.facebook.com/v26.0/",
+            "https://graph.facebook.com/v25.0/", "https://graph.facebook.com/v24.0/",
+            "https://graph.facebook.com/v23.0/", GRAPH};
     static final int WINDOW_DAYS = 30;
 
     /** key -> Graph metric name. Order = display order. */
@@ -110,6 +112,9 @@ public class SocialInsightsService {
     volatile String lastBreakdownDiagnostic = "";
     /** Working post-split parameter spelling, once one succeeds. */
     volatile String postSplitParams;
+    /** Working Page total_value split base+params, once one succeeds. */
+    volatile String pageSplitBase;
+    volatile String pageSplitParams;
     /** Full post-split matrix already failed this sync; stop retrying. */
     volatile boolean postSplitExhausted;
 
@@ -187,6 +192,9 @@ public class SocialInsightsService {
         out.put("lastSyncAt", cache == null ? null : cache.get("syncedAt"));
         out.put("metrics", cache == null ? Collections.emptyMap() : cache.get("metrics"));
         out.put("metricErrors", cache == null ? Collections.emptyMap() : cache.get("errors"));
+        // Raw Meta diagnostics: tooltip/log detail only, never the headline.
+        out.put("metricDiagnostics", cache == null || cache.get("diagnostics") == null
+                ? Collections.emptyMap() : cache.get("diagnostics"));
         out.put("followersTotal", cache == null ? null : cache.get("followersTotal"));
         out.put("demographics", cache == null ? null : cache.get("demographics"));
         out.put("topPosts", cache == null || cache.get("topPosts") == null
@@ -296,11 +304,14 @@ public class SocialInsightsService {
             return;
         }
         postSplitExhausted = false;
+        pageSplitBase = null;
+        pageSplitParams = null;
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
         long until = Instant.now().getEpochSecond();
         long since = until - (WINDOW_DAYS * 2L + 2L) * 24L * 3600L;
         Map<String, Object> metrics = new LinkedHashMap<String, Object>();
         Map<String, Object> errors = new LinkedHashMap<String, Object>();
+        Map<String, Object> diagnostics = new LinkedHashMap<String, Object>();
         Long followersTotal = null;
         Map<String, Object> oldCache = readCache(row);
 
@@ -336,7 +347,7 @@ public class SocialInsightsService {
         if (hasDemographicsData(demographics)) {
             // Interim: new Audience + previous metrics/topPosts preserved.
             persistInterim(row, platform, oldCache == null ? metrics : oldCache.get("metrics"),
-                    errors, followersTotal, demographics, oldCache);
+                    errors, followersTotal, demographics, oldCache, diagnostics);
         }
 
         if ("facebook".equals(platform)) {
@@ -368,7 +379,7 @@ public class SocialInsightsService {
                 TreeMap<LocalDate, Long> ads = split.get("true");
                 if ((organic == null || organic.isEmpty()) && (ads == null || ads.isEmpty())) {
                     viewsSplitMissing = true;
-                    errors.put("viewsBreakdown",
+                    diagnostics.put("viewsBreakdown",
                             "Meta returned no organic/ads views breakdown (is_from_ads). "
                                     + lastBreakdownDiagnostic);
                 } else {
@@ -381,7 +392,25 @@ public class SocialInsightsService {
                 }
             } catch (RuntimeException e) {
                 viewsSplitMissing = true;
-                errors.put("viewsBreakdown", describe(e));
+                diagnostics.put("viewsBreakdown", describe(e));
+            }
+            if (viewsSplitMissing) {
+                // Daily series ignored the breakdown (plain totals at every
+                // version/spelling for Nuvo). total_value breakdowns cap the
+                // window at 30 days, so ask per 30-day window instead of the
+                // 62-day daily range before falling back to post-level sums.
+                long[] totals = viewsSplitWindowTotals(id, token, until);
+                if (totals != null) {
+                    metrics.put("viewsOrganic", summary(totals[0], totals[2],
+                            Collections.<Map<String, Object>>emptyList()));
+                    metrics.put("viewsAds", summary(totals[1], totals[3],
+                            Collections.<Map<String, Object>>emptyList()));
+                    metrics.put("viewsBreakdownSource", "page-total");
+                    diagnostics.remove("viewsBreakdown");
+                    viewsSplitMissing = false;
+                } else if (!diagnostics.containsKey("viewsBreakdown")) {
+                    diagnostics.put("viewsBreakdown", lastBreakdownDiagnostic);
+                }
             }
             if (viewsSplitMissing) {
                 // Post-level fallback runs inside syncPostInsights below;
@@ -416,8 +445,9 @@ public class SocialInsightsService {
             }
         }
         // Second interim: fresh metrics + demographics before slow posts.
-        if (!metrics.isEmpty() || hasDemographicsData(demographics)) {
-            persistInterim(row, platform, metrics, errors, followersTotal, demographics, oldCache);
+        if (hasRealMetrics(metrics) || hasDemographicsData(demographics)) {
+            persistInterim(row, platform, metrics, errors, followersTotal, demographics, oldCache,
+                    diagnostics);
         }
         boolean viewsSplitFromPosts = metrics.remove("viewsBreakdownPendingPosts") != null;
         Map<String, Object> postInsights;
@@ -427,7 +457,7 @@ public class SocialInsightsService {
             postInsights = new LinkedHashMap<String, Object>();
             postInsights.put("status", "error");
             postInsights.put("topPosts", Collections.emptyList());
-            errors.put("postInsights", describe(e));
+            diagnostics.put("postInsights", describe(e));
         }
         if (viewsSplitFromPosts) {
             long organicTotal = postInsights.get("viewsOrganicTotal") instanceof Number
@@ -442,7 +472,13 @@ public class SocialInsightsService {
                 metrics.put("viewsAds", summary(adsTotal, 0L,
                         Collections.<Map<String, Object>>emptyList()));
                 metrics.put("viewsBreakdownSource", "posts");
-                errors.remove("viewsBreakdown");
+                diagnostics.remove("viewsBreakdown");
+            } else {
+                // Meta truly returned no split anywhere: clean honest note
+                // in the UI, raw shape stays in diagnostics/tooltip + log.
+                metrics.put("viewsBreakdownUnavailable", Boolean.TRUE);
+                log.warn("Views organic/ads split unavailable platform={} diagnostic={}",
+                        platform, diagnostics.get("viewsBreakdown"));
             }
         }
         @SuppressWarnings("unchecked")
@@ -450,7 +486,7 @@ public class SocialInsightsService {
                 ? (List<Map<String, Object>>) postInsights.get("topPosts")
                 : Collections.<Map<String, Object>>emptyList();
         if (topPosts.isEmpty() && oldCache != null && oldCache.get("topPosts") instanceof List
-                && errors.containsKey("postInsights")) {
+                && diagnostics.containsKey("postInsights")) {
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> kept = (List<Map<String, Object>>) oldCache.get("topPosts");
             topPosts = kept;
@@ -463,7 +499,8 @@ public class SocialInsightsService {
         }
 
         row.setSyncedAt(Instant.now());
-        if (metrics.isEmpty() && !hasDemographicsData(demographics) && topPosts.isEmpty()) {
+        if (!hasRealMetrics(metrics)
+                && !hasDemographicsData(demographics) && topPosts.isEmpty()) {
             // Keep the old cache untouched; surface the honest reason.
             String first = errors.isEmpty() ? "" : String.valueOf(errors.values().iterator().next());
             row.setInsightsStatus("error");
@@ -478,6 +515,7 @@ public class SocialInsightsService {
         cache.put("windowDays", WINDOW_DAYS);
         cache.put("metrics", metrics);
         cache.put("errors", errors);
+        cache.put("diagnostics", diagnostics);
         cache.put("followersTotal", followersTotal);
         cache.put("demographics", demographics);
         cache.put("topPosts", topPosts);
@@ -490,9 +528,9 @@ public class SocialInsightsService {
             log.warn("Social insights cache write failed platform={}", platform);
         }
         row.setInsightsStatus(errors.isEmpty() ? "ok" : "partial");
+        // Headline stays clean; raw Meta detail lives in cache diagnostics.
         row.setInsightsError(errors.isEmpty() ? null
-                : "Some metrics could not sync (" + errors.keySet() + "): "
-                + errors.values().iterator().next());
+                : "Some metrics could not sync (" + errors.keySet() + ").");
         row.setInsightsPeriod("last_30d");
         // Legacy counters used by Funnel Builder stage metrics.
         row.setImpressionCount(currentOf(metrics, "views"));
@@ -500,11 +538,22 @@ public class SocialInsightsService {
         row.setClickCount(currentOf(metrics, "interactions"));
     }
 
+    /** Metrics map minus internal split flags (not real data). */
+    static boolean hasRealMetrics(Map<String, Object> metrics) {
+        if (metrics == null) return false;
+        for (String key : metrics.keySet()) {
+            if (!"viewsBreakdownPendingPosts".equals(key)
+                    && !"viewsBreakdownUnavailable".equals(key)) return true;
+        }
+        return false;
+    }
+
     /** Write interim cache + save now; final cache overwrites it. */
     private void persistInterim(CompanyChannel row, String platform, Object metrics,
                                 Map<String, Object> errors, Long followersTotal,
                                 Map<String, Object> demographics,
-                                Map<String, Object> oldCache) {
+                                Map<String, Object> oldCache,
+                                Map<String, Object> diagnostics) {
         try {
             Map<String, Object> interim = new LinkedHashMap<String, Object>();
             interim.put("platform", platform);
@@ -513,6 +562,7 @@ public class SocialInsightsService {
             interim.put("windowDays", WINDOW_DAYS);
             interim.put("metrics", metrics == null ? Collections.emptyMap() : metrics);
             interim.put("errors", errors);
+            interim.put("diagnostics", diagnostics);
             interim.put("followersTotal", followersTotal != null ? followersTotal
                     : oldCache == null ? null : oldCache.get("followersTotal"));
             interim.put("demographics", demographics);
@@ -815,7 +865,6 @@ public class SocialInsightsService {
             try {
                 summary.put("storiesSeen", Integer.valueOf(syncInstagramStories(row, accountId, token)));
             } catch (RuntimeException e) {
-                errors.put("stories", describe(e));
                 summary.put("storiesError", describe(e));
             }
         }
@@ -908,8 +957,13 @@ public class SocialInsightsService {
             summary.put("status", "ok");
         } else {
             summary.put("status", refreshed > 0 || !top.isEmpty() ? "partial" : "error");
-            errors.put("postInsights", failed + " of " + considered
+            summary.put("diagnostic", failed + " of " + considered
                     + " recent post/story insight fetch(es) failed: " + firstError);
+            // A few posts Meta will not report on must not yellow-warn the
+            // whole card when other posts synced fine.
+            if (refreshed == 0 && top.isEmpty()) {
+                errors.put("postInsights", String.valueOf(summary.get("diagnostic")));
+            }
         }
         return summary;
     }
@@ -1424,6 +1478,63 @@ public class SocialInsightsService {
     }
 
     // ---- Graph fetching ---------------------------------------------------
+
+    /**
+     * Organic/ads Page views as 30-day total_value windows (current +
+     * previous). Returns [organicCur, adsCur, organicPrev, adsPrev] or
+     * null when Meta returns no split in either window. total_value
+     * breakdowns are capped at 30 days, unlike the daily series range.
+     */
+    long[] viewsSplitWindowTotals(String id, String token, long until) {
+        long window = WINDOW_DAYS * 24L * 3600L;
+        long[] current = windowViewsSplit(id, token, until - window, until);
+        if (current == null) return null;
+        long[] previous = windowViewsSplit(id, token, until - window * 2L, until - window);
+        return new long[]{current[0], current[1],
+                previous == null ? 0L : previous[0],
+                previous == null ? 0L : previous[1]};
+    }
+
+    private long[] windowViewsSplit(String id, String token, long since, long until) {
+        String[] bases = pageSplitBase != null
+                ? new String[]{pageSplitBase} : GRAPH_NEWER_FIRST;
+        String[] paramSets = pageSplitParams != null
+                ? new String[]{pageSplitParams}
+                : new String[]{
+                "period=day&metric_type=total_value&breakdown=is_from_ads",
+                "metric_type=total_value&breakdown=is_from_ads",
+                "period=day&metric_type=total_value&breakdowns=is_from_ads"};
+        for (String base : bases) {
+            for (String params : paramSets) {
+                try {
+                    String url = base + enc(id)
+                            + "/insights?metric=page_media_view&" + params
+                            + "&since=" + since + "&until=" + until
+                            + "&access_token=" + enc(token);
+                    JsonNode data = graphGet(url).path("data");
+                    TreeMap<String, TreeMap<LocalDate, Long>> parsed =
+                            parseBreakdownData(data, "page_media_view",
+                                    Instant.ofEpochSecond(until)
+                                            .atZone(ZoneId.of("Asia/Kuala_Lumpur"))
+                                            .toLocalDate());
+                    long organic = sumSeries(parsed.get("false"));
+                    long ads = sumSeries(parsed.get("true"));
+                    if (!parsed.isEmpty() && (organic > 0 || ads > 0)) {
+                        pageSplitBase = base;
+                        pageSplitParams = params;
+                        return new long[]{organic, ads};
+                    }
+                    lastBreakdownDiagnostic = "page-total "
+                            + base.substring(base.length() - 6) + " " + params
+                            + " -> " + describeDataShape(data);
+                } catch (RuntimeException e) {
+                    lastBreakdownDiagnostic = "page-total " + params
+                            + " -> " + describe(e);
+                }
+            }
+        }
+        return null;
+    }
 
     /**
      * Daily values split by a boolean breakdown (e.g. is_from_ads).
