@@ -330,4 +330,19 @@ class FunnelBuilderServiceTest {
         service.view("nuvo");
         assertEquals(stamped, tenant.getFunnelStrategies());
     }
+
+    @Test
+    void cleanInsightsErrorHidesRawMetaDiagnostic() {
+        String raw = "Some metrics could not sync ([viewsBreakdown, postInsights]): "
+                + "Meta returned no organic/ads views breakdown (is_from_ads). "
+                + "page v21.0/ period=day&breakdowns=is_from_ads -> data=1 "
+                + "[name=page_media_view period=day values=62]";
+        String clean = FunnelBuilderService.cleanInsightsError(raw);
+        assertTrue(clean.contains("organic vs ads split"));
+        assertTrue(!clean.contains("viewsBreakdown"));
+        assertTrue(!clean.contains("page_media_view"));
+        assertEquals("", FunnelBuilderService.cleanInsightsError(null));
+        assertEquals("Reconnect granting read_insights.",
+                FunnelBuilderService.cleanInsightsError("Reconnect granting read_insights."));
+    }
 }

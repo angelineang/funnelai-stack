@@ -413,17 +413,23 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
               )}
             </div>
             <div className="mt-3 space-y-1.5">
-              {(data.channelInsights || []).map((row: any) => (
+              {(data.channelInsights || []).map((row: any) => {
+                const hasInsights = row.status === "ok" || ((row.status === "partial") && (Number(row.reach || 0) > 0 || Number(row.impressions || 0) > 0));
+                const rawError = String(row.error || "");
+                const cleanError = /Some metrics could not sync|viewsBreakdown|postInsights|is_from_ads|page_media_view/.test(rawError)
+                  ? (t.analyticsSocialViewsBreakdownUnavailable || "Total views are available; Meta did not return the organic vs ads split for this Page yet.")
+                  : rawError;
+                return (
                 <div key={row.platform} className="rounded-lg border border-slate-800 bg-[#101828] px-3 py-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-slate-300">{row.platform} · {row.accountName}</span>
-                    <span className={row.status === "ok" ? "text-emerald-300" : "text-amber-300"}>
-                      {row.status === "ok"
+                    <span className={hasInsights ? "text-emerald-300" : "text-amber-300"}>
+                      {hasInsights
                         ? (t.insightsOk || "Insights") + " · " + (row.period === "days_28" ? (t.last28Days || "last 28 days") : (t.last30Days || "last 30 days")) + " · " + (t.reach || "Reach") + " " + row.reach
                         : (t.insightsUnavailable || "Insights unavailable")}
                     </span>
                   </div>
-                  {row.status !== "ok" && row.error && <p className="mt-1 text-amber-200/90">{row.error}</p>}
+                  {cleanError && <p className={"mt-1 " + (hasInsights ? "text-slate-500" : "text-amber-200/90")} title={hasInsights ? undefined : rawError}>{cleanError}</p>}
                   {(row.platform === "facebook" || row.platform === "instagram") && (
                     <p className="mt-1 text-slate-500">
                       {(row.platform === "facebook" ? "read_insights" : "instagram_manage_insights") + ": "}
@@ -435,7 +441,8 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
                     </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
               {(data.channelInsights || []).length === 0 && (
                 <p className="text-xs text-slate-500">{t.noAd}</p>
               )}

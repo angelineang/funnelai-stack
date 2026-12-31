@@ -614,8 +614,16 @@ public class FunnelBuilderService {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("platform", channel.getPlatform());
             row.put("accountName", channel.getAccountName() == null ? "" : channel.getAccountName());
-            row.put("status", channel.getInsightsStatus() == null ? "pending" : channel.getInsightsStatus());
-            row.put("error", channel.getInsightsError() == null ? "" : channel.getInsightsError());
+            String insightsStatus = channel.getInsightsStatus() == null ? "pending" : channel.getInsightsStatus();
+            long reach = channel.getReachCount() == null ? 0L : channel.getReachCount().longValue();
+            long impressions = channel.getImpressionCount() == null ? 0L : channel.getImpressionCount().longValue();
+            // Optional-metric failures (viewsBreakdown/postInsights) must not
+            // mark the whole channel unavailable when reach/views synced.
+            if ("partial".equals(insightsStatus) && (reach > 0 || impressions > 0)) {
+                insightsStatus = "ok";
+            }
+            row.put("status", insightsStatus);
+            row.put("error", cleanInsightsError(channel.getInsightsError()));
             row.put("period", channel.getInsightsPeriod() == null ? "" : channel.getInsightsPeriod());
             row.put("reach", Long.valueOf(channel.getReachCount() == null ? 0L : channel.getReachCount().longValue()));
             row.put("impressions", Long.valueOf(channel.getImpressionCount() == null ? 0L : channel.getImpressionCount().longValue()));
@@ -626,6 +634,17 @@ public class FunnelBuilderService {
             rows.add(row);
         }
         return rows;
+    }
+
+    /** Legacy stored errors may embed raw Meta diagnostics; never surface them. */
+    static String cleanInsightsError(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        if (raw.startsWith("Some metrics could not sync")
+                || raw.contains("viewsBreakdown") || raw.contains("postInsights")
+                || raw.contains("is_from_ads") || raw.contains("page_media_view")) {
+            return "Total views are available; Meta did not return the organic vs ads split for this Page yet.";
+        }
+        return raw;
     }
 
     private List<Map<String, Object>> readStrategies(Tenant tenant) {
