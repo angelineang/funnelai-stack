@@ -1125,6 +1125,9 @@ public class SocialInsightsService {
                 else metricErrors.put(spec[0], lastError);
             }
         }
+        if (isStory(post) && post.getPlatform() == SocialPlatform.INSTAGRAM) {
+            storyNavigation(post, token, metrics, unavailableMetrics);
+        }
         derivePostMetrics(post, metrics);
         if (includeViewsSplit && post.getPlatform() == SocialPlatform.FACEBOOK) {
             try {
@@ -1174,6 +1177,97 @@ public class SocialInsightsService {
         return out;
     }
 
+    /**
+     * Story taps/exits via navigation + story_navigation_action_type
+     * breakdown (TAP_FORWARD/TAP_BACK/TAP_EXIT/SWIPE_FORWARD), replacing
+     * the retired taps_forward/taps_back/exits metrics. Unavailable
+     * navigation is quiet: listed in unavailableMetrics, never an error.
+     */
+    private void storyNavigation(SocialPost post, String token,
+                                 Map<String, Object> metrics,
+                                 java.util.List<String> unavailableMetrics) {
+        String[] paramSets = {
+                "breakdown=story_navigation_action_type",
+                "metric_type=total_value&breakdown=story_navigation_action_type",
+                "breakdowns=story_navigation_action_type"};
+        for (String base : GRAPH_NEWER_FIRST) {
+            for (String params : paramSets) {
+                try {
+                    String url = base + enc(post.getExternalPostId())
+                            + "/insights?metric=navigation&" + params
+                            + "&access_token=" + enc(token);
+                    JsonNode data = graphGet(url).path("data");
+                    if (parseStoryNavigation(data, metrics)) return;
+                } catch (RuntimeException e) {
+                    // Try next spelling/version; quiet if none work.
+                }
+            }
+        }
+        unavailableMetrics.add("navigation");
+    }
+
+    static boolean parseStoryNavigation(JsonNode data, Map<String, Object> metrics) {
+        if (data == null || !data.isArray()) return false;
+        boolean any = false;
+        for (JsonNode entry : data) {
+            if (!"navigation".equals(entry.path("name").asText(""))) continue;
+            JsonNode total = entry.path("total_value").path("value");
+            if (total.isNumber()) {
+                metrics.put("navigation", Long.valueOf(total.asLong(0)));
+                any = true;
+            }
+            JsonNode breakdowns = entry.path("total_value").path("breakdowns");
+            if (breakdowns.isArray()) {
+                for (JsonNode part : breakdowns) {
+                    JsonNode results = part.path("results");
+                    if (!results.isArray()) continue;
+                    for (JsonNode result : results) {
+                        String dim = result.path("dimension_values").isArray()
+                                && result.path("dimension_values").size() > 0
+                                ? result.path("dimension_values").get(0).asText("") : "";
+                        String key = navigationKey(dim);
+                        if (key != null && result.path("value").isNumber()) {
+                            metrics.put(key, Long.valueOf(result.path("value").asLong(0)));
+                            any = true;
+                        }
+                    }
+                }
+            }
+            JsonNode values = entry.path("values");
+            if (values.isArray()) {
+                for (JsonNode value : values) {
+                    JsonNode amount = value.path("value");
+                    if (amount.isObject()) {
+                        java.util.Iterator<Map.Entry<String, JsonNode>> fields =
+                                amount.fields();
+                        while (fields.hasNext()) {
+                            Map.Entry<String, JsonNode> field = fields.next();
+                            String key = navigationKey(field.getKey());
+                            if (key != null && field.getValue().isNumber()) {
+                                metrics.put(key,
+                                        Long.valueOf(field.getValue().asLong(0)));
+                                any = true;
+                            }
+                        }
+                    } else if (amount.isNumber() && !metrics.containsKey("navigation")) {
+                        metrics.put("navigation", Long.valueOf(amount.asLong(0)));
+                        any = true;
+                    }
+                }
+            }
+        }
+        return any;
+    }
+
+    private static String navigationKey(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if (value.contains("TAP_FORWARD") || value.equals("FORWARD")) return "tapsForward";
+        if (value.contains("TAP_BACK") || value.equals("BACK")) return "tapsBack";
+        if (value.contains("TAP_EXIT") || value.contains("EXIT")) return "exits";
+        if (value.contains("SWIPE_FORWARD") || value.contains("NEXT")) return "swipeForward";
+        return null;
+    }
+
     private static String[][] postMetricSpecs(SocialPost post) {
         if (post.getPlatform() == SocialPlatform.FACEBOOK) {
             // Current names only: post_impressions/post_impressions_unique
@@ -1199,9 +1293,8 @@ public class SocialInsightsService {
                     {"reach", "reach"},
                     {"interactions", "total_interactions"},
                     {"replies", "replies"},
-                    {"tapsForward", "taps_forward"},
-                    {"tapsBack", "taps_back"},
-                    {"exits", "exits"},
+                    // taps_forward/taps_back/exits retired 2023-12-11;
+                    // storyNavigation() reads navigation breakdown instead.
                     {"follows", "follows"},
                     {"profileVisits", "profile_visits"}};
         }
@@ -1254,6 +1347,8 @@ public class SocialInsightsService {
                 || msg.contains("is not a valid metric")
                 || msg.contains("valid insights metric")
                 || msg.contains("invalid metric")
+                || msg.contains("deprecated")
+                || msg.contains("retired")
                 || msg.contains("unknown metric");
     }
 

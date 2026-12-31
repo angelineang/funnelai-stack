@@ -116,12 +116,29 @@ class SocialInsightsServiceTest {
                                 + "{\"name\":\"comments\",\"values\":[{\"value\":9}]}]}");
                     }
                     if (url.contains("/story1/insights")) {
+                        if (url.contains("metric=navigation")) {
+                            if (!url.contains("story_navigation_action_type")) {
+                                throw new IllegalStateException("breakdown required");
+                            }
+                            return mapper.readTree("{\"data\":[{\"name\":\"navigation\","
+                                    + "\"total_value\":{\"value\":28,\"breakdowns\":[{\"results\":["
+                                    + "{\"dimension_values\":[\"TAP_FORWARD\"],\"value\":20},"
+                                    + "{\"dimension_values\":[\"TAP_BACK\"],\"value\":4},"
+                                    + "{\"dimension_values\":[\"TAP_EXIT\"],\"value\":3},"
+                                    + "{\"dimension_values\":[\"SWIPE_FORWARD\"],\"value\":1}]}]}}]}");
+                        }
+                        if (url.contains("taps_forward") || url.contains("taps_back")
+                                || url.contains("metric=exits")) {
+                            throw new IllegalStateException(
+                                    "(#100) taps_forward is deprecated; use navigation");
+                        }
                         return mapper.readTree("{\"data\":["
                                 + "{\"name\":\"views\",\"values\":[{\"value\":72}]},"
                                 + "{\"name\":\"reach\",\"values\":[{\"value\":70}]},"
+                                + "{\"name\":\"total_interactions\",\"values\":[{\"value\":3}]},"
                                 + "{\"name\":\"replies\",\"values\":[{\"value\":2}]},"
-                                + "{\"name\":\"taps_forward\",\"values\":[{\"value\":20}]},"
-                                + "{\"name\":\"exits\",\"values\":[{\"value\":3}]}]}");
+                                + "{\"name\":\"follows\",\"values\":[{\"value\":1}]},"
+                                + "{\"name\":\"profile_visits\",\"values\":[{\"value\":5}]}]}");
                     }
                     if (url.contains("follows_and_unfollows")) {
                         return mapper.readTree("{\"data\":[{\"name\":\"follows_and_unfollows\","
@@ -395,6 +412,14 @@ class SocialInsightsServiceTest {
         Map<String, Object> storyMetrics = (Map<String, Object>) topPosts.get(1).get("metrics");
         assertEquals(72, ((Number) storyMetrics.get("views")).intValue());
         assertEquals(2, ((Number) storyMetrics.get("replies")).intValue());
+        // Navigation breakdown replaces retired taps/exits metrics.
+        assertEquals(20, ((Number) storyMetrics.get("tapsForward")).intValue());
+        assertEquals(4, ((Number) storyMetrics.get("tapsBack")).intValue());
+        assertEquals(3, ((Number) storyMetrics.get("exits")).intValue());
+        assertEquals(1, ((Number) storyMetrics.get("swipeForward")).intValue());
+        Map<String, Object> storyErrors =
+                (Map<String, Object>) topPosts.get(1).get("metricErrors");
+        assertTrue(storyErrors == null || storyErrors.isEmpty());
     }
 
     @Test
