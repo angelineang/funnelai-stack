@@ -110,6 +110,15 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
     return () => { live = false; window.clearTimeout(timer); };
   }, [company, popStep, popQuery, popPage]);
 
+  useEffect(() => {
+    if (!openStrategyId && !popStep) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setOpenStrategyId(""); setEditingId(""); setPopStep(""); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openStrategyId, popStep]);
+
   function openPop(step: string) {
     setPopStep(step);
     setPopQuery("");
@@ -261,6 +270,7 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
     setError("");
     try {
       setData(await api("/api/funnel/" + company + "/strategy/" + id, { method: "DELETE" }));
+      setOpenStrategyId(""); setEditingId("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cannot delete strategy");
     } finally {
@@ -301,8 +311,6 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
               const rowKey = id || String(index);
               const isAi = row.source === "AI";
               const generated = generatedLabel(row.createdAt);
-              const editing = editingId === id && id !== "";
-              const open = editing || openStrategyId === rowKey;
               const meta = (
                 <>
                   <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
@@ -320,9 +328,9 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
                   <div className="flex w-full items-start gap-2 px-3 py-2.5">
                   <button
                     type="button"
-                    aria-expanded={open}
+                    aria-haspopup="dialog"
                     className={"flex min-w-0 flex-1 items-start gap-2 text-left " + hoverSlate}
-                    onClick={() => setOpenStrategyId(open && !editing ? "" : rowKey)}
+                    onClick={() => { setEditingId(""); setOpenStrategyId(rowKey); }}
                   >
                     <span className="mt-0.5 shrink-0 text-sky-400" aria-hidden="true">{isAi ? "✦" : "✓"}</span>
                     <span className="min-w-0 flex-1">
@@ -334,32 +342,10 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
                         </span>
                       )}
                     </span>
-                    <span className="mt-0.5 shrink-0 text-gold-200" aria-hidden="true">{open ? "▾" : "›"}</span>
+                    <span className="mt-0.5 shrink-0 text-gold-200" aria-hidden="true">›</span>
                   </button>
                   {actions}
                   </div>
-                  {open && (
-                    <div className="border-t border-slate-800 px-3 py-3 pl-8">
-                      {editing ? (
-                        <div className="space-y-2">
-                          <input className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                          <textarea className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" rows={8} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
-                          <div className="flex gap-2">
-                            <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={submitDisabled({ busy: action.busy, dirty: isDirty({ title, text }, { title: editTitle, text: editBody }), valid: !!editTitle.trim() || !!editBody.trim() })} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
-                            <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setEditingId("")}>{t.cancel || "Cancel"}</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          {text !== "" && <div className="whitespace-pre-line break-words text-slate-300">{text}</div>}
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                            {meta}
-                            {actions}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
                 </li>
               );
             })}
@@ -507,9 +493,67 @@ export function FunnelBuilder({ company, t, lang, onOpenSession }: { company: st
         </div>
       </div>
 
+
+      {openStrategyId !== "" && (() => {
+        const row = staff.find((r: any, i: number) => (String(r.id || "") || String(i)) === openStrategyId);
+        if (!row) return null;
+        const title = String(row.title || "").trim();
+        const text = String(row.prompt || "").trim();
+        const id = String(row.id || "");
+        const isAi = row.source === "AI";
+        const generated = generatedLabel(row.createdAt);
+        const editing = editingId === id && id !== "";
+        const close = () => { setOpenStrategyId(""); setEditingId(""); };
+        return (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={title || text} onClick={close}>
+            <div className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0d1526] shadow-card" onClick={(e) => e.stopPropagation()}>
+              <button type="button" aria-label={t.close || "Close"} className="absolute right-4 top-4 z-10 rounded-full border border-slate-600 px-2.5 py-1 text-sm text-slate-300 hover:border-slate-400" onClick={close}>×</button>
+              <div className="border-b border-slate-800 px-5 py-4 pr-14">
+                <h2 className="break-words text-lg font-semibold leading-snug text-[#f4eee2]"><span className="mr-2 text-sky-400" aria-hidden="true">{isAi ? "✦" : "✓"}</span>{title || text}</h2>
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500">
+                  <span className={isAi ? "text-sky-300" : ""}>{isAi ? (t.aiGenerated || "AI generated") : (t.staffNote || "Staff note")}</span>
+                  {generated && <span>· {(t.generatedOn || "Generated")} {generated}{row.createdAtBackfilled ? " (" + (t.dateBackfilled || "date backfilled") + ")" : ""}</span>}
+                </p>
+                {isAi && Array.isArray(row.basedOn) && row.basedOn.length > 0 && (
+                  <div className="mt-2.5">
+                    <SourceChips compact t={t} sources={row.basedOn.map((sourceId: string) => ({ id: sourceId, label: sourceId, available: true, detail: "" }))} />
+                  </div>
+                )}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                {editing ? (
+                  <div className="space-y-2">
+                    <input className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                    <textarea className="w-full rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-sm" rows={10} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                  </div>
+                ) : text !== "" ? (
+                  <div className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-300">{text}</div>
+                ) : (
+                  <p className="text-sm text-slate-500">—</p>
+                )}
+              </div>
+              {id !== "" && (
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3">
+                  {editing ? (
+                    <>
+                      <button type="button" className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setEditingId("")}>{t.cancel || "Cancel"}</button>
+                      <button type="button" className="rounded-lg bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-70" disabled={submitDisabled({ busy: action.busy, dirty: isDirty({ title, text }, { title: editTitle, text: editBody }), valid: !!editTitle.trim() || !!editBody.trim() })} onClick={() => saveEdit(id)}>{t.save || "Save"}</button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => { setEditingId(id); setEditTitle(title); setEditBody(text); }}>{t.edit || "Edit"}</button>
+                      <button type="button" className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-70" disabled={action.busy !== ""} onClick={() => deleteStrategy(id)}>{t.delete || "Delete"}</button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
       {popStep !== "" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true">
-          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0d1526] shadow-card">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" onClick={() => setPopStep("")}>
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0d1526] shadow-card" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
               <div>
                 <h2 className="text-base font-medium text-[#f4eee2]">{t["funnelEvent_" + popStep] || popStep}</h2>

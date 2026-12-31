@@ -1609,6 +1609,13 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
       .catch((err: any) => { setReports([]); setError(String(err.message || err)); });
 
   useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  useEffect(() => {
     setReports(null);
     setError("");
     load();
@@ -1736,8 +1743,8 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
         </ul>
       )}
       {open && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 sm:p-8" role="dialog" aria-modal="true" aria-label={open.title}>
-          <div className="relative my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-5 shadow-card">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 sm:p-8" role="dialog" aria-modal="true" aria-label={open.title} onClick={() => setOpen(null)}>
+          <div className="relative my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[rgba(216,180,106,.25)] bg-[#0f1a31] p-5 shadow-card" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setOpen(null)}
@@ -1757,6 +1764,12 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
             </p>
             <div className="mt-4">
               <ReportBody body={open.body || ""} />
+            </div>
+            <div className="mt-5 flex justify-end border-t border-slate-800 pt-3">
+              <button type="button" onClick={() => deleteReport(open)} disabled={deletingId != null} aria-busy={deletingId === open.id}
+                className="rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50">
+                {deletingId === open.id ? (t.actionWorking || "Working…") : (t.analyticsReportDelete || t.delete || "Delete")}
+              </button>
             </div>
           </div>
         </div>
