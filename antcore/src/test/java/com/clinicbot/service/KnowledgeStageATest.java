@@ -144,6 +144,30 @@ class KnowledgeStageATest {
     }
 
     @Test
+    void largePdfSizedDocumentChunksBeyondOldFortyPartCap() {
+        // A 271KB PDF extracts to well over the old 40-part (~72k char) cap
+        // and used to fail as "too long". ~300k chars must chunk cleanly.
+        StringBuilder doc = new StringBuilder();
+        for (int i = 0; i < 400; i++) {
+            doc.append("## Section ").append(i).append("\n\n");
+            doc.append("Treatment details for section ").append(i)
+                    .append(" explain pricing, booking rules, aftercare and who it suits,")
+                    .append(" in enough detail for customers asking the bot about it. ")
+                    .append("Staff should confirm suitability during consultation before booking.\n\n");
+        }
+        assertTrue(doc.length() > 72_000, "fixture must exceed old cap: " + doc.length());
+        List<HeadingChunker.Part> parts = HeadingChunker.chunk("ant core.pdf", doc.toString());
+        assertTrue(parts.size() > 40, "expected >40 parts, got " + parts.size());
+        assertTrue(parts.size() <= HeadingChunker.MAX_PARTS);
+        for (HeadingChunker.Part part : parts) {
+            assertTrue(part.getText().length() <= HeadingChunker.PART_CHARS + 300,
+                    "chunk over cap: " + part.getText().length());
+        }
+        assertTrue(parts.get(parts.size() - 1).getText().contains("Section 399")
+                || parts.stream().anyMatch(p -> p.getText().contains("section 399")));
+    }
+
+    @Test
     void identicalReuploadIsSkippedWithWarning() {
         RagService rag = mock(RagService.class);
         KnowledgeChunkRepository repo = mock(KnowledgeChunkRepository.class);

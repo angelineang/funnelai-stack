@@ -23,7 +23,13 @@ import java.util.regex.Pattern;
 public final class HeadingChunker {
 
     static final int PART_CHARS = 1800;
-    static final int MAX_PARTS = 40;
+    /**
+     * Safety cap only: 1000 parts is roughly 1.8M characters of extracted
+     * text, far above a normal PDF (a 271KB PDF extracts well under this).
+     * The old cap of 40 (~72k chars) rejected ordinary documents as
+     * "too long". Tenant knowledge quota still applies separately.
+     */
+    static final int MAX_PARTS = 1000;
     /** Fallback overlap when no sentence boundary exists near the cut. */
     static final int OVERLAP_CHARS = 200;
     private static final int MAX_OVERLAP_SENTENCE = 280;
@@ -136,7 +142,7 @@ public final class HeadingChunker {
         }
         if (parts.size() > MAX_PARTS) {
             throw new IllegalArgumentException(
-                    "That update is too long. Split it into smaller files and upload those.");
+                    "That document is too large to store (over " + MAX_PARTS + " sections). Split it into smaller files and upload those.");
         }
         return parts;
     }
@@ -173,7 +179,7 @@ public final class HeadingChunker {
     private static void addPart(List<Part> parts, String title, String section, String body) {
         if (parts.size() >= MAX_PARTS) {
             throw new IllegalArgumentException(
-                    "That update is too long. Split it into smaller files and upload those.");
+                    "That document is too large to store (over " + MAX_PARTS + " sections). Split it into smaller files and upload those.");
         }
         String head = prefix(title, section);
         String text = head.isEmpty() || body.startsWith(head.trim()) ? body : head + body;
