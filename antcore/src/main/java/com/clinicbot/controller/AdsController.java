@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -55,6 +56,38 @@ public class AdsController {
                                     @PathVariable String tenantCode,
                                     @RequestParam(value = "range", required = false) String range) {
         return ads.view(portalAuthService.requireTenant(auth, tenantCode), range);
+    }
+
+    @GetMapping("/targeting/search")
+    public Map<String, Object> targetingSearch(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode,
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "q", required = false) String q) {
+        return ads.targetingSearch(portalAuthService.requireTenant(auth, tenantCode), type, q);
+    }
+
+    @GetMapping("/posts")
+    public Map<String, Object> pagePosts(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode) {
+        return ads.pagePosts(portalAuthService.requireTenant(auth, tenantCode));
+    }
+
+    @GetMapping("/lead-forms")
+    public Map<String, Object> leadForms(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode) {
+        return ads.leadForms(portalAuthService.requireTenant(auth, tenantCode));
+    }
+
+    @PostMapping("/creative-image")
+    public Map<String, Object> uploadImage(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode,
+            @RequestParam("file") MultipartFile file) throws java.io.IOException {
+        return ads.uploadImage(requireOwnerAdmin(auth, tenantCode),
+                file.getOriginalFilename(), file.getContentType(), file.getBytes());
     }
 
     @PostMapping("/campaigns")

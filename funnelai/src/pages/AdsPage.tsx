@@ -62,10 +62,21 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "", dir: -1 });
   const [creating, setCreating] = useState(false);
   const [wiz, setWiz] = useState<any>(null);
-  const openWiz = () => { setWiz({ mode: "new", step: 0, objective: "OUTCOME_LEADS", campaignName: "", budget: "30", campaignId: "", adsetId: "", adsetName: "", location: "Malaysia", ageMin: "18", ageMax: "65", gender: "all", fb: true, ig: true, startTime: "", endTime: "", adName: "", headline: "", adText: "", cta: "WHATSAPP_MESSAGE", link: "", whatsapp: "" }); setCreating(true); };
+  const openWiz = () => {
+    setWiz({ mode: "new", step: 0, objective: "OUTCOME_LEADS", campaignName: "", budget: "30", budgetType: "daily", campaignId: "", adsetId: "", adsetName: "", location: "Malaysia", locationKey: "", locationType: "", interests: [], ageMin: "18", ageMax: "65", gender: "all", fb: true, ig: true, fbFeed: true, fbStory: false, fbReels: false, igFeed: true, igStory: false, igReels: true, startTime: "", endTime: "", adName: "", headline: "", adText: "", destination: "whatsapp", cta: "WHATSAPP_MESSAGE", link: "", whatsapp: "", leadFormId: "", imageHash: "", imagePreview: "", existingPostId: "" });
+    setCreating(true); setGeoSuggestions([]); setInterestSuggestions([]); setInterestQuery("");
+    api(base + "/posts").then((r: any) => setPostOptions(Array.isArray(r.posts) ? r.posts : [])).catch(() => setPostOptions([]));
+    api(base + "/lead-forms").then((r: any) => setLeadForms(Array.isArray(r.forms) ? r.forms : [])).catch(() => setLeadForms([]));
+  };
   const [confirm, setConfirm] = useState<any>(null);
   const [editing, setEditing] = useState<any>(null);
   const [bulkBudget, setBulkBudget] = useState<string | null>(null);
+  const [postOptions, setPostOptions] = useState<any[]>([]);
+  const [leadForms, setLeadForms] = useState<any[]>([]);
+  const [geoSuggestions, setGeoSuggestions] = useState<any[]>([]);
+  const [interestSuggestions, setInterestSuggestions] = useState<any[]>([]);
+  const [interestQuery, setInterestQuery] = useState("");
+  const [uploading, setUploading] = useState(false);
   const base = "/api/analytics/" + company + "/ads";
   const load = () => api(base + "?range=" + range).then(setData).catch((e: any) => setError(String(e.message || e)));
   useEffect(() => { void load(); }, [company, range]);
@@ -216,7 +227,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       case "actions": return !item.sample && (
         <span className="inline-flex gap-1.5">
           <button type="button" disabled={busy} className={btnCls}
-            onClick={() => setEditing({ kind: tab, id: item.id, name: String(item.name || ""), budget: item.dailyBudget != null ? String(Number(item.dailyBudget) / 100) : "", startTime: toLocalInput(item.startTime), endTime: toLocalInput(item.endTime), activateOnSchedule: false })}>{t.analyticsAdsEdit || "Edit"}</button>
+            onClick={() => setEditing({ kind: tab, id: item.id, name: String(item.name || ""), budget: item.dailyBudget != null ? String(Number(item.dailyBudget) / 100) : "", startTime: toLocalInput(item.startTime), endTime: toLocalInput(item.endTime), activateOnSchedule: false, updateAudience: false, location: "Malaysia", ageMin: "18", ageMax: "65", gender: "all", fb: true, ig: true })}>{t.analyticsAdsEdit || "Edit"}</button>
           <button type="button" disabled={busy} className={btnCls}
             onClick={() => void act(() => api(base + "/" + tab + "/" + item.id + "/duplicate", { method: "POST" }))}>{t.adsDuplicate || "Duplicate"}</button>
           {item.status === "ACTIVE"
@@ -351,8 +362,8 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
         const stepValid =
           wiz.step === 0 ? (wiz.mode === "new" ? !!wiz.objective : !!wiz.campaignId) :
           wiz.step === 1 ? (wiz.mode === "existing" || wiz.campaignName.trim().length > 0) :
-          wiz.step === 2 ? (wiz.adsetId || (wiz.location.trim() && Number(wiz.ageMin) >= 18 && Number(wiz.ageMax) >= Number(wiz.ageMin) && (wiz.fb || wiz.ig))) :
-          wiz.step === 3 ? (wiz.adText.trim().length > 0 && (wiz.cta === "WHATSAPP_MESSAGE" ? wiz.whatsapp.replace(/[^0-9]/g, "").length >= 9 : /^https?:\/\//.test(wiz.link.trim()))) :
+          wiz.step === 2 ? (wiz.adsetId || (wiz.location.trim() && Number(wiz.ageMin) >= 18 && Number(wiz.ageMax) >= Number(wiz.ageMin) && (wiz.fb || wiz.ig) && (wiz.budgetType !== "lifetime" || wiz.endTime) && (!wiz.startTime || !wiz.endTime || wiz.endTime > wiz.startTime))) :
+          wiz.step === 3 ? ((wiz.existingPostId || wiz.adText.trim().length > 0) && (wiz.destination === "whatsapp" ? wiz.whatsapp.replace(/[^0-9]/g, "").length >= 9 : wiz.destination === "website" ? /^https?:\/\//.test(wiz.link.trim()) : wiz.destination === "leadform" ? !!wiz.leadFormId : true) && !(wiz.objective === "OUTCOME_SALES" && wiz.destination !== "website" && wiz.destination !== "whatsapp") && !(wiz.objective === "OUTCOME_APP_PROMOTION" && wiz.destination !== "website")) :
           true;
         const submit = () => void act(async () => {
           const selectedCampaign = campaigns.find((c: any) => String(c.id) === String(wiz.campaignId));
@@ -360,12 +371,16 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             objective: wiz.mode === "existing" && selectedCampaign && selectedCampaign.objective ? selectedCampaign.objective : wiz.objective,
             campaignId: wiz.mode === "existing" ? wiz.campaignId : undefined,
             adsetId: wiz.mode === "existing" && wiz.adsetId ? wiz.adsetId : undefined,
-            campaignName: wiz.campaignName.trim(), dailyBudget: Number(wiz.budget) || undefined,
-            adsetName: wiz.adsetName.trim(), location: wiz.location.trim(), ageMin: Number(wiz.ageMin), ageMax: Number(wiz.ageMax),
+            campaignName: wiz.campaignName.trim(), dailyBudget: Number(wiz.budget) || undefined, budgetType: wiz.budgetType,
+            adsetName: wiz.adsetName.trim(), location: wiz.location.trim(), locationKey: wiz.locationKey || undefined, locationType: wiz.locationType || undefined,
+            interests: wiz.interests, ageMin: Number(wiz.ageMin), ageMax: Number(wiz.ageMax),
             gender: wiz.gender, placements: [wiz.fb ? "facebook" : "", wiz.ig ? "instagram" : ""].filter(Boolean).join(","),
+            fbPositions: [wiz.fbFeed ? "feed" : "", wiz.fbStory ? "story" : "", wiz.fbReels ? "reels" : ""].filter(Boolean).join(","),
+            igPositions: [wiz.igFeed ? "stream" : "", wiz.igStory ? "story" : "", wiz.igReels ? "reels" : ""].filter(Boolean).join(","),
             startTime: wiz.startTime || undefined, endTime: wiz.endTime || undefined,
             adName: wiz.adName.trim(), headline: wiz.headline.trim(), adText: wiz.adText.trim(),
-            cta: wiz.cta, link: wiz.link.trim(), whatsapp: wiz.whatsapp.trim(),
+            destination: wiz.destination, cta: wiz.cta, link: wiz.link.trim(), whatsapp: wiz.whatsapp.trim(),
+            leadFormId: wiz.leadFormId || undefined, imageHash: wiz.imageHash || undefined, existingPostId: wiz.existingPostId || undefined,
           }) });
           setTab("ads");
         });
@@ -424,6 +439,11 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                 <label className={labelCls}>{t.analyticsAdsName || "Campaign name"}</label>
                 <input value={wiz.campaignName} onChange={(e) => set({ campaignName: e.target.value })} className={"mt-1 " + inputCls} />
               </>}
+              <label className={labelCls}>{t.adsWizBudgetType || "Budget type"}</label>
+              <select value={wiz.budgetType} onChange={(e) => set({ budgetType: e.target.value })} className={"mt-1 " + inputCls}>
+                <option value="daily">{t.adsWizDailyBudget || "Daily budget"}</option>
+                <option value="lifetime">{t.adsWizLifetimeBudget || "Lifetime budget (needs end date)"}</option>
+              </select>
               <label className={labelCls}>{t.analyticsAdsDailyBudget || "Daily budget (RM)"}</label>
               <input value={wiz.budget} onChange={(e) => set({ budget: e.target.value })} inputMode="decimal" className={"mt-1 " + inputCls} />
               <p className="mt-2 text-xs leading-5 text-slate-400">{t.adsCreateNote || "Your new campaign starts paused. Nothing spends until you confirm."}</p>
@@ -434,7 +454,27 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
               <label className={labelCls}>{t.adsWizAdsetName || "Ad set name"}</label>
               <input value={wiz.adsetName} onChange={(e) => set({ adsetName: e.target.value })} className={"mt-1 " + inputCls} />
               <label className={labelCls}>{t.adsWizLocation || "Location"}</label>
-              <input value={wiz.location} onChange={(e) => set({ location: e.target.value })} placeholder="Malaysia / Puchong / Kuala Lumpur" className={"mt-1 " + inputCls} />
+              <input value={wiz.location} placeholder="Malaysia / Puchong / Kuala Lumpur" className={"mt-1 " + inputCls}
+                onChange={(e) => { const v = e.target.value; set({ location: v, locationKey: "", locationType: "" });
+                  if (v.trim().length >= 2) api(base + "/targeting/search?type=geo&q=" + encodeURIComponent(v.trim())).then((r: any) => setGeoSuggestions(Array.isArray(r.results) ? r.results : [])).catch(() => setGeoSuggestions([]));
+                  else setGeoSuggestions([]); }} />
+              {geoSuggestions.length > 0 && <div className="mt-1 overflow-hidden rounded-lg border border-slate-700">
+                {geoSuggestions.map((g: any) => <button key={g.key + g.type} type="button" className="block w-full px-3 py-2 text-left text-xs text-slate-200 hover:bg-white/[0.04]"
+                  onClick={() => { set({ location: g.name, locationKey: g.key, locationType: g.type }); setGeoSuggestions([]); }}>{g.name}{g.detail ? " · " + g.detail : ""}</button>)}
+              </div>}
+              <label className={labelCls}>{t.adsWizInterests || "Interests (optional)"}</label>
+              <input value={interestQuery} placeholder={t.adsWizInterestsHint || "Search interests, e.g. skincare, fitness"} className={"mt-1 " + inputCls}
+                onChange={(e) => { const v = e.target.value; setInterestQuery(v);
+                  if (v.trim().length >= 2) api(base + "/targeting/search?type=interest&q=" + encodeURIComponent(v.trim())).then((r: any) => setInterestSuggestions(Array.isArray(r.results) ? r.results : [])).catch(() => setInterestSuggestions([]));
+                  else setInterestSuggestions([]); }} />
+              {interestSuggestions.length > 0 && <div className="mt-1 overflow-hidden rounded-lg border border-slate-700">
+                {interestSuggestions.map((g: any) => <button key={g.id} type="button" className="block w-full px-3 py-2 text-left text-xs text-slate-200 hover:bg-white/[0.04]"
+                  onClick={() => { if (!wiz.interests.some((x: any) => x.id === g.id)) set({ interests: [...wiz.interests, { id: g.id, name: g.name }] }); setInterestSuggestions([]); setInterestQuery(""); }}>{g.name}</button>)}
+              </div>}
+              {wiz.interests.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">
+                {wiz.interests.map((x: any) => <button key={x.id} type="button" className="rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] text-sky-200"
+                  onClick={() => set({ interests: wiz.interests.filter((y: any) => y.id !== x.id) })}>{x.name} ✕</button>)}
+              </div>}
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={labelCls}>{t.adsWizAgeFrom || "Age from"}</label>
                 <input value={wiz.ageMin} onChange={(e) => set({ ageMin: e.target.value })} inputMode="numeric" className={"mt-1 " + inputCls} /></div>
@@ -448,9 +488,23 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                 <option value="male">{t.adsWizGenderMale || "Men"}</option>
               </select>
               <p className={labelCls}>{t.adsWizPlacements || "Placements"}</p>
-              <div className="mt-1 flex gap-4 text-sm text-slate-200">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={wiz.fb} onChange={(e) => set({ fb: e.target.checked })} /> Facebook</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={wiz.ig} onChange={(e) => set({ ig: e.target.checked })} /> Instagram</label>
+              <div className="mt-1 grid gap-2 text-sm text-slate-200 sm:grid-cols-2">
+                <div className="rounded-lg border border-slate-700 px-3 py-2">
+                  <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={wiz.fb} onChange={(e) => set({ fb: e.target.checked })} /> Facebook</label>
+                  <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-slate-400">
+                    <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!wiz.fb} checked={wiz.fbFeed} onChange={(e) => set({ fbFeed: e.target.checked })} /> Feed</label>
+                    <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!wiz.fb} checked={wiz.fbStory} onChange={(e) => set({ fbStory: e.target.checked })} /> Stories</label>
+                    <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!wiz.fb} checked={wiz.fbReels} onChange={(e) => set({ fbReels: e.target.checked })} /> Reels</label>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-700 px-3 py-2">
+                  <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={wiz.ig} onChange={(e) => set({ ig: e.target.checked })} /> Instagram</label>
+                  <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-slate-400">
+                    <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!wiz.ig} checked={wiz.igFeed} onChange={(e) => set({ igFeed: e.target.checked })} /> Feed</label>
+                    <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!wiz.ig} checked={wiz.igStory} onChange={(e) => set({ igStory: e.target.checked })} /> Stories</label>
+                    <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!wiz.ig} checked={wiz.igReels} onChange={(e) => set({ igReels: e.target.checked })} /> Reels</label>
+                  </div>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={labelCls}>{t.analyticsAdsScheduleStart || "Start"}</label>
@@ -460,12 +514,40 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
               </div>
             </>)}
             {wiz.step === 3 && <>
+              <label className={labelCls}>{t.adsWizDestination || "Where should people go?"}</label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                {[{ id: "whatsapp", label: "WhatsApp" }, { id: "website", label: t.adsWizDestWebsite || "Website" }, { id: "page", label: t.adsWizDestPage || "Facebook Page" }, { id: "leadform", label: t.adsWizDestLeadForm || "Lead form" }].map((d) => (
+                  <button key={d.id} type="button" onClick={() => set({ destination: d.id })}
+                    className={"rounded-lg border px-3 py-2 text-left text-sm " + (wiz.destination === d.id ? "border-sky-500/60 bg-sky-500/[0.08] text-white" : "border-slate-700 text-slate-300")}>{d.label}</button>
+                ))}
+              </div>
+              {wiz.objective === "OUTCOME_SALES" && wiz.destination !== "website" && wiz.destination !== "whatsapp" &&
+                <p className="mt-2 text-xs text-amber-200">{t.adsWizSalesNote || "Sales ads need a website or WhatsApp destination so people can buy or enquire."}</p>}
+              {wiz.objective === "OUTCOME_APP_PROMOTION" && wiz.destination !== "website" &&
+                <p className="mt-2 text-xs text-amber-200">{t.adsWizAppNote || "App promotion needs your app store link as a website destination until your app is connected in Meta."}</p>}
+              <label className={labelCls}>{t.adsWizExistingPost || "Use an existing post (optional)"}</label>
+              <select value={wiz.existingPostId} onChange={(e) => set({ existingPostId: e.target.value })} className={"mt-1 " + inputCls}>
+                <option value="">{t.adsWizNewCreative || "Write a new ad"}</option>
+                {postOptions.map((post: any) => <option key={post.id} value={post.id}>{String(post.message || post.name || post.id).slice(0, 80)}</option>)}
+              </select>
+              {!wiz.existingPostId && <>
               <label className={labelCls}>{t.adsWizAdName || "Ad name"}</label>
               <input value={wiz.adName} onChange={(e) => set({ adName: e.target.value })} className={"mt-1 " + inputCls} />
               <label className={labelCls}>{t.adsWizAdText || "Ad text"}</label>
               <textarea value={wiz.adText} onChange={(e) => set({ adText: e.target.value })} rows={3} className={"mt-1 " + inputCls} />
               <label className={labelCls}>{t.adsWizHeadline || "Headline"}</label>
               <input value={wiz.headline} onChange={(e) => set({ headline: e.target.value })} className={"mt-1 " + inputCls} />
+              <label className={labelCls}>{t.adsWizImage || "Ad image (optional)"}</label>
+              <input type="file" accept="image/*" className={"mt-1 " + inputCls} disabled={uploading}
+                onChange={(e) => { const file = e.target.files && e.target.files[0]; if (!file) return;
+                  setUploading(true); setError("");
+                  const form = new FormData(); form.append("file", file);
+                  api(base + "/creative-image", { method: "POST", body: form })
+                    .then((r: any) => set({ imageHash: r.imageHash || "", imagePreview: URL.createObjectURL(file) }))
+                    .catch((err: any) => setError(String(err.message || err)))
+                    .finally(() => setUploading(false)); }} />
+              {uploading && <p className="mt-1 text-xs text-slate-400">{t.adsWizUploading || "Uploading image…"}</p>}
+              </>}
               <label className={labelCls}>{t.adsWizCta || "Button"}</label>
               <select value={wiz.cta} onChange={(e) => set({ cta: e.target.value })} className={"mt-1 " + inputCls}>
                 <option value="WHATSAPP_MESSAGE">WhatsApp</option>
@@ -474,11 +556,28 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                 <option value="SIGN_UP">{t.adsWizCtaSignUp || "Sign up"}</option>
                 <option value="SEND_MESSAGE">{t.adsWizCtaSendMessage || "Send message"}</option>
               </select>
-              {wiz.cta === "WHATSAPP_MESSAGE"
-                ? <><label className={labelCls}>{t.adsWizWhatsapp || "WhatsApp number"}</label>
-                  <input value={wiz.whatsapp} onChange={(e) => set({ whatsapp: e.target.value })} placeholder="+60 12-345 6789" inputMode="tel" className={"mt-1 " + inputCls} /></>
-                : <><label className={labelCls}>{t.adsWizLink || "Website link"}</label>
-                  <input value={wiz.link} onChange={(e) => set({ link: e.target.value })} placeholder="https://…" inputMode="url" className={"mt-1 " + inputCls} /></>}
+              {wiz.destination === "whatsapp" && <><label className={labelCls}>{t.adsWizWhatsapp || "WhatsApp number"}</label>
+                <input value={wiz.whatsapp} onChange={(e) => set({ whatsapp: e.target.value })} placeholder="+60 12-345 6789" inputMode="tel" className={"mt-1 " + inputCls} /></>}
+              {wiz.destination === "website" && <><label className={labelCls}>{t.adsWizLink || "Website link"}</label>
+                <input value={wiz.link} onChange={(e) => set({ link: e.target.value })} placeholder="https://…" inputMode="url" className={"mt-1 " + inputCls} /></>}
+              {wiz.destination === "leadform" && <><label className={labelCls}>{t.adsWizDestLeadForm || "Lead form"}</label>
+                <select value={wiz.leadFormId} onChange={(e) => set({ leadFormId: e.target.value })} className={"mt-1 " + inputCls}>
+                  <option value="">—</option>
+                  {leadForms.map((f: any) => <option key={f.id} value={f.id}>{String(f.name || f.id)}{f.status ? " · " + f.status : ""}</option>)}
+                </select>
+                {leadForms.length === 0 && <p className="mt-1 text-xs text-amber-200">{t.adsWizNoLeadForm || "No lead form found. Create one in Meta first, then come back."}</p>}</>}
+              <p className={labelCls}>{t.adsWizPreview || "Preview"}</p>
+              <div className="mt-1 overflow-hidden rounded-xl border border-slate-700 bg-[#0b1020]">
+                <div className="px-4 pt-3 text-sm font-medium text-white">{data && data.accountName ? String(data.accountName) : "Facebook Page"} <span className="text-[11px] font-normal text-slate-500">· {t.adsWizSponsored || "Sponsored"}</span></div>
+                <p className="whitespace-pre-wrap px-4 py-2 text-sm leading-6 text-slate-200">{wiz.existingPostId ? String((postOptions.find((x: any) => String(x.id) === String(wiz.existingPostId)) || {}).message || "") : (wiz.adText || "…")}</p>
+                {wiz.imagePreview && !wiz.existingPostId && <img src={wiz.imagePreview} alt="" className="max-h-64 w-full object-cover" />}
+                <div className="flex items-center justify-between gap-3 border-t border-slate-800 px-4 py-3">
+                  <span className="min-w-0 truncate text-sm font-medium text-white">{wiz.headline || wiz.adName || "—"}</span>
+                  <span className="shrink-0 rounded bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-200">
+                    {wiz.destination === "whatsapp" ? "WhatsApp" : wiz.destination === "leadform" ? (t.adsWizCtaSignUp || "Sign up") : wiz.destination === "page" ? (t.adsWizCtaSendMessage || "Send message") : (t.adsWizCtaLearnMore || "Learn more")}
+                  </span>
+                </div>
+              </div>
             </>}
             {wiz.step === 4 && <>
               <div className="mt-4 grid gap-1.5 rounded-lg border border-slate-700 bg-[#0b1020] px-4 py-3 text-sm text-slate-200">
@@ -520,6 +619,26 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                 <input type="checkbox" checked={!!editing.activateOnSchedule} onChange={(e) => setEditing({ ...editing, activateOnSchedule: e.target.checked })} />
                 {t.analyticsAdsActivateOnSchedule || "Start on schedule (can spend — confirmation required)"}
               </label>
+              <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
+                <input type="checkbox" checked={!!editing.updateAudience} onChange={(e) => setEditing({ ...editing, updateAudience: e.target.checked })} />
+                {t.adsWizUpdateAudience || "Update audience (location, age, gender, placements)"}
+              </label>
+              {editing.updateAudience && <>
+                <input value={editing.location || ""} onChange={(e) => setEditing({ ...editing, location: e.target.value })} aria-label={t.adsWizLocation || "Location"} className={"mt-2 " + inputCls} />
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <input value={editing.ageMin || ""} onChange={(e) => setEditing({ ...editing, ageMin: e.target.value })} aria-label={t.adsWizAgeFrom || "Age from"} inputMode="numeric" className={inputCls} />
+                  <input value={editing.ageMax || ""} onChange={(e) => setEditing({ ...editing, ageMax: e.target.value })} aria-label={t.adsWizAgeTo || "Age to"} inputMode="numeric" className={inputCls} />
+                </div>
+                <select value={editing.gender || "all"} onChange={(e) => setEditing({ ...editing, gender: e.target.value })} aria-label={t.adsWizGender || "Gender"} className={"mt-2 " + inputCls}>
+                  <option value="all">{t.adsWizGenderAll || "All"}</option>
+                  <option value="female">{t.adsWizGenderFemale || "Women"}</option>
+                  <option value="male">{t.adsWizGenderMale || "Men"}</option>
+                </select>
+                <div className="mt-2 flex gap-4 text-xs text-slate-300">
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={editing.fb !== false} onChange={(e) => setEditing({ ...editing, fb: e.target.checked })} /> Facebook</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={editing.ig !== false} onChange={(e) => setEditing({ ...editing, ig: e.target.checked })} /> Instagram</label>
+                </div>
+              </>}
             </>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200" onClick={() => setEditing(null)}>{t.analyticsAdsCancel || "Cancel"}</button>
@@ -530,6 +649,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                     if (editing.startTime) payload.startTime = editing.startTime;
                     if (editing.endTime) payload.endTime = editing.endTime;
                     if (editing.activateOnSchedule) payload.activateOnSchedule = true;
+                    if (editing.updateAudience) { payload.updateAudience = true; payload.location = editing.location; payload.ageMin = Number(editing.ageMin); payload.ageMax = Number(editing.ageMax); payload.gender = editing.gender; payload.placements = [editing.fb !== false ? "facebook" : "", editing.ig !== false ? "instagram" : ""].filter(Boolean).join(","); }
                   }
                   if (payload.activateOnSchedule) setConfirm({ kind: editing.kind, id: editing.id, name: editing.name, payload });
                   else void act(() => api(base + "/" + editing.kind + "/" + editing.id, { method: "PATCH", body: JSON.stringify(payload) }));

@@ -119,6 +119,27 @@ class AdsManagementServiceTest {
     }
 
     @Test
+    void wizardValidationPerObjectiveDestination() {
+        java.util.Map<String, Object> body = new java.util.HashMap<String, Object>();
+        body.put("objective", "OUTCOME_LEADS");
+        body.put("destination", "whatsapp");
+        body.put("adText", "Promo");
+        body.put("dailyBudget", 30);
+        assertTrue(AdsManagementService.validateWizard(body).contains("WhatsApp number"));
+        body.put("whatsapp", "+60 12-345 6789");
+        assertNull(AdsManagementService.validateWizard(body));
+        body.put("objective", "OUTCOME_SALES");
+        body.put("destination", "page");
+        assertTrue(AdsManagementService.validateWizard(body).contains("Sales ads"));
+        body.put("destination", "leadform");
+        body.put("objective", "OUTCOME_LEADS");
+        assertTrue(AdsManagementService.validateWizard(body).contains("lead form"));
+        body.put("leadFormId", "123");
+        body.put("budgetType", "lifetime");
+        assertTrue(AdsManagementService.validateWizard(body).contains("end date"));
+    }
+
+    @Test
     void sampleCampaignsArePausedAndLabelled() {
         List<Map<String, Object>> rows = AdsManagementService.sampleCampaigns();
         assertFalse(rows.isEmpty());
