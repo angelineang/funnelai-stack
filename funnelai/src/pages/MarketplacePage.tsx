@@ -88,6 +88,8 @@ export function Marketplace({ company, lang }:
   const [location, setLocation] = useState("");
   const locationInputRef = useRef<HTMLInputElement | null>(null);
   const [placesReady, setPlacesReady] = useState(false);
+  const [locOpen, setLocOpen] = useState(false);
+  const [locHighlight, setLocHighlight] = useState(0);
   const [view, setView] = useState<"cards" | "table">(() => {
     try {
       return window.localStorage.getItem("antcore-market-view") === "table" ? "table" : "cards";
@@ -185,7 +187,7 @@ export function Marketplace({ company, lang }:
 
   // Google Places Autocomplete for the location filter when a browser key
   // is configured (browse response googleMapsApiKey). No key / load failure
-  // keeps the typeable datalist of expert locations below.
+  // keeps the custom themed dropdown of expert locations below.
   const googleMapsApiKey = (data && data.googleMapsApiKey) || "";
   useEffect(() => {
     if (!googleMapsApiKey || !locationInputRef.current) return;
@@ -216,6 +218,18 @@ export function Marketplace({ company, lang }:
         if (city) setLocation(city);
       });
       setPlacesReady(true);
+      setLocOpen(false);
+      // Google sizes .pac-container inline; force it to the field width so
+      // the dropdown lines up with the input, same theme as custom list.
+      const syncPacWidth = () => {
+        const pac = document.querySelector(".pac-container") as HTMLElement | null;
+        if (pac && locationInputRef.current) {
+          pac.style.setProperty("width", locationInputRef.current.offsetWidth + "px", "important");
+          pac.style.setProperty("min-width", locationInputRef.current.offsetWidth + "px", "important");
+        }
+      };
+      locationInputRef.current.addEventListener("input", syncPacWidth);
+      locationInputRef.current.addEventListener("focus", syncPacWidth);
     };
     const w = window as any;
     if (w.google && w.google.maps && w.google.maps.places) {
@@ -308,14 +322,36 @@ export function Marketplace({ company, lang }:
   }
 
   const experts = (data && data.experts) || [];
+  const locationDisplay = location === "__remote" ? copy.remote : location;
+  const locationSuggestions = Array.from(new Set([
+    ...((data && data.locations) || []),
+    // Common MY towns/suburbs so fallback suggests e.g. Puchong
+    // even when no expert is based there / Google key is absent.
+    "Puchong", "Sri Petaling", "Cheras", "Subang Jaya", "Petaling Jaya",
+    "Shah Alam", "Klang", "Ampang", "Kepong", "Setapak", "Bangsar",
+    "Mont Kiara", "Damansara", "Kajang", "Cyberjaya", "Putrajaya",
+    "Johor Bahru", "Penang", "George Town", "Ipoh", "Kuching",
+    "Kota Kinabalu", "Melaka", "Seremban", "Kuantan", "Kuala Lumpur",
+    ...((data && data.hasRemote) ? [copy.remote] : [])
+  ])).filter((loc: string) =>
+    !locationDisplay.trim()
+    || loc.toLowerCase().indexOf(locationDisplay.trim().toLowerCase()) >= 0
+  ).slice(0, 8);
+  const showLocationList = locOpen && !placesReady && locationSuggestions.length > 0;
+  function pickLocation(loc: string) {
+    setLocation(loc);
+    setLocOpen(false);
+    setLocHighlight(0);
+  }
 
   return (
     <section>
-      <style>{".pac-container{z-index:9999!important;background:#0b1220;border:1px solid #334155;border-radius:10px;font-family:inherit;box-shadow:0 18px 40px rgba(0,0,0,.55)}"
-        + ".pac-item{color:#cbd5e1;border-top:1px solid #1e293b;padding:8px 10px;cursor:pointer}"
-        + ".pac-item:hover,.pac-item-selected{background:#1e293b}"
-        + ".pac-item-query{color:#f4eee2}.pac-matched{color:#f1dba4}"
-        + ".pac-icon{display:none}"}</style>
+      <style>{".pac-container{z-index:9999!important;background:#0b1220!important;border:1px solid rgba(216,180,106,.45)!important;border-radius:6px!important;font-family:inherit!important;box-shadow:0 18px 40px rgba(0,0,0,.55)!important;box-sizing:border-box!important;margin-top:4px}"
+        + ".pac-item{color:#e2e8f0!important;border-top:1px solid #1e293b!important;padding:8px 12px!important;cursor:pointer;font-size:14px!important;line-height:1.4!important}"
+        + ".pac-item:first-child{border-top:none!important}"
+        + ".pac-item:hover,.pac-item-selected{background:#1e293b!important;color:#f1dba4!important}"
+        + ".pac-item-query{color:#f4eee2!important;font-size:14px!important}.pac-matched{color:#f1dba4!important}"
+        + ".pac-icon{display:none!important}.pac-logo:after{display:none!important}"}</style>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{copy.title}</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-400">{copy.sub}</p>
       <p className="mt-1 text-xs text-slate-500">
@@ -358,30 +394,54 @@ export function Marketplace({ company, lang }:
             <div className="relative">
               <input ref={locationInputRef} className={inputCls + " pr-8"}
                 placeholder={copy.locationPlaceholder} aria-label={copy.allLocations}
-                list={placesReady ? undefined : "market-locations"}
+                role="combobox" aria-expanded={showLocationList}
+                aria-controls="market-location-list"
+                aria-activedescendant={showLocationList ? "market-location-" + locHighlight : undefined}
                 autoComplete="off"
-                value={location === "__remote" ? copy.remote : location}
-                onChange={(e) => setLocation(e.target.value)} />
+                value={locationDisplay}
+                onFocus={() => { setLocOpen(true); setLocHighlight(0); }}
+                onBlur={() => window.setTimeout(() => setLocOpen(false), 120)}
+                onChange={(e) => { setLocation(e.target.value); setLocOpen(true); setLocHighlight(0); }}
+                onKeyDown={(e) => {
+                  if (placesReady || !showLocationList) {
+                    if (e.key === "ArrowDown") { setLocOpen(true); }
+                    return;
+                  }
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setLocHighlight((h) => Math.min(h + 1, locationSuggestions.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setLocHighlight((h) => Math.max(h - 1, 0));
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    pickLocation(locationSuggestions[locHighlight]);
+                  } else if (e.key === "Escape") {
+                    setLocOpen(false);
+                  }
+                }} />
               {location && (
                 <button type="button" aria-label={copy.clearLocation} title={copy.clearLocation}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
-                  onClick={() => setLocation("")}>×</button>
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => { setLocation(""); setLocHighlight(0); setLocOpen(true); locationInputRef.current?.focus(); }}>×</button>
               )}
-              <datalist id="market-locations">
-                {Array.from(new Set([
-                  ...((data && data.locations) || []),
-                  // Common MY towns/suburbs so fallback suggests e.g. Puchong
-                  // even when no expert is based there / Google key is absent.
-                  "Puchong", "Sri Petaling", "Cheras", "Subang Jaya", "Petaling Jaya",
-                  "Shah Alam", "Klang", "Ampang", "Kepong", "Setapak", "Bangsar",
-                  "Mont Kiara", "Damansara", "Kajang", "Cyberjaya", "Putrajaya",
-                  "Johor Bahru", "Penang", "George Town", "Ipoh", "Kuching",
-                  "Kota Kinabalu", "Melaka", "Seremban", "Kuantan", "Kuala Lumpur"
-                ])).map((loc: string) => (
-                  <option key={loc} value={loc} />
-                ))}
-                {data && data.hasRemote && <option value={copy.remote} />}
-              </datalist>
+              {showLocationList && (
+                <ul id="market-location-list" role="listbox"
+                  className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded border border-[rgba(216,180,106,.45)] bg-[#0b1220] py-1 shadow-[0_18px_40px_rgba(0,0,0,.55)]">
+                  {locationSuggestions.map((loc: string, i: number) => (
+                    <li key={loc} id={"market-location-" + i} role="option"
+                      aria-selected={i === locHighlight}
+                      className={"cursor-pointer px-3 py-2 text-sm " + (i === locHighlight
+                        ? "bg-slate-800 text-[#f1dba4]"
+                        : "text-slate-100 hover:bg-slate-800 hover:text-[#f1dba4]")}
+                      onMouseEnter={() => setLocHighlight(i)}
+                      onMouseDown={(e) => { e.preventDefault(); pickLocation(loc); }}>
+                      {loc}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             <select className={inputCls} value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="rating">{copy.sortRating}</option>
