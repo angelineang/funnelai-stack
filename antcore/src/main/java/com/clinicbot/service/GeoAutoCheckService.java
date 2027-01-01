@@ -4,6 +4,7 @@ import com.clinicbot.config.AppProperties;
 import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.PerplexityProperties;
+import com.clinicbot.config.YouComProperties;
 import com.clinicbot.domain.GeoCheck;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.GeoCheckRepository;
@@ -58,7 +59,12 @@ public class GeoAutoCheckService {
     private static final Logger log = LoggerFactory.getLogger(GeoAutoCheckService.class);
 
     public static final int MAX_QUERIES = 10;
-    public static final List<String> AUTO_ENGINES = Arrays.asList("CHATGPT", "GEMINI", "PERPLEXITY");
+    public static final List<String> AUTO_ENGINES = Arrays.asList("CHATGPT", "GEMINI", "PERPLEXITY", "YOUCOM");
+    /** You.com results are cached per company+query for a week (cost guard). */
+    static final Duration YOUCOM_CACHE_TTL = Duration.ofDays(7);
+    static final String YOUCOM_CREDITS_NOTE =
+            "Malaysia search results (country=MY). Free credits expire 60-90 days after signup "
+                    + "- claim them at you.com/platform only when ready to use them.";
     /** Manual Run now at most once per day per company (cost guard). */
     static final Duration MANUAL_MIN_INTERVAL = Duration.ofHours(20);
     static final Duration WEEKLY_MIN_INTERVAL = Duration.ofDays(6);
@@ -84,6 +90,7 @@ public class GeoAutoCheckService {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private AppProperties appProperties;
+    private YouComProperties youComProperties = new YouComProperties();
 
     public GeoAutoCheckService(GeoCheckRepository geoCheckRepository,
                                TenantRepository tenantRepository,
@@ -106,6 +113,13 @@ public class GeoAutoCheckService {
     @Autowired(required = false)
     public void setAppProperties(AppProperties appProperties) {
         this.appProperties = appProperties;
+    }
+
+    @Autowired(required = false)
+    public void setYouComProperties(YouComProperties youComProperties) {
+        if (youComProperties != null) {
+            this.youComProperties = youComProperties;
+        }
     }
 
     // ---------------------------------------------------------------- queries
@@ -197,7 +211,10 @@ public class GeoAutoCheckService {
             row.put("engine", engine);
             row.put("configured", configured(tenant, engine));
             row.put("model", modelOf(engine));
-            row.put("note", configured(tenant, engine) ? "" : notConfiguredNote(tenant, engine));
+            row.put("kind", "YOUCOM".equals(engine) ? "search" : "ai-answer");
+            row.put("note", configured(tenant, engine)
+                    ? ("YOUCOM".equals(engine) ? YOUCOM_CREDITS_NOTE : "")
+                    : notConfiguredNote(tenant, engine));
             out.add(row);
         }
         return out;
@@ -209,6 +226,9 @@ public class GeoAutoCheckService {
         }
         if ("PERPLEXITY".equals(engine)) {
             return notBlank(perplexityProperties.getApiKey());
+        }
+        if ("YOUCOM".equals(engine)) {
+            return notBlank(youComProperties.getApiKey());
         }
         String provider = "CHATGPT".equals(engine) ? "openai" : "gemini";
         if (LlmChatService.isByok(tenant)) {
@@ -223,6 +243,10 @@ public class GeoAutoCheckService {
     private String notConfiguredNote(Tenant tenant, String engine) {
         if ("PERPLEXITY".equals(engine)) {
             return "Set PERPLEXITY_API_KEY in the server .env to enable Perplexity checks.";
+        }
+        if ("YOUCOM".equals(engine)) {
+            return "Not configured: set YOU_COM_API_KEY in the server .env to enable You.com search evidence. "
+                    + YOUCOM_CREDITS_NOTE + " Perplexity and the other GEO engines keep running without it.";
         }
         String provider = "CHATGPT".equals(engine) ? "openai" : "gemini";
         if (LlmChatService.isByok(tenant)) {
@@ -239,6 +263,9 @@ public class GeoAutoCheckService {
         if ("GEMINI".equals(engine)) {
             return blankDefault(geminiProperties.getModel(), "gemini-3.8-flash");
         }
+        if ("YOUCOM".equals(engine)) {
+            return "you.com search (MY)";
+        }
         return blankDefault(perplexityProperties.getModel(), "sonar");
     }
 
@@ -252,8 +279,10 @@ public class GeoAutoCheckService {
                 continue;
             }
             engines++;
-            // ~800 tokens/call: gpt-4o-mini / gemini-flash ≈ RM0.005, sonar ≈ RM0.03
-            rm += queryCount * ("PERPLEXITY".equals(engine) ? 0.03 : 0.005);
+            // ~800 tokens/call: gpt-4o-mini / gemini-flash ≈ RM0.005, sonar ≈ RM0.03;
+            // You.com search is per call (US$5/1,000 list), cached weekly per query.
+            rm += queryCount * ("PERPLEXITY".equals(engine) ? 0.03
+                    : "YOUCOM".equals(engine) ? youComCostRm() : 0.005);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("queries", queryCount);
@@ -287,7 +316,7 @@ public class GeoAutoCheckService {
                     + " MYT, or press Run checks now again and confirm to re-run now. "
                     + "Weekly auto run continues.");
         }
-        return run(tenant);
+        return run(tenant, force);
     }
 
     /** Weekly run for opted-in companies only. Monday midnight KL (00:06, staggered after Social/GSC/GBP). */
@@ -311,18 +340,35 @@ public class GeoAutoCheckService {
      * failure keeps the checks that succeeded and names the failure.
      */
     public Map<String, Object> run(Tenant tenant) {
+        return run(tenant, false);
+    }
+
+    public Map<String, Object> run(Tenant tenant, boolean force) {
         List<String> queries = queries(tenant);
         List<String> failures = new ArrayList<String>();
         int recorded = 0;
         int mentioned = 0;
         int cited = 0;
         int tokens = 0;
+        int cached = 0;
+        double costRm = 0;
         for (String engine : AUTO_ENGINES) {
             if (!configured(tenant, engine)) {
                 continue;
             }
             for (String query : queries) {
                 try {
+                    if ("YOUCOM".equals(engine) && !force) {
+                        GeoCheck hit = cachedYouCom(tenant, query);
+                        if (hit != null) {
+                            // Weekly cache: reuse the recorded evidence, no new
+                            // API call, no duplicate history row.
+                            cached++;
+                            if (hit.isMentioned()) mentioned++;
+                            if (hit.isCited()) cited++;
+                            continue;
+                        }
+                    }
                     EngineAnswer answer = ask(tenant, engine, query);
                     if (answer == null || answer.error != null) {
                         failures.add(engine + ": " + (answer == null ? "no answer" : answer.error));
@@ -340,10 +386,14 @@ public class GeoAutoCheckService {
                     check.setSourceUrl(check.isCited() ? websiteOf(tenant) : null);
                     check.setExcerpt(clip(answer.text, 500));
                     check.setTokens(answer.tokens > 0 ? answer.tokens : null);
+                    check.setCompetitors(answer.competitors);
+                    check.setCostRm(answer.costRm > 0 ? answer.costRm : null);
+                    check.setCached(Boolean.FALSE);
                     check.setCheckedAt(Instant.now());
                     geoCheckRepository.save(check);
                     recorded++;
                     tokens += Math.max(0, answer.tokens);
+                    costRm += Math.max(0, answer.costRm);
                     if (check.isMentioned()) mentioned++;
                     if (check.isCited()) cited++;
                 } catch (Exception e) {
@@ -358,7 +408,9 @@ public class GeoAutoCheckService {
         failures = new ArrayList<String>(new LinkedHashSet<String>(failures));
         tenant.setGeoLastAutoError(failures.isEmpty() ? null
                 : clip("Some GEO checks failed (" + failures.get(0) + ")"
-                        + (recorded > 0 ? " — the rest were recorded." : " — nothing was recorded."), 900));
+                        + (recorded > 0 || cached > 0
+                                ? " — fallback: the other GEO engines' results were still recorded."
+                                : " — nothing was recorded."), 900));
         tenantRepository.save(tenant);
 
         Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -366,6 +418,8 @@ public class GeoAutoCheckService {
         out.put("mentioned", mentioned);
         out.put("cited", cited);
         out.put("tokens", tokens);
+        out.put("cached", cached);
+        out.put("estCostRm", Math.round(costRm * 10000.0) / 10000.0);
         out.put("failures", failures);
         out.put("lastAutoRunAt", tenant.getGeoLastAutoRunAt() == null ? null : tenant.getGeoLastAutoRunAt().toString());
         out.put("error", tenant.getGeoLastAutoError());
@@ -376,12 +430,32 @@ public class GeoAutoCheckService {
         String text;
         int tokens;
         String error;
+        String competitors;
+        double costRm;
+    }
+
+    private GeoCheck cachedYouCom(Tenant tenant, String query) {
+        try {
+            return geoCheckRepository
+                    .findFirstByTenantIdAndEngineAndQueryIgnoreCaseAndCheckedAtAfterOrderByCheckedAtDesc(
+                            tenant.getId(), "YOUCOM", query, Instant.now().minus(YOUCOM_CACHE_TTL));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    double youComCostRm() {
+        double cost = youComProperties.getCostRmPerCall();
+        return cost > 0 ? cost : 0.022d;
     }
 
     EngineAnswer ask(Tenant tenant, String engine, String query) {
         EngineAnswer out = new EngineAnswer();
         if ("PERPLEXITY".equals(engine)) {
             return askPerplexity(query);
+        }
+        if ("YOUCOM".equals(engine)) {
+            return askYouCom(tenant, query);
         }
         String provider = "CHATGPT".equals(engine) ? "openai" : "gemini";
         OpenAiClientService.LlmResult result = llmChatService.chat(tenant, SYSTEM_PROMPT, query, provider);
@@ -659,9 +733,137 @@ public class GeoAutoCheckService {
             }
         } catch (Exception ignored) {
         }
-        String clean = detail.replaceAll("(?i)pplx-[A-Za-z0-9_\\-]+", "[key]")
+        String clean = detail.replaceAll("(?i)(pplx|ydc)-[A-Za-z0-9_\\-]+", "[key]")
                 .replaceAll("\\s+", " ").trim();
         return clip(clean, 180);
+    }
+
+
+    /**
+     * You.com Web Search API: POST {YOU_COM_BASE_URL}/v1/search, key in the
+     * X-API-Key header, Malaysia targeting (country=MY). Ranked web results
+     * (results.web: url/title/description/snippets) become GEO evidence:
+     * mention = business name/domain in a result, cited = own domain ranked,
+     * position = result rank, competitors = other ranked domains.
+     */
+    private EngineAnswer askYouCom(Tenant tenant, String query) {
+        EngineAnswer out = new EngineAnswer();
+        try {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("query", query);
+            body.put("count", 10);
+            body.put("country", "MY");
+            body.put("language", "EN");
+            body.put("safesearch", "moderate");
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-API-Key", youComProperties.getApiKey().trim());
+            ResponseEntity<String> response = restTemplate.exchange(
+                    youComEndpoint(), HttpMethod.POST,
+                    new HttpEntity<String>(body.toString(), headers), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            String text = youComText(root);
+            if (!notBlank(text)) {
+                out.error = "You.com returned no results.";
+                return out;
+            }
+            out.text = text;
+            out.competitors = youComCompetitors(tenant, root);
+            // Search has no token usage: estimate from evidence text, meter cost per call.
+            out.tokens = Math.max(1, text.length() / 4);
+            out.costRm = youComCostRm();
+            return out;
+        } catch (HttpStatusCodeException e) {
+            out.error = youComHttpError(e.getRawStatusCode(), e.getStatusText(),
+                    e.getResponseBodyAsString());
+            return out;
+        } catch (Exception e) {
+            out.error = "You.com call failed (" + e.getClass().getSimpleName() + ").";
+            return out;
+        }
+    }
+
+    String youComEndpoint() {
+        String base = blankDefault(youComProperties.getBaseUrl(), "https://ydc-index.io");
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (base.endsWith("/v1/search")) {
+            return base;
+        }
+        return base.endsWith("/v1") ? base + "/search" : base + "/v1/search";
+    }
+
+    /** Ranked results as a numbered list so mention/citation/rank detection is shared. */
+    String youComText(JsonNode root) {
+        StringBuilder sb = new StringBuilder();
+        JsonNode web = root.path("results").path("web");
+        if (web.isArray()) {
+            int rank = 0;
+            for (JsonNode r : web) {
+                rank++;
+                String url = r.path("url").asText("");
+                String title = r.path("title").asText("");
+                if (!notBlank(url) && !notBlank(title)) {
+                    continue;
+                }
+                sb.append(rank).append(". ").append(title);
+                if (notBlank(url)) {
+                    sb.append(" - ").append(url);
+                }
+                String desc = r.path("description").asText("");
+                if (notBlank(desc)) {
+                    sb.append("\n").append(clip(desc, 200));
+                }
+                JsonNode snippets = r.path("snippets");
+                if (snippets.isArray() && snippets.size() > 0) {
+                    sb.append("\n").append(clip(snippets.get(0).asText(""), 200));
+                }
+                sb.append("\n");
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /** Other ranked domains (own domain excluded), "rank:domain", top 5, deduped. */
+    String youComCompetitors(Tenant tenant, JsonNode root) {
+        String own = domainOf(websiteOf(tenant));
+        List<String> out = new ArrayList<String>();
+        Set<String> seen = new LinkedHashSet<String>();
+        JsonNode web = root.path("results").path("web");
+        if (web.isArray()) {
+            int rank = 0;
+            for (JsonNode r : web) {
+                rank++;
+                String domain = domainOf(r.path("url").asText(""));
+                if (domain == null || domain.equals(own) || !seen.add(domain)) {
+                    continue;
+                }
+                out.add(rank + ":" + domain);
+                if (out.size() >= 5) {
+                    break;
+                }
+            }
+        }
+        return out.isEmpty() ? null : String.join(",", out);
+    }
+
+    String youComHttpError(int status, String statusText, String responseBody) {
+        String detail = providerDetail(responseBody);
+        StringBuilder sb = new StringBuilder("You.com rejected the request (HTTP ")
+                .append(status).append(" ").append(blankDefault(statusText, "")).append(")");
+        if (notBlank(detail)) {
+            sb.append(": ").append(detail);
+        }
+        if (status == 401 || status == 403) {
+            sb.append(" - check YOU_COM_API_KEY in the server .env and the key at you.com/platform, then Run again.");
+        } else if (status == 402) {
+            sb.append(" - You.com credits are used up or expired (free credits expire 60-90 days after signup); "
+                    + "top up at you.com/platform, then Run again.");
+        } else {
+            sb.append(" - then Run again; if it repeats, check you.com/platform.");
+        }
+        return clip(sb.toString(), 430);
     }
 
     // ------------------------------------------------------------- detection

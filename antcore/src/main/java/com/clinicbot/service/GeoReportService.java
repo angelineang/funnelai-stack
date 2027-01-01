@@ -26,7 +26,7 @@ import java.util.Set;
 @Service
 public class GeoReportService {
 
-    public static final List<String> ENGINES = Arrays.asList("CHATGPT", "GEMINI", "PERPLEXITY", "OTHER");
+    public static final List<String> ENGINES = Arrays.asList("CHATGPT", "GEMINI", "PERPLEXITY", "YOUCOM", "OTHER");
 
     private final GeoCheckRepository geoCheckRepository;
     private final KnowledgeDocumentRepository knowledgeDocumentRepository;
@@ -175,13 +175,90 @@ public class GeoReportService {
             trendRows = trendRows.subList(trendRows.size() - 36, trendRows.size());
         }
         out.put("trend", trendRows);
+        out.put("youCom", youComSection(checks));
         out.put("auto", autoSection(tenant));
         out.put("readiness", readiness(tenant));
         out.put("recommendations", recommendations(tenant, checks, mentioned, cited));
-        out.put("note", "Auto checks query the ChatGPT/Gemini/Perplexity APIs with your tracked queries "
+        out.put("note", "Auto checks query the ChatGPT/Gemini/Perplexity APIs and You.com Malaysia search with your tracked queries "
                 + "(model + date shown; API answers can differ from the consumer apps). "
                 + "Manual checks remain the ground truth. Antcore never invents mentions.");
         return out;
+    }
+
+    /** You.com search evidence summary: rank/citation/competitors/cost, real rows only. */
+    static Map<String, Object> youComSection(List<GeoCheck> checks) {
+        int total = 0;
+        int mentioned = 0;
+        int cited = 0;
+        Integer bestRank = null;
+        double costRm = 0;
+        Map<String, int[]> competitors = new LinkedHashMap<String, int[]>();
+        for (GeoCheck check : checks) {
+            if (!"YOUCOM".equals(check.getEngine())) {
+                continue;
+            }
+            total++;
+            if (check.isMentioned()) mentioned++;
+            if (check.isCited()) cited++;
+            if (check.getPosition() != null && (bestRank == null || check.getPosition() < bestRank)) {
+                bestRank = check.getPosition();
+            }
+            if (check.getCostRm() != null) costRm += check.getCostRm();
+            if (check.getCompetitors() != null) {
+                for (String part : check.getCompetitors().split(",")) {
+                    int colon = part.indexOf(':');
+                    if (colon <= 0) continue;
+                    String domain = part.substring(colon + 1).trim();
+                    int rank;
+                    try {
+                        rank = Integer.parseInt(part.substring(0, colon).trim());
+                    } catch (NumberFormatException e) {
+                        continue;
+                    }
+                    int[] agg = competitors.get(domain);
+                    if (agg == null) {
+                        agg = new int[]{0, rank};
+                        competitors.put(domain, agg);
+                    }
+                    agg[0]++;
+                    agg[1] = Math.min(agg[1], rank);
+                }
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, int[]> e : competitors.entrySet()) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("domain", e.getKey());
+            row.put("appearances", e.getValue()[0]);
+            row.put("bestRank", e.getValue()[1]);
+            rows.add(row);
+        }
+        rows.sort((a, b) -> Integer.compare((Integer) b.get("appearances"), (Integer) a.get("appearances")));
+        if (rows.size() > 8) {
+            rows = rows.subList(0, 8);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("checks", total);
+        out.put("mentioned", mentioned);
+        out.put("cited", cited);
+        out.put("bestRank", bestRank);
+        out.put("competitors", rows);
+        out.put("estCostRm", Math.round(costRm * 10000.0) / 10000.0);
+        return out;
+    }
+
+    static String topCompetitors(List<GeoCheck> checks) {
+        Object rows = youComSection(checks).get("competitors");
+        if (!(rows instanceof List) || ((List<?>) rows).isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<String>();
+        for (Object item : (List<?>) rows) {
+            if (names.size() >= 5) break;
+            Map<?, ?> row = (Map<?, ?>) item;
+            names.add(row.get("domain") + " (best rank " + row.get("bestRank") + ")");
+        }
+        return String.join(", ", names);
     }
 
     private Map<String, Object> autoSection(Tenant tenant) {
@@ -255,6 +332,12 @@ public class GeoReportService {
         } else {
             out.add("You are mentioned and cited — expand tracked queries to competitors and nearby areas, "
                     + "and re-check monthly to watch the trend.");
+        }
+        String competitors = topCompetitors(checks);
+        if (competitors != null) {
+            out.add("You.com Malaysia search ranks these competitors for your tracked queries: " + competitors
+                    + ". Publish FAQ/pricing/location pages that answer those queries better, "
+                    + "and keep your Google Business Profile and Search Console pages aligned with the same queries.");
         }
         out.add("Ask happy customers for Google reviews; review count and rating feed AI recommendations.");
         out.add("Keep name, address and phone identical everywhere (website, Google, Facebook, directories).");
@@ -347,6 +430,9 @@ public class GeoReportService {
         row.put("model", check.getModel());
         row.put("excerpt", check.getExcerpt());
         row.put("tokens", check.getTokens());
+        row.put("competitors", check.getCompetitors());
+        row.put("costRm", check.getCostRm());
+        row.put("cached", Boolean.TRUE.equals(check.getCached()));
         row.put("checkedAt", check.getCheckedAt() == null ? null : check.getCheckedAt().toString());
         return row;
     }
@@ -364,6 +450,9 @@ public class GeoReportService {
         }
         if (value.contains("PERPLEXITY")) {
             return "PERPLEXITY";
+        }
+        if (value.contains("YOUCOM") || value.contains("YOU")) {
+            return "YOUCOM";
         }
         return ENGINES.contains(value) ? value : "OTHER";
     }

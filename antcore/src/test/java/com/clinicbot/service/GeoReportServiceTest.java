@@ -70,7 +70,7 @@ public class GeoReportServiceTest {
         assertEquals(43L, report.get("visibilityScore"));
         assertEquals(50L, report.get("mentionRate"));
         assertEquals(2, report.get("trackedQueries"));
-        assertEquals(4, ((List<?>) report.get("byEngine")).size());
+        assertEquals(5, ((List<?>) report.get("byEngine")).size());
     }
 
     @Test
@@ -99,5 +99,31 @@ public class GeoReportServiceTest {
         Map<String, Object> result = service.importCsv(tenant(), csv);
         assertEquals(2, result.get("imported"));
         assertEquals(1, result.get("skipped"));
+    }
+
+    @Test
+    void youComSectionCompetitorsRankCostAndOldRowsSafe() {
+        GeoCheck you = check("YOUCOM", "best clinic KL", true, true, 2);
+        you.setCompetitors("1:glow.example.com,3:shine.example.com");
+        you.setCostRm(0.022d);
+        GeoCheck you2 = check("YOUCOM", "skin booster KL", false, false, null);
+        you2.setCompetitors("1:glow.example.com");
+        you2.setCostRm(0.022d);
+        // Old history row: no competitors/cost columns set.
+        GeoCheck old = check("CHATGPT", "best clinic KL", true, false, 1);
+        when(geoRepo.findByTenantIdOrderByCheckedAtDesc(7L))
+                .thenReturn(Arrays.asList(you, you2, old));
+        Map<String, Object> report = service.report(tenant());
+        Map<?, ?> section = (Map<?, ?>) report.get("youCom");
+        assertEquals(2, section.get("checks"));
+        assertEquals(1, section.get("mentioned"));
+        assertEquals(1, section.get("cited"));
+        assertEquals(2, section.get("bestRank"));
+        assertEquals(0.044d, ((Number) section.get("estCostRm")).doubleValue(), 0.0001d);
+        List<?> competitors = (List<?>) section.get("competitors");
+        assertEquals("glow.example.com", ((Map<?, ?>) competitors.get(0)).get("domain"));
+        assertEquals(2, ((Map<?, ?>) competitors.get(0)).get("appearances"));
+        assertTrue(String.valueOf(report.get("recommendations")).contains("glow.example.com"));
+        assertEquals("YOUCOM", GeoReportService.normalizeEngine("You.com"));
     }
 }

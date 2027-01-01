@@ -262,6 +262,11 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
                 : (t.tokenUsageRerankDisabled || "Rerank not configured")}
             </p>
             <p className="mt-1 text-xs text-slate-500">{t.tokenUsageRerankZeroNote || "0 calls means no complex or low-confidence reply triggered rerank in this window — simple replies skip it. Metering started 27 Dec 2026; older replies show 0."}</p>
+            {usage?.geoSearch && (
+              <p className="mt-1 text-xs tabular-nums text-slate-500">
+                You.com GEO search: {num(usage.geoSearch.calls)} calls · ~{num(usage.geoSearch.estimatedTokens)} est. tokens · est. RM{Number(usage.geoSearch.estimatedCostRm || 0).toFixed(2)} (weekly cache per query, excluded from LLM cost)
+              </p>
+            )}
             <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Rerank calls</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{num(rerank.calls)}</div>
@@ -802,7 +807,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       if (data?.runResult) {
         const r = data.runResult;
         // Counts only — the failure banner below shows r.error once.
-        setRunMsg("Recorded " + r.recorded + " checks · " + r.mentioned + " mentioned · " + r.cited + " cited");
+        setRunMsg("Recorded " + r.recorded + " checks · " + r.mentioned + " mentioned · " + r.cited + " cited" + (r.cached ? " · " + r.cached + " from weekly cache" : ""));
       }
     } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); setBusyAction(""); }
   };
@@ -842,7 +847,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       await load();
     } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
   };
-  const engineLabel = (value: string) => value === "CHATGPT" ? "ChatGPT" : value === "GEMINI" ? "Gemini" : value === "PERPLEXITY" ? "Perplexity" : "Other";
+  const engineLabel = (value: string) => value === "CHATGPT" ? "ChatGPT" : value === "GEMINI" ? "Gemini" : value === "PERPLEXITY" ? "Perplexity" : value === "YOUCOM" ? "You.com" : "Other";
   const inputCls = "min-w-0 rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500";
   return (
     <div className="mt-4 space-y-4">
@@ -905,6 +910,21 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
             </ul>
           )}
 
+          {geo.youCom && Number(geo.youCom.checks || 0) > 0 && (
+            <div className="rounded-xl bg-[#0b1020] px-4 py-3 text-sm">
+              <div className="font-medium text-slate-100">{t.analyticsGeoYouCom || "You.com Malaysia search"}</div>
+              <div className="mt-1 tabular-nums text-slate-400">
+                {geo.youCom.mentioned}/{geo.youCom.checks} {t.analyticsGeoMentionedShort || "mentioned"} · {geo.youCom.cited} {t.analyticsGeoCitedShort || "cited"}
+                {geo.youCom.bestRank ? " · " + (t.analyticsGeoBestRank || "best rank") + " #" + geo.youCom.bestRank : ""}
+                {" · est. RM" + Number(geo.youCom.estCostRm || 0).toFixed(2)}
+              </div>
+              {Array.isArray(geo.youCom.competitors) && geo.youCom.competitors.length > 0 && (
+                <div className="mt-1 break-words text-slate-400">
+                  {t.analyticsGeoCompetitors || "Competitors ranked"}: {(geo.youCom.competitors as any[]).map((c: any) => String(c.domain) + " (#" + c.bestRank + ")").join(", ")}
+                </div>
+              )}
+            </div>
+          )}
           {geo.auto?.available && (
             <div className="rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] p-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -1007,6 +1027,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
             <option value="CHATGPT">ChatGPT</option>
             <option value="GEMINI">Gemini</option>
             <option value="PERPLEXITY">Perplexity</option>
+            <option value="YOUCOM">You.com</option>
             <option value="OTHER">Other</option>
           </select>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.analyticsGeoQueryPlaceholder || "Query asked"}

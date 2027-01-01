@@ -3,7 +3,9 @@ package com.clinicbot.service;
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.domain.GeoCheck;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.GeoCheckRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -28,12 +30,18 @@ public class TokenUsageService {
     private final ChatLogRepository chatLogRepository;
     private final AppProperties appProperties;
     private final RerankService rerankService;
+    private GeoCheckRepository geoCheckRepository;
 
     public TokenUsageService(ChatLogRepository chatLogRepository, AppProperties appProperties,
                              RerankService rerankService) {
         this.chatLogRepository = chatLogRepository;
         this.appProperties = appProperties;
         this.rerankService = rerankService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGeoCheckRepository(GeoCheckRepository geoCheckRepository) {
+        this.geoCheckRepository = geoCheckRepository;
     }
 
     public Map<String, Object> usage(Tenant tenant, int days) {
@@ -48,6 +56,7 @@ public class TokenUsageService {
                         tenant.getId(), start, end);
         Map<String, Object> out = summarize(rows, today, window, appProperties.getTokenUsage());
         out.put("rerankStatus", rerankStatusView(rerankService));
+        out.put("geoSearch", geoSearchView(tenant, window));
         return out;
     }
 
@@ -143,6 +152,58 @@ public class TokenUsageService {
         out.put("contextBudget", contextBudgetView(total));
         out.put("contextBudgetToday", contextBudgetView(todayAgg));
         out.put("pricePer1kRm", prices == null ? new LinkedHashMap<String, Double>() : prices.getPricePer1kRm());
+        return out;
+    }
+
+    /**
+     * You.com GEO search metering for the window, kept separate from LLM
+     * tokens/cost like rerank: calls, estimated evidence tokens, estimated
+     * RM cost. Weekly-cached queries make no call and cost nothing.
+     */
+    Map<String, Object> geoSearchView(Tenant tenant, int window) {
+        List<GeoCheck> rows = new ArrayList<GeoCheck>();
+        if (geoCheckRepository != null && tenant != null && tenant.getId() != null) {
+            LocalDate today = LocalDate.now(KL);
+            Instant start = today.minusDays(window - 1L).atStartOfDay(KL).toInstant();
+            Instant end = today.plusDays(1).atStartOfDay(KL).toInstant();
+            try {
+                rows = geoCheckRepository
+                        .findByTenantIdAndEngineAndCheckedAtGreaterThanEqualAndCheckedAtLessThan(
+                                tenant.getId(), "YOUCOM", start, end);
+            } catch (RuntimeException ignored) {
+                rows = new ArrayList<GeoCheck>();
+            }
+        }
+        return geoSearchSummary(rows);
+    }
+
+    static Map<String, Object> geoSearchSummary(List<GeoCheck> rows) {
+        int calls = 0;
+        long estTokens = 0;
+        double costRm = 0;
+        int mentioned = 0;
+        int cited = 0;
+        if (rows != null) {
+            for (GeoCheck row : rows) {
+                if (row == null || Boolean.TRUE.equals(row.getCached())) {
+                    continue;
+                }
+                calls++;
+                estTokens += row.getTokens() == null ? 0 : Math.max(0, row.getTokens());
+                costRm += row.getCostRm() == null ? 0 : Math.max(0, row.getCostRm());
+                if (row.isMentioned()) mentioned++;
+                if (row.isCited()) cited++;
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("provider", "you.com");
+        out.put("calls", calls);
+        out.put("estimatedTokens", estTokens);
+        out.put("estimatedCostRm", round4(costRm));
+        out.put("mentioned", mentioned);
+        out.put("cited", cited);
+        out.put("estimated", true);
+        out.put("note", "You.com GEO search calls (weekly cache per query); excluded from LLM tokens/cost above.");
         return out;
     }
 

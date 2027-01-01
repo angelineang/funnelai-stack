@@ -63,6 +63,14 @@ gemini:
   model: ${GEMINI_MODEL:gemini-3.8-flash}
   max-tokens: ${GEMINI_MAX_TOKENS:1024}
 
+# You.com Web Search: GEO evidence only. Empty key = engine shows not-configured.
+# Key lives in the server (ECS) .env only. Free credits expire 60-90 days after
+# signup — claim only when ready to use them.
+you-com:
+  api-key: ${YOU_COM_API_KEY:}
+  base-url: ${YOU_COM_BASE_URL:https://ydc-index.io}
+  cost-rm-per-call: ${YOU_COM_COST_RM_PER_CALL:0.022}
+
 # Perplexity: GEO auto checks only. Empty key = engine shows not-configured.
 perplexity:
   api-key: ${PERPLEXITY_API_KEY:}

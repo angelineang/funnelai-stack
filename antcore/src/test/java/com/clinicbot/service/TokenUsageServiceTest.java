@@ -2,6 +2,7 @@ package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.GeoCheck;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -143,5 +144,31 @@ public class TokenUsageServiceTest {
         assertEquals("", status.get("model"));
         assertEquals("2026-12-27", status.get("meteringSince"));
         assertFalse(status.containsKey("apiKey"));
+    }
+
+    @Test
+    public void geoSearchMeteringCountsCallsCostAndSkipsCachedAndOldRows() {
+        GeoCheck call = new GeoCheck();
+        call.setEngine("YOUCOM");
+        call.setTokens(120);
+        call.setCostRm(0.022d);
+        call.setMentioned(true);
+        call.setCited(true);
+        call.setCached(Boolean.FALSE);
+        GeoCheck cached = new GeoCheck();
+        cached.setEngine("YOUCOM");
+        cached.setTokens(120);
+        cached.setCostRm(0.022d);
+        cached.setCached(Boolean.TRUE);
+        GeoCheck old = new GeoCheck();
+        old.setEngine("YOUCOM");
+        Map<String, Object> out = TokenUsageService.geoSearchSummary(
+                Arrays.asList(call, cached, old));
+        assertEquals(2, out.get("calls"));
+        assertEquals(120L, out.get("estimatedTokens"));
+        assertEquals(0.022d, ((Number) out.get("estimatedCostRm")).doubleValue(), 0.0001d);
+        assertEquals(1, out.get("mentioned"));
+        Map<String, Object> empty = TokenUsageService.geoSearchSummary(null);
+        assertEquals(0, empty.get("calls"));
     }
 }

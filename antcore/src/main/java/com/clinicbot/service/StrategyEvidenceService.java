@@ -235,6 +235,32 @@ public class StrategyEvidenceService {
                             .append(num(q.get("cited"))).append(" cited\n");
                 }
             }
+            Map<String, Object> youCom = map(report.get("youCom"));
+            if (youCom != null && longOf(youCom.get("checks")) > 0) {
+                prompt.append("- You.com Malaysia search evidence: mentioned ")
+                        .append(num(youCom.get("mentioned"))).append("/")
+                        .append(num(youCom.get("checks"))).append(", own site cited ")
+                        .append(num(youCom.get("cited"))).append("/")
+                        .append(num(youCom.get("checks")));
+                if (youCom.get("bestRank") != null) {
+                    prompt.append(", best rank ").append(num(youCom.get("bestRank")));
+                }
+                prompt.append("\n");
+                List<String> competitors = new ArrayList<String>();
+                for (Map<String, Object> c : maps(youCom.get("competitors"))) {
+                    if (competitors.size() >= 5) break;
+                    competitors.add(str(c.get("domain")) + " (best rank " + num(c.get("bestRank"))
+                            + ", in " + num(c.get("appearances")) + " checks)");
+                }
+                if (!competitors.isEmpty()) {
+                    prompt.append("- Competitors You.com ranks for the tracked queries: ")
+                            .append(join(competitors)).append("\n");
+                }
+                prompt.append("- Ground GEO/SEO suggestions in all three sources together: "
+                        + "the Search Console queries above, the Google Business Profile evidence below, "
+                        + "and these You.com competitor/citation results. Name the exact query, competitor "
+                        + "and page/profile to improve; do not invent rankings.\n");
+            }
             List<String> gaps = new ArrayList<String>();
             for (Map<String, Object> item : maps(report.get("readiness"))) {
                 if (!Boolean.TRUE.equals(item.get("ok"))) {

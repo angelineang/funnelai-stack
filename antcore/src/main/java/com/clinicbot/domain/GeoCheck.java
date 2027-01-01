@@ -66,9 +66,24 @@ public class GeoCheck {
     @Column(name = "excerpt")
     private String excerpt;
 
-    /** Tokens the engine reported for an AUTO check, when available. */
+    /** Tokens the engine reported for an AUTO check, when available.
+     *  You.com search has no tokens: estimated from result text (chars/4). */
     @Column(name = "tokens")
     private Integer tokens;
+
+    /** Competitor domains ranked in a You.com search, "rank:domain" comma list.
+     *  Null on rows recorded before You.com evidence. */
+    @Type(type = "text")
+    @Column(name = "competitors")
+    private String competitors;
+
+    /** Estimated provider cost (RM) for this AUTO check, when metered. */
+    @Column(name = "cost_rm")
+    private Double costRm;
+
+    /** True when this row was reused from the weekly cache (no new API call). */
+    @Column(name = "cached")
+    private Boolean cached;
 
     @Column(name = "checked_at", nullable = false)
     private Instant checkedAt = Instant.now();

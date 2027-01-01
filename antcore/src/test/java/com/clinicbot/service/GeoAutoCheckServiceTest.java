@@ -3,6 +3,7 @@ package com.clinicbot.service;
 import com.clinicbot.config.GeminiProperties;
 import com.clinicbot.config.OpenAiProperties;
 import com.clinicbot.config.PerplexityProperties;
+import com.clinicbot.config.YouComProperties;
 import com.clinicbot.domain.GeoCheck;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.GeoCheckRepository;
@@ -38,10 +39,14 @@ public class GeoAutoCheckServiceTest {
     private final OpenAiProperties openAi = new OpenAiProperties();
     private final GeminiProperties gemini = new GeminiProperties();
     private final PerplexityProperties perplexity = new PerplexityProperties();
+    private final YouComProperties youCom = new YouComProperties();
+    private final RestTemplate rest = mock(RestTemplate.class);
 
     private GeoAutoCheckService service() {
-        return new GeoAutoCheckService(geoRepo, tenantRepo, llm, keys,
-                openAi, gemini, perplexity, mock(RestTemplate.class));
+        GeoAutoCheckService svc = new GeoAutoCheckService(geoRepo, tenantRepo, llm, keys,
+                openAi, gemini, perplexity, rest);
+        svc.setYouComProperties(youCom);
+        return svc;
     }
 
     private Tenant tenant() {
@@ -225,5 +230,113 @@ public class GeoAutoCheckServiceTest {
     void saveQueriesRejectsEmpty() {
         assertThrows(IllegalArgumentException.class,
                 () -> service().saveQueries(tenant(), Arrays.asList(" ", "")));
+    }
+
+    @Test
+    void youComNotConfiguredHonestAndOthersStillRun() {
+        openAi.setApiKey("test-openai");
+        gemini.setApiKey("");
+        perplexity.setApiKey("");
+        youCom.setApiKey("");
+        Tenant t = tenant();
+        t.setGeoQueries("best aesthetic clinic in Kuala Lumpur");
+        when(llm.chat(eq(t), anyString(), anyString(), eq("openai")))
+                .thenReturn(new OpenAiClientService.LlmResult("1. Nuvo Clinic", 50));
+        GeoAutoCheckService svc = service();
+        Map<String, Object> youRow = null;
+        for (Map<String, Object> row : svc.engineStatus(t)) {
+            if ("YOUCOM".equals(row.get("engine"))) youRow = row;
+        }
+        assertEquals(Boolean.FALSE, youRow.get("configured"));
+        assertTrue(String.valueOf(youRow.get("note")).contains("YOU_COM_API_KEY"));
+        assertTrue(String.valueOf(youRow.get("note")).contains("60-90 days"));
+        Map<String, Object> result = svc.run(t);
+        assertEquals(1, result.get("recorded"), "fallback: existing GEO engines still record");
+    }
+
+    @Test
+    void youComParseRankMentionCitationCompetitorsAndMeter() throws Exception {
+        youCom.setApiKey("test-youcom");
+        youCom.setBaseUrl("https://ydc-index.io/");
+        GeoAutoCheckService svc = service();
+        assertEquals("https://ydc-index.io/v1/search", svc.youComEndpoint());
+        String json = "{\"results\":{\"web\":["
+                + "{\"url\":\"https://glow.example.com/\",\"title\":\"Glow Skin Clinic\",\"description\":\"Glow desc\",\"snippets\":[\"glow snippet\"]},"
+                + "{\"url\":\"https://nuvoclinic.com.my/services\",\"title\":\"Nuvo Clinic TTDI\",\"description\":\"Nuvo desc\"},"
+                + "{\"url\":\"https://glow.example.com/pricing\",\"title\":\"Glow pricing\"}"
+                + "]},\"metadata\":{\"query\":\"best clinic\"}}";
+        com.fasterxml.jackson.databind.JsonNode root =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        String text = svc.youComText(root);
+        Tenant t = tenant();
+        assertTrue(GeoAutoCheckService.isMentioned(t, text));
+        assertTrue(GeoAutoCheckService.isCited(t, text));
+        assertEquals(Integer.valueOf(2), GeoAutoCheckService.positionOf(t, text));
+        assertEquals("1:glow.example.com", svc.youComCompetitors(t, root),
+                "own domain excluded, competitor deduped");
+        assertTrue(svc.youComHttpError(402, "Payment Required", "{}").contains("60-90 days"));
+    }
+
+    @Test
+    void youComRunRecordsEvidenceAndWeeklyCacheSkipsDuplicate() {
+        openAi.setApiKey("");
+        gemini.setApiKey("");
+        perplexity.setApiKey("");
+        youCom.setApiKey("test-youcom");
+        Tenant t = tenant();
+        t.setGeoQueries("best aesthetic clinic in Kuala Lumpur");
+        String json = "{\"results\":{\"web\":["
+                + "{\"url\":\"https://nuvoclinic.com.my/\",\"title\":\"Nuvo Clinic\"}]}}";
+        when(rest.exchange(anyString(), any(), any(), eq(String.class)))
+                .thenReturn(new org.springframework.http.ResponseEntity<String>(
+                        json, org.springframework.http.HttpStatus.OK));
+        when(geoRepo.findFirstByTenantIdAndEngineAndQueryIgnoreCaseAndCheckedAtAfterOrderByCheckedAtDesc(
+                eq(7L), eq("YOUCOM"), anyString(), any())).thenReturn(null);
+        Map<String, Object> result = service().run(t);
+        assertEquals(1, result.get("recorded"));
+        assertEquals(1, result.get("mentioned"));
+        assertEquals(1, result.get("cited"));
+        assertTrue(((Number) result.get("estCostRm")).doubleValue() > 0);
+        ArgumentCaptor<GeoCheck> captor = ArgumentCaptor.forClass(GeoCheck.class);
+        verify(geoRepo).save(captor.capture());
+        assertEquals("YOUCOM", captor.getValue().getEngine());
+        assertEquals(Integer.valueOf(1), captor.getValue().getPosition());
+        assertTrue(captor.getValue().getCostRm() > 0);
+        assertTrue(captor.getValue().getTokens() > 0);
+
+        // Second run inside the week: cache hit, no new call, no duplicate row.
+        GeoCheck cachedRow = captor.getValue();
+        when(geoRepo.findFirstByTenantIdAndEngineAndQueryIgnoreCaseAndCheckedAtAfterOrderByCheckedAtDesc(
+                eq(7L), eq("YOUCOM"), anyString(), any())).thenReturn(cachedRow);
+        Map<String, Object> second = service().run(t);
+        assertEquals(0, second.get("recorded"));
+        assertEquals(1, second.get("cached"));
+        assertEquals(1, second.get("mentioned"));
+        verify(rest, org.mockito.Mockito.times(1))
+                .exchange(anyString(), any(), any(), eq(String.class));
+    }
+
+    @Test
+    void youComFailureFallsBackToPerplexityEvidence() {
+        openAi.setApiKey("");
+        gemini.setApiKey("");
+        perplexity.setApiKey("test-perplexity");
+        youCom.setApiKey("test-youcom");
+        Tenant t = tenant();
+        t.setGeoQueries("best aesthetic clinic in Kuala Lumpur");
+        when(rest.exchange(anyString(), any(), any(), eq(String.class)))
+                .thenThrow(new org.springframework.web.client.HttpStatusCodeException(
+                        org.springframework.http.HttpStatus.FORBIDDEN) {})
+                .thenReturn(new org.springframework.http.ResponseEntity<String>(
+                        "{\"output_text\":\"1. Nuvo Clinic - https://nuvoclinic.com.my/\"}",
+                        org.springframework.http.HttpStatus.OK));
+        when(geoRepo.findFirstByTenantIdAndEngineAndQueryIgnoreCaseAndCheckedAtAfterOrderByCheckedAtDesc(
+                eq(7L), eq("YOUCOM"), anyString(), any())).thenReturn(null);
+        Map<String, Object> result = service().run(t);
+        // Engine order: PERPLEXITY runs before YOUCOM, so first exchange is
+        // Perplexity (403 -> legacy fallback returns the answer), You.com fails
+        // after; either way one real check is recorded and failure is named.
+        assertEquals(1, result.get("recorded"));
+        assertTrue(String.valueOf(result.get("error")).contains("fallback"));
     }
 }

@@ -66,6 +66,9 @@ services:
       # in .env never reaches the container (Perplexity yellow-dot bug).
       PERPLEXITY_API_KEY: ${PERPLEXITY_API_KEY:-}
       PERPLEXITY_MODEL: ${PERPLEXITY_MODEL:-sonar}
+      YOU_COM_API_KEY: ${YOU_COM_API_KEY:-}
+      YOU_COM_BASE_URL: ${YOU_COM_BASE_URL:-https://ydc-index.io}
+      YOU_COM_COST_RM_PER_CALL: ${YOU_COM_COST_RM_PER_CALL:-0.022}
       PERPLEXITY_BASE_URL: ${PERPLEXITY_BASE_URL:-https://api.perplexity.ai}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
