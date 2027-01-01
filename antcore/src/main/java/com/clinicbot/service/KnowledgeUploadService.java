@@ -104,7 +104,16 @@ public class KnowledgeUploadService {
     @Transactional
     public KnowledgeIngestService.IngestResult completeResult(Tenant tenant, KnowledgeDocument pending,
                                                               String title, String content, String filename) {
-        String key = pending.getDocumentKey();
+        return completeResult(tenant, pending, title, content, filename, null);
+    }
+
+    /** Upload newer version: explicit replace of an existing document identity. */
+    @Transactional
+    public KnowledgeIngestService.IngestResult completeResult(Tenant tenant, KnowledgeDocument pending,
+                                                              String title, String content, String filename,
+                                                              String replaceDocumentKey) {
+        String key = replaceDocumentKey == null || replaceDocumentKey.trim().isEmpty()
+                ? pending.getDocumentKey() : replaceDocumentKey.trim();
         KnowledgeIngestService.IngestResult result =
                 knowledgeIngestService.ingestTextResult(tenant, title, content, filename, key, null);
         KnowledgeDocument doc = knowledgeDocumentRepository.findById(pending.getId()).orElse(null);
@@ -126,7 +135,7 @@ public class KnowledgeUploadService {
         doc.setPipelineVersion(KnowledgeChunkMeta.PIPELINE_VERSION);
         doc.setUploadedBy(tenant.getCode());
         knowledgeDocumentRepository.save(doc);
-        removeReplacedDocuments(tenant.getId(), key, result.getReplacedDocumentKeys());
+        removeReplacedDocuments(tenant.getId(), pending.getDocumentKey(), result.getReplacedDocumentKeys());
         return result;
     }
 

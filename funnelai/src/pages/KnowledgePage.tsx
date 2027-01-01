@@ -16,9 +16,9 @@ function tierRank(code: string) {
 }
 
 const COPY = {
-  en: { intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colSource: "Source / File", colAdded: "Added", colAction: "Action", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
-  ms: { intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colSource: "Sumber / Fail", colAdded: "Ditambah", colAction: "Tindakan", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
-  zh: { intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colSource: "来源 / 文件", colAdded: "添加日期", colAction: "操作", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
+  en: { intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colSource: "Source / File", colAdded: "Added", colAction: "Action", uploadNewer: "Upload newer version", sections: "{n} section(s)", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
+  ms: { intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colSource: "Sumber / Fail", colAdded: "Ditambah", colAction: "Tindakan", uploadNewer: "Muat naik versi baharu", sections: "{n} bahagian", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
+  zh: { intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colSource: "来源 / 文件", colAdded: "添加日期", colAction: "操作", uploadNewer: "上传新版本", sections: "{n} 个部分", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
 };
 
 function cleanConflict(message: string) {
@@ -217,6 +217,32 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       } catch (err) {
         setError((current) => current || (err instanceof Error ? err.message : String(err)));
       }
+    }
+  }
+
+  async function uploadNewer(row: KnowledgeRecord, newer: File) {
+    if (knowledgeLock.current || upgrade.held()) return;
+    knowledgeLock.current = "file";
+    setError(""); setNote(""); setSaving("file");
+    try {
+      const form = new FormData();
+      form.set("tenantCode", company);
+      // Same title = same document identity: backend replaces old chunks,
+      // bumps version (v2, v3...), tombstones/audits the old version.
+      form.set("title", row.title);
+      if (row.documentKey) form.set("replaceDocumentKey", row.documentKey);
+      form.set("file", newer);
+      const data = await api("/api/ingest/file", { method: "POST", body: form });
+      setViewing(null);
+      setNote(typeof data.warning === "string" && data.warning ? data.warning
+        : (t.saved || "Saved") + (data.version ? " · v" + data.version : ""));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message.indexOf("allowance") >= 0 || message.indexOf("Subscribe") >= 0 ? t.knowledgeLimit : message);
+    } finally {
+      knowledgeLock.current = ""; setSaving("");
+      listToken.current += 1;
+      try { await load(); } catch (err) { setError((current) => current || (err instanceof Error ? err.message : String(err))); }
     }
   }
 
@@ -510,8 +536,8 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
             const file = isKnowledgeFile(row);
             const meta = knowledgeMeta(row, t);
             return (
-              <tr key={row.id} className="border-b border-slate-800/60 align-top hover:bg-slate-900/60">
-                <td className="px-2 py-2"><input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} /></td>
+              <tr key={row.id} className="cursor-pointer border-b border-slate-800/60 align-top hover:bg-slate-900/60" onClick={() => setViewing(row)}>
+                <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} /></td>
                 <td className="min-w-0 px-2 py-2">
                   <span className="mr-2 rounded-full border border-slate-500 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200">{file ? t.knowledgeBadgeFile : t.knowledgeBadgeText}</span>
                   <button type="button" className="break-words text-left font-medium text-slate-100 underline-offset-2 hover:underline" onClick={() => setViewing(row)}>{row.title}</button>
@@ -522,7 +548,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                 </td>
                 <td className="break-all px-2 py-2 text-xs text-slate-400">{meta.lead || "—"}</td>
                 <td className="whitespace-nowrap px-2 py-2 text-xs text-slate-400"><span title={meta.hover || undefined}>{meta.added || "—"}</span></td>
-                <td className="whitespace-nowrap px-2 py-2 text-right">
+                <td className="whitespace-nowrap px-2 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                   {row.storedFile && (
                     <button type="button" className={"mr-2 inline-flex items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked || downloadingId !== ""} onClick={() => downloadFile(row)}>
                       {downloadingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
@@ -586,6 +612,10 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
               <h2 className="break-words text-lg text-slate-100">{viewing.title}</h2>
               <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label="Close" onClick={() => setViewing(null)}>×</button>
             </div>
+            <p className="mt-1 break-all text-xs text-slate-400">
+              {[knowledgeMeta(viewing, t).lead, knowledgeMeta(viewing, t).added,
+                copy.sections.replace("{n}", String(viewing.pieces.length))].filter(Boolean).join(" · ")}
+            </p>
             <div className="mt-4 max-h-[60vh] space-y-4 overflow-y-auto">
               {viewing.pieces.map((piece, index) => (
                 <article key={index}>
@@ -600,6 +630,14 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
                   {t.knowledgeDownload || "Download"}
                 </button>
               )}
+              <label className={"cursor-pointer rounded bg-gold-grad px-3 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105 " + (saving === "file" ? "pointer-events-none opacity-60" : "")}>
+                {saving === "file" ? t.knowledgeSaving : copy.uploadNewer}
+                <input type="file" className="hidden" disabled={saving === "file"}
+                  onChange={(event) => { const newer = event.target.files && event.target.files[0]; event.target.value = ""; if (newer) uploadNewer(viewing, newer); }} />
+              </label>
+              <button type="button" className={"rounded border border-red-400/50 bg-slate-900 px-3 py-2 text-sm text-red-200 " + hoverSlate} onClick={() => requestRemove([viewing])}>
+                {t.knowledgeDelete || "Delete"}
+              </button>
               <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => setViewing(null)}>
                 {t.usersCancel || "Cancel"}
               </button>

@@ -113,6 +113,7 @@ public class AskController {
     public Map<String, Object> ingestFile(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @RequestParam String tenantCode,
                                           @RequestParam(required = false) String title,
+                                          @RequestParam(required = false) String replaceDocumentKey,
                                           @RequestParam("file") MultipartFile file) {
         String filename = file.getOriginalFilename() == null ? "upload.txt" : file.getOriginalFilename();
         if (file.getSize() > 15L * 1024L * 1024L) {
@@ -127,7 +128,7 @@ public class AskController {
             knowledgeUploadService.rememberFile(pending, filename, bytes);
             String content = documentTextExtractor.extract(filename, bytes);
             KnowledgeIngestService.IngestResult result =
-                    knowledgeUploadService.completeResult(tenant, pending, usedTitle, content, filename);
+                    knowledgeUploadService.completeResult(tenant, pending, usedTitle, content, filename, replaceDocumentKey);
             Map<String, Object> out = new HashMap<String, Object>();
             out.put("status", "ok");
             out.put("title", usedTitle);
