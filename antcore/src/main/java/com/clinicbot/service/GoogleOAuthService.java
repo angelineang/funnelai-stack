@@ -386,6 +386,14 @@ public class GoogleOAuthService {
         g.put("connectedEmail", connected ? email : null);
         g.put("connectedName", connected ? name : null);
         g.put("lastSyncedAt", lastSyncedAt == null ? null : lastSyncedAt.toString());
+        boolean anyFailed = false;
+        boolean anyOk = false;
+        for (String feature : featuresForGroup(group)) {
+            Object state = ((Map<String, Object>) features.get(feature)).get("syncState");
+            if ("failed".equals(state)) anyFailed = true;
+            if ("ok".equals(state)) anyOk = true;
+        }
+        g.put("syncState", !connected ? "never" : anyFailed ? "failed" : anyOk ? "ok" : "never");
         g.put("features", groupFeatures);
         return g;
     }
@@ -402,9 +410,14 @@ public class GoogleOAuthService {
         f.put("source", !connected ? "none" : (scopeGranted ? "unified" : "legacy"));
         f.put("connectedEmail", connected ? featureEmail(tenant, feature) : null);
         f.put("connectedName", connected ? featureName(tenant, feature) : null);
-        f.put("needsReconnect", connected && isReconnectError(featureSyncError(tenant, feature)));
+        String syncError = featureSyncError(tenant, feature);
+        f.put("needsReconnect", connected && isReconnectError(syncError));
         Instant synced = featureLastSyncAt(tenant, feature);
         f.put("lastSyncedAt", connected && synced != null ? synced.toString() : null);
+        // Persisted outcome (never the raw error): failed survives reload.
+        f.put("syncState", !connected ? "never"
+                : syncError != null && !syncError.trim().isEmpty() ? "failed"
+                : synced == null ? "never" : "ok");
         return f;
     }
 

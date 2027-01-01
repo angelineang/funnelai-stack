@@ -2,7 +2,9 @@ package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
 import com.clinicbot.domain.StatusCheckRecord;
+import com.clinicbot.domain.CompanyChannel;
 import com.clinicbot.domain.StatusIncident;
+import com.clinicbot.repository.CompanyChannelRepository;
 import com.clinicbot.repository.StatusCheckRecordRepository;
 import com.clinicbot.repository.StatusIncidentRepository;
 import org.slf4j.Logger;
@@ -47,6 +49,13 @@ public class StatusService {
     private final AppProperties appProperties;
     private final StatusCheckRecordRepository checkRepository;
     private final StatusIncidentRepository incidentRepository;
+    private CompanyChannelRepository channelRepository;
+
+    /** Optional so unit tests / older wiring without channels still boot. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChannelRepository(CompanyChannelRepository channelRepository) {
+        this.channelRepository = channelRepository;
+    }
 
     private volatile List<Map<String, Object>> cached;
     private volatile long cachedAtMs;
@@ -73,7 +82,8 @@ public class StatusService {
 
     @Transactional
     public Map<String, Object> publicStatus() {
-        List<Map<String, Object>> components = probeAll(false);
+        List<Map<String, Object>> components = new ArrayList<Map<String, Object>>(probeAll(false));
+        components.add(channelsComponent());
         boolean allUp = true;
         boolean anyDown = false;
         for (Map<String, Object> c : components) {
@@ -235,12 +245,73 @@ public class StatusService {
         }
     }
 
+    /**
+     * Channel sync state, aggregate counts only — no company, account or
+     * customer data ever leaves here. Derived from real connected channel
+     * rows: login present, last sync attempt, last insights outcome.
+     */
+    Map<String, Object> channelsComponent() {
+        List<CompanyChannel> rows = new ArrayList<CompanyChannel>();
+        if (channelRepository != null) {
+            try {
+                rows = channelRepository.findAll();
+            } catch (Exception ex) {
+                log.warn("channel status read failed: {}", ex.getClass().getSimpleName());
+            }
+        }
+        return channelsView(rows, Instant.now());
+    }
+
+    static Map<String, Object> channelsView(List<CompanyChannel> rows, Instant now) {
+        long connected = 0;
+        long synced24h = 0;
+        long failed = 0;
+        long partial = 0;
+        Instant cutoff = now.minus(24, ChronoUnit.HOURS);
+        if (rows != null) {
+            for (CompanyChannel row : rows) {
+                if (row == null || !row.hasLogin()) continue;
+                connected++;
+                if (row.getSyncedAt() != null && !row.getSyncedAt().isBefore(cutoff)) synced24h++;
+                String state = row.getInsightsStatus() == null ? ""
+                        : row.getInsightsStatus().trim().toLowerCase();
+                if ("error".equals(state)) failed++;
+                else if ("partial".equals(state)) partial++;
+            }
+        }
+        String status;
+        String detail;
+        if (connected == 0) {
+            status = "operational";
+            detail = "No connected channels reporting yet";
+        } else if (failed > 0 || partial > 0) {
+            status = "degraded";
+            detail = failed + partial + " of " + connected
+                    + " connected channels need attention; " + synced24h + " synced in the last 24 hours";
+        } else {
+            status = "operational";
+            detail = connected + " connected channels; " + synced24h + " synced in the last 24 hours";
+        }
+        Map<String, Object> view = new LinkedHashMap<String, Object>();
+        view.put("id", "channels");
+        view.put("status", status);
+        view.put("detail", detail);
+        view.put("latencyMs", Long.valueOf(0L));
+        view.put("uptime30dPct", null);
+        view.put("checks30d", Long.valueOf(0L));
+        view.put("days", new ArrayList<Map<String, Object>>());
+        view.put("connectedChannels", Long.valueOf(connected));
+        view.put("syncedLast24h", Long.valueOf(synced24h));
+        view.put("channelsNeedingAttention", Long.valueOf(failed + partial));
+        return view;
+    }
+
     @Transactional
     public Map<String, Object> createIncident(String actor, Map<String, Object> body) {
         StatusIncident incident = new StatusIncident();
         incident.setTitle(required(body, "title", 200));
         incident.setBody(str(body.get("body")));
-        incident.setComponent(oneOf(str(body.get("component")), Arrays.asList("api", "database", "redis", "meta", "stripe", "all"), "all"));
+        incident.setComponent(oneOf(str(body.get("component")), Arrays.asList("api", "database", "redis", "meta", "stripe", "channels", "all"), "all"));
         incident.setStatus(oneOf(str(body.get("status")), Arrays.asList("investigating", "identified", "monitoring", "resolved"), "investigating"));
         incident.setSeverity(oneOf(str(body.get("severity")), Arrays.asList("minor", "major", "critical"), "minor"));
         incident.setCreatedBy(actor);

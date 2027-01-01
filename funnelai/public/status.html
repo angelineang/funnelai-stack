@@ -19,7 +19,7 @@
   .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
   .name{font-weight:700}.meta{color:var(--mute);font-size:13px}
   .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#34d399}
-  .dot.down{background:#f87171}
+  .dot.down{background:#f87171}.dot.degraded{background:#fbbf24}
   .bars{display:flex;gap:2px;margin-top:12px}.bars span{flex:1;height:26px;border-radius:3px;background:#334155}
   .bars .good{background:#10b981}.bars .warn{background:#fbbf24}.bars .bad{background:#ef4444}
   h2{margin:28px 0 8px;font-size:20px}
@@ -50,9 +50,9 @@
 </div>
 <script>
 var COPY = {
-  en: {title:"Antcore AI — System Status",sub:"Live component health, 30-day uptime and incidents.",operational:"All systems operational",degraded:"Some systems degraded",outage:"Service outage",collecting:"Collecting data",uptime:"30-day uptime",checks:"checks",incidents:"Incidents",none:"No incidents reported.",support:"Support & SLA (sign in)",checked:"Last checked",comp:{api:"API",database:"Database",redis:"Redis queue",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Stripe payments",all:"All components"}},
-  ms: {title:"Antcore AI — Status Sistem",sub:"Kesihatan komponen langsung, uptime 30 hari dan insiden.",operational:"Semua sistem beroperasi",degraded:"Sebahagian sistem terganggu",outage:"Gangguan perkhidmatan",collecting:"Mengumpul data",uptime:"Uptime 30 hari",checks:"semakan",incidents:"Insiden",none:"Tiada insiden dilaporkan.",support:"Sokongan & SLA (log masuk)",checked:"Semakan terakhir",comp:{api:"API",database:"Pangkalan data",redis:"Barisan Redis",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Pembayaran Stripe",all:"Semua komponen"}},
-  zh: {title:"Antcore AI — 系统状态",sub:"实时组件健康、30 天可用率与事件。",operational:"所有系统正常",degraded:"部分系统降级",outage:"服务中断",collecting:"数据收集中",uptime:"30 天可用率",checks:"次检查",incidents:"事件",none:"暂无事件报告。",support:"支持与 SLA（登录）",checked:"上次检查",comp:{api:"API",database:"数据库",redis:"Redis 队列",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Stripe 支付",all:"所有组件"}}
+  en: {title:"Antcore AI — System Status",sub:"Live component health, 30-day uptime and incidents.",operational:"All systems operational",degraded:"Some systems degraded",outage:"Service outage",collecting:"Collecting data",uptime:"30-day uptime",checks:"checks",incidents:"Incidents",none:"No incidents reported.",support:"Support & SLA (sign in)",checked:"Last checked",comp:{api:"API",database:"Database",redis:"Redis queue",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Stripe payments",channels:"Channel sync",all:"All components"},channelsDetail:"{connected} connected channels · {synced} synced in the last 24 hours · {attention} need attention",channelsNone:"No connected channels reporting yet",degradedDot:"Degraded"},
+  ms: {title:"Antcore AI — Status Sistem",sub:"Kesihatan komponen langsung, uptime 30 hari dan insiden.",operational:"Semua sistem beroperasi",degraded:"Sebahagian sistem terganggu",outage:"Gangguan perkhidmatan",collecting:"Mengumpul data",uptime:"Uptime 30 hari",checks:"semakan",incidents:"Insiden",none:"Tiada insiden dilaporkan.",support:"Sokongan & SLA (log masuk)",checked:"Semakan terakhir",comp:{api:"API",database:"Pangkalan data",redis:"Barisan Redis",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Pembayaran Stripe",channels:"Penyegerakan saluran",all:"Semua komponen"},channelsDetail:"{connected} saluran disambung · {synced} disegerakkan dalam 24 jam lepas · {attention} perlu perhatian",channelsNone:"Belum ada saluran disambung yang melaporkan",degradedDot:"Terganggu"},
+  zh: {title:"Antcore AI — 系统状态",sub:"实时组件健康、30 天可用率与事件。",operational:"所有系统正常",degraded:"部分系统降级",outage:"服务中断",collecting:"数据收集中",uptime:"30 天可用率",checks:"次检查",incidents:"事件",none:"暂无事件报告。",support:"支持与 SLA（登录）",checked:"上次检查",comp:{api:"API",database:"数据库",redis:"Redis 队列",meta:"Meta (WhatsApp/Facebook/Instagram)",stripe:"Stripe 支付",channels:"渠道同步",all:"所有组件"},channelsDetail:"{connected} 个已连接渠道 · 过去 24 小时同步 {synced} 个 · {attention} 个需要处理",channelsNone:"尚无已连接渠道报告",degradedDot:"降级"}
 };
 var lang = (navigator.language || "en").slice(0,2);
 if (!COPY[lang]) lang = "en";
@@ -76,11 +76,17 @@ function render(){
       var cls = d.uptimePct == null ? "" : d.uptimePct >= 99 ? "good" : d.uptimePct >= 90 ? "warn" : "bad";
       return '<span class="' + cls + '" title="' + esc(d.date) + (d.uptimePct == null ? "" : " · " + d.uptimePct + "%") + '"></span>';
     }).join("");
+    var detail = c.id === "channels"
+      ? (Number(c.connectedChannels || 0) === 0 ? t.channelsNone
+        : t.channelsDetail.replace("{connected}", c.connectedChannels || 0)
+            .replace("{synced}", c.syncedLast24h || 0)
+            .replace("{attention}", c.channelsNeedingAttention || 0))
+      : c.detail;
     return '<section class="card"><div class="row"><span class="name"><span class="dot' +
-      (c.status === "operational" ? "" : " down") + '"></span>' + esc(t.comp[c.id] || c.id) + '</span>' +
+      (c.status === "operational" ? "" : c.status === "degraded" ? " degraded" : " down") + '"></span>' + esc(t.comp[c.id] || c.id) + '</span>' +
       '<span class="meta">' + esc(t.uptime) + ": " + (c.uptime30dPct == null ? esc(t.collecting) : c.uptime30dPct + "%") +
       " · " + (c.checks30d || 0) + " " + esc(t.checks) + " · " + c.latencyMs + "ms</span></div>" +
-      '<div class="bars">' + bars + '</div><p class="meta">' + esc(c.detail) + "</p></section>";
+      '<div class="bars">' + bars + '</div><p class="meta">' + esc(detail) + "</p></section>";
   }).join("");
   var incidents = data.incidents || [];
   document.getElementById("incidents").innerHTML = incidents.length ? incidents.map(function(i){

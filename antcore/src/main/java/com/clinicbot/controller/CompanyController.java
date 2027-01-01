@@ -628,6 +628,9 @@ public class CompanyController {
         Instant whatsappSynced = latest(tenant.getWhatsappLastSyncAt(), tenant.getMetaTemplatesSyncedAt());
         whatsappRow.put("lastSyncedAt", whatsappSynced == null ? null : whatsappSynced.toString());
         whatsappRow.put("lastActivityAt", lastMessageAt(tenant.getId(), "whatsapp"));
+        // No persisted WhatsApp sync-error field exists; never invent one.
+        whatsappRow.put("syncState", whatsappSynced == null ? "never" : "ok");
+        whatsappRow.put("retryable", Boolean.FALSE);
         rows.add(whatsappRow);
         rows.add(channelRow("facebook", "posts", posts.get(SocialPlatform.FACEBOOK), linked, lastMessageAt(tenant.getId(), "facebook")));
         rows.add(channelRow("instagram", "posts", posts.get(SocialPlatform.INSTAGRAM), linked, lastMessageAt(tenant.getId(), "instagram")));
@@ -680,7 +683,23 @@ public class CompanyController {
         row.put("lastActivityAt", lastActivityAt);
         row.put("historical", Boolean.valueOf(!connected && stored != null && stored.longValue() > 0L));
         row.put("connectionNote", match == null ? null : match.getConnectionNote());
+        row.put("syncState", syncState(match));
+        // Retry button only where a real sync endpoint exists (FB/IG leads).
+        row.put("retryable", Boolean.valueOf(connected
+                && ("facebook".equals(id) || "instagram".equals(id))));
         return row;
+    }
+
+    /** Persisted last-sync outcome so a failure survives reload/restart. */
+    public static String syncState(CompanyChannel match) {
+        if (match == null) return "never";
+        String state = match.getInsightsStatus() == null ? ""
+                : match.getInsightsStatus().trim().toLowerCase();
+        if ("error".equals(state)) return "failed";
+        if ("partial".equals(state)) return "partial";
+        if ("syncing".equals(state)) return "syncing";
+        if ("ok".equals(state)) return "ok";
+        return match.getSyncedAt() == null ? "never" : "ok";
     }
 
     private static CompanyChannel findChannel(List<CompanyChannel> linked, String platform) {

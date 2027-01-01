@@ -896,12 +896,18 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                   const syncing = (row.id === "facebook" && leadSyncBusy)
                     || (row.id === "instagram" && igSyncBusy);
                   const failed = (row.id === "facebook" && fbSyncFailed)
-                    || (row.id === "instagram" && igSyncFailed);
-                  if (syncing) {
+                    || (row.id === "instagram" && igSyncFailed)
+                    || row.syncState === "failed";
+                  if (syncing || row.syncState === "syncing") {
                     return <p className="mt-0.5 text-[11px] text-slate-400">{t.syncingPlain || "Syncing…"}</p>;
                   }
                   if (failed) {
-                    return <p className="mt-0.5 text-[11px] text-rose-300">{t.syncFailedPlain || "Last sync failed — try Sync again."}</p>;
+                    return <p className="mt-0.5 text-[11px] text-rose-300">{row.retryable
+                      ? (t.syncFailedPlain || "Last sync failed — try Sync again.")
+                      : (t.syncFailedReconnectPlain || "Last sync failed — reconnect this account, then check again.")}</p>;
+                  }
+                  if (row.syncState === "partial") {
+                    return <p className="mt-0.5 text-[11px] text-amber-300">{t.syncPartialPlain || "Last sync only partly finished — try Sync again."}</p>;
                   }
                   const label = lastSyncedLabel(row.lastSyncedAt, t)
                     || lastSyncedLabel(row.lastActivityAt, t, "lastMessageAtPlain", "Last message {time}")
@@ -916,7 +922,9 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                     {allowConnect && (
                       <button type="button" disabled={leadSyncBusy} onClick={syncFacebookLeads}
                         className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 disabled:opacity-60">
-                        {leadSyncBusy ? (t.actionWorking + (leadSyncElapsed > 0 ? " " + leadSyncElapsed + "s" : "")) : (t.syncFacebookLeads || "Sync Facebook leads")}
+                        {leadSyncBusy ? (t.actionWorking + (leadSyncElapsed > 0 ? " " + leadSyncElapsed + "s" : ""))
+                          : (fbSyncFailed || row.syncState === "failed" || row.syncState === "partial")
+                            ? (t.retrySync || "Retry sync") : (t.syncFacebookLeads || "Sync Facebook leads")}
                       </button>
                     )}
                     {leadSyncBusy && (
@@ -937,7 +945,9 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                     {allowConnect && (
                       <button type="button" disabled={igSyncBusy} onClick={syncInstagramLeads}
                         className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 disabled:opacity-60">
-                        {igSyncBusy ? t.actionWorking : (t.syncInstagramLeads || "Sync Instagram leads")}
+                        {igSyncBusy ? t.actionWorking
+                          : (igSyncFailed || row.syncState === "failed" || row.syncState === "partial")
+                            ? (t.retrySync || "Retry sync") : (t.syncInstagramLeads || "Sync Instagram leads")}
                       </button>
                     )}
                     {igSyncNote && <p className="text-[11px] text-slate-300">{igSyncNote}</p>}

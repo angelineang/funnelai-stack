@@ -100,6 +100,29 @@ const en = {
   "comp_meta": "Meta (WhatsApp/Facebook/Instagram)",
   "comp_stripe": "Stripe payments",
   "comp_all": "All components",
+  "comp_channels": "Channel sync (WhatsApp/Facebook/Instagram/Google)",
+  "firstResponseTarget": "First response target",
+  "targetBy": "by",
+  "targetWithin": "within",
+  "slaSummary": "Your first-response targets",
+  "slaSummaryHint": "The timer starts when you send a ticket. Each ticket below shows its own target time and status.",
+  "reliabilityTitle": "Reliability proof",
+  "reliabilityHint": "Real checks from this system — no customer data shown here.",
+  "reliabilityHealth": "System health",
+  "reliabilityRetry": "Failed integration syncs (last 7 days)",
+  "reliabilityRetryable": "can be retried from Integrations",
+  "reliabilityAudit": "Audit events recorded (last 7 days)",
+  "reliabilityAuditLast": "Last audit event",
+  "reliabilityVersion": "Deploy version",
+  "reliabilityVersionUnknown": "Not recorded yet — shown after the next deploy",
+  "reliabilityTechnical": "Technical details",
+  "reliabilityQueue": "Inbound message queue (all companies)",
+  "reliabilityQueueWaiting": "waiting",
+  "reliabilityQueueRetry": "waiting to retry",
+  "reliabilityQueueDropped": "dropped after retries",
+  "reliabilityQueueLast": "Last message processed",
+  "reliabilityQueueDown": "Queue check unavailable right now",
+  "channelsDetail": "{connected} connected channels · {synced} synced in the last 24 hours · {attention} need attention",
   "prio_urgent": "Urgent — service down",
   "prio_high": "High",
   "prio_normal": "Normal",
@@ -252,6 +275,29 @@ const ms: SupportCopy = {
   "comp_meta": "Meta (WhatsApp/Facebook/Instagram)",
   "comp_stripe": "Pembayaran Stripe",
   "comp_all": "Semua komponen",
+  "comp_channels": "Penyegerakan saluran (WhatsApp/Facebook/Instagram/Google)",
+  "firstResponseTarget": "Sasaran respons pertama",
+  "targetBy": "sebelum",
+  "targetWithin": "dalam",
+  "slaSummary": "Sasaran respons pertama anda",
+  "slaSummaryHint": "Pemasa bermula apabila anda hantar tiket. Setiap tiket di bawah menunjukkan masa sasaran dan statusnya.",
+  "reliabilityTitle": "Bukti kebolehpercayaan",
+  "reliabilityHint": "Semakan sebenar dari sistem ini — tiada data pelanggan ditunjukkan di sini.",
+  "reliabilityHealth": "Kesihatan sistem",
+  "reliabilityRetry": "Penyegerakan integrasi gagal (7 hari lepas)",
+  "reliabilityRetryable": "boleh dicuba semula dari Integrasi",
+  "reliabilityAudit": "Peristiwa audit direkodkan (7 hari lepas)",
+  "reliabilityAuditLast": "Peristiwa audit terakhir",
+  "reliabilityVersion": "Versi deploy",
+  "reliabilityVersionUnknown": "Belum direkodkan — ditunjukkan selepas deploy seterusnya",
+  "reliabilityTechnical": "Butiran teknikal",
+  "reliabilityQueue": "Barisan mesej masuk (semua syarikat)",
+  "reliabilityQueueWaiting": "menunggu",
+  "reliabilityQueueRetry": "menunggu cuba semula",
+  "reliabilityQueueDropped": "digugurkan selepas cuba semula",
+  "reliabilityQueueLast": "Mesej terakhir diproses",
+  "reliabilityQueueDown": "Semakan barisan tidak tersedia sekarang",
+  "channelsDetail": "{connected} saluran disambung · {synced} disegerakkan dalam 24 jam lepas · {attention} perlu perhatian",
   "prio_urgent": "Segera — perkhidmatan terputus",
   "prio_high": "Tinggi",
   "prio_normal": "Normal",
@@ -403,6 +449,29 @@ const zh: SupportCopy = {
   "comp_meta": "Meta (WhatsApp/Facebook/Instagram)",
   "comp_stripe": "Stripe 支付",
   "comp_all": "所有组件",
+  "comp_channels": "渠道同步（WhatsApp/Facebook/Instagram/Google）",
+  "firstResponseTarget": "首次响应目标",
+  "targetBy": "最迟",
+  "targetWithin": "目标",
+  "slaSummary": "您的首次响应目标",
+  "slaSummaryHint": "计时从您提交工单时开始。下方每张工单都显示其目标时间和状态。",
+  "reliabilityTitle": "可靠性证明",
+  "reliabilityHint": "来自本系统的真实检查——此处不显示客户数据。",
+  "reliabilityHealth": "系统健康",
+  "reliabilityRetry": "失败的集成同步（过去 7 天）",
+  "reliabilityRetryable": "可在集成中重试",
+  "reliabilityAudit": "已记录的审计事件（过去 7 天）",
+  "reliabilityAuditLast": "最近审计事件",
+  "reliabilityVersion": "部署版本",
+  "reliabilityVersionUnknown": "尚未记录——下次部署后显示",
+  "reliabilityTechnical": "技术详情",
+  "reliabilityQueue": "入站消息队列（所有公司）",
+  "reliabilityQueueWaiting": "等待中",
+  "reliabilityQueueRetry": "等待重试",
+  "reliabilityQueueDropped": "重试后放弃",
+  "reliabilityQueueLast": "最近处理的消息",
+  "reliabilityQueueDown": "队列检查暂时不可用",
+  "channelsDetail": "{connected} 个已连接渠道 · 过去 24 小时同步 {synced} 个 · {attention} 个需要处理",
   "prio_urgent": "紧急 — 服务中断",
   "prio_high": "高",
   "prio_normal": "普通",
@@ -992,6 +1061,34 @@ export function isTicketBreached(ticket: any, nowMs: number): boolean {
   if (!ticket || ticket.status === "RESOLVED" || ticket.status === "CLOSED") return false;
   return ticketSla(ticket, "response", nowMs).state === "breached"
     || ticketSla(ticket, "resolution", nowMs).state === "breached";
+}
+
+/** "30m" / "4h" / "2d" target label from target hours (0.5 = 30m). */
+export function formatTargetHours(hours: any, s: SupportCopy): string {
+  const h = Number(hours);
+  if (!isFinite(h) || h <= 0) return "";
+  if (h < 1) return Math.round(h * 60) + s.minutes;
+  if (h % 24 === 0) return (h / 24) + s.days;
+  return (Number.isInteger(h) ? h : h.toFixed(1)) + s.hours;
+}
+
+/** Current plan's first-response targets by priority, or null when unknown. */
+export function currentPlanTargets(sla: any): { plan: string; targets: Record<string, any> } | null {
+  if (!sla || !Array.isArray(sla.plans)) return null;
+  const current = String(sla.currentPlan || "");
+  const plan = sla.plans.filter((p: any) => p && p.id === current)[0]
+    || sla.plans.filter((p: any) => p && p.id === "sprout")[0];
+  if (!plan || !plan.targets) return null;
+  return { plan: String(plan.name || plan.id || ""), targets: plan.targets };
+}
+
+/** Localized channel-sync detail from aggregate counts; "" when absent. */
+export function channelsDetailText(component: any, s: SupportCopy): string {
+  if (!component || component.id !== "channels") return "";
+  return s.channelsDetail
+    .replace("{connected}", String(component.connectedChannels ?? 0))
+    .replace("{synced}", String(component.syncedLast24h ?? 0))
+    .replace("{attention}", String(component.channelsNeedingAttention ?? 0));
 }
 
 /** Superuser queue filter: open | escalated | breached | all. */

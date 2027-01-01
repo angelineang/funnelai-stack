@@ -13,12 +13,14 @@ import com.clinicbot.domain.SupportTicket;
 import com.clinicbot.domain.SupportTicketAttachment;
 import com.clinicbot.domain.SupportTicketMessage;
 import com.clinicbot.domain.TelemetryLog;
+import com.clinicbot.domain.IntegrationSyncLog;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.AiEngineAuditLogRepository;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.CustomerPaymentRepository;
 import com.clinicbot.repository.KnowledgeDocumentRepository;
+import com.clinicbot.repository.IntegrationSyncLogRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PlatformAuditLogRepository;
 import com.clinicbot.repository.PromotionRepository;
@@ -89,6 +91,23 @@ public class SupportService {
     private final CustomerPaymentRepository paymentRepository;
     private final SupportProperties properties;
     private final ObjectMapper json = new ObjectMapper();
+    private InboundQueue inboundQueue;
+    private IntegrationSyncLogRepository integrationSyncLogRepository;
+    private String deployVersion = "";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setInboundQueue(InboundQueue inboundQueue) { this.inboundQueue = inboundQueue; }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setIntegrationSyncLogRepository(IntegrationSyncLogRepository repo) {
+        this.integrationSyncLogRepository = repo;
+    }
+
+    /** Real deploy commit from the deploy pipeline; empty = not recorded. */
+    @org.springframework.beans.factory.annotation.Value("${APP_VERSION:}")
+    public void setDeployVersion(String deployVersion) {
+        this.deployVersion = deployVersion == null ? "" : deployVersion.trim();
+    }
 
     public SupportService(SupportTicketRepository ticketRepository,
                           SupportTicketMessageRepository messageRepository,
@@ -638,6 +657,10 @@ public class SupportService {
         view.put("firstResponseDueAt", str(ticket.getFirstResponseDueAt()));
         view.put("resolutionDueAt", str(ticket.getResolutionDueAt()));
         view.put("firstRespondedAt", str(ticket.getFirstRespondedAt()));
+        view.put("firstResponseTargetHours",
+                Double.valueOf(responseHours(ticket.getPlan(), ticket.getPriority())));
+        view.put("resolutionTargetHours",
+                Double.valueOf(resolutionHours(ticket.getPlan(), ticket.getPriority())));
         view.put("resolvedAt", str(ticket.getResolvedAt()));
         view.put("responseSla", slaState(ticket.getFirstRespondedAt(), ticket.getFirstResponseDueAt(), now));
         boolean done = SupportTicket.RESOLVED.equals(ticket.getStatus()) || SupportTicket.CLOSED.equals(ticket.getStatus());
@@ -700,6 +723,52 @@ public class SupportService {
             state.put("state", "on_track");
         }
         return state;
+    }
+
+    // ---------- Reliability proof ----------
+
+    /**
+     * Plain reliability proof for Support home. Owner/admin see their own
+     * company's retry/audit counts and the deploy version; the global
+     * inbound queue is superuser-only. Counts and times only — no customer
+     * data, no secrets, no raw errors.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> reliability(Tenant tenant, boolean admin) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("deployVersion", deployVersion.isEmpty() ? null : deployVersion);
+        Instant since7d = Instant.now().minus(7, ChronoUnit.DAYS);
+        Map<String, Object> retry = new LinkedHashMap<String, Object>();
+        if (integrationSyncLogRepository != null && tenant != null && tenant.getId() != null) {
+            try {
+                retry.put("failedLast7d", Long.valueOf(integrationSyncLogRepository
+                        .countByTenantIdAndStatusAndCreatedAtGreaterThanEqual(
+                                tenant.getId(), IntegrationSyncLog.FAILED, since7d)));
+                retry.put("retryableFailedLast7d", Long.valueOf(integrationSyncLogRepository
+                        .countByTenantIdAndStatusAndConnectionIdIsNotNullAndCreatedAtGreaterThanEqual(
+                                tenant.getId(), IntegrationSyncLog.FAILED, since7d)));
+            } catch (Exception ex) {
+                log.warn("reliability retry read failed: {}", ex.getClass().getSimpleName());
+            }
+        }
+        out.put("retryQueue", retry);
+        Map<String, Object> audit = new LinkedHashMap<String, Object>();
+        if (auditRepository != null && tenant != null && tenant.getId() != null) {
+            try {
+                audit.put("eventsLast7d", Long.valueOf(auditRepository
+                        .countByTenantIdAndCreatedAtGreaterThanEqual(tenant.getId(), since7d)));
+                PlatformAuditLog latest = auditRepository
+                        .findFirstByTenantIdOrderByCreatedAtDesc(tenant.getId()).orElse(null);
+                audit.put("lastEventAt", latest == null ? null : str(latest.getCreatedAt()));
+            } catch (Exception ex) {
+                log.warn("reliability audit read failed: {}", ex.getClass().getSimpleName());
+            }
+        }
+        out.put("audit", audit);
+        if (admin && inboundQueue != null) {
+            out.put("inboundQueue", inboundQueue.stats());
+        }
+        return out;
     }
 
     // ---------- Audit ----------

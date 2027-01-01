@@ -71,3 +71,31 @@ assert(filterQueue([{ ...breachedTicket, status: "CLOSED" }], "all", dueMs + 600
 assert(attachmentError({ name: "a.png", type: "image/png", size: 1024 }) === "", "png ok");
 assert(attachmentError({ name: "a.png", type: "image/png", size: 5 * 1024 * 1024 + 1 }) === "fileTooLarge", "oversize");
 assert(attachmentError({ name: "a.exe", type: "application/x-msdownload", size: 10 }) === "fileTypeNotAllowed", "exe blocked");
+
+// P0b trust/support: first-response target, plan summary, channel sync detail.
+import { channelsDetailText, currentPlanTargets, formatTargetHours } from "./lib/support";
+for (const lang of ["en", "ms", "zh"] as const) {
+  const copy = supportCopy(lang);
+  assert(copy.comp_channels.length > 0, lang + " channels label");
+  assert(copy.firstResponseTarget.length > 0 && copy.slaSummary.length > 0, lang + " sla copy");
+  assert(copy.reliabilityTitle.length > 0 && copy.reliabilityTechnical.length > 0, lang + " reliability copy");
+  const detail = channelsDetailText(
+    { id: "channels", connectedChannels: 3, syncedLast24h: 2, channelsNeedingAttention: 1 }, copy);
+  assert(detail.includes("3") && detail.includes("2") && detail.includes("1"), lang + " channels detail: " + detail);
+}
+assert(formatTargetHours(0.5, en) === "30m", "half hour target");
+assert(formatTargetHours(4, en) === "4h", "hour target");
+assert(formatTargetHours(48, en) === "2d", "day target");
+assert(formatTargetHours(null, en) === "" && formatTargetHours(0, en) === "", "no invented target");
+assert(channelsDetailText({ id: "api" }, en) === "", "non-channel detail empty");
+const planTargets = currentPlanTargets({
+  currentPlan: "grove",
+  plans: [
+    { id: "sprout", name: "Sprout", targets: { normal: { responseHours: 24 } } },
+    { id: "grove", name: "Grove", targets: { normal: { responseHours: 8 } } }
+  ]
+});
+assert(!!planTargets && planTargets.plan === "Grove"
+  && planTargets.targets.normal.responseHours === 8, "current plan targets");
+assert(currentPlanTargets(null) === null && currentPlanTargets({ plans: [] }) === null, "empty sla honest");
+console.log("support P0b tests passed");

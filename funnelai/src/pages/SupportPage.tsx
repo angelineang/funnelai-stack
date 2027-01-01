@@ -10,7 +10,10 @@ import {
   SUPPORT_PRIORITIES,
   SUPPORT_STATUSES,
   attachmentError,
+  channelsDetailText,
+  currentPlanTargets,
   filterQueue,
+  formatTargetHours,
   formatMinutes,
   healthLabel,
   slaText,
@@ -308,6 +311,17 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
             <span>{s.resolution}: {slaChip(ticketSla(t, "resolution", nowMs), s)}</span>
             <span>{s.created} {fmtDate(t.createdAt)}</span>
           </span>
+          {(t.firstResponseDueAt || t.firstResponseTargetHours != null) && (
+            <span className="mt-1 block text-[11px] text-slate-400">
+              {s.firstResponseTarget}: {t.firstRespondedAt
+                ? fmtDate(t.firstRespondedAt)
+                : s.targetBy + " " + fmtDate(t.firstResponseDueAt)}
+              {formatTargetHours(t.firstResponseTargetHours, s)
+                ? " (" + s.targetWithin + " " + formatTargetHours(t.firstResponseTargetHours, s) + ")"
+                : ""}
+              {" · "}{s.status}: {(s as any)["st_" + t.status] || t.status}
+            </span>
+          )}
         </button>
         {openId === t.id && detailLoading && (!detail || detail.id !== t.id) && (
           <SkeletonRows count={3} className="mt-3" />
@@ -495,6 +509,26 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
       </div>
       )}
 
+      {data && tab === "tickets" && (() => {
+        const planTargets = currentPlanTargets(data.sla);
+        if (!planTargets) return null;
+        return (
+          <section className={cardCls}>
+            <h2 className="text-base font-bold text-[#f5eedd]">
+              {s.slaSummary} · {s.currentPlan}: {planTargets.plan}
+            </h2>
+            <p className="mt-1 text-sm text-slate-400">{s.slaSummaryHint}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {SUPPORT_PRIORITIES.map((pr) => (
+                <span key={pr} className="rounded-full border border-[rgba(216,180,106,.4)] px-3 py-1 text-xs text-[#f1dba4]">
+                  {(s as any)["prio_" + pr] || pr}: {s.firstResponse}{" "}
+                  {formatTargetHours(planTargets.targets[pr]?.responseHours, s)}
+                </span>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
       {data && tab === "tickets" && (
         <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
           <section className={cardCls}>
@@ -652,7 +686,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
               <div key={c.id} className="rounded-xl border border-slate-700/70 bg-[#0b1426] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-slate-100">
-                    <span className={c.status === "operational" ? "text-emerald-300" : "text-red-300"}>●</span>{" "}
+                    <span className={c.status === "operational" ? "text-emerald-300" : c.status === "degraded" ? "text-amber-300" : "text-red-300"}>●</span>{" "}
                     {(s as any)["comp_" + c.id] || c.id}
                   </span>
                   <span className="text-xs text-slate-400">
@@ -667,10 +701,68 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
                         : d.uptimePct >= 99 ? "bg-emerald-500" : d.uptimePct >= 90 ? "bg-amber-400" : "bg-red-500")} />
                   ))}
                 </div>
-                <p className="mt-1 text-xs text-slate-500">{c.detail}</p>
+                <p className="mt-1 text-xs text-slate-500">{channelsDetailText(c, s) || c.detail}</p>
               </div>
             ))}
           </div>
+          {data.reliability && (
+            <div className="mt-6 rounded-xl border border-[rgba(216,180,106,.35)] bg-[#0b1426] p-4">
+              <h3 className="font-bold text-[#f5eedd]">{s.reliabilityTitle}</h3>
+              <p className="mt-1 text-sm text-slate-400">{s.reliabilityHint}</p>
+              <dl className="mt-3 space-y-2 text-sm text-slate-300">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-slate-400">{s.reliabilityHealth}</dt>
+                  <dd>{status.overall === "operational" ? s.operational
+                    : status.overall === "outage" ? s.outage : s.degraded}</dd>
+                </div>
+                {data.reliability.retryQueue && data.reliability.retryQueue.failedLast7d != null && (
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <dt className="text-slate-400">{s.reliabilityRetry}</dt>
+                    <dd>{data.reliability.retryQueue.failedLast7d}
+                      {Number(data.reliability.retryQueue.retryableFailedLast7d || 0) > 0
+                        ? " · " + data.reliability.retryQueue.retryableFailedLast7d + " " + s.reliabilityRetryable
+                        : ""}</dd>
+                  </div>
+                )}
+                {data.reliability.audit && data.reliability.audit.eventsLast7d != null && (
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <dt className="text-slate-400">{s.reliabilityAudit}</dt>
+                    <dd>{data.reliability.audit.eventsLast7d}
+                      {data.reliability.audit.lastEventAt
+                        ? " · " + s.reliabilityAuditLast + " " + fmtDate(data.reliability.audit.lastEventAt)
+                        : ""}</dd>
+                  </div>
+                )}
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-slate-400">{s.reliabilityVersion}</dt>
+                  <dd>{data.reliability.deployVersion || s.reliabilityVersionUnknown}</dd>
+                </div>
+              </dl>
+              <details className="mt-3">
+                <summary className="cursor-pointer text-xs font-semibold text-[#f1dba4]">
+                  {s.reliabilityTechnical}
+                </summary>
+                <div className="mt-2 space-y-1 text-xs text-slate-400">
+                  {(status.components || []).map((c: any) => (
+                    <p key={c.id}>{(s as any)["comp_" + c.id] || c.id}: {c.status}
+                      {" · "}{c.latencyMs}ms · {channelsDetailText(c, s) || c.detail}</p>
+                  ))}
+                  {data.reliability.inboundQueue && (
+                    data.reliability.inboundQueue.available ? (
+                      <p>{s.reliabilityQueue}: {data.reliability.inboundQueue.waiting ?? 0} {s.reliabilityQueueWaiting}
+                        {" · "}{data.reliability.inboundQueue.retryWaiting ?? 0} {s.reliabilityQueueRetry}
+                        {" · "}{data.reliability.inboundQueue.dropped ?? 0} {s.reliabilityQueueDropped}
+                        {data.reliability.inboundQueue.lastProcessedAt
+                          ? " · " + s.reliabilityQueueLast + " " + fmtDate(data.reliability.inboundQueue.lastProcessedAt)
+                          : ""}</p>
+                    ) : (
+                      <p>{s.reliabilityQueue}: {s.reliabilityQueueDown}</p>
+                    )
+                  )}
+                </div>
+              </details>
+            </div>
+          )}
           <h3 className="mt-6 font-bold text-[#f5eedd]">{s.incidents}</h3>
           {(status.incidents || []).length === 0 && <p className="mt-2 text-sm text-slate-400">{s.noIncidents}</p>}
           <div className="mt-2 space-y-2">
@@ -701,7 +793,7 @@ export function SupportPage({ company, lang, onNavigate }: { company: string; la
                 <select className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
                   value={incident.component} aria-label={s.component}
                   onChange={(e) => setIncident({ ...incident, component: e.target.value })}>
-                  {["all", "api", "database", "redis", "meta", "stripe"].map((c) => (
+                  {["all", "api", "database", "redis", "meta", "stripe", "channels"].map((c) => (
                     <option key={c} value={c}>{(s as any)["comp_" + c]}</option>
                   ))}
                 </select>

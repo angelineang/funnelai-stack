@@ -28,6 +28,7 @@ services:
       # Business timezone for LocalDate.now()/schedulers/logs. Instant storage
       # stays UTC via hibernate.jdbc.time_zone=UTC, so no double shift.
       TZ: Asia/Kuala_Lumpur
+      APP_VERSION: ${APP_VERSION:-}
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-clinicbot}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-clinicbot}

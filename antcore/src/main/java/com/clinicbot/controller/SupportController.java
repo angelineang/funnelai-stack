@@ -61,6 +61,10 @@ public class SupportController {
         out.put("sla", support.slaPlans(tenant.getColony()));
         out.put("tickets", support.listTickets(tenant, admin, null));
         out.put("status", status.publicStatus());
+        // Reliability proof: company owner/admin + superuser only, not staff.
+        if (canManage(auth)) {
+            out.put("reliability", support.reliability(tenant, admin));
+        }
         // Superuser only: tenants get no export counts or backup ops info.
         if (admin) {
             out.put("export", support.exportCounts(tenant));

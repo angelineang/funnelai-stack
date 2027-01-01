@@ -64,6 +64,8 @@ export function GoogleConnectionCard({
   const [busy, setBusy] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncNote, setSyncNote] = useState("");
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -95,6 +97,7 @@ export function GoogleConnectionCard({
     setStatus(null);
     setLoadError("");
     setConnectError("");
+    setSyncNote("");
     setMenuOpen(false);
     checkStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -198,6 +201,36 @@ export function GoogleConnectionCard({
     }
   };
 
+  // Retry sync hits the real per-feature sync endpoints, then re-reads
+  // hub status so last-sync / failed state is the server's, not a guess.
+  const handleRetrySync = async () => {
+    if (!allowConnect || syncBusy) return;
+    setSyncBusy(true);
+    setSyncNote("");
+    try {
+      if (group === "calendar") {
+        const res: any = await api("/api/calendar/" + company + "/google/sync", { method: "POST" });
+        if (res?.error) throw new Error(String(res.error));
+      } else {
+        // SEO and Business Profile are separate syncs: one failing
+        // (e.g. no property chosen yet) must not block the other.
+        let failed = false;
+        try { await api("/api/analytics/" + company + "/seo/sync", { method: "POST" }); }
+        catch { failed = true; }
+        try { await api("/api/analytics/" + company + "/gbp/sync", { method: "POST" }); }
+        catch { failed = true; }
+        if (failed) throw new Error("sync failed");
+      }
+      await checkStatus();
+      setSyncNote(t.syncRetryDonePlain || "Sync finished — status updated above.");
+    } catch {
+      await checkStatus();
+      setSyncNote(t.syncRetryFailedPlain || "Sync failed again — reconnect this account, then retry.");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
   const statusPill = showSkeleton ? (
     <SkeletonBlock className="h-6 w-28 rounded-full" />
   ) : connected ? (
@@ -294,6 +327,24 @@ export function GoogleConnectionCard({
           {lastSyncedLabel(groupStatus?.lastSyncedAt, t) || (t.lastSyncUnknown || "Last sync not recorded yet")}
         </p>
       )}
+      {connected && groupStatus?.syncState === "failed" && (
+        <p className="mt-0.5 text-[11px] text-rose-300">
+          {t.syncFailedPlain || "Last sync failed — try Sync again."}
+        </p>
+      )}
+      {connected && allowConnect && (
+        <button
+          type="button"
+          disabled={syncBusy}
+          onClick={() => void handleRetrySync()}
+          className="mt-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 disabled:opacity-60"
+        >
+          {syncBusy ? (t.actionWorking || "Working…")
+            : groupStatus?.syncState === "failed" ? (t.retrySync || "Retry sync")
+            : (t.syncNow || "Sync now")}
+        </button>
+      )}
+      {syncNote && <p className="mt-1 text-[11px] text-slate-300">{syncNote}</p>}
       {status && !configured && (
         <p className="mt-1 text-[11px] leading-4 text-amber-200/90">
           {t.googleNotConfigured || "Google connection is not set up on the server yet."}

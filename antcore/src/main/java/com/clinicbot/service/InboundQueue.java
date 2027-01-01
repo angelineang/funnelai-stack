@@ -79,6 +79,37 @@ public class InboundQueue {
         }
     }
 
+    /**
+     * Aggregate queue proof for Support reliability: counts/times only,
+     * never payloads or customer data. Nulls when Redis cannot answer —
+     * honest "not recorded", never invented zeroes for a dead queue.
+     */
+    public java.util.Map<String, Object> stats() {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
+        try {
+            Long waiting = streams().size(STREAM);
+            out.put("waiting", waiting);
+            out.put("retryWaiting", redis.opsForZSet().zCard(RETRY_SET));
+            out.put("lastReceivedAt", epochText(redis.opsForValue().get("meta:inbound:lastReceivedAt")));
+            out.put("lastProcessedAt", epochText(redis.opsForValue().get("meta:inbound:lastProcessedAt")));
+            String dropped = redis.opsForValue().get("meta:inbound:dropped");
+            out.put("dropped", dropped == null ? Long.valueOf(0L) : Long.valueOf(Long.parseLong(dropped)));
+            out.put("available", Boolean.TRUE);
+        } catch (RuntimeException ex) {
+            out.put("available", Boolean.FALSE);
+        }
+        return out;
+    }
+
+    private static String epochText(String millis) {
+        if (millis == null || millis.trim().isEmpty()) return null;
+        try {
+            return java.time.Instant.ofEpochMilli(Long.parseLong(millis.trim())).toString();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
     public void handleNow(String payload) {
         // Redis-down fallback used to bypass the dedupe claim entirely, so a
         // Meta retry could answer the same message twice.
