@@ -112,6 +112,58 @@ class InstagramSyncServiceTest {
     }
 
     @Test
+    void importConversationLongMessageIdAndOneBadRowDoNotLoseTheRest() throws Exception {
+        // Nuvo tester DM 2027-01-01: Meta shared 2 conversations, imported
+        // 0/0, bare Hibernate DataException. A long opaque message id and
+        // one failing row must not lose the other messages or the counts.
+        String longId = new String(new char[200]).replace('\0', 'a');
+        java.util.List<ChatLog> saved = new java.util.ArrayList<ChatLog>();
+        when(leads.findByTenantIdAndWaUser(eq(7L), eq("igsid-long")))
+                .thenReturn(Optional.empty());
+        when(chatLogs.save(any(ChatLog.class))).thenAnswer(inv -> {
+            ChatLog row = inv.getArgument(0);
+            if ("bad-row".equals(row.getExternalId())) {
+                throw new RuntimeException(
+                        "could not execute statement; SQL [n/a]; nested exception is "
+                                + "org.hibernate.exception.DataException: could not execute statement",
+                        new RuntimeException(
+                                "ERROR: value too long for type character varying(128)"));
+            }
+            saved.add(row);
+            return row;
+        });
+        String json = "{\"id\":\"c-long\",\"updated_time\":\"2027-01-01T13:42:44+0000\","
+                + "\"participants\":{\"data\":[{\"id\":\"ig-9\"},{\"id\":\"igsid-long\",\"name\":\"Angeline\"}]},"
+                + "\"messages\":{\"data\":["
+                + "{\"id\":\"" + longId + "\",\"message\":\"test antcore\",\"created_time\":\"2027-01-01T13:38:00+0000\",\"from\":{\"id\":\"igsid-long\"}},"
+                + "{\"id\":\"bad-row\",\"message\":\"boom\",\"created_time\":\"2027-01-01T13:37:00+0000\",\"from\":{\"id\":\"igsid-long\"}}"
+                + "]}}";
+        java.util.List<String> errors = new java.util.ArrayList<String>();
+        int[] r = service.importConversationMessages(tenant, "ig-9", "page-9",
+                java.time.Instant.parse("2027-01-01T13:42:44Z"),
+                mapper.readTree(json).path("messages").path("data"), errors);
+        assertEquals(1, r[0]);
+        assertEquals(1, r[1]);
+        assertEquals(2, r[2]);
+        assertEquals(1, r[7]);
+        assertEquals(1, saved.size());
+        assertEquals(longId, saved.get(0).getExternalId());
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0).contains("value too long"),
+                "technical error must name the root cause: " + errors.get(0));
+    }
+
+    @Test
+    void storedExternalIdHashesOnlyOverlongIds() {
+        assertEquals("m1", InstagramSyncService.storedExternalId("m1"));
+        String huge = new String(new char[600]).replace('\0', 'b');
+        String stored = InstagramSyncService.storedExternalId(huge);
+        assertTrue(stored.startsWith("sha256:"));
+        assertTrue(stored.length() <= 512);
+        assertEquals(stored, InstagramSyncService.storedExternalId(huge));
+    }
+
+    @Test
     void importConversationMessagesDerivesCustomerFromFromTo() throws Exception {
         // Two-step flow: messages edge only, no participants expansion.
         // Business-sent newest message: customer is on the "to" side.

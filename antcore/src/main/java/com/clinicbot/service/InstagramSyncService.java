@@ -422,6 +422,7 @@ public class InstagramSyncService {
             copyJobCount(out, job, "messagesSkippedDedupe", "messagesSkippedDedupe");
             copyJobCount(out, job, "messagesSkippedIdenticalReply", "messagesSkippedIdenticalReply");
             copyJobCount(out, job, "leadOnlyConversations", "leadOnlyConversations");
+            copyJobCount(out, job, "messagesFailed", "messagesFailed");
             copyJobCount(out, job, "conversationVariantsTried", "conversationVariantsTried");
             copyJobCount(out, job, "conversationPagesFollowed", "conversationPagesFollowed");
             copyJobCount(out, job, "commentsSeen", "commentsSeen");
@@ -678,6 +679,7 @@ public class InstagramSyncService {
         int skipDedupe = 0;
         int skipIdentical = 0;
         int leadOnly = 0;
+        int msgsFailed = 0;
         for (JsonNode conv : byId.values()) {
             String convId = text(conv, "id");
             Instant updated = FacebookLeadSyncService.parseTime(text(conv, "updated_time"));
@@ -704,7 +706,7 @@ public class InstagramSyncService {
             }
             int[] r;
             try {
-                r = importConversationMessages(tenant, igId, pageId, updated, msgs);
+                r = importConversationMessages(tenant, igId, pageId, updated, msgs, errors);
             } catch (RuntimeException ex) {
                 // One malformed conversation must not abort the rest.
                 skipped++;
@@ -728,6 +730,9 @@ public class InstagramSyncService {
             skipDedupe += r[4];
             skipIdentical += r[5];
             leadOnly += r[6];
+            if (r.length > 7) {
+                msgsFailed += r[7];
+            }
         }
         out.put("conversationsFetched", Integer.valueOf(byId.size()));
         out.put("conversationsFetchedFromPage", Integer.valueOf(pageFetched));
@@ -742,6 +747,7 @@ public class InstagramSyncService {
         out.put("messagesSkippedDedupe", Integer.valueOf(skipDedupe));
         out.put("messagesSkippedIdenticalReply", Integer.valueOf(skipIdentical));
         out.put("leadOnlyConversations", Integer.valueOf(leadOnly));
+        out.put("messagesFailed", Integer.valueOf(msgsFailed));
         out.put("errors", errors);
         log.info("ig-dm-sync tenant={} fetched={} pageFetched={} variants={}/{} pages={} "
                         + "imported={} messages={}/{} skipped={} leadOnly={} errors={}",
@@ -891,6 +897,13 @@ public class InstagramSyncService {
      */
     int[] importConversationMessages(Tenant tenant, String igId, String pageId,
                                      Instant updated, JsonNode msgs) {
+        return importConversationMessages(tenant, igId, pageId, updated, msgs,
+                new ArrayList<String>());
+    }
+
+    int[] importConversationMessages(Tenant tenant, String igId, String pageId,
+                                     Instant updated, JsonNode msgs,
+                                     List<String> errors) {
         String igsid = "";
         String name = "";
         if (msgs != null && msgs.isArray()) {
@@ -928,7 +941,7 @@ public class InstagramSyncService {
             int fetched = msgs != null && msgs.isArray() ? msgs.size() : 0;
             return new int[]{0, 0, fetched, fetched, 0, 0, 0};
         }
-        return importMessages(tenant, igId, pageId, igsid, name, updated, msgs);
+        return importMessages(tenant, igId, pageId, igsid, name, updated, msgs, errors);
     }
 
     private static String[] customerSide(JsonNode side, String igId, String pageId) {
@@ -964,7 +977,8 @@ public class InstagramSyncService {
         if (igsid.isEmpty()) {
             return importConversationMessages(tenant, igId, pageId, updated, msgs);
         }
-        return importMessages(tenant, igId, pageId, igsid, name, updated, msgs);
+        return importMessages(tenant, igId, pageId, igsid, name, updated, msgs,
+                new ArrayList<String>());
     }
 
     /**
@@ -976,8 +990,20 @@ public class InstagramSyncService {
      * (Nuvo 2026-12-31: "imported 1 / 0 message(s)", session invisible).
      */
     private int[] importMessages(Tenant tenant, String igId, String pageId, String igsid,
-                                 String name, Instant updated, JsonNode msgs) {
-        Lead lead = upsertLead(tenant, igsid, name, "Instagram DM", updated);
+                                 String name, Instant updated, JsonNode msgs,
+                                 List<String> errors) {
+        // A lead-save failure must not lose the messages themselves: the
+        // session is keyed by waUser, and the lead is retried below.
+        Lead lead = null;
+        int failed = 0;
+        try {
+            lead = upsertLead(tenant, igsid, name, "Instagram DM", updated);
+        } catch (RuntimeException ex) {
+            failed++;
+            addImportError(errors, ex);
+            log.warn("Instagram DM lead upsert failed tenant {}: {}",
+                    tenant.getCode(), safeMsg(ex));
+        }
         int imported = 0;
         int fetched = 0;
         int skipEmpty = 0;
@@ -994,44 +1020,98 @@ public class InstagramSyncService {
                     skipEmpty++;
                     continue;
                 }
-                if (chatLogs.existsByTenantIdAndExternalId(tenant.getId(), mid)
-                        || chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), mid)) {
-                    skipDedupe++;
-                    continue;
-                }
-                boolean fromCustomerEarly = !igId.equals(fromId) && !pageId.equals(fromId);
-                if (!fromCustomerEarly) {
-                    Instant at = FacebookLeadSyncService.parseTime(text(m, "created_time"));
-                    Instant when = at == null ? Instant.now() : at;
-                    if (chatLogs.countIdenticalAnswerInWindow(tenant.getId(), igsid,
-                            java.util.Arrays.asList(body, "[staff] " + body),
-                            when.minusSeconds(900), when.plusSeconds(900)) > 0) {
-                        skipIdentical++;
+                // One bad row (e.g. an over-long Meta message id hitting a
+                // varchar limit) must not abort the rest of the conversation
+                // or lose its counts (Nuvo tester DM, 2027-01-01).
+                try {
+                    String storedMid = storedExternalId(mid);
+                    if (chatLogs.existsByTenantIdAndExternalId(tenant.getId(), storedMid)
+                            || chatLogs.existsByTenantIdAndOutboundExternalId(tenant.getId(), storedMid)) {
+                        skipDedupe++;
                         continue;
                     }
+                    boolean fromCustomer = !igId.equals(fromId) && !pageId.equals(fromId);
+                    if (!fromCustomer) {
+                        Instant at = FacebookLeadSyncService.parseTime(text(m, "created_time"));
+                        Instant when = at == null ? Instant.now() : at;
+                        if (chatLogs.countIdenticalAnswerInWindow(tenant.getId(), igsid,
+                                java.util.Arrays.asList(body, "[staff] " + body),
+                                when.minusSeconds(900), when.plusSeconds(900)) > 0) {
+                            skipIdentical++;
+                            continue;
+                        }
+                    }
+                    ChatLog row = new ChatLog();
+                    row.setTenantId(tenant.getId());
+                    row.setWaUser(igsid);
+                    row.setExternalId(storedMid);
+                    row.setQuestion(fromCustomer ? body : "");
+                    row.setAnswer(fromCustomer ? "" : body);
+                    row.setEmotion("neutral");
+                    row.setOutcome("imported");
+                    Instant created = FacebookLeadSyncService.parseTime(text(m, "created_time"));
+                    row.setCreatedAt(created == null ? Instant.now() : created);
+                    chatLogs.save(row);
+                    imported++;
+                } catch (RuntimeException ex) {
+                    failed++;
+                    addImportError(errors, ex);
+                    log.warn("Instagram DM message import failed tenant {}: {}",
+                            tenant.getCode(), safeMsg(ex));
                 }
-                ChatLog row = new ChatLog();
-                row.setTenantId(tenant.getId());
-                row.setWaUser(igsid);
-                row.setExternalId(mid);
-                boolean fromCustomer = !igId.equals(fromId) && !pageId.equals(fromId);
-                row.setQuestion(fromCustomer ? body : "");
-                row.setAnswer(fromCustomer ? "" : body);
-                row.setEmotion("neutral");
-                row.setOutcome("imported");
-                row.setCreatedAt(FacebookLeadSyncService.parseTime(text(m, "created_time")));
-                chatLogs.save(row);
-                imported++;
             }
         }
-        if (updated != null && (lead.getLastMessageAt() == null
+        if (lead == null) {
+            try {
+                lead = upsertLead(tenant, igsid, name, "Instagram DM", updated);
+            } catch (RuntimeException ex) {
+                addImportError(errors, ex);
+                log.warn("Instagram DM lead retry failed tenant {}: {}",
+                        tenant.getCode(), safeMsg(ex));
+            }
+        }
+        if (lead != null && updated != null && (lead.getLastMessageAt() == null
                 || updated.isAfter(lead.getLastMessageAt()))) {
-            lead.setLastMessageAt(updated);
-            leads.save(lead);
+            try {
+                lead.setLastMessageAt(updated);
+                leads.save(lead);
+            } catch (RuntimeException ex) {
+                addImportError(errors, ex);
+                log.warn("Instagram DM lead touch failed tenant {}: {}",
+                        tenant.getCode(), safeMsg(ex));
+            }
         }
         boolean sessionVisible = imported > 0 || skipDedupe > 0 || skipIdentical > 0;
         return new int[]{sessionVisible ? 1 : 0, imported, fetched,
-                skipEmpty, skipDedupe, skipIdentical, sessionVisible ? 0 : 1};
+                skipEmpty, skipDedupe, skipIdentical, sessionVisible ? 0 : 1, failed};
+    }
+
+    private static void addImportError(List<String> errors, RuntimeException ex) {
+        if (errors != null && errors.isEmpty()) {
+            errors.add(explainConversationError(ex));
+        }
+    }
+
+    /**
+     * Dedupe key stored in chat_log.external_id (varchar(512)). Meta ids are
+     * opaque; an id longer than the column is stored as its SHA-256 so the
+     * insert cannot fail on length and re-syncs still dedupe.
+     */
+    static String storedExternalId(String mid) {
+        if (mid == null || mid.length() <= 512) {
+            return mid;
+        }
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(mid.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder("sha256:");
+            for (byte b : digest) {
+                hex.append(String.format("%02x", Byte.valueOf(b)));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            return mid.substring(0, 512);
+        }
     }
 
     // --- Instagram DM webhook (object=instagram, entry.messaging) ---
@@ -1262,9 +1342,27 @@ public class InstagramSyncService {
             // Never surface a bare exception class name to the portal.
             return "Unexpected sync error"
                     + (ex == null ? "" : " (" + ex.getClass().getSimpleName() + ")")
-                    + " — please retry Sync; if it repeats, reconnect Facebook "
+                    + " \u2014 please retry Sync; if it repeats, reconnect Facebook "
                     + "as the Page admin and try again.";
         }
-        return m.replaceAll("access_token=[^&\\s\"]+", "access_token=***");
+        String out = redactToken(m);
+        // Hibernate wraps the real DB cause (e.g. "value too long for type
+        // character varying(128)") under a generic DataException message.
+        // Technical details must name the root cause, not just the wrapper
+        // (Nuvo tester DM, 2027-01-01: bare DataException, no column named).
+        Throwable root = ex;
+        while (root != null && root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        if (root != null && root != ex && root.getMessage() != null
+                && !root.getMessage().trim().isEmpty()
+                && !out.contains(root.getMessage().trim())) {
+            out = out + " [root cause: " + redactToken(root.getMessage().trim()) + "]";
+        }
+        return out;
+    }
+
+    private static String redactToken(String m) {
+        return m.replaceAll("access_token=[^&\\s]+", "access_token=***");
     }
 }

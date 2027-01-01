@@ -273,6 +273,15 @@ public class FacebookLeadSyncService {
         log.info("fb-lead-sync tenant={} phase=leadAds access={} ms={} totalMs={}",
                 tenant.getCode(), leadAds.get("leadAdsAccess"),
                 System.currentTimeMillis() - phase, System.currentTimeMillis() - started);
+        // Durable last-sync stamp for the Dashboard Facebook card (the
+        // in-memory job dies on restart). Instagram already stamps its row.
+        try {
+            row.setSyncedAt(java.time.Instant.now());
+            channels.save(row);
+        } catch (RuntimeException ex) {
+            log.warn("Facebook sync stamp not saved tenant {}: {}",
+                    tenant.getCode(), safeMsg(ex));
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("synced", Integer.valueOf(conv[0] + commentLeads));
         out.put("conversations", Integer.valueOf(conv[0]));

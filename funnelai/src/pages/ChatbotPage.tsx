@@ -130,8 +130,14 @@ function InstagramSyncStatus({ socialCounts, sessionCount, t }: {
   const permission = String(socialCounts?.instagramDmPermission
     || (socialCounts?.instagramDmPermissionMissing ? "missing" : "unknown"));
   const raw = shown(socialCounts?.instagramSyncError || socialCounts?.instagramLastSyncNote).trim();
+  const jobErrorText = (Array.isArray(job.errors) ? job.errors.map((e: unknown) => shown(e)).join(" ") : "")
+    + " " + raw;
+  const storageFailed = /DataException|org\.hibernate|SQL \[|could not execute statement/i.test(jobErrorText);
   const summary = job.status === "running"
     ? (t.instagramSyncRunningPlain || "Instagram connected. DM sync is running now.")
+    : storageFailed
+      ? (t.instagramSyncStorageFailedPlain
+        || "Instagram sync hit a storage error on our side, so some messages may not have imported. Please sync again; if it repeats, contact support.")
     : permission === "missing"
       ? (t.instagramDmPermissionMissingPlain || "Instagram connected, but message access was not granted during reconnect. Reconnect Facebook on Dashboard and allow Instagram message access. Posts/comments can still sync.")
       : sessionCount === 0
@@ -157,12 +163,16 @@ function InstagramSyncStatus({ socialCounts, sessionCount, t }: {
     ["messagesSkippedDedupe", last.messagesSkippedDedupe ?? job.messagesSkippedDedupe],
     ["messagesSkippedIdenticalReply", last.messagesSkippedIdenticalReply ?? job.messagesSkippedIdenticalReply],
     ["leadOnlyConversations", last.leadOnlyConversations ?? job.leadOnlyConversations],
+    ["messagesFailed", last.messagesFailed ?? job.messagesFailed],
     ["conversationVariantsTried", last.conversationVariantsTried ?? job.conversationVariantsTried],
     ["conversationPagesFollowed", last.conversationPagesFollowed ?? job.conversationPagesFollowed],
     ["commentsSeen", last.commentsSeen ?? job.commentsSeen],
     ["commentLeads", last.commentLeads ?? job.commentLeads]
   ];
-  const jobErrors = Array.isArray(job.errors) ? job.errors.map((e: unknown) => shown(e)).filter(Boolean) : [];
+  const jobErrors = Array.from(new Set(
+    (Array.isArray(job.errors) ? job.errors.map((e: unknown) => shown(e)) : []).filter(Boolean)
+  ));
+  const rawShown = raw && !jobErrors.some((e: string) => raw.indexOf(e) >= 0) ? raw : "";
 
   return (
     <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
@@ -199,7 +209,7 @@ function InstagramSyncStatus({ socialCounts, sessionCount, t }: {
           {jobErrors.map((error: string, index: number) => (
             <p key={index} className="whitespace-pre-wrap">{error}</p>
           ))}
-          {raw && <p className="whitespace-pre-wrap">{raw}</p>}
+          {rawShown && <p className="whitespace-pre-wrap">{rawShown}</p>}
         </div>
       </details>
     </div>

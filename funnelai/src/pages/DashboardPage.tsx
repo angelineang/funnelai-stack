@@ -17,6 +17,10 @@ function shown(value: unknown) {
 function friendlySyncError(raw: unknown, fallback: string) {
   const msg = shown(raw).trim();
   if (!msg) return fallback;
+  // Raw DB/Hibernate diagnostics stay in Technical details, never the card.
+  if (/DataException|org\.hibernate|SQL \[|could not execute statement/i.test(msg)) {
+    return fallback;
+  }
   if (/^[A-Za-z]+(Exception|Error)$/.test(msg)) {
     return fallback + " (" + msg + ") — please retry Sync; if it repeats, reconnect Facebook as the Page admin and try again.";
   }
@@ -39,6 +43,27 @@ function activityTime(value: unknown) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
     + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+// Plain last-sync label in Malaysia time: "Last synced 9:42 PM" today,
+// with the date when it is not today. Never invents a time.
+function lastSyncedLabel(value: unknown, t: Record<string, string>) {
+  if (value == null || String(value).trim() === "") return "";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "";
+  const zone = "Asia/Kuala_Lumpur";
+  const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(d);
+  const time = new Intl.DateTimeFormat("en-MY", {
+    timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true
+  }).format(date);
+  const when = dayKey(date) === dayKey(new Date())
+    ? time
+    : new Intl.DateTimeFormat("en-MY", {
+        timeZone: zone, day: "numeric", month: "short"
+      }).format(date) + ", " + time;
+  return (t.lastSyncedAtPlain || "Last synced {time}").replace("{time}", when);
 }
 
 function canConnectAccounts() {
@@ -96,6 +121,8 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   const [igSyncBusy, setIgSyncBusy] = useState(false);
   const [igSyncNote, setIgSyncNote] = useState("");
   const [leadSyncNote, setLeadSyncNote] = useState("");
+  const [fbSyncFailed, setFbSyncFailed] = useState(false);
+  const [igSyncFailed, setIgSyncFailed] = useState(false);
   const [leadSyncElapsed, setLeadSyncElapsed] = useState(0);
   const [leadAdsAccess, setLeadAdsAccess] = useState("");
   const leadSyncStopRef = useRef(false);
@@ -366,6 +393,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   async function syncFacebookLeads() {
     if (leadSyncBusy) return;
     setLeadSyncBusy(true);
+    setFbSyncFailed(false);
     setLeadSyncNote("");
     setChannelError("");
     setLeadSyncElapsed(0);
@@ -405,6 +433,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             ? " · Lead Ads forms readable, leads blocked — assign Lead Access to antcoreAI for this Page"
             : ""));
     } catch (err) {
+      setFbSyncFailed(true);
       setChannelError(err instanceof Error ? err.message : "Facebook lead sync failed");
     } finally {
       setLeadSyncBusy(false);
@@ -415,6 +444,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   async function syncInstagramLeads() {
     if (igSyncBusy) return;
     setIgSyncBusy(true);
+    setIgSyncFailed(false);
     setIgSyncNote("");
     setChannelError("");
     try {
@@ -444,7 +474,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             setChannelError(t.instagramDmPermissionMissingPlain
               || "Instagram connected, but message access was not granted during reconnect. Reconnect Facebook on Dashboard and allow Instagram message access. Posts/comments can still sync.");
           } else if (jobErrors.length > 0) {
-            setChannelError(friendlySyncError(jobErrors[0], "Instagram sync failed"));
+            setIgSyncFailed(true);
+            setChannelError(friendlySyncError(jobErrors[0],
+              t.instagramSyncStorageFailedPlain
+              || "Instagram sync hit a storage error on our side, so some messages may not have imported. Please sync again; if it repeats, contact support."));
           } else if (fetched === 0 && (job.instagramSyncNote || status.instagramLastSyncNote)) {
             setChannelError(t.instagramDmNotSharedYet
               || "Instagram connected, but Meta is not sharing customer DM content yet. This usually needs Meta App Review approval. Posts/comments can still sync.");
@@ -454,7 +487,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       }
       setIgSyncNote(t.facebookLeadsSyncBackground || "Sync continues in the background — refresh in a minute.");
     } catch (err) {
-      setChannelError(err instanceof Error ? err.message : "Instagram sync failed");
+      setIgSyncFailed(true);
+      setChannelError(friendlySyncError(err instanceof Error ? err.message : "",
+        t.instagramSyncStorageFailedPlain
+        || "Instagram sync hit a storage error on our side, so some messages may not have imported. Please sync again; if it repeats, contact support."));
     } finally {
       setIgSyncBusy(false);
     }
@@ -872,6 +908,22 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                   {t.connected || "Connected"}
                 </span>
                 {row.accountName && <p className="mt-1 text-xs text-slate-300">{row.accountName}</p>}
+                {(() => {
+                  const syncing = (row.id === "facebook" && leadSyncBusy)
+                    || (row.id === "instagram" && igSyncBusy);
+                  const failed = (row.id === "facebook" && fbSyncFailed)
+                    || (row.id === "instagram" && igSyncFailed);
+                  if (syncing) {
+                    return <p className="mt-0.5 text-[11px] text-slate-400">{t.syncingPlain || "Syncing…"}</p>;
+                  }
+                  if (failed) {
+                    return <p className="mt-0.5 text-[11px] text-rose-300">{t.syncFailedPlain || "Last sync failed — try Sync again."}</p>;
+                  }
+                  const label = lastSyncedLabel(row.lastSyncedAt, t);
+                  return label
+                    ? <p className="mt-0.5 text-[11px] text-slate-500">{label}</p>
+                    : null;
+                })()}
                 {row.id === "facebook" && (
                   <div className="mt-2 space-y-1">
                     <button type="button" className="block text-xs font-medium text-gold-200 underline" onClick={() => onOpenFacebookLeads && onOpenFacebookLeads()}>
