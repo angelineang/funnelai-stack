@@ -120,19 +120,6 @@ public class MarketplaceService {
         out.put("commissionPercent", Integer.valueOf(cfg[0]));
         out.put("depositPercent", Integer.valueOf(cfg[1]));
         out.put("categories", CATEGORIES);
-        // Distinct locations from all approved experts (unfiltered) so the
-        // location dropdown stays stable while other filters change.
-        java.util.TreeSet<String> locations = new java.util.TreeSet<String>(
-                String.CASE_INSENSITIVE_ORDER);
-        boolean hasRemote = false;
-        for (ExpertProfile e : approved) {
-            if (e.getLocation() != null && !e.getLocation().trim().isEmpty()) {
-                locations.add(e.getLocation().trim());
-            }
-            if (e.isRemote()) hasRemote = true;
-        }
-        out.put("locations", new ArrayList<String>(locations));
-        out.put("hasRemote", Boolean.valueOf(hasRemote));
         out.put("stripeConfigured", Boolean.valueOf(hasStripeSecret()));
         out.put("mockPayment", Boolean.valueOf(mockEnabled()));
         out.put("emailVerification", Boolean.valueOf(mailer.configured()));

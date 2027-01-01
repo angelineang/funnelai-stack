@@ -416,8 +416,8 @@ public class SocialInsightsService {
                 Map<String, TreeMap<LocalDate, Long>> split =
                         dailyBreakdownSeries(id, token, "page_media_view", "is_from_ads", since, until);
                 TreeMap<LocalDate, Long> organic = split.get("false");
-                TreeMap<LocalDate, Long> ads = split.get("true");
-                if ((organic == null || organic.isEmpty()) && (ads == null || ads.isEmpty())) {
+                TreeMap<LocalDate, Long> adsViews = split.get("true");
+                if ((organic == null || organic.isEmpty()) && (adsViews == null || adsViews.isEmpty())) {
                     viewsSplitMissing = true;
                     diagnostics.put("viewsBreakdown",
                             "Meta returned no organic/ads views breakdown (is_from_ads). "
@@ -426,8 +426,8 @@ public class SocialInsightsService {
                     if (organic != null && !organic.isEmpty()) {
                         metrics.put("viewsOrganic", summarise(organic, today));
                     }
-                    if (ads != null && !ads.isEmpty()) {
-                        metrics.put("viewsAds", summarise(ads, today));
+                    if (adsViews != null && !adsViews.isEmpty()) {
+                        metrics.put("viewsAds", summarise(adsViews, today));
                     }
                 }
             } catch (RuntimeException e) {
