@@ -67,25 +67,60 @@ export function UserDetails({ t, displayName, email, username, contactPhone, onC
     catch (err) { setError(err instanceof Error ? err.message : "Logo must be 3MB or smaller."); }
     finally { setBusy(false); }
   }
-  const text = (label: string, key: keyof Settings, type = "text", ph = "") => (
+  const text = (label: string, key: keyof Settings, type = "text", ph = "", autoComplete = "off") => (
     <label className="block"><span className={labelCls}>{label}</span>
-      <input className={inputCls} type={type} placeholder={ph} value={String(s[key] || "")} onChange={(e) => { setS({ ...s, [key]: e.target.value }); setNote(""); }} /></label>
+      <input className={inputCls} name={key} type={type} autoComplete={autoComplete} inputMode={type === "tel" ? "tel" : type === "email" ? "email" : undefined} placeholder={ph} value={String(s[key] || "")} onChange={(e) => { setS({ ...s, [key]: e.target.value }); setNote(""); }} /></label>
   );
+  const [section, setSection] = useState<"" | "profile" | "contact" | "billing" | "notifications" | "preferences" | "security">("");
+  const photoBlock = (
+    <div className="mt-6">
+      {shown && !broken ? <img src={shown} alt="Company logo" className="mb-4 h-16 max-w-full object-contain object-left" onError={() => setBroken(true)} /> : null}
+      {canEdit ? <>
+        <button type="button" className={btnCls} disabled={busy} onClick={() => { if (input.current) input.current.click(); }}>{t.editPhoto || "Edit photo"}</button>
+        <input ref={input} className="hidden" type="file" accept={LOGO_ACCEPT} onChange={onFile} />
+        <p className="mt-2 text-xs text-slate-400">{t.editPhotoHint || "PNG, JPG, WEBP, or GIF. 3MB or smaller."}</p>
+        <p className="mt-1 text-xs text-slate-400">{t.editPhotoCompany || "This is the company photo. Every person in this company sees it."}</p>
+        {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
+      </> : null}
+    </div>
+  );
+  const saveBlock = (
+    <>
+      <button type="button" className={btnCls + " mt-5"} disabled={saving || !dirty} onClick={saveSettings}>{t.accountSaveSettings || "Save settings"}</button>
+      {note ? <p className="mt-2 text-sm text-slate-300" role="status">{note}</p> : null}
+    </>
+  );
+  const sections: { id: typeof section; label: string; hint: string }[] = [
+    { id: "profile", label: t.accountProfile || "Profile", hint: displayName.trim() || email },
+    { id: "contact", label: t.accountContactSection || "Contact", hint: s.contactPhone || "" },
+    { id: "billing", label: t.accountBillingContact || "Billing contact", hint: s.billingContactEmail || s.billingContactName || "" },
+    { id: "notifications", label: t.accountNotifications || "Notification preferences", hint: "" },
+    { id: "preferences", label: t.accountPreferences || "Preferences", hint: s.preferredCurrency || "" },
+    { id: "security", label: t.accountSecurity || "Security", hint: "" },
+  ];
+  const sectionLabel = sections.find((x) => x.id === section)?.label || "";
+  const loading = !displayName.trim() && !email.trim() && !username.trim() && !company.trim();
   return (
     <section className="mx-auto max-w-lg">
-      <h1 id="account-details-title" className="pr-10 text-2xl font-medium text-white">{t.accountTitle || "User details"}</h1>
-      <div className="mt-6">
-        {shown && !broken ? <img src={shown} alt="Company logo" className="mb-4 h-16 max-w-full object-contain object-left" onError={() => setBroken(true)} /> : null}
-        {canEdit ? <>
-          <button type="button" className={btnCls} disabled={busy} onClick={() => { if (input.current) input.current.click(); }}>{t.editPhoto || "Edit photo"}</button>
-          <input ref={input} className="hidden" type="file" accept={LOGO_ACCEPT} onChange={onFile} />
-          <p className="mt-2 text-xs text-slate-400">{t.editPhotoHint || "PNG, JPG, WEBP, or GIF. 3MB or smaller."}</p>
-          <p className="mt-1 text-xs text-slate-400">{t.editPhotoCompany || "This is the company photo. Every person in this company sees it."}</p>
-          {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
-        </> : null}
-      </div>
-      {!displayName.trim() && !email.trim() && !username.trim() && !company.trim() ? <SkeletonRows count={6} className="mt-6" /> : (
+      {section ? (
+        <button type="button" className="mb-3 text-sm font-semibold text-amber-200 hover:text-amber-100" onClick={() => setSection("")}>‹ {t.accountBack || "Back"}</button>
+      ) : null}
+      <h1 id="account-details-title" className="pr-10 text-2xl font-medium text-white">{section ? sectionLabel : (t.accountTitle || "User details")}</h1>
+      {loading ? <SkeletonRows count={6} className="mt-6" /> : !section ? (
         <>
+          {photoBlock}
+          <nav className="mt-6 divide-y divide-slate-800 rounded-2xl border border-slate-800">
+            {sections.map((x) => (
+              <button key={x.id} type="button" className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition hover:bg-slate-800/60" onClick={() => setSection(x.id)}>
+                <span><span className="block text-slate-100">{x.label}</span>{x.hint ? <span className="mt-0.5 block break-all text-xs text-slate-400">{x.hint}</span> : null}</span>
+                <span aria-hidden="true" className="text-slate-400">›</span>
+              </button>
+            ))}
+          </nav>
+        </>
+      ) : section === "profile" ? (
+        <>
+          {photoBlock}
           <dl className="mt-6 space-y-4 text-sm">
             <Field label={t.accountName || "Name"} value={displayName.trim()} />
             <Field label={t.accountEmail || "Email"} value={email} />
@@ -94,61 +129,64 @@ export function UserDetails({ t, displayName, email, username, contactPhone, onC
             <Field label={t.usersIndustry || "Industry"} value={industryLabel(industry, lang) || industry || "—"} />
             <Field label={t.accountRole || "Role"} value={roleLabel(roles, t)} />
           </dl>
-
-          <h2 className="mt-8 text-lg text-white">{t.accountContact || "Contact phone / WhatsApp"}</h2>
-          <div className="mt-3 space-y-3">{text(t.accountContact || "Contact phone / WhatsApp", "contactPhone", "tel", "+60 12-345 6789")}</div>
-
-          <h2 className="mt-8 text-lg text-white">{t.accountBillingContact || "Billing contact"}</h2>
-          <div className="mt-3 space-y-3">
-            {text(t.accountBillingName || "Billing contact name", "billingContactName")}
-            {text(t.accountBillingEmail || "Billing contact email", "billingContactEmail", "email")}
-            {text(t.accountBillingPhone || "Billing contact phone", "billingContactPhone", "tel", "+60 12-345 6789")}
-          </div>
-
-          <h2 className="mt-8 text-lg text-white">{t.accountNotifications || "Notification preferences"}</h2>
-          <div className="mt-3 space-y-2 text-sm text-slate-200">
+        </>
+      ) : section === "contact" ? (
+        <div className="mt-6 space-y-3">
+          {text(t.accountContact || "Contact phone / WhatsApp", "contactPhone", "tel", "+60 12-345 6789", "tel")}
+          {saveBlock}
+        </div>
+      ) : section === "billing" ? (
+        <div className="mt-6 space-y-3">
+          {text(t.accountBillingName || "Billing contact name", "billingContactName", "text", "", "section-billing name")}
+          {text(t.accountBillingEmail || "Billing contact email", "billingContactEmail", "email", "", "section-billing email")}
+          {text(t.accountBillingPhone || "Billing contact phone", "billingContactPhone", "tel", "+60 12-345 6789", "section-billing tel")}
+          {saveBlock}
+        </div>
+      ) : section === "notifications" ? (
+        <div className="mt-6">
+          <div className="space-y-2 text-sm text-slate-200">
             <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyEmail} onChange={(e) => setS({ ...s, notifyEmail: e.target.checked })} />{t.accountNotifyEmail || "Email notifications"}</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={s.notifyWhatsapp} onChange={(e) => setS({ ...s, notifyWhatsapp: e.target.checked })} />{t.accountNotifyWhatsapp || "WhatsApp notifications"}</label>
           </div>
-
-          <h2 className="mt-8 text-lg text-white">{t.accountPreferences || "Preferences"}</h2>
-          <div className="mt-3 space-y-3">
+          {saveBlock}
+        </div>
+      ) : section === "preferences" ? (
+        <div className="mt-6">
+          <div className="space-y-3">
             <label className="block"><span className={labelCls}>{t.accountLanguage || "Language"}</span>
-              <select className={inputCls} value={s.preferredLanguage || lang} onChange={(e) => setS({ ...s, preferredLanguage: e.target.value })}>
+              <select name="preferredLanguage" autoComplete="language" className={inputCls} value={s.preferredLanguage || lang} onChange={(e) => setS({ ...s, preferredLanguage: e.target.value })}>
                 <option value="en">English</option><option value="ms">Bahasa Malaysia</option><option value="zh">中文</option>
               </select></label>
             <label className="block"><span className={labelCls}>{t.accountTimezone || "Timezone"}</span>
-              <select className={inputCls} value={s.preferredTimezone} onChange={(e) => setS({ ...s, preferredTimezone: e.target.value })}>
+              <select name="preferredTimezone" autoComplete="off" className={inputCls} value={s.preferredTimezone} onChange={(e) => setS({ ...s, preferredTimezone: e.target.value })}>
                 {["Asia/Kuala_Lumpur", "Asia/Singapore", "Asia/Jakarta", "Asia/Bangkok", "Asia/Hong_Kong", "Asia/Taipei", "UTC"].map((z) => <option key={z} value={z}>{z}</option>)}
               </select></label>
             <label className="block"><span className={labelCls}>{t.accountCurrency || "Currency"}</span>
-              <select className={inputCls} value={s.preferredCurrency} onChange={(e) => setS({ ...s, preferredCurrency: e.target.value })}>
+              <select name="preferredCurrency" autoComplete="off" className={inputCls} value={s.preferredCurrency} onChange={(e) => setS({ ...s, preferredCurrency: e.target.value })}>
                 <option value="MYR">MYR (RM)</option><option value="USD">USD ($)</option><option value="SGD">SGD (S$)</option>
               </select></label>
           </div>
-          <button type="button" className={btnCls + " mt-5"} disabled={saving || !dirty} onClick={saveSettings}>{t.accountSaveSettings || "Save settings"}</button>
-          {note ? <p className="mt-2 text-sm text-slate-300" role="status">{note}</p> : null}
-
-          <h2 className="mt-8 text-lg text-white">{t.accountSecurity || "Security"}</h2>
-          <div className="mt-3 space-y-3">
-            <label className="block"><span className={labelCls}>{t.accountCurrentPassword || "Current password"}</span>
-              <input className={inputCls} type="password" autoComplete="current-password" value={curPw} onChange={(e) => setCurPw(e.target.value)} /></label>
-            <label className="block"><span className={labelCls}>{t.accountNewPassword || "New password"}</span>
-              <input className={inputCls} type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} /></label>
-            <button type="button" className={btnCls} disabled={!curPw || newPw.length < 8} onClick={async () => {
-              setPwNote("");
-              try { await api("/api/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword: curPw, newPassword: newPw }) }); setCurPw(""); setNewPw(""); setPwNote(t.accountPasswordChanged || "Password changed."); }
-              catch (err) { setPwNote(err instanceof Error ? err.message : "Could not change password."); }
-            }}>{t.accountChangePassword || "Change password"}</button>
-            {pwNote ? <p className="text-sm text-slate-300" role="status">{pwNote}</p> : null}
-            <p className="text-sm text-slate-300">{t.account2fa || "Two-factor authentication"}: {t.account2faOff || "Not available yet"}</p>
-            <p className="text-sm text-slate-300">{t.accountSessions || "Sessions"}: {t.accountSessionCurrent || "This device"}{s.sessionSeenAt ? " · " + s.sessionSeenAt : ""}</p>
-            <button type="button" className="rounded-full border border-rose-400/50 px-4 py-2 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/15" onClick={async () => {
-              try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* sign out locally anyway */ }
-              sessionStorage.clear(); window.location.reload();
-            }}>{t.accountSignOutAll || "Sign out all sessions"}</button>
-          </div>
-        </>
+          {saveBlock}
+        </div>
+      ) : (
+        <div className="mt-6 space-y-3">
+          <label className="block"><span className={labelCls}>{t.accountCurrentPassword || "Current password"}</span>
+            <input name="currentPassword" className={inputCls} type="password" autoComplete="current-password" value={curPw} onChange={(e) => setCurPw(e.target.value)} /></label>
+          <label className="block"><span className={labelCls}>{t.accountNewPassword || "New password"}</span>
+            <input name="newPassword" className={inputCls} type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} /></label>
+          <button type="button" className={btnCls} disabled={!curPw || newPw.length < 8} onClick={async () => {
+            setPwNote("");
+            try { await api("/api/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword: curPw, newPassword: newPw }) }); setCurPw(""); setNewPw(""); setPwNote(t.accountPasswordChanged || "Password changed."); }
+            catch (err) { setPwNote(err instanceof Error ? err.message : "Could not change password."); }
+          }}>{t.accountChangePassword || "Change password"}</button>
+          {pwNote ? <p className="text-sm text-slate-300" role="status">{pwNote}</p> : null}
+          <p className="text-sm text-slate-300">{t.account2fa || "Two-factor authentication"}: {t.account2faOff || "Not available yet"}</p>
+          <p className="text-sm text-slate-300">{t.accountSessions || "Sessions"}: {t.accountSessionCurrent || "This device"}{s.sessionSeenAt ? " · " + s.sessionSeenAt : ""}</p>
+          <button type="button" className="rounded-full border border-rose-400/50 px-4 py-2 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/15" onClick={async () => {
+            try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* sign out locally anyway */ }
+            sessionStorage.clear(); window.location.reload();
+          }}>{t.accountSignOutAll || "Sign out all sessions"}</button>
+        </div>
       )}
     </section>
   );
