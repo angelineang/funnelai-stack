@@ -283,6 +283,19 @@ class InstagramSyncServiceTest {
         assertTrue(note.contains("lead(s) created with no readable messages"));
         assertTrue(note.contains("Advanced Access"));
         assertTrue(note.contains("Connected tools"));
+
+        java.util.Map<String, Object> summary =
+                InstagramSyncService.lastSyncSummary(note, null, null);
+        assertEquals(Integer.valueOf(1), summary.get("conversationsFetched"));
+        assertEquals(Integer.valueOf(0), summary.get("conversationsImported"));
+        assertEquals(Integer.valueOf(0), summary.get("messagesImported"));
+        assertEquals(Integer.valueOf(1), summary.get("conversationsSkipped"));
+        assertEquals(Integer.valueOf(8), summary.get("conversationVariantsTried"));
+        assertEquals(Integer.valueOf(0), summary.get("conversationPagesFollowed"));
+        assertEquals(Integer.valueOf(1), summary.get("messagesFetched"));
+        assertEquals(Integer.valueOf(1), summary.get("messagesSkippedEmpty"));
+        assertEquals(Integer.valueOf(1), summary.get("leadOnlyConversations"));
+        assertTrue(String.valueOf(summary.get("syncedAt")).contains("T"));
     }
 
     @Test

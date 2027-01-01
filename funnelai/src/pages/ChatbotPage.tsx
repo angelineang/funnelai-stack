@@ -120,6 +120,92 @@ function ChannelBadge({ channel }: { channel: string }) {
   );
 }
 
+function InstagramSyncStatus({ socialCounts, sessionCount, t }: {
+  socialCounts: any;
+  sessionCount: number;
+  t: Record<string, string>;
+}) {
+  const job = socialCounts?.instagramSyncJob || {};
+  const last = socialCounts?.instagramLastSync || {};
+  const permission = String(socialCounts?.instagramDmPermission
+    || (socialCounts?.instagramDmPermissionMissing ? "missing" : "unknown"));
+  const raw = shown(socialCounts?.instagramSyncError || socialCounts?.instagramLastSyncNote).trim();
+  const summary = job.status === "running"
+    ? (t.instagramSyncRunningPlain || "Instagram connected. DM sync is running now.")
+    : permission === "missing"
+      ? (t.instagramDmPermissionMissingPlain || "Instagram connected, but message access was not granted during reconnect. Reconnect Facebook on Dashboard and allow Instagram message access. Posts/comments can still sync.")
+      : sessionCount === 0
+        ? (t.instagramDmNotSharedYet || "Instagram connected, but Meta is not sharing customer DM content yet. This usually needs Meta App Review approval. Posts/comments can still sync.")
+        : (t.instagramDmPartiallyShared || "Instagram connected, but Meta may not be sharing all customer DM content yet. This usually needs Meta App Review approval. Posts/comments can still sync.");
+  const syncedAt = last.syncedAt || socialCounts?.instagramLastSyncedAt || job.finishedAt;
+  const fetched = last.conversationsFetched ?? job.conversationsFetched;
+  const imported = last.conversationsImported ?? job.conversations;
+  const messages = last.messagesImported ?? job.messagesImported;
+  const hasCounts = fetched != null && imported != null && messages != null;
+  const accessLabel = permission === "granted"
+    ? (t.instagramAccessGranted || "Granted")
+    : permission === "missing"
+      ? (t.instagramAccessNotGranted || "Not granted")
+      : (t.instagramAccessUnknown || "Unknown");
+  const technicalCounts: Array<[string, unknown]> = [
+    ["conversationsFetched", fetched],
+    ["conversationsImported", imported],
+    ["messagesImported", messages],
+    ["conversationsSkipped", last.conversationsSkipped ?? job.conversationsSkipped],
+    ["messagesFetched", last.messagesFetched ?? job.messagesFetched],
+    ["messagesSkippedEmpty", last.messagesSkippedEmpty ?? job.messagesSkippedEmpty],
+    ["messagesSkippedDedupe", last.messagesSkippedDedupe ?? job.messagesSkippedDedupe],
+    ["messagesSkippedIdenticalReply", last.messagesSkippedIdenticalReply ?? job.messagesSkippedIdenticalReply],
+    ["leadOnlyConversations", last.leadOnlyConversations ?? job.leadOnlyConversations],
+    ["conversationVariantsTried", last.conversationVariantsTried ?? job.conversationVariantsTried],
+    ["conversationPagesFollowed", last.conversationPagesFollowed ?? job.conversationPagesFollowed],
+    ["commentsSeen", last.commentsSeen ?? job.commentsSeen],
+    ["commentLeads", last.commentLeads ?? job.commentLeads]
+  ];
+  const jobErrors = Array.isArray(job.errors) ? job.errors.map((e: unknown) => shown(e)).filter(Boolean) : [];
+
+  return (
+    <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
+      <p>{summary}</p>
+      {(syncedAt || hasCounts) && (
+        <p className="mt-1 text-pink-100/75">
+          {syncedAt && fill(t.instagramLastSyncPlain || "Last sync: {time}", {
+            time: new Date(String(syncedAt)).toLocaleString()
+          })}
+          {syncedAt && hasCounts ? " · " : ""}
+          {hasCounts && fill(t.instagramMetaSharedCounts
+            || "Meta shared {fetched} conversation(s); imported {imported} conversation(s) / {messages} message(s).", {
+            fetched: String(fetched),
+            imported: String(imported),
+            messages: String(messages)
+          })}
+        </p>
+      )}
+      <details className="mt-2 text-[11px] leading-4 text-pink-100/70">
+        <summary className="cursor-pointer font-semibold text-pink-100/85">
+          {t.technicalDetails || "Technical details"}
+        </summary>
+        <div className="mt-1.5 space-y-1 break-words">
+          <p>
+            {(t.instagramMessageAccess || "Message access") + ": " + accessLabel}
+            {" (instagram_manage_messages)"}
+          </p>
+          {technicalCounts.filter(([, value]) => value != null).length > 0 && (
+            <p>{technicalCounts
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => key + "=" + String(value))
+              .join(" · ")}</p>
+          )}
+          {jobErrors.map((error: string, index: number) => (
+            <p key={index} className="whitespace-pre-wrap">{error}</p>
+          ))}
+          {raw && <p className="whitespace-pre-wrap">{raw}</p>}
+        </div>
+      </details>
+    </div>
+  );
+}
+
 function isSystemRow(row: any) {
   if (!row) return false;
   if (row.system === true || row.outcome === "system") return true;
@@ -697,8 +783,9 @@ export function Child({
       if (prev.length === 0) return body;
       return { ...body, activity: mergeNewestFirst(prev, incoming, true) };
     });
-    const key = firstSessionKey(body && body.activity);
-    if (key) setSessionKey((current) => current || key);
+    // Selection is reconciled against the active channel/search filter
+    // below; auto-picking the first overall session here resurrected a
+    // filtered-out conversation in the right pane.
   }
 
   function applyInbox(rows: any[]) {
@@ -839,6 +926,7 @@ export function Child({
 
   useEffect(() => {
     if (sessionKey) sessionStorage.setItem("chatbotSession:" + company, sessionKey);
+    else sessionStorage.removeItem("chatbotSession:" + company);
   }, [sessionKey, company]);
 
   useEffect(() => {
@@ -872,15 +960,16 @@ export function Child({
   }, [company]);
 
   useEffect(() => {
-    const sessions = mergeLeadSessions(conversationSessions((activity && activity.activity) || []), crmLeads);
+    const sessions = mergeLeadSessions(conversationSessions((activity && activity.activity) || []), crmLeads)
+      .filter((row) => sessionMatches(row, channelFilter, sessionSearch));
     if (sessions.length === 0 || sessions.some((row) => row.key === sessionKey)) return;
     setSessionKey(sessions[0].key);
-  }, [activity, sessionKey, crmLeads]);
+  }, [activity, sessionKey, crmLeads, channelFilter, sessionSearch]);
 
   useEffect(() => {
     if (!activity) return;
     const sessions = mergeLeadSessions(conversationSessions(activity.activity || []), crmLeads);
-    const selected = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    const selected = sessions.find((row) => row.key === sessionKey) || null;
     if (!selected) return;
     const untilRaw = selected.facts ? selected.facts.chatbotAgentUntil : null;
     if (untilRaw == null || String(untilRaw).trim() === "") return;
@@ -998,7 +1087,7 @@ export function Child({
   useEffect(() => {
     if (floorId != null || !activity) return;
     const sessions = mergeLeadSessions(conversationSessions(activity.activity || []), crmLeads);
-    const current = sessions.find((row) => row.key === sessionKey) || sessions[0] || null;
+    const current = sessions.find((row) => row.key === sessionKey) || null;
     if (!current) return;
     const all = current.messages || [];
     const page = all.length > HISTORY_PAGE ? all.slice(all.length - HISTORY_PAGE) : all;
@@ -1039,7 +1128,10 @@ export function Child({
     });
     return out;
   })();
-  const selected = sessions.find((row) => row.key === sessionKey) || visibleSessions[0] || null;
+  // Selection must belong to the current channel/search filter. Falling
+  // back to all sessions left the previous channel's chat and captured
+  // data in the right pane when the filtered list was empty.
+  const selected = visibleSessions.find((row) => row.key === sessionKey) || visibleSessions[0] || null;
   const selectedSiblings = selected && selected.facts && selected.facts.customerId != null
     ? sessions.filter((s) => s.facts && String(s.facts.customerId) === String(selected.facts.customerId))
     : selected ? [selected] : [];
@@ -1066,13 +1158,37 @@ export function Child({
     { id: "Website", label: "Website", count: channelCounts.Website, pending: pendingCounts.Website }
   ];
 
+  const activeChannelLabel = channelChips.find((chip) => chip.id === channelFilter)?.label || channelFilter;
+  const emptyFilterLabel = sessionSearch
+    ? (t.noSessionsMatch || "No sessions match this filter.")
+    : channelFilter === "All"
+      ? (t.noConversations || t.noSessionsMatch || "No conversations yet.")
+      : fill(t.noChannelSessions || "No {channel} conversations yet.", { channel: activeChannelLabel });
+
   useEffect(() => {
-    if (visibleSessions.length === 0) return;
-    if (!visibleSessions.some((row) => row.key === sessionKey)) {
-      setSessionKey(visibleSessions[0].key);
-    }
+    if (initialLoading && !activity) return;
+    const nextKey = visibleSessions.some((row) => row.key === sessionKey)
+      ? sessionKey
+      : (visibleSessions[0]?.key || "");
+    if (nextKey === sessionKey) return;
+    setSessionKey(nextKey);
+    setReplyText("");
+    setThreadError("");
+    setCustomerInfo(null);
+    setMergeSearch("");
+    setMergeResults([]);
+    setMergeNote("");
+    setDeleteTarget(null);
+    setProfileOpen(false);
+    setProfileData(null);
+    setProfileNote("");
+    setStampOpen(false);
+    setStampCards([]);
+    setStampEvents([]);
+    setStampPromos([]);
+    setStampNote("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelFilter, sessionSearch, activity]);
+  }, [channelFilter, sessionSearch, activity, crmLeads, sessionKey, initialLoading]);
   const selectedLeadId = selected && selected.facts
     ? (selected.facts.leadId || selected.facts.id || null) : null;
   useEffect(() => {
@@ -1604,17 +1720,20 @@ export function Child({
               </div>
             )}
             {channelFilter === "Instagram" && instagramConnected && (socialCounts?.instagramSyncError
+              || socialCounts?.instagramSyncJob?.status === "running"
               || (channelCounts.Instagram === 0 && socialCounts?.instagramLastSyncNote)) && (
-              <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
-                {String(socialCounts.instagramSyncError || socialCounts.instagramLastSyncNote)}
-              </div>
+              <InstagramSyncStatus
+                socialCounts={socialCounts}
+                sessionCount={channelCounts.Instagram}
+                t={t}
+              />
             )}
             {initialLoading && groupedSessions.length === 0 && (
               <SkeletonRows count={5} className="mt-3" />
             )}
             {!initialLoading && groupedSessions.length === 0 && (
               <div className="mt-3 rounded-2xl border border-dashed border-[rgba(216,180,106,.3)] p-4 text-center text-sm text-slate-400">
-                {t.noSessionsMatch || "No sessions match this filter."}
+                {emptyFilterLabel}
               </div>
             )}
             {<div className="mt-2 space-y-2">
@@ -1679,7 +1798,7 @@ export function Child({
           )}
           {!selected && !initialLoading && (
             <div className="flex min-h-0 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center">
-              <p className="max-w-sm text-sm text-slate-400">{t.noSessionsMatch || "No sessions match this filter."}</p>
+              <p className="max-w-sm text-sm text-slate-400">{emptyFilterLabel}</p>
               <button type="button" onClick={() => { setChannelFilter("All"); setSessionSearch(""); }}
                 className="rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] shadow-gold hover:brightness-105">
                 {t.clearFilter || "Clear"}

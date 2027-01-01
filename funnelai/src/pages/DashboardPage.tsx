@@ -434,13 +434,20 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
           const messages = Number(job.messagesImported ?? 0);
           setIgSyncNote((t.instagramLeadsSynced || "Instagram leads synced") + ": "
             + String(status.instagramLeadCount ?? next.instagramLeadCount ?? 0)
-            + " · Meta returned " + fetched + " DM conversation(s), imported "
-            + imported + " / " + messages + " message(s)");
+            + " · " + (t.instagramMetaSharedCounts
+              || "Meta shared {fetched} conversation(s); imported {imported} conversation(s) / {messages} message(s).")
+              .replace("{fetched}", String(fetched))
+              .replace("{imported}", String(imported))
+              .replace("{messages}", String(messages)));
           const jobErrors = Array.isArray(job.errors) ? job.errors : [];
-          if (jobErrors.length > 0) {
+          if (status.instagramDmPermission === "missing" || status.instagramDmPermissionMissing) {
+            setChannelError(t.instagramDmPermissionMissingPlain
+              || "Instagram connected, but message access was not granted during reconnect. Reconnect Facebook on Dashboard and allow Instagram message access. Posts/comments can still sync.");
+          } else if (jobErrors.length > 0) {
             setChannelError(friendlySyncError(jobErrors[0], "Instagram sync failed"));
           } else if (fetched === 0 && (job.instagramSyncNote || status.instagramLastSyncNote)) {
-            setChannelError(String(job.instagramSyncNote || status.instagramLastSyncNote));
+            setChannelError(t.instagramDmNotSharedYet
+              || "Instagram connected, but Meta is not sharing customer DM content yet. This usually needs Meta App Review approval. Posts/comments can still sync.");
           }
           return;
         }

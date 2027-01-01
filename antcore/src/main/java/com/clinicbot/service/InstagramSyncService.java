@@ -37,6 +37,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Instagram comments + DMs into CRM/inbox, mirroring FacebookLeadSyncService.
@@ -140,8 +142,9 @@ public class InstagramSyncService {
                 : dmMissing ? "missing" : "granted");
         out.put("instagramLastSyncNote", row == null ? null : row.getLastSyncNote());
         String syncError = null;
+        Map<String, Object> job = null;
         if (tenant != null && tenant.getId() != null) {
-            Map<String, Object> job = jobs.get(tenant.getId());
+            job = jobs.get(tenant.getId());
             if (job != null) {
                 out.put("instagramSyncJob", new LinkedHashMap<String, Object>(job));
                 Object errors = job.get("errors");
@@ -158,6 +161,12 @@ public class InstagramSyncService {
         if (syncError != null) {
             out.put("instagramSyncError", syncError);
         }
+        // Structured counts for plain owner-facing UI. The raw note stays
+        // available for collapsed technical details/support.
+        out.put("instagramLastSync", lastSyncSummary(
+                row == null ? null : row.getLastSyncNote(), job,
+                out.get("instagramLastSyncedAt") == null ? null
+                        : String.valueOf(out.get("instagramLastSyncedAt"))));
         return out;
     }
 
@@ -362,6 +371,83 @@ public class InstagramSyncService {
             note.append(" Errors: ").append(errors.get(0));
         }
         return note.toString();
+    }
+
+    /**
+     * Counts from the persisted raw sync note, overlaid with the in-memory
+     * job when present. This is presentation data only; sync behaviour and
+     * the raw diagnostic note are unchanged.
+     */
+    static Map<String, Object> lastSyncSummary(String note, Map<String, Object> job,
+                                               String syncedAt) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        if (syncedAt != null && !syncedAt.trim().isEmpty()) {
+            out.put("syncedAt", syncedAt);
+        }
+        if (note != null) {
+            Matcher time = Pattern.compile("Instagram DM sync (\\S+):").matcher(note);
+            if (!out.containsKey("syncedAt") && time.find()) {
+                out.put("syncedAt", time.group(1).trim());
+            }
+            putParsed(out, "conversationsFetched", note,
+                    "Meta returned (\\d+) conversation\\(s\\)", 1);
+            putParsed(out, "conversationsImported", note,
+                    "imported (\\d+) conversation\\(s\\) / (\\d+) message\\(s\\)", 1);
+            putParsed(out, "messagesImported", note,
+                    "imported (\\d+) conversation\\(s\\) / (\\d+) message\\(s\\)", 2);
+            putParsed(out, "conversationVariantsTried", note,
+                    "\\[(\\d+) list variant\\(s\\), (\\d+) page\\(s\\) followed, (\\d+) message\\(s\\) fetched", 1);
+            putParsed(out, "conversationPagesFollowed", note,
+                    "\\[(\\d+) list variant\\(s\\), (\\d+) page\\(s\\) followed, (\\d+) message\\(s\\) fetched", 2);
+            putParsed(out, "messagesFetched", note,
+                    "\\[(\\d+) list variant\\(s\\), (\\d+) page\\(s\\) followed, (\\d+) message\\(s\\) fetched", 3);
+            putParsed(out, "messagesSkippedEmpty", note,
+                    "skipped empty=(\\d+) already-imported=(\\d+) identical-reply=(\\d+)", 1);
+            putParsed(out, "messagesSkippedDedupe", note,
+                    "skipped empty=(\\d+) already-imported=(\\d+) identical-reply=(\\d+)", 2);
+            putParsed(out, "messagesSkippedIdenticalReply", note,
+                    "skipped empty=(\\d+) already-imported=(\\d+) identical-reply=(\\d+)", 3);
+            putParsed(out, "conversationsSkipped", note,
+                    ", skipped (\\d+) conversation\\(s\\)", 1);
+            putParsed(out, "leadOnlyConversations", note,
+                    ", (\\d+) lead\\(s\\) created with no readable messages", 1);
+        }
+        if (job != null) {
+            copyJobCount(out, job, "conversationsFetched", "conversationsFetched");
+            copyJobCount(out, job, "conversationsImported", "conversations");
+            copyJobCount(out, job, "messagesImported", "messagesImported");
+            copyJobCount(out, job, "conversationsSkipped", "conversationsSkipped");
+            copyJobCount(out, job, "messagesFetched", "messagesFetched");
+            copyJobCount(out, job, "messagesSkippedEmpty", "messagesSkippedEmpty");
+            copyJobCount(out, job, "messagesSkippedDedupe", "messagesSkippedDedupe");
+            copyJobCount(out, job, "messagesSkippedIdenticalReply", "messagesSkippedIdenticalReply");
+            copyJobCount(out, job, "leadOnlyConversations", "leadOnlyConversations");
+            copyJobCount(out, job, "conversationVariantsTried", "conversationVariantsTried");
+            copyJobCount(out, job, "conversationPagesFollowed", "conversationPagesFollowed");
+            copyJobCount(out, job, "commentsSeen", "commentsSeen");
+            copyJobCount(out, job, "commentLeads", "commentLeads");
+            Object finishedAt = job.get("finishedAt");
+            if (finishedAt != null && !String.valueOf(finishedAt).trim().isEmpty()) {
+                out.put("syncedAt", String.valueOf(finishedAt));
+            }
+        }
+        return out;
+    }
+
+    private static void putParsed(Map<String, Object> out, String key, String note,
+                                  String regex, int group) {
+        Matcher matcher = Pattern.compile(regex).matcher(note);
+        if (matcher.find()) {
+            out.put(key, Integer.valueOf(matcher.group(group)));
+        }
+    }
+
+    private static void copyJobCount(Map<String, Object> out, Map<String, Object> job,
+                                     String key, String jobKey) {
+        Object value = job.get(jobKey);
+        if (value instanceof Number) {
+            out.put(key, Integer.valueOf(((Number) value).intValue()));
+        }
     }
 
     private static int intOf(Object v) {
