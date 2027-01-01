@@ -141,6 +141,14 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
   }, [company]);
 
   useEffect(() => {
+    if (!data || window.location.hash !== "#platform-connections") return;
+    const timer = window.setTimeout(() => {
+      document.getElementById("platform-connections")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [data]);
+
+  useEffect(() => {
     if (!openMenu) return;
     function close(event: MouseEvent) {
       const target = event.target;
@@ -263,7 +271,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             <SkeletonCards count={6} gridClassName="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" />
             <h2 className="mt-6 text-lg">{t.funnelPerformance}</h2>
             <SkeletonCards count={5} gridClassName="mt-2 grid grid-cols-2 gap-2 md:grid-cols-5" />
-            <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
+            <h2 id="platform-connections" className="mt-6 scroll-mt-24 text-lg">{t.platformOverview}</h2>
             <SkeletonCards count={6} gridClassName="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3" />
           </>
         )}
@@ -773,7 +781,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
           </div>
         </div>
       )}
-      <h2 className="mt-6 text-lg">{t.platformOverview}</h2>
+      <h2 id="platform-connections" className="mt-6 scroll-mt-24 text-lg">{t.platformOverview}</h2>
       {channelError && connectForm === "" && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (

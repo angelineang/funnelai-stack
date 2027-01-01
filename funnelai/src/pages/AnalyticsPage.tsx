@@ -1389,6 +1389,7 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
           : <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-400">{data.historical ? (t.analyticsSocialHistorical || "Not connected · historical data") : (t.analyticsSocialNotConnected || "Not connected")}</span>}
         {data.lastSyncAt && <span className="text-[11px] text-slate-500">{(t.analyticsSocialSynced || "Synced") + " " + new Date(String(data.lastSyncAt)).toLocaleString()}</span>}
         {data.followersTotal != null && <span className="text-[11px] text-slate-400">{(t.analyticsSocialFollowers || "Followers") + ": " + (finiteNumber(data.followersTotal) ?? 0).toLocaleString()}</span>}
+        <a href="?page=dashboard#platform-connections" className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 px-2 py-1 text-[11px] font-medium text-gold-200 hover:border-gold-400">{t.manageConnection || "Manage connection"} →</a>
       </div>
       {data.connected === true && data.permission === "missing" && (
         <p className="mt-2 text-xs text-amber-300">
