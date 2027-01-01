@@ -55,8 +55,8 @@ import java.util.regex.Pattern;
 public class MemorySeedService {
 
     private static final Logger log = LoggerFactory.getLogger(MemorySeedService.class);
-    static final int MAX_SEED_PROPOSALS = 30;
-    static final int MAX_PER_CATEGORY = 8;
+    static final int MAX_SEED_PROPOSALS = 10;
+    static final int MAX_PER_CATEGORY = 3;
     static final int MAX_CHUNKS_SCANNED = 300;
 
     private final MemoryProposalRepository proposalRepository;
@@ -166,7 +166,8 @@ public class MemorySeedService {
     void retireStructuredDuplicates(Tenant tenant) {
         try {
             for (MemoryProposal pending : pendingTenant(tenant)) {
-                if (isStructuredDuplicate(pending.getSourceRef(), pending.getTitle())) {
+                if (isStructuredDuplicate(pending.getSourceRef(), pending.getTitle())
+                        || isLowQualityProposal(pending)) {
                     pending.setStatus(MemoryProposal.STATUS_REJECTED);
                     pending.setUpdatedAt(Instant.now());
                     proposalRepository.save(pending);
@@ -368,6 +369,9 @@ public class MemorySeedService {
             if (MemorySafety.containsIdentifierOrSecret(line)) {
                 continue;
             }
+            if (!isCompleteFact(line)) {
+                continue;
+            }
             String category = factCategory(line);
             if (category == null) {
                 continue;
@@ -382,12 +386,8 @@ public class MemorySeedService {
             }
         }
         for (Map.Entry<String, List<String>> e : linesByCategory.entrySet()) {
-            String title = !section.isEmpty() ? clip(section, 90)
-                    : clip(docTitle, 90);
-            // Generic document titles make poor fact titles; name the topic.
-            if (title.length() < 4 || title.toLowerCase(Locale.ROOT).contains("untitled")) {
-                title = topicTitle(e.getKey());
-            }
+            // Plain topic title only - never a document heading fragment.
+            String title = topicTitle(e.getKey());
             Candidate c = new Candidate(e.getKey(), title,
                     clip(String.join(" ", e.getValue()), 600),
                     MemoryProposal.SOURCE_KNOWLEDGE, sourceRef);
@@ -396,6 +396,44 @@ public class MemorySeedService {
             }
         }
         return out;
+    }
+
+    /**
+     * Complete fact only: a full statement a customer could be told.
+     * Headings ("Services Include"), fragments and staff instructions
+     * ("If unsure, inform customer:") are not facts and never proposed.
+     */
+    static boolean isCompleteFact(String line) {
+        if (line == null) return false;
+        String t = line.trim();
+        String lower = t.toLowerCase(Locale.ROOT);
+        if (t.length() < 25 || t.length() > 320) return false;
+        if (t.endsWith(":") || t.endsWith("-") || t.endsWith(",")) return false;
+        String[] instructions = {"if ", "inform ", "tell ", "ask ", "note:", "please ",
+                "do not", "don't", "always ", "never ", "when customer", "when the customer",
+                "make sure", "remember to", "you should", "bot should", "reply with",
+                "say ", "respond ", "escalate", "hand over", "handover"};
+        for (String prefix : instructions) {
+            if (lower.startsWith(prefix)) return false;
+        }
+        if (lower.contains("inform customer") || lower.contains("tell the customer")
+                || lower.contains("ask the customer")) return false;
+        boolean sentence = t.endsWith(".") || t.endsWith("!") || t.endsWith("?");
+        boolean priced = Pattern.compile("(?i)rm\\s?\\d").matcher(t).find();
+        boolean valued = t.contains(": ") && t.substring(t.indexOf(": ") + 2).trim().length() >= 8;
+        int words = t.split("\\s+").length;
+        return words >= 5 && (sentence || priced || valued);
+    }
+
+    static boolean isLowQualityProposal(MemoryProposal pending) {
+        if (!MemoryProposal.SOURCE_KNOWLEDGE.equals(pending.getSource())) return false;
+        String content = pending.getContent() == null ? "" : pending.getContent().trim();
+        // Multi-line joins were checked line by line at seed time; a stored
+        // proposal is low quality when no sentence in it is a complete fact.
+        for (String part : content.split("(?<=[.!?])\\s+")) {
+            if (isCompleteFact(part.trim())) return false;
+        }
+        return true;
     }
 
     /** Category when a line states a durable fact, else null. */

@@ -97,22 +97,36 @@ export function MemoryPanel({ company, t }: { company: string; t: Record<string,
     <div className="mt-4 space-y-4">
       <div className="rounded-[20px] border border-[rgba(216,180,106,.35)] bg-card-grad p-4 shadow-lift">
         <h2 className="text-lg text-[#f4eee2]">
-          {t.memoryProposals || "Memory proposals"} ({proposals.length})
+          {t.memoryProposals || "Facts to check"} ({proposals.length})
         </h2>
         <p className="mt-1 text-xs text-[#f1dba4]">
-          {t.memoryExplain || "Memory = confirmed facts the bot trusts first."}
-          {" "}{t.memoryKnowledgeExplain || "Knowledge = documents the bot searches."}
+          {t.memoryExplain || "Facts the bot must get right. Approve only if correct."}
         </p>
         <p className="mt-1 text-sm text-slate-400">
-          {t.memoryProposalsLead || "Auto-drafted from business setup, knowledge documents, staff corrections and unanswered questions. Approve, edit or reject — nothing is trusted until you approve."}
+          {t.memoryProposalsLead || "Most info stays in Knowledge — you do not need to approve everything. Reject anything unclear."}
         </p>
         <p className="mt-1 text-xs text-[#f1dba4]">
           {t.memoryHoursNote || "Opening and rest hours come from Booking calendar settings — you do not need to add them here."}
         </p>
+        {proposals.length > 1 && (
+          <button type="button" disabled={busy !== ""}
+            className={"mt-3 rounded border border-slate-600 px-3 py-1.5 text-xs text-slate-100 disabled:opacity-60 " + hoverSlate}
+            onClick={() => act("reject-all", async () => {
+              for (const item of proposals) {
+                if (item.kind === "seed" && item.id != null) {
+                  await api("/api/bot/" + company + "/tenant-memory/seed-proposals/" + item.id + "/reject", { method: "POST", body: JSON.stringify({}) });
+                } else if (item.id != null) {
+                  await api("/api/bot/" + company + "/suggestions/" + item.id + "/reject", { method: "POST", body: JSON.stringify({}) });
+                }
+              }
+            }, t.memoryRejectedAll || "Cleared. Nothing was saved as memory.")}>
+            {t.memoryRejectAll || "Reject all"}
+          </button>
+        )}
         {loading && !data ? (
           <SkeletonRows count={3} className="mt-4" />
         ) : proposals.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-400">{t.memoryProposalsEmpty || "No proposals waiting."}</p>
+          <p className="mt-3 text-sm text-slate-400">{t.memoryProposalsEmpty || "Nothing to check. The bot uses your Knowledge documents and Booking calendar settings."}</p>
         ) : (
           <div className="mt-3 space-y-3">
             {proposals.map((item) => {
@@ -125,7 +139,11 @@ export function MemoryPanel({ company, t }: { company: string; t: Record<string,
                     <span className="rounded-full border border-[rgba(216,180,106,.4)] bg-[rgba(216,180,106,.1)] px-2 py-0.5 font-semibold text-[#f6e2ad]">
                       {sourceLabel(item.source, t)}
                     </span>
-                    {item.sourceRef && <span className="break-all text-slate-500">{String(item.sourceRef)}</span>}
+                    {item.sourceRef && String(item.sourceRef).includes("title:") && (
+                      <span className="text-slate-500">
+                        {(t.memoryFromDocument || "From your document:") + " " + String(item.sourceRef).split("title:")[1]}
+                      </span>
+                    )}
                     <span className="text-slate-400">×{item.hitCount || 1}</span>
                     {item.sensitive && (
                       <span className="text-amber-300">{t.memorySensitiveWarn || "Contains sensitive detail — remove it before saving."}</span>

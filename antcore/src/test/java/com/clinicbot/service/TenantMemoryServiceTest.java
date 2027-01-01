@@ -317,4 +317,13 @@ public class TenantMemoryServiceTest {
         assertTrue(MemorySeedService.isStructuredDuplicate("setup:services", "Services offered"));
         assertEquals(null, MemorySeedService.factCategory("Opening hours: open daily 10am to 7pm"));
     }
+
+    @Test
+    public void memoryProposalsAreCompleteFactsOnly() {
+        assertFalse(MemorySeedService.isCompleteFact("Services Include"));
+        assertFalse(MemorySeedService.isCompleteFact("If unsure, inform customer:"));
+        assertFalse(MemorySeedService.isCompleteFact("Please tell the customer to wait for staff reply."));
+        assertTrue(MemorySeedService.isCompleteFact("Free cancellation is available up to 24 hours before the appointment."));
+        assertTrue(MemorySeedService.isCompleteFact("Trial facial treatment is RM100 for first-time customers"));
+    }
 }
