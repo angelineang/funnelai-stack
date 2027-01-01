@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { integrationsCopy, statusLabel, statusTone } from "../lib/integrations";
@@ -43,7 +44,7 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
   const [drafts, setDrafts] = useState<Record<string, any>>({});
   const [snapshots, setSnapshots] = useState<Record<string, any>>({});
   const [newProvider, setNewProvider] = useState("google_sheets");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useRememberedTab("integrationsFilter", "all", ["all", "connected", "not"] as const);
   const [search, setSearch] = useState("");
   const detailRef = useRef<HTMLDivElement>(null);
   const [onceSecret, setOnceSecret] = useState("");
@@ -217,7 +218,7 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
 
       <div className="flex flex-wrap items-center gap-2">
         {[["all", s.filterAll], ["connected", s.filterConnected], ["not", s.filterNotConnected]].map(([value, label]) => (
-          <button key={value} type="button" onClick={() => setFilter(value)}
+          <button key={value} type="button" onClick={() => setFilter(value as typeof filter)}
             className={"rounded-full border px-3.5 py-1.5 text-sm font-medium "
               + (filter === value
                 ? "border-[rgba(216,180,106,.7)] bg-[rgba(216,180,106,.15)] text-[#f4e4b8]"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import {
   MARKET_CATEGORIES, MARKET_LANGUAGES, availabilityLabel, categoryLabel,
   expertApi, expertStatusLabel, languageLabel, marketCopy, payoutLabel,
@@ -53,7 +54,7 @@ function formFromExpert(e: any) {
 export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
   const copy = marketCopy(lang);
   const [mode, setMode] = useState<"signup" | "login">("signup");
-  const [tab, setTab] = useState<"dashboard" | "jobs" | "profile">("dashboard");
+  const [tab, setTab] = useRememberedTab("expertTab", "dashboard", ["dashboard", "jobs", "profile"] as const);
   const [expert, setExpert] = useState<any>(null);
   const [initialLoading, setInitialLoading] = useState(() => {
     try { return !!sessionStorage.getItem("expertToken"); } catch { return false; }

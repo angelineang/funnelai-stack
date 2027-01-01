@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { hasRememberedTab, useRememberedTab } from "../lib/tabMemory";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { SkeletonRows } from "../components/Skeleton";
 import { companyDeactivateMessage, confirmCopy, useConfirm } from "../components/ConfirmDialog";
@@ -204,8 +205,8 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [tab, setTab] = useState<"company" | "role" | "permission" | "user">(sessionSuperuser() ? "company" : "user");
-  const tabPicked = useRef(false);
+  const [tab, setTab] = useRememberedTab("usersTab", sessionSuperuser() ? "company" : "user", ["company", "role", "permission", "user"] as const);
+  const tabPicked = useRef(hasRememberedTab("usersTab"));
   const [companyOpen, setCompanyOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
@@ -289,7 +290,7 @@ export function UserConfig({ t, lang, onColony }: { t: Record<string, string>; l
   useEffect(() => {
     if (!data) return;
     if (data.superuser !== true) {
-      setTab((current) => current === "company" ? "user" : current);
+      if (tab === "company") setTab("user");
       const code = signedInCompany() || ((data.companies || []).filter((row: any) => isOn(row))[0]?.code || "");
       if (code) {
         setUserCompany(code);

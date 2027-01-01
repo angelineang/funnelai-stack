@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
@@ -194,7 +195,7 @@ function statusPill(status: string) {
 export function CampaignsPage({ company, lang }: { company: string; lang: string }) {
   const s = STR[lang] || STR.en;
   const [data, setData] = useState<any>(null);
-  const [tab, setTab] = useState<"campaigns" | "templates" | "audience">("campaigns");
+  const [tab, setTab] = useRememberedTab("campaignsTab", "campaigns", ["campaigns", "templates", "audience"] as const);
   const [error, setError] = useState("");
   const [initialLoading, setInitialLoading] = useState(true);
   const [audienceLoading, setAudienceLoading] = useState(false);

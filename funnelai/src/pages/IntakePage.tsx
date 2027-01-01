@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { SkeletonRows } from "../components/Skeleton";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
@@ -163,7 +164,7 @@ function mark(on: boolean) {
 }
 
 export function Intake({ company, t }: { company: string; t: Record<string, string> }) {
-  const [tab, setTab] = useState<Tab>("questions");
+  const [tab, setTab] = useRememberedTab<Tab>("intakeTab", "questions", ["questions", "rules"] as const);
   const [questions, setQuestions] = useState<any[]>([]);
   const [rules, setRules] = useState<any[]>([]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});

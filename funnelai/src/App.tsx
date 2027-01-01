@@ -16,6 +16,7 @@ import {
 } from "./lib/nav";
 import type { Lang, Page } from "./lib/types";
 import { isSetupComplete } from "./lib/onboarding";
+import { useRememberedTab } from "./lib/tabMemory";
 import { Analytics } from "./pages/AnalyticsPage";
 import { Billing } from "./pages/BillingPage";
 import { Child } from "./pages/ChatbotPage";
@@ -4098,6 +4099,10 @@ function storedPage(): Page {
     const linked = new URLSearchParams(window.location.search).get("page");
     if (linked && nav.some((item) => item.id === linked)) return linked as Page;
   } catch { /* fall through */ }
+  try {
+    const remembered = localStorage.getItem("antcore:page");
+    if (remembered && nav.some((item) => item.id === remembered)) return remembered as Page;
+  } catch { /* fall through */ }
   const raw = sessionStorage.getItem("page");
   if (raw && nav.some((item) => item.id === raw)) return raw as Page;
   return "dashboard";
@@ -4144,9 +4149,18 @@ export default function App() {
   const [colony, setColony] = useState(() => colonyCode(sessionStorage.getItem("colony"), sessionStorage.getItem("company")));
   const [colonyOpen, setColonyOpen] = useState("");
   const [page, setPage] = useState<Page>(storedPage);
-  const [crmInitialTab, setCrmInitialTab] = useState<"requests" | "integration">("requests");
+  const [crmTab, setCrmTab] = useRememberedTab("crmTab", "requests", ["requests", "integration"] as const);
   const [crmInitialSource, setCrmInitialSource] = useState("");
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountOpen, setAccountOpenState] = useState(() => {
+    try { return localStorage.getItem("antcore:accountOpen") === "1"; } catch { return false; }
+  });
+  function setAccountOpen(open: boolean) {
+    setAccountOpenState(open);
+    try {
+      if (open) localStorage.setItem("antcore:accountOpen", "1");
+      else localStorage.removeItem("antcore:accountOpen");
+    } catch { /* private mode */ }
+  }
   const [subscriptionExpired, setSubscriptionExpired] = useState(() => sessionStorage.getItem("subscriptionExpired") === "1");
   const [navOpen, setNavOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const [mobileViewport, setMobileViewport] = useState(() => currentMobileViewport());
@@ -4190,7 +4204,6 @@ export default function App() {
     // Tabs synced PWA/browser: phone/PWA opens every tab; only the
     // Mobile tab is desktop-hidden (guard above).
     setAccountOpen(false);
-    setCrmInitialTab("requests");
     setCrmInitialSource("");
     setPage(id);
     sessionStorage.setItem("page", id);
@@ -4250,7 +4263,29 @@ export default function App() {
 
   useEffect(() => {
     sessionStorage.setItem("page", page);
+    try { localStorage.setItem("antcore:page", page); } catch { /* private mode */ }
+    try {
+      if (window.location.pathname.indexOf("/expert") !== 0) {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("page") !== page) {
+          params.set("page", page);
+          window.history.replaceState({}, "", window.location.pathname + "?" + params.toString() + window.location.hash);
+        }
+      }
+    } catch { /* non-browser */ }
   }, [page]);
+
+  // Back/forward or a pasted ?page= deep link moves the app too.
+  useEffect(() => {
+    const onPop = () => {
+      try {
+        const linked = new URLSearchParams(window.location.search).get("page");
+        if (linked && nav.some((item) => item.id === linked)) setPage(linked as Page);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     if (siteSuperuser) {
@@ -4289,6 +4324,7 @@ export default function App() {
     sessionStorage.removeItem("colony");
     sessionStorage.removeItem("subscriptionExpired");
     sessionStorage.removeItem("page");
+    try { localStorage.removeItem("antcore:page"); localStorage.removeItem("antcore:accountOpen"); } catch { /* ignore */ }
     setSubscriptionExpired(false);
     setCompany("");
     setColony("sprout");
@@ -4787,14 +4823,14 @@ export default function App() {
             : "overflow-y-auto")
         }
       >
-        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmInitialTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmInitialTab("requests"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
+        {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmTab("requests"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmTab("requests"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
         {screen === "mobile" && <MobilePage company={company} lang={lang} />}
         {screen === "onboarding" && <OnboardingPage company={company} lang={lang} t={t} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}
         {screen === "social" && <Social company={company} t={t} lang={lang} />}
         {screen === "child" && <Child company={company} colony={colony} displayName={displayName} t={t} lang={lang} canDeleteContact={companyAdmin || siteSuperuser} />}
-        {screen === "crm" && <Crm key={crmInitialTab + crmInitialSource} company={company} t={t} lang={lang} initialTab={crmInitialTab} initialSource={crmInitialSource} />}
+        {screen === "crm" && <Crm key={crmInitialSource} company={company} t={t} lang={lang} initialTab={crmTab} initialSource={crmInitialSource} tab={crmTab} onTabChange={setCrmTab} />}
         {screen === "intake" && <Intake company={company} t={t} />}
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}

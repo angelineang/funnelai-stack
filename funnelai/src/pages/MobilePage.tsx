@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { PwaPanel } from "../components/PwaPanel";
 import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { api } from "../lib/api";
@@ -33,14 +34,9 @@ function slotLabel(row: any): string {
  */
 export function MobilePage({ company, lang }: { company: string; lang: Lang }) {
   const c = pwaCopy(lang);
-  const [tab, setTab] = useState<"inbox" | "bookings">(() => {
-    try {
-      return new URLSearchParams(window.location.search).get("tab") === "bookings"
-        ? "bookings" : "inbox";
-    } catch {
-      return "inbox";
-    }
-  });
+  const [tab, setTab] = useRememberedTab("mobileTab",
+    (() => { try { return new URLSearchParams(window.location.search).get("tab") === "bookings" ? "bookings" : "inbox"; } catch { return "inbox"; } })(),
+    ["inbox", "bookings"] as const);
   const [data, setData] = useState<any>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");

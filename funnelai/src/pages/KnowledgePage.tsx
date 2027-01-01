@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, knowledgeFileName, knowledgeKind, type KnowledgeKind, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { BotEvalPanel } from "../components/BotEvalPanel";
@@ -64,7 +65,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const [viewing, setViewing] = useState<KnowledgeRecord | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [kindFilter, setKindFilter] = useState<"all" | KnowledgeKind>("all");
+  const [kindFilter, setKindFilter] = useRememberedTab("knowledgeFilter", "all", ["all", "file", "note", "starter"] as const);
   const [downloadingId, setDownloadingId] = useState("");
   const knowledgeLock = useRef("");
   const listToken = useRef(0);

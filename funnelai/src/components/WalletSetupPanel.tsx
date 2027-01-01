@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { fileToBase64, sourceLabel, walletSetupCopy, type WalletSetupCopy } from "../lib/walletSetup";
@@ -21,7 +22,7 @@ type Platform = "google" | "apple";
  */
 export function WalletSetupPanel({ lang }: { lang: Lang }) {
   const copy = walletSetupCopy(lang);
-  const [tab, setTab] = useState<Platform>("google");
+  const [tab, setTab] = useRememberedTab<Platform>("walletSetupTab", "google", ["google", "apple"] as const);
   const [status, setStatus] = useState<any>(null);
   const [loadError, setLoadError] = useState("");
   const [initialLoading, setInitialLoading] = useState(true);

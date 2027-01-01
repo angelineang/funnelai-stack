@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
@@ -217,7 +218,7 @@ export function Billing({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [confirmTarget, setConfirmTarget] = useState<PlanId | null>(null);
-  const [interval, setInterval] = useState<BillingInterval>("month");
+  const [interval, setInterval] = useRememberedTab("billingInterval", "month", ["month", "year"] as const);
   const [confirmInterval, setConfirmInterval] = useState<BillingInterval>("month");
   const [stopOpen, setStopOpen] = useState(false);
   const [stopImmediate, setStopImmediate] = useState(false);

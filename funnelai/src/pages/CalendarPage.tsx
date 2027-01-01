@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { SkeletonCards } from "../components/Skeleton";
@@ -25,7 +26,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const [data, setData] = useState<any>(null);
   const [events, setEvents] = useState<any[]>([]);
   const [slots, setSlots] = useState<string[]>([]);
-  const [view, setView] = useState<"day" | "week">("week");
+  const [view, setView] = useRememberedTab("calendarView", "week", ["day", "week"] as const);
   const [anchor, setAnchor] = useState(isoDate(new Date()));
   const [error, setError] = useState("");
   const [note, setNote] = useState("");

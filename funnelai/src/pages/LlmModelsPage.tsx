@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { BusySpinner, SavingDots } from "../components/Busy";
 import { EngineLogo } from "../components/EngineLogo";
 import { SkeletonRows } from "../components/Skeleton";
@@ -76,7 +77,7 @@ function voiceOptionLabel(option: VoiceModelOption) {
 }
 
 export function LlmModels({ t }: { t: Record<string, string> }) {
-  const [tab, setTab] = useState<"chat" | "video" | "voice">("chat");
+  const [tab, setTab] = useRememberedTab("modelsTab", "chat", ["chat", "video", "voice"] as const);
   const [rows, setRows] = useState<ModelRow[]>([]);
   const [videoRows, setVideoRows] = useState<VideoRow[]>([]);
   const [voiceRows, setVoiceRows] = useState<VideoRow[]>([]);

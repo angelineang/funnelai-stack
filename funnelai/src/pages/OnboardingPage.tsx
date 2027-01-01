@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { hasRememberedTab, useRememberedTab } from "../lib/tabMemory";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { industries, industryLabel } from "../lib/industries";
@@ -233,7 +234,9 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
   const [state, setState] = useState<any>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [calendarLoading, setCalendarLoading] = useState(false);
-  const [step, setStep] = useState(1);
+  const [stepText, setStepText] = useRememberedTab("setupStep", "1", ["1", "2", "3", "4", "5", "6"] as const);
+  const step = Number(stepText) || 1;
+  const setStep = (next: number) => setStepText(String(Math.min(6, Math.max(1, next))) as typeof stepText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -261,7 +264,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
     setState(next);
     if (next && next.profile) { setProfile(next.profile); setProfileSaved(JSON.parse(JSON.stringify(next.profile))); }
     // Resume at the first unfinished step, not a step already done/skipped.
-    if (resume && next) setStep(resumeStep(next));
+    if (resume && next && !hasRememberedTab("setupStep")) setStep(resumeStep(next));
   }
 
   function toggleDemo() {

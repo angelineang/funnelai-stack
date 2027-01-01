@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { AwaitingBotBubble, SavingDots } from "../components/Busy";
 import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { PERSONALITIES } from "../components/CreateChatbotDialog";
@@ -635,12 +636,12 @@ export function Child({
     return () => cancelAnimationFrame(frame);
   }, [stampOpen, stampCards]);
   const [error, setError] = useState("");
-  const [panel, setPanel] = useState<"chatbot" | "conversation">(storedChatbotPanel);
+  const [panel, setPanel] = useRememberedTab("chatbotPanel", storedChatbotPanel(), ["chatbot", "conversation"] as const);
   const [activity, setActivity] = useState<any>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [agentsLoading, setAgentsLoading] = useState(true);
   const [sessionKey, setSessionKey] = useState(() => storedChatbotSession(company));
-  const [channelFilter, setChannelFilter] = useState("All");
+  const [channelFilter, setChannelFilter] = useRememberedTab("chatbotChannel", "All", ["All", "Facebook", "Instagram", "WhatsApp", "Website"] as const);
   const [socialCounts, setSocialCounts] = useState<any>(null);
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
   const [messengerStatus, setMessengerStatus] = useState<any>(null);
@@ -1579,7 +1580,7 @@ export function Child({
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {channelChips.map((chip) => (
-                <button key={chip.id} type="button" onClick={() => setChannelFilter(chip.id)}
+                <button key={chip.id} type="button" onClick={() => setChannelFilter(chip.id as typeof channelFilter)}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${channelFilter === chip.id ? "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold" : "border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"}`}>
                   {chip.label}{initialLoading ? "" : " " + chip.count}
                   {chip.pending > 0 && (

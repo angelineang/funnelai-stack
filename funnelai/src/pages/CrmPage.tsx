@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
@@ -44,15 +45,19 @@ function bookingRequestsForCrm(rows: any[]): any[] {
  * Prospects/conversations live in Chatbot (one home, no duplicate CRM
  * inbox); customer payment history is in the Chatbot profile/captured area.
  */
-export function Crm({ company, t, initialTab }: {
+export function Crm({ company, t, initialTab, tab: controlledTab, onTabChange }: {
   company: string;
   t: Record<string, string>;
   lang?: Lang;
   initialTab?: "requests" | "integration" | "prospects";
   initialSource?: string;
+  tab?: "requests" | "integration";
+  onTabChange?: (next: "requests" | "integration") => void;
 }) {
-  const [tab, setTab] = useState<"requests" | "integration">(
-    initialTab === "integration" ? "integration" : "requests");
+  const [ownTab, setOwnTab] = useRememberedTab("crmTab",
+    initialTab === "integration" ? "integration" : "requests", ["requests", "integration"] as const);
+  const tab = controlledTab || ownTab;
+  const setTab = onTabChange || setOwnTab;
   const [requests, setRequests] = useState<any[]>([]);
   const [promos, setPromos] = useState<any[]>([]);
   const [error, setError] = useState("");

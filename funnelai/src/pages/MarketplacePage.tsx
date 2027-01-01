@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
@@ -72,7 +73,7 @@ type Tab = "browse" | "jobs";
 export function Marketplace({ company, lang }:
   { company: string; lang: Lang }) {
   const copy = marketCopy(lang);
-  const [tab, setTab] = useState<Tab>("browse");
+  const [tab, setTab] = useRememberedTab<Tab>("marketTab", "browse", ["browse", "jobs"] as const);
   const [data, setData] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [error, setError] = useState("");
@@ -169,7 +170,7 @@ export function Marketplace({ company, lang }:
         body: JSON.stringify({ tenantCode: company, sessionId })
       }).then(() => { setNote(copy.paidNote); setTab("jobs"); return reloadInitial(); })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-      window.history.replaceState({}, "", window.location.pathname + "?page=market");
+      window.history.replaceState({}, "", window.location.pathname + "?page=market&marketTab=jobs");
     } else if (params.get("marketCancelled")) {
       setNote(copy.cancelledNote);
       window.history.replaceState({}, "", window.location.pathname + "?page=market");

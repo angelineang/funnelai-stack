@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { countryLabel } from "../lib/countryName";
@@ -1901,13 +1902,13 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
   const [error, setError] = useState("");
   const [initialLoading, setInitialLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
-  const [grain, setGrain] = useState<RevenueGrain>("month");
+  const [grain, setGrain] = useRememberedTab("analyticsGrain", "month", ["week", "month", "quarter"] as const);
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [googleAccount, setGoogleAccount] = useState<{ email: string; name: string }>({ email: "", name: "" });
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleConnecting, setGoogleConnecting] = useState(false);
   const [googleConnectError, setGoogleConnectError] = useState("");
-  const [searchTab, setSearchTab] = useState<"seo" | "gbp" | "geo">("seo");
+  const [searchTab, setSearchTab] = useRememberedTab("analyticsTab", "seo", ["seo", "gbp", "geo"] as const);
 
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)

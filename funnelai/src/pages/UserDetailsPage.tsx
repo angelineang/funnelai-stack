@@ -4,6 +4,7 @@ import { LOGO_ACCEPT, logoProblem, uploadCompanyLogo } from "../lib/logo";
 import type { Lang } from "../lib/types";
 import { SkeletonRows } from "../components/Skeleton";
 import { api } from "../lib/api";
+import { useRememberedTab } from "../lib/tabMemory";
 
 function roleLabel(roles: string[], t: Record<string, string>) {
   if (roles.indexOf("superuser") >= 0) return t.roleSuperuser || "Superuser";
@@ -71,7 +72,7 @@ export function UserDetails({ t, displayName, email, username, contactPhone, onC
     <label className="block"><span className={labelCls}>{label}</span>
       <input className={inputCls} name={key} type={type} autoComplete={autoComplete} inputMode={type === "tel" ? "tel" : type === "email" ? "email" : undefined} placeholder={ph} value={String(s[key] || "")} onChange={(e) => { setS({ ...s, [key]: e.target.value }); setNote(""); }} /></label>
   );
-  const [section, setSection] = useState<"" | "profile" | "contact" | "billing" | "notifications" | "preferences" | "security">("");
+  const [section, setSection] = useRememberedTab("accountSection", "", ["", "profile", "contact", "billing", "notifications", "preferences", "security"] as const);
   const photoBlock = (
     <div className="mt-6 flex flex-col items-center text-center">
       {shown && !broken ? <img src={shown} alt="Company logo" className="mx-auto mb-4 h-16 max-w-full object-contain object-center" onError={() => setBroken(true)} /> : null}

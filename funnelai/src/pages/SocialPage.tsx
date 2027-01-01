@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { MetaConnectGuide, isMetaPlatform } from "../components/MetaConnect";
 import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
@@ -66,7 +67,7 @@ function canConnectAccounts() {
 export function Social({ company, t, lang }: { company: string; t: Record<string, string>; lang: Lang }) {
   const [caption, setCaption] = useState("");
   const [campaign, setCampaign] = useState("");
-  const [platform, setPlatform] = useState("FACEBOOK");
+  const [platform, setPlatform] = useRememberedTab("socialPlatform", "FACEBOOK", ["FACEBOOK", "INSTAGRAM", "TIKTOK", "XHS", "TELEGRAM", "FACEBOOK_GROUPS", "LINKEDIN", "X", "THREADS", "YOUTUBE"] as const);
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleTime, setScheduleTime] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
@@ -116,9 +117,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [pendingComments, setPendingComments] = useState(0);
   const [pendingFbComments, setPendingFbComments] = useState(0);
   const [pendingIgComments, setPendingIgComments] = useState(0);
-  const [commentTab, setCommentTab] = useState("All");
+  const [commentTab, setCommentTab] = useRememberedTab("socialCommentTab", "All", ["All", "FACEBOOK", "INSTAGRAM"] as const);
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
-  const [tab, setTab] = useState<"posts" | "comments" | "automation" | "autopost" | "video" | "voice">("posts");
+  const [tab, setTab] = useRememberedTab("socialTab", "posts", ["posts", "comments", "automation", "autopost", "video", "voice"] as const);
   const [automationPending, setAutomationPending] = useState(0);
   const [commandText, setCommandText] = useState("");
   const [commandNote, setCommandNote] = useState("");
@@ -516,7 +517,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
       });
       if (saved.status === "NOT_SENT") setNote(t.notSentDetail);
       const initial = scheduleInitial.current;
-      setPlatform(initial.platform);
+      setPlatform(initial.platform as typeof platform);
       setScheduleDate(initial.scheduleDate);
       setScheduleTime(initial.scheduleTime);
       setMediaUrl(initial.mediaUrl);
@@ -1273,7 +1274,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             { id: "INSTAGRAM", label: t.instagramComments || "Instagram comments", pending: pendingIgComments }
           ].map((chip) => (
             <button key={chip.id} type="button" onClick={() => {
-                  setCommentTab(chip.id);
+                  setCommentTab(chip.id as typeof commentTab);
                   const platform = chip.id === "All" ? "" : "&platform=" + chip.id;
                   api("/api/social/" + company + "/comments?page=0&size=20" + platform)
                     .then((body: any) => {
@@ -1618,7 +1619,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
                 <span className={labelClass}>Platforms</span>
-                <select className={fieldClass} value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                <select className={fieldClass} value={platform} onChange={(e) => setPlatform(e.target.value as typeof platform)}>
                   {platforms.filter((row) => row.schedulable !== false && row.code).map((row) => (
                     <option key={row.code} value={row.code}>{platformLabel[row.id] || row.id}</option>
                   ))}

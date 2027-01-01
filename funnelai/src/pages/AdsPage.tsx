@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { useRememberedTab } from "../lib/tabMemory";
 import { SkeletonRows } from "../components/Skeleton";
 
 export function AdsPage({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
@@ -29,7 +30,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<"campaigns" | "adsets" | "ads">("campaigns");
+  const [tab, setTab] = useRememberedTab("adsTab", "campaigns", ["campaigns", "adsets", "ads"] as const);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [budget, setBudget] = useState("30");
@@ -72,9 +73,6 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
           ? <button type="button" disabled={busy} onClick={() => setCreating(true)}
               className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206] disabled:opacity-40">+ {t.adsCreateButton || "Create ads"}</button>
           : data && <button type="button" onClick={() => {
-                // SPA page state is not in the URL, so a plain ?page= link can
-                // match the current URL and do nothing. Navigate in-app and
-                // set the hash Dashboard scrolls to once its data loads.
                 window.history.pushState({}, "", window.location.pathname + "?page=dashboard#platform-connections");
                 if (onNavigate) onNavigate("dashboard");
                 else window.location.assign("?page=dashboard#platform-connections");

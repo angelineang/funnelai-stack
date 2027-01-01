@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRememberedTab } from "../lib/tabMemory";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -47,7 +48,7 @@ function slaChip(sla: any, s: any) {
 
 export function SupportPage({ company, lang, onNavigate }: { company: string; lang: Lang; onNavigate?: (page: string) => void }) {
   const s = supportCopy(lang);
-  const [tab, setTab] = useState<Tab>("tickets");
+  const [tab, setTab] = useRememberedTab<Tab>("supportTab", "tickets", ["tickets", "queue", "help", "status", "export", "audit", "sla"] as const);
   const [data, setData] = useState<any>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [queueLoading, setQueueLoading] = useState(false);
