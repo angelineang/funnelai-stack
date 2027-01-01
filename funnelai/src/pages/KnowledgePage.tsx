@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, knowledgeFileName, knowledgeSourceLabel, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { BotEvalPanel } from "../components/BotEvalPanel";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
@@ -16,9 +16,9 @@ function tierRank(code: string) {
 }
 
 const COPY = {
-  en: { intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colSource: "Source / File", colAdded: "Added", colAction: "Action", uploadNewer: "Upload newer version", sections: "{n} section(s)", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
-  ms: { intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colSource: "Sumber / Fail", colAdded: "Ditambah", colAction: "Tindakan", uploadNewer: "Muat naik versi baharu", sections: "{n} bahagian", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
-  zh: { intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colSource: "来源 / 文件", colAdded: "添加日期", colAction: "操作", uploadNewer: "上传新版本", sections: "{n} 个部分", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
+  en: { fileName: "File name", source: "Source", added: "Added", sectionsLabel: "Sections", version: "Version", noFile: "No file — typed note / starter content", manualSource: "Typed note", counts: "{docs} knowledge items · {plan} plan", intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colSource: "Source / File", colAdded: "Added", colAction: "Action", uploadNewer: "Upload newer version", sections: "{n} section(s)", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
+  ms: { fileName: "Nama fail", source: "Sumber", added: "Ditambah", sectionsLabel: "Bahagian", version: "Versi", noFile: "Tiada fail — nota ditaip / kandungan permulaan", manualSource: "Nota ditaip", counts: "{docs} item pengetahuan · pelan {plan}", intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colSource: "Sumber / Fail", colAdded: "Ditambah", colAction: "Tindakan", uploadNewer: "Muat naik versi baharu", sections: "{n} bahagian", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
+  zh: { fileName: "文件名", source: "来源", added: "添加日期", sectionsLabel: "部分", version: "版本", noFile: "无文件 — 手写笔记 / 入门内容", manualSource: "手写笔记", counts: "{docs} 项知识 · {plan} 配套", intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colSource: "来源 / 文件", colAdded: "添加日期", colAction: "操作", uploadNewer: "上传新版本", sections: "{n} 个部分", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
 };
 
 function cleanConflict(message: string) {
@@ -31,28 +31,21 @@ function cleanConflict(message: string) {
   return cleaned.length > 180 ? cleaned.slice(0, 179) + "…" : cleaned;
 }
 
-function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
+function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>, manualSource = "Typed note") {
   const addedDate = formatKnowledgeDate(row.createdAt);
   const added = addedDate ? labels.knowledgeAdded.replace("{date}", addedDate) : "";
   const hover = formatKnowledgeHover(row.createdAt);
   const bits: string[] = [];
-  if (isKnowledgeFile(row)) {
-    const name = row.fileName || row.source;
-    if (name) bits.push(name);
-    const size = formatKnowledgeSize(row.fileSize);
-    if (size) bits.push(size);
-  }
+  const sourceName = knowledgeSourceLabel(row);
+  bits.push(sourceName === "manual" ? manualSource : sourceName || manualSource);
+  const size = formatKnowledgeSize(row.fileSize);
+  if (size) bits.push(size);
   if (row.version != null && row.version > 0) {
     bits.push((labels.knowledgeVersion || "Version {n}").replace("{n}", String(row.version)));
   }
   const effective = formatKnowledgeDate(row.effectiveAt);
   if (effective) {
     bits.push((labels.knowledgeEffective || "Effective {date}").replace("{date}", effective));
-  }
-  if (row.sectionPaths.length > 0) {
-    bits.push(row.sectionPaths.length === 1
-      ? row.sectionPaths[0]
-      : row.sectionPaths[0] + " +" + String(row.sectionPaths.length - 1));
   }
   return { lead: bits.join(" · "), added, hover };
 }
@@ -378,10 +371,9 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       {initialLoading && !quota && <SkeletonBlock className="mt-2 h-4 w-48" />}
       {quota && (
         <p className="mt-2 text-sm text-slate-300">
-          {copy.knowsCount.replace("{n}", String(rows.length))}
-          <span className="text-slate-500">{" · "}{quota.unlimited
-            ? t.knowledgeCountPaid.replace("{n}", String(quota.used))
-            : t.knowledgeCount.replace("{n}", String(quota.used)).replace("{max}", String(quota.included))}</span>
+          {copy.counts
+            .replace("{docs}", String(rows.length))
+            .replace("{plan}", quota.plan === "VIP" ? "VIP" : quota.plan === "PREMIUM" ? "Premium" : "Regular")}
         </p>
       )}
       {plansOpen && (
@@ -534,7 +526,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           {rows.map((row) => {
             const rowDeleting = deletingIds.includes(row.id);
             const file = isKnowledgeFile(row);
-            const meta = knowledgeMeta(row, t);
+            const meta = knowledgeMeta(row, t, copy.manualSource);
             return (
               <tr key={row.id} className="cursor-pointer border-b border-slate-800/60 align-top hover:bg-slate-900/60" onClick={() => setViewing(row)}>
                 <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} /></td>
@@ -612,10 +604,20 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
               <h2 className="break-words text-lg text-slate-100">{viewing.title}</h2>
               <button type="button" className={"rounded bg-slate-800 px-2 py-1 text-slate-100 " + hoverSlate} aria-label="Close" onClick={() => setViewing(null)}>×</button>
             </div>
-            <p className="mt-1 break-all text-xs text-slate-400">
-              {[knowledgeMeta(viewing, t).lead, knowledgeMeta(viewing, t).added,
-                copy.sections.replace("{n}", String(viewing.pieces.length))].filter(Boolean).join(" · ")}
-            </p>
+            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="font-semibold text-slate-400">{copy.fileName}</dt>
+              <dd className="break-all text-slate-200">{knowledgeFileName(viewing) || copy.noFile}</dd>
+              <dt className="font-semibold text-slate-400">{copy.source}</dt>
+              <dd className="break-all text-slate-200">{viewing.source === "manual" ? copy.manualSource : viewing.source || knowledgeFileName(viewing) || "—"}</dd>
+              <dt className="font-semibold text-slate-400">{copy.added}</dt>
+              <dd className="text-slate-200">{formatKnowledgeDate(viewing.createdAt) || "—"}</dd>
+              <dt className="font-semibold text-slate-400">{copy.sectionsLabel}</dt>
+              <dd className="text-slate-200">{String(viewing.pieces.length || viewing.parts || 0)}</dd>
+              {viewing.version != null && viewing.version > 0 && (<>
+                <dt className="font-semibold text-slate-400">{copy.version}</dt>
+                <dd className="text-slate-200">{"v" + String(viewing.version)}</dd>
+              </>)}
+            </dl>
             <div className="mt-4 max-h-[60vh] space-y-4 overflow-y-auto">
               {viewing.pieces.map((piece, index) => (
                 <article key={index}>

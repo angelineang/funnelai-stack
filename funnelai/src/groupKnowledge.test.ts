@@ -1,4 +1,4 @@
-import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, knowledgeFileName, knowledgeSourceLabel, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
 
 function assert(cond: boolean, message: string) {
   if (!cond) throw new Error(message);
@@ -155,5 +155,12 @@ assert(newest[0].id === "k2" && newest[1].id === "k1", "newest first puts the la
 const oldest = sortKnowledgeByDate(newest, "asc");
 assert(oldest[0].id === "k1" && oldest[1].id === "k2", "oldest first restores date order");
 assert(combined[0].id === "k2", "date sort does not reorder the grouped list");
+
+const starter = groupKnowledge([{ id: 1, title: "Getting started", documentKey: "tpl", documentTitle: "Getting started", source: "onboarding-template", content: "Starter" }]);
+assert(knowledgeFileName(starter[0]) === "" && knowledgeSourceLabel(starter[0]) === "onboarding-template", "starter content shows its source, no invented filename");
+const uploaded = groupKnowledge([{ id: 1, title: "Prices", documentKey: "up", documentTitle: "Prices", source: "upload", fileName: "price list.pdf", content: "RM100" }]);
+assert(knowledgeFileName(uploaded[0]) === "price list.pdf" && knowledgeSourceLabel(uploaded[0]) === "price list.pdf", "uploaded file shows actual filename in source column");
+const typed = groupKnowledge([{ id: 1, title: "Note", documentKey: "nt", documentTitle: "Note", source: "manual", content: "Typed" }]);
+assert(knowledgeSourceLabel(typed[0]) === "manual", "typed note source is not blank");
 
 console.log("groupKnowledge tests passed");

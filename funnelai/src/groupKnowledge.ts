@@ -343,6 +343,16 @@ function byDocument(a: KnowledgeRecord, b: KnowledgeRecord) {
   return 0;
 }
 
+/** Actual uploaded filename, or "" for typed notes / starter content with no file. */
+export function knowledgeFileName(row: KnowledgeRecord) {
+  return row.fileName.trim();
+}
+
+/** Table Source column: actual filename first, else the stored source; never blank when either exists. */
+export function knowledgeSourceLabel(row: KnowledgeRecord) {
+  return row.fileName.trim() || row.source.trim();
+}
+
 export function isKnowledgeFile(row: KnowledgeRecord) {
   const source = row.source.trim().toLowerCase();
   if (source !== "" && source !== "manual") return true;
