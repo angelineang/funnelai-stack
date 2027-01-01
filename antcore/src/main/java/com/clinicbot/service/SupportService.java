@@ -109,6 +109,22 @@ public class SupportService {
         this.deployVersion = deployVersion == null ? "" : deployVersion.trim();
     }
 
+    private org.springframework.boot.info.BuildProperties buildProperties;
+
+    /** Build time/version baked into the jar at deploy build. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBuildProperties(org.springframework.boot.info.BuildProperties buildProperties) {
+        this.buildProperties = buildProperties;
+    }
+
+    String deployVersionText() {
+        if (!deployVersion.isEmpty()) return deployVersion;
+        if (buildProperties != null && buildProperties.getTime() != null) {
+            return buildProperties.getVersion() + " · built " + buildProperties.getTime().toString();
+        }
+        return null;
+    }
+
     public SupportService(SupportTicketRepository ticketRepository,
                           SupportTicketMessageRepository messageRepository,
                           SupportTicketAttachmentRepository attachmentRepository,
@@ -736,7 +752,7 @@ public class SupportService {
     @Transactional(readOnly = true)
     public Map<String, Object> reliability(Tenant tenant, boolean admin) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
-        out.put("deployVersion", deployVersion.isEmpty() ? null : deployVersion);
+        out.put("deployVersion", deployVersionText());
         Instant since7d = Instant.now().minus(7, ChronoUnit.DAYS);
         Map<String, Object> retry = new LinkedHashMap<String, Object>();
         if (integrationSyncLogRepository != null && tenant != null && tenant.getId() != null) {
