@@ -104,6 +104,22 @@ public class WhatsAppInboundService {
         this.whatsAppVoiceService = whatsAppVoiceService;
     }
 
+    /** Dashboard last-sync stamp on real WhatsApp webhook activity, throttled to 5 minutes. */
+    void noteWhatsappSync(String phoneNumberId) {
+        if (phoneNumberId == null || phoneNumberId.trim().isEmpty()) return;
+        try {
+            Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberId);
+            java.time.Instant now = java.time.Instant.now();
+            if (tenant.getWhatsappLastSyncAt() == null
+                    || tenant.getWhatsappLastSyncAt().isBefore(now.minusSeconds(300))) {
+                tenant.setWhatsappLastSyncAt(now);
+                tenantService.save(tenant);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("WhatsApp last-sync stamp failed: {}", ex.getMessage());
+        }
+    }
+
     public void handleWebhookPayload(String rawJson) {
         try {
             JsonNode root = objectMapper.readTree(rawJson);
@@ -116,6 +132,7 @@ public class WhatsAppInboundService {
                 for (JsonNode change : changes) {
                     JsonNode value = change.path("value");
                     String phoneNumberId = value.path("metadata").path("phone_number_id").asText(null);
+                    noteWhatsappSync(phoneNumberId);
                     String field = change.path("field").asText("");
                     if ("smb_message_echoes".equals(field)) {
                         handleSmbEchoes(phoneNumberId, value);

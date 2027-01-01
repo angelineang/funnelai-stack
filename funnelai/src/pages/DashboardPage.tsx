@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
+import { lastSyncedLabel } from "../lib/lastSynced";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
 import { GoogleConnectionCard } from "../components/GoogleConnection";
 import { completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
@@ -43,27 +44,6 @@ function activityTime(value: unknown) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
     + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
-}
-
-// Plain last-sync label in Malaysia time: "Last synced 9:42 PM" today,
-// with the date when it is not today. Never invents a time.
-function lastSyncedLabel(value: unknown, t: Record<string, string>) {
-  if (value == null || String(value).trim() === "") return "";
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return "";
-  const zone = "Asia/Kuala_Lumpur";
-  const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit"
-  }).format(d);
-  const time = new Intl.DateTimeFormat("en-MY", {
-    timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true
-  }).format(date);
-  const when = dayKey(date) === dayKey(new Date())
-    ? time
-    : new Intl.DateTimeFormat("en-MY", {
-        timeZone: zone, day: "numeric", month: "short"
-      }).format(date) + ", " + time;
-  return (t.lastSyncedAtPlain || "Last synced {time}").replace("{time}", when);
 }
 
 function canConnectAccounts() {
@@ -919,10 +899,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                   if (failed) {
                     return <p className="mt-0.5 text-[11px] text-rose-300">{t.syncFailedPlain || "Last sync failed — try Sync again."}</p>;
                   }
-                  const label = lastSyncedLabel(row.lastSyncedAt, t);
-                  return label
-                    ? <p className="mt-0.5 text-[11px] text-slate-500">{label}</p>
-                    : null;
+                  const label = lastSyncedLabel(row.lastSyncedAt, t)
+                    || lastSyncedLabel(row.lastActivityAt, t, "lastMessageAtPlain", "Last message {time}")
+                    || (t.lastSyncUnknown || "Last sync not recorded yet");
+                  return <p className="mt-0.5 text-[11px] text-slate-500">{label}</p>;
                 })()}
                 {row.id === "facebook" && (
                   <div className="mt-2 space-y-1">

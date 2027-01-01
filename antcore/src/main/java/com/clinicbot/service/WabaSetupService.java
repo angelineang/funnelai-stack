@@ -151,6 +151,7 @@ public class WabaSetupService {
             tenant.setMetaDisplayPhone(emptyToNull(str(body.get("displayPhone"))));
         }
         tenant.setMetaLastError(null);
+        tenant.setWhatsappLastSyncAt(Instant.now());
         tenants.save(tenant);
         refreshPhoneProfile(tenant);
         return status(tenant);
@@ -223,6 +224,7 @@ public class WabaSetupService {
             tenant.setMetaWabaId(wabaId.trim());
         }
         tenant.setMetaAccessTokenEnc(crypto.encrypt(token.trim()));
+        if (notBlank(phoneNumberId)) tenant.setWhatsappLastSyncAt(Instant.now());
         tenant.setMetaWabaSource("embedded_signup");
         tenant.setMetaLastError(notBlank(wabaId) ? null : clip(
                 "Facebook connected, but Meta did not share a WhatsApp Business Account with this app. "
@@ -262,6 +264,7 @@ public class WabaSetupService {
         try {
             int count = campaigns.syncTemplates(tenant);
             tenant.setMetaTemplatesSyncedAt(Instant.now());
+            tenant.setWhatsappLastSyncAt(Instant.now());
             tenant.setMetaTemplatesCount(Integer.valueOf(count));
             tenants.save(tenant);
         } catch (RuntimeException ex) {

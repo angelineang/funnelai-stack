@@ -622,9 +622,15 @@ public class CompanyController {
         boolean whatsapp = accountValue(tenant.getMetaPhoneNumberId());
         String whatsappName = whatsapp ? tenant.getMetaPhoneNumberId().trim() : "";
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        rows.add(platform("whatsapp", "messages", whatsappMessages, whatsapp, true, whatsappName));
-        rows.add(channelRow("facebook", "posts", posts.get(SocialPlatform.FACEBOOK), linked));
-        rows.add(channelRow("instagram", "posts", posts.get(SocialPlatform.INSTAGRAM), linked));
+        Map<String, Object> whatsappRow = platform("whatsapp", "messages", whatsappMessages, whatsapp, true, whatsappName);
+        // Real stamps only: webhook/template/connect stamp, else template sync.
+        // Last customer message is activity, labelled as such by the UI.
+        Instant whatsappSynced = latest(tenant.getWhatsappLastSyncAt(), tenant.getMetaTemplatesSyncedAt());
+        whatsappRow.put("lastSyncedAt", whatsappSynced == null ? null : whatsappSynced.toString());
+        whatsappRow.put("lastActivityAt", lastMessageAt(tenant.getId(), "whatsapp"));
+        rows.add(whatsappRow);
+        rows.add(channelRow("facebook", "posts", posts.get(SocialPlatform.FACEBOOK), linked, lastMessageAt(tenant.getId(), "facebook")));
+        rows.add(channelRow("instagram", "posts", posts.get(SocialPlatform.INSTAGRAM), linked, lastMessageAt(tenant.getId(), "instagram")));
         rows.add(channelRow("tiktok", "posts", posts.get(SocialPlatform.TIKTOK), linked));
         rows.add(channelRow("xhs", "posts", posts.get(SocialPlatform.XHS), linked));
         rows.add(channelRow("telegram", "posts", posts.get(SocialPlatform.TELEGRAM), linked));
@@ -640,7 +646,29 @@ public class CompanyController {
         return rows;
     }
 
+    private String lastMessageAt(Long tenantId, String channel) {
+        try {
+            Lead lead = leadRepository
+                    .findFirstByTenantIdAndChannelOrderByLastMessageAtDesc(tenantId, channel)
+                    .orElse(null);
+            return lead == null || lead.getLastMessageAt() == null
+                    ? null : lead.getLastMessageAt().toString();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static Instant latest(Instant a, Instant b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return a.isAfter(b) ? a : b;
+    }
+
     private static Map<String, Object> channelRow(String id, String metric, Long stored, List<CompanyChannel> linked) {
+        return channelRow(id, metric, stored, linked, null);
+    }
+
+    private static Map<String, Object> channelRow(String id, String metric, Long stored, List<CompanyChannel> linked, String lastActivityAt) {
         CompanyChannel match = findChannel(linked, id);
         boolean connected = match != null && match.hasLogin();
         // Historical data survives disconnect: keep the account name and
@@ -649,6 +677,7 @@ public class CompanyController {
         Map<String, Object> row = platform(id, metric, stored, connected, true, name);
         row.put("lastSyncedAt", match == null || match.getSyncedAt() == null
                 ? null : match.getSyncedAt().toString());
+        row.put("lastActivityAt", lastActivityAt);
         row.put("historical", Boolean.valueOf(!connected && stored != null && stored.longValue() > 0L));
         row.put("connectionNote", match == null ? null : match.getConnectionNote());
         return row;

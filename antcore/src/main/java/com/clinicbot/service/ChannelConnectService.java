@@ -272,6 +272,7 @@ public class ChannelConnectService {
             throw new IllegalArgumentException("That phone number ID belongs to another company.");
         }
         tenant.setMetaPhoneNumberId(id);
+        tenant.setWhatsappLastSyncAt(Instant.now());
         tenants.save(tenant);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("platform", "whatsapp");

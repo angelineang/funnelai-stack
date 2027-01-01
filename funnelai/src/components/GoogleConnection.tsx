@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
+import { lastSyncedLabel } from "../lib/lastSynced";
 import { BusyLine, BusySpinner } from "./Busy";
 import { SkeletonBlock, SkeletonRows } from "./Skeleton";
 
@@ -279,6 +280,11 @@ export function GoogleConnectionCard({
           {(accountName ? accountName + " · " : "") + accountEmail}
         </p>
       )}
+      {connected && (
+        <p className="mt-0.5 text-[11px] text-slate-500">
+          {lastSyncedLabel(status?.lastSyncedAt, t) || (t.lastSyncUnknown || "Last sync not recorded yet")}
+        </p>
+      )}
       {status && !configured && (
         <p className="mt-1 text-[11px] leading-4 text-amber-200/90">
           {t.googleNotConfigured || "Google connection is not set up on the server yet."}
@@ -425,6 +431,11 @@ export function GoogleConnectionCard({
                         <span className="min-w-0">
                           <span className="block text-sm font-semibold text-[#f4eee2]">{t[f.labelKey] || f.label}</span>
                           <span className="block text-xs text-slate-400">{t[f.descKey] || f.desc}</span>
+                          {fs?.connected && (
+                            <span className="block text-[11px] text-slate-500">
+                              {lastSyncedLabel(fs?.lastSyncedAt, t) || (t.lastSyncUnknown || "Last sync not recorded yet")}
+                            </span>
+                          )}
                         </span>
                       </label>
                       {fs?.needsReconnect ? (

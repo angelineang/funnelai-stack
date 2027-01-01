@@ -22,6 +22,7 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
     List<Lead> findByTenantIdOrderByLastMessageAtDesc(Long tenantId);
     List<Lead> findByTenantIdAndCustomerId(Long tenantId, Long customerId);
     long countByTenantIdAndChannel(Long tenantId, String channel);
+    java.util.Optional<Lead> findFirstByTenantIdAndChannelOrderByLastMessageAtDesc(Long tenantId, String channel);
     long countByTenantId(Long tenantId);
     long countByTenantIdAndWaOptInTrue(Long tenantId);
     /** Lead Ads form leads are stored with waUser key "fb-lead:{id}". */

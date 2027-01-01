@@ -438,6 +438,9 @@ public class CampaignService {
     @Transactional
     public int syncTemplates(Tenant tenant) {
         int count = syncFromMeta(tenant);
+        tenant.setMetaTemplatesSyncedAt(Instant.now());
+        tenant.setWhatsappLastSyncAt(Instant.now());
+        tenantRepo.save(tenant);
         try {
             ensureReminderTemplate(tenant, REMINDER_TEMPLATE_NAME, true);
         } catch (RuntimeException ex) {

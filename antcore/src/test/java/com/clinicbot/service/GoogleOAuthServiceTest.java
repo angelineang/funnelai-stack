@@ -131,6 +131,21 @@ class GoogleOAuthServiceTest {
     }
 
     @Test
+    void statusExposesLatestRealFeatureSyncOnly() {
+        tenant.setGcalRefreshToken(crypto.encrypt("cal"));
+        tenant.setGscRefreshToken(crypto.encrypt("gsc"));
+        tenant.setGcalLastSyncAt(java.time.Instant.parse("2027-01-01T10:00:00Z"));
+        tenant.setGscLastSyncAt(java.time.Instant.parse("2027-01-01T12:00:00Z"));
+        // GBP has a newer stamp but is not connected: must not count.
+        tenant.setGbpLastSyncAt(java.time.Instant.parse("2027-01-01T13:00:00Z"));
+        Map<String, Object> status = service.status(tenant);
+        assertEquals("2027-01-01T12:00:00Z", status.get("lastSyncedAt"));
+        Map<?, ?> features = (Map<?, ?>) status.get("features");
+        assertEquals("2027-01-01T10:00:00Z", ((Map<?, ?>) features.get("calendar")).get("lastSyncedAt"));
+        assertNull(((Map<?, ?>) features.get("gbp")).get("lastSyncedAt"));
+    }
+
+    @Test
     void authUrlRequestsOfflineConsentAndSelectedScopes() {
         String url = service.buildUnifiedAuthUrl(tenant, Arrays.asList("calendar"));
         assertTrue(url.contains("access_type=offline"));

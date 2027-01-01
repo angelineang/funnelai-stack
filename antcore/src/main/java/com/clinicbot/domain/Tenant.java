@@ -60,6 +60,9 @@ public class Tenant {
     private java.time.Instant metaWebhookSubscribedAt;
     @Column(name = "meta_templates_synced_at")
     private java.time.Instant metaTemplatesSyncedAt;
+    /** Last WhatsApp sync/activity stamp for Dashboard (webhook, template sync, connect). Null on old rows. */
+    @Column(name = "whatsapp_last_sync_at")
+    private java.time.Instant whatsappLastSyncAt;
     @Column(name = "meta_templates_count")
     private Integer metaTemplatesCount;
     @Column(name = "meta_test_sent_at")

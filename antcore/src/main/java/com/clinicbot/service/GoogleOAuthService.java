@@ -201,12 +201,20 @@ public class GoogleOAuthService {
         Map<String, Object> features = new LinkedHashMap<String, Object>();
         boolean anyConnected = unified;
         boolean anyNeedsReconnect = false;
+        Instant lastSyncedAt = null;
         String email = unified ? tenant.getGoogleEmail() : null;
         String name = unified ? tenant.getGoogleName() : null;
         for (String feature : ALL_FEATURES) {
             Map<String, Object> f = featureStatus(tenant, feature, unified);
             features.put(feature, f);
-            if (Boolean.TRUE.equals(f.get("connected"))) anyConnected = true;
+            if (Boolean.TRUE.equals(f.get("connected"))) {
+                anyConnected = true;
+                Object featureSynced = f.get("lastSyncedAt");
+                if (featureSynced != null) {
+                    Instant parsed = Instant.parse(String.valueOf(featureSynced));
+                    if (lastSyncedAt == null || parsed.isAfter(lastSyncedAt)) lastSyncedAt = parsed;
+                }
+            }
             if (Boolean.TRUE.equals(f.get("needsReconnect"))) anyNeedsReconnect = true;
             if (email == null && f.get("connectedEmail") != null) {
                 email = String.valueOf(f.get("connectedEmail"));
@@ -219,6 +227,8 @@ public class GoogleOAuthService {
         out.put("connectedEmail", anyConnected ? email : null);
         out.put("connectedName", anyConnected ? name : null);
         out.put("needsReconnect", anyNeedsReconnect);
+        // Latest real per-feature sync (Calendar/GSC/GBP stamps); null = never synced.
+        out.put("lastSyncedAt", lastSyncedAt == null ? null : lastSyncedAt.toString());
         out.put("features", features);
         out.put("testingNote", TESTING_NOTE);
         return out;
@@ -237,6 +247,8 @@ public class GoogleOAuthService {
         f.put("connectedEmail", connected ? featureEmail(tenant, feature) : null);
         f.put("connectedName", connected ? featureName(tenant, feature) : null);
         f.put("needsReconnect", connected && isReconnectError(featureSyncError(tenant, feature)));
+        Instant synced = featureLastSyncAt(tenant, feature);
+        f.put("lastSyncedAt", connected && synced != null ? synced.toString() : null);
         return f;
     }
 
@@ -340,6 +352,13 @@ public class GoogleOAuthService {
         if (FEATURE_CALENDAR.equals(feature)) return t.getGcalName();
         if (FEATURE_GSC.equals(feature)) return t.getGscName();
         return t.getGbpName();
+    }
+
+    private static Instant featureLastSyncAt(Tenant t, String feature) {
+        if (t == null) return null;
+        if (FEATURE_CALENDAR.equals(feature)) return t.getGcalLastSyncAt();
+        if (FEATURE_GSC.equals(feature)) return t.getGscLastSyncAt();
+        return t.getGbpLastSyncAt();
     }
 
     private static String featureSyncError(Tenant t, String feature) {
