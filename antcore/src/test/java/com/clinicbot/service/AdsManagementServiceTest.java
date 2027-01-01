@@ -48,6 +48,20 @@ class AdsManagementServiceTest {
     }
 
     @Test
+    void scheduleParsesKlLocalTimeAndValidatesStatus() {
+        // 2027-01-02T09:00 KL = 2027-01-02T01:00Z
+        assertEquals(Long.valueOf(java.time.Instant.parse("2027-01-02T01:00:00Z").getEpochSecond()),
+                AdsManagementService.scheduleEpoch("2027-01-02T09:00"));
+        assertNull(AdsManagementService.scheduleEpoch(""));
+        assertEquals(Long.valueOf(-1), AdsManagementService.scheduleEpoch("not-a-date"));
+        long now = 1000000L;
+        assertEquals("SCHEDULED", AdsManagementService.scheduleStatus("ACTIVE", now + 100, now + 200, now));
+        assertEquals("RUNNING", AdsManagementService.scheduleStatus("ACTIVE", now - 100, now + 200, now));
+        assertEquals("ENDED", AdsManagementService.scheduleStatus("ACTIVE", now - 200, now - 100, now));
+        assertEquals("PAUSED", AdsManagementService.scheduleStatus("PAUSED", now + 100, now + 200, now));
+    }
+
+    @Test
     void sampleCampaignsArePausedAndLabelled() {
         List<Map<String, Object>> rows = AdsManagementService.sampleCampaigns();
         assertFalse(rows.isEmpty());

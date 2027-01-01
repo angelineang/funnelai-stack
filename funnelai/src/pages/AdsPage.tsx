@@ -14,6 +14,15 @@ export function AdsPage({ company, t }: { company: string; t: Record<string, str
   );
 }
 
+const fmtSchedule = (v: any) => v ? new Date(v).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+const toLocalInput = (v: any) => {
+  if (!v) return "";
+  const d = new Date(v); if (isNaN(d.getTime())) return "";
+  const kl = new Date(d.toLocaleString("en-US", { timeZone: "Asia/Kuala_Lumpur" }));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return kl.getFullYear() + "-" + pad(kl.getMonth() + 1) + "-" + pad(kl.getDate()) + "T" + pad(kl.getHours()) + ":" + pad(kl.getMinutes());
+};
+
 function AdsManager({ company, t }: { company: string; t: Record<string, string> }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
@@ -37,11 +46,15 @@ function AdsManager({ company, t }: { company: string; t: Record<string, string>
       <span className="min-w-0 flex-1 truncate text-slate-200">{String(item.name || item.id)}
         {item.sample && <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">{t.analyticsAdsSample || "Sample — preview only"}</span>}
       </span>
-      <span className="text-slate-400">{item.status === "ACTIVE" ? (t.analyticsAdsActive || "Active") : (t.analyticsAdsPaused || "Paused")}</span>
+      <span className="text-slate-400">{item.scheduleStatus === "SCHEDULED" ? (t.analyticsAdsScheduled || "Scheduled")
+        : item.scheduleStatus === "ENDED" ? (t.analyticsAdsEnded || "Ended")
+        : item.scheduleStatus === "RUNNING" ? (t.analyticsAdsRunning || "Running")
+        : item.status === "ACTIVE" ? (t.analyticsAdsActive || "Active") : (t.analyticsAdsPaused || "Paused")}</span>
+      {(item.startTime || item.endTime) && <span className="text-slate-500">{fmtSchedule(item.startTime)}{item.endTime ? " → " + fmtSchedule(item.endTime) : ""} MYT</span>}
       {item.dailyBudget != null && <span className="text-slate-400">RM{(Number(item.dailyBudget) / 100).toFixed(2)}/day</span>}
       {!item.sample && <>
         <button type="button" disabled={busy} className="rounded border border-slate-700 px-2 py-1 text-slate-200 disabled:opacity-40"
-          onClick={() => setEditing({ kind, id: item.id, name: String(item.name || ""), budget: item.dailyBudget != null ? String(Number(item.dailyBudget) / 100) : "" })}>{t.analyticsAdsEdit || "Edit"}</button>
+          onClick={() => setEditing({ kind, id: item.id, name: String(item.name || ""), budget: item.dailyBudget != null ? String(Number(item.dailyBudget) / 100) : "", startTime: toLocalInput(item.startTime), endTime: toLocalInput(item.endTime), activateOnSchedule: false })}>{t.analyticsAdsEdit || "Edit"}</button>
         {item.status === "ACTIVE"
           ? <button type="button" disabled={busy} className="rounded border border-slate-700 px-2 py-1 text-slate-200 disabled:opacity-40"
               onClick={() => void act(() => api(base + "/" + kind + "/" + item.id + "/pause", { method: "POST" }))}>{t.analyticsAdsPause || "Pause"}</button>
@@ -94,10 +107,32 @@ function AdsManager({ company, t }: { company: string; t: Record<string, string>
             {editing.kind !== "ads" && <input value={editing.budget} onChange={(e) => setEditing({ ...editing, budget: e.target.value })} inputMode="decimal"
               aria-label={t.analyticsAdsDailyBudget || "Daily budget (RM)"}
               className="mt-2 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-white" />}
+            {editing.kind === "adsets" && <>
+              <p className="mt-3 text-xs leading-5 text-slate-400">{t.analyticsAdsScheduleNote || "Schedule (Malaysia time). Meta stops delivery automatically at the end time."}</p>
+              <label className="mt-2 block text-[11px] uppercase tracking-wider text-slate-400">{t.analyticsAdsScheduleStart || "Start"}</label>
+              <input type="datetime-local" value={editing.startTime || ""} onChange={(e) => setEditing({ ...editing, startTime: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-white" />
+              <label className="mt-2 block text-[11px] uppercase tracking-wider text-slate-400">{t.analyticsAdsScheduleEnd || "End (auto-pause)"}</label>
+              <input type="datetime-local" value={editing.endTime || ""} onChange={(e) => setEditing({ ...editing, endTime: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-white" />
+              <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
+                <input type="checkbox" checked={!!editing.activateOnSchedule} onChange={(e) => setEditing({ ...editing, activateOnSchedule: e.target.checked })} />
+                {t.analyticsAdsActivateOnSchedule || "Activate on schedule (can spend — confirmation required)"}
+              </label>
+            </>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200" onClick={() => setEditing(null)}>{t.analyticsAdsCancel || "Cancel"}</button>
               <button type="button" disabled={busy} className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
-                onClick={() => void act(() => api(base + "/" + editing.kind + "/" + editing.id, { method: "PATCH", body: JSON.stringify({ name: editing.name, dailyBudget: Number(editing.budget) || undefined }) }))}>{t.analyticsAdsSave || "Save"}</button>
+                onClick={() => {
+                  const payload: any = { name: editing.name, dailyBudget: Number(editing.budget) || undefined };
+                  if (editing.kind === "adsets") {
+                    if (editing.startTime) payload.startTime = editing.startTime;
+                    if (editing.endTime) payload.endTime = editing.endTime;
+                    if (editing.activateOnSchedule) payload.activateOnSchedule = true;
+                  }
+                  if (payload.activateOnSchedule) setConfirm({ kind: editing.kind, id: editing.id, name: editing.name, payload });
+                  else void act(() => api(base + "/" + editing.kind + "/" + editing.id, { method: "PATCH", body: JSON.stringify(payload) }));
+                }}>{t.analyticsAdsSave || "Save"}</button>
             </div>
           </div>
         </div>
@@ -110,7 +145,9 @@ function AdsManager({ company, t }: { company: string; t: Record<string, string>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200" onClick={() => setConfirm(null)}>{t.analyticsAdsCancel || "Cancel"}</button>
               <button type="button" disabled={busy} className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
-                onClick={() => void act(() => api(base + "/" + confirm.kind + "/" + confirm.id + "/resume", { method: "POST", body: JSON.stringify({ confirmed: true }) }))}>{t.analyticsAdsConfirmYes || "Yes, activate"}</button>
+                onClick={() => void act(() => confirm.payload
+                  ? api(base + "/" + confirm.kind + "/" + confirm.id, { method: "PATCH", body: JSON.stringify({ ...confirm.payload, confirmed: true }) })
+                  : api(base + "/" + confirm.kind + "/" + confirm.id + "/resume", { method: "POST", body: JSON.stringify({ confirmed: true }) }))}>{t.analyticsAdsConfirmYes || "Yes, activate"}</button>
             </div>
           </div>
         </div>

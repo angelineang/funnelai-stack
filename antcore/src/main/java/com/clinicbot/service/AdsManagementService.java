@@ -23,6 +23,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Meta Ads management (Marketing API). Safety rules, never relaxed:
@@ -78,6 +83,32 @@ public class AdsManagementService {
 
     static boolean confirmed(Map<String, Object> body) {
         return body != null && Boolean.TRUE.equals(body.get("confirmed"));
+    }
+
+    static final ZoneId KL = ZoneId.of("Asia/Kuala_Lumpur");
+
+    /** Parse UI datetime-local (KL time) or ISO instant -> epoch seconds. Null/blank -> null, invalid -> -1. */
+    static Long scheduleEpoch(Object value) {
+        if (value == null || String.valueOf(value).trim().isEmpty()) return null;
+        String raw = String.valueOf(value).trim();
+        try {
+            if (raw.matches("\\d{10,13}")) {
+                long n = Long.parseLong(raw);
+                return Long.valueOf(n > 9999999999L ? n / 1000 : n);
+            }
+            try { return Long.valueOf(Instant.parse(raw).getEpochSecond()); } catch (RuntimeException ignored) {}
+            try { return Long.valueOf(OffsetDateTime.parse(raw).toEpochSecond()); } catch (RuntimeException ignored) {}
+            try { return Long.valueOf(OffsetDateTime.parse(raw,
+                    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ")).toEpochSecond()); } catch (RuntimeException ignored) {}
+            return Long.valueOf(LocalDateTime.parse(raw).atZone(KL).toEpochSecond());
+        } catch (RuntimeException e) { return Long.valueOf(-1); }
+    }
+
+    static String scheduleStatus(String status, Long startEpoch, Long endEpoch, long nowEpoch) {
+        if (endEpoch != null && endEpoch.longValue() <= nowEpoch) return "ENDED";
+        if (!"ACTIVE".equals(status)) return "PAUSED";
+        if (startEpoch != null && startEpoch.longValue() > nowEpoch) return "SCHEDULED";
+        return "RUNNING";
     }
 
     private CompanyChannel facebook(Tenant tenant) {
@@ -151,7 +182,7 @@ public class AdsManagementService {
             out.put("accountName", account.path("name").asText(""));
             out.put("currency", account.path("currency").asText("MYR"));
             out.put("campaigns", rows(graphGet(actId + "/campaigns?fields=id,name,objective,status,effective_status,daily_budget,lifetime_budget&limit=50", token)));
-            out.put("adsets", rows(graphGet(actId + "/adsets?fields=id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget&limit=50", token)));
+            out.put("adsets", rows(graphGet(actId + "/adsets?fields=id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,start_time,end_time&limit=50", token)));
             out.put("ads", rows(graphGet(actId + "/ads?fields=id,name,campaign_id,adset_id,status,effective_status&limit=50", token)));
             out.put("status", "ok");
             out.put("sample", Boolean.FALSE);
@@ -232,6 +263,30 @@ public class AdsManagementService {
         if ("ACTIVE".equals(status) || "PAUSED".equals(status)) {
             form.add("status", status);
         }
+        // Schedule lives at ad-set level in Meta (start_time/end_time).
+        // end_time stops delivery automatically = auto-pause at end.
+        if ("adsets".equals(kind) && body != null
+                && (body.containsKey("startTime") || body.containsKey("endTime"))) {
+            Long start = scheduleEpoch(body.get("startTime"));
+            Long end = scheduleEpoch(body.get("endTime"));
+            if ((start != null && start.longValue() < 0) || (end != null && end.longValue() < 0)) {
+                throw new IllegalArgumentException("Schedule date/time is invalid.");
+            }
+            if (start != null && end != null && end.longValue() <= start.longValue()) {
+                throw new IllegalArgumentException("Schedule end must be after start.");
+            }
+            if (end != null && end.longValue() <= Instant.now().getEpochSecond()) {
+                throw new IllegalArgumentException("Schedule end must be in the future.");
+            }
+            boolean activateOnSchedule = Boolean.TRUE.equals(body.get("activateOnSchedule"));
+            if (activateOnSchedule && !confirmed(body)) {
+                throw new IllegalArgumentException(
+                        "Scheduling activation can spend money. Owner confirmation is required.");
+            }
+            if (start != null) form.add("start_time", String.valueOf(start));
+            if (end != null) form.add("end_time", String.valueOf(end));
+            if (activateOnSchedule && !"ACTIVE".equals(status)) form.add("status", "ACTIVE");
+        }
         if (form.isEmpty()) throw new IllegalArgumentException("Nothing to update.");
         graphPost(id, token, form);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -256,6 +311,18 @@ public class AdsManagementService {
             if (row.containsKey("effective_status")) row.put("effectiveStatus", row.get("effective_status"));
             if (row.containsKey("campaign_id")) row.put("campaignId", row.get("campaign_id"));
             if (row.containsKey("adset_id")) row.put("adsetId", row.get("adset_id"));
+            Long startEpoch = scheduleEpoch(row.get("start_time"));
+            Long endEpoch = scheduleEpoch(row.get("end_time"));
+            if (startEpoch != null && startEpoch.longValue() > 0) {
+                row.put("startTime", Instant.ofEpochSecond(startEpoch.longValue()).toString());
+            }
+            if (endEpoch != null && endEpoch.longValue() > 0) {
+                row.put("endTime", Instant.ofEpochSecond(endEpoch.longValue()).toString());
+            }
+            if (row.containsKey("start_time") || row.containsKey("end_time")) {
+                row.put("scheduleStatus", scheduleStatus(String.valueOf(row.get("status")),
+                        startEpoch, endEpoch, Instant.now().getEpochSecond()));
+            }
             out.add(row);
         }
         return out;
