@@ -66,9 +66,12 @@ public class MarketplaceService {
     private static final Logger log = LoggerFactory.getLogger(MarketplaceService.class);
 
     public static final List<String> CATEGORIES = Arrays.asList(
-            "ads-marketing", "design", "video-content", "copywriting",
-            "whatsapp-crm", "web-landing", "social-media", "seo",
-            "photography", "translation", "consulting", "other");
+            "ads-marketing", "social-media", "seo", "copywriting", "design", "video-content", "photography", "web-landing", "whatsapp-crm", "it-software", "translation",
+            "consulting", "accounting-finance", "legal", "hr-recruitment", "insurance", "retail-ecommerce", "logistics-delivery", "manufacturing", "agriculture",
+            "fnb-cook", "catering", "cafe-restaurant", "events-wedding", "travel-hospitality",
+            "beauty-wellness", "clinic-health", "fitness", "childcare", "elderly-care", "pet-services",
+            "home-cleaning", "repair-maintenance", "construction-renovation", "property-real-estate", "automotive",
+            "education-tuition", "training-coaching", "other");
 
     public static final int DEFAULT_COMMISSION_PERCENT = 15;
     public static final int DEFAULT_DEPOSIT_PERCENT = 50;

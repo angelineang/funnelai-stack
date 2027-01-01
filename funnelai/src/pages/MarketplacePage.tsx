@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import {
-  MARKET_CATEGORIES, MARKET_LANGUAGES, availabilityLabel, categoryLabel,
+  MARKET_CATEGORY_GROUPS, MARKET_LANGUAGES, availabilityLabel, categoryGroupLabel, categoryLabel,
   languageLabel, marketCopy, payoutLabel, rateText, rm,
   statusLabel, type MarketCopy
 } from "../lib/marketplace";
@@ -312,7 +312,11 @@ export function Marketplace({ company, lang }:
               value={q} onChange={(e) => setQ(e.target.value)} />
             <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">{copy.allCategories}</option>
-              {MARKET_CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(copy, c)}</option>)}
+              {MARKET_CATEGORY_GROUPS.map((g) => (
+                <optgroup key={g.id} label={categoryGroupLabel(copy, g.id)}>
+                  {g.categories.map((c) => <option key={c} value={c}>{categoryLabel(copy, c)}</option>)}
+                </optgroup>
+              ))}
             </select>
             <select className={inputCls} value={language} onChange={(e) => setLanguage(e.target.value)}>
               <option value="">{copy.allLanguages}</option>
