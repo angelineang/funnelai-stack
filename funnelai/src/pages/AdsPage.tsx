@@ -63,7 +63,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [creating, setCreating] = useState(false);
   const [wiz, setWiz] = useState<any>(null);
   const openWiz = () => {
-    setWiz({ mode: "new", step: 0, objective: "OUTCOME_LEADS", campaignName: "", budget: "30", budgetType: "daily", campaignId: "", adsetId: "", adsetName: "", location: "Malaysia", locationKey: "", locationType: "", interests: [], ageMin: "18", ageMax: "65", gender: "all", fb: true, ig: true, fbFeed: true, fbStory: false, fbReels: false, igFeed: true, igStory: false, igReels: true, startTime: "", endTime: "", adName: "", headline: "", adText: "", destination: "whatsapp", cta: "WHATSAPP_MESSAGE", link: "", whatsapp: "", leadFormId: "", imageHash: "", imagePreview: "", existingPostId: "" });
+    setWiz({ mode: "new", step: 0, buyingType: "auction", objective: "OUTCOME_LEADS", campaignName: "", budget: "30", budgetType: "daily", campaignId: "", adsetId: "", adsetName: "", location: "Malaysia", locationKey: "", locationType: "", interests: [], ageMin: "18", ageMax: "65", gender: "all", fb: true, ig: true, fbFeed: true, fbStory: false, fbReels: false, igFeed: true, igStory: false, igReels: true, startTime: "", endTime: "", adName: "", headline: "", adText: "", destination: "whatsapp", cta: "WHATSAPP_MESSAGE", link: "", whatsapp: "", leadFormId: "", imageHash: "", imagePreview: "", existingPostId: "" });
     setCreating(true); setGeoSuggestions([]); setInterestSuggestions([]); setInterestQuery("");
     api(base + "/posts").then((r: any) => setPostOptions(Array.isArray(r.posts) ? r.posts : [])).catch(() => setPostOptions([]));
     api(base + "/lead-forms").then((r: any) => setLeadForms(Array.isArray(r.forms) ? r.forms : [])).catch(() => setLeadForms([]));
@@ -407,7 +407,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             {wiz.step === 0 && wiz.mode === "new" && <>
               <p className={labelCls}>{t.adsWizBuyingType || "Buying type"}</p>
               <label className="mt-1 flex cursor-pointer items-start gap-2 rounded-lg border border-sky-500/40 bg-sky-500/[0.06] px-3 py-2.5">
-                <input type="radio" checked readOnly className="mt-0.5" />
+                <input type="radio" name="ads-buying-type" checked={wiz.buyingType === "auction"} onChange={() => set({ buyingType: "auction" })} className="mt-0.5" />
                 <span><span className="block text-sm text-white">{t.adsWizAuction || "Auction"}</span>
                 <span className="block text-xs text-slate-400">{t.adsWizAuctionDesc || "The usual way to buy ads. You set a budget and Meta finds the best audience."}</span></span>
               </label>
