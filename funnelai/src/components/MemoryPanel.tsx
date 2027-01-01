@@ -106,6 +106,9 @@ export function MemoryPanel({ company, t }: { company: string; t: Record<string,
         <p className="mt-1 text-sm text-slate-400">
           {t.memoryProposalsLead || "Auto-drafted from business setup, knowledge documents, staff corrections and unanswered questions. Approve, edit or reject — nothing is trusted until you approve."}
         </p>
+        <p className="mt-1 text-xs text-[#f1dba4]">
+          {t.memoryHoursNote || "Opening and rest hours come from Booking calendar settings — you do not need to add them here."}
+        </p>
         {loading && !data ? (
           <SkeletonRows count={3} className="mt-4" />
         ) : proposals.length === 0 ? (
@@ -242,13 +245,13 @@ export function MemoryPanel({ company, t }: { company: string; t: Record<string,
             ))}
           </select>
           <input value={addTitle} onChange={(e) => setAddTitle(e.target.value)}
-            placeholder={t.memoryTitlePlaceholder || "Fact title, e.g. Opening hours"}
+            placeholder={t.memoryTitlePlaceholder || "Fact title, e.g. Parking"}
             className="rounded-xl border border-slate-700 bg-[#121826] px-3 py-2 text-sm text-slate-100" />
           <input type="date" aria-label={t.memoryEffective || "Effective date"} value={addEffective}
             onChange={(e) => setAddEffective(e.target.value)}
             className="rounded-xl border border-slate-700 bg-[#121826] px-3 py-2 text-sm text-slate-100" />
           <textarea value={addContent} onChange={(e) => setAddContent(e.target.value)} rows={2}
-            placeholder={t.memoryContentPlaceholder || "The current fact, e.g. Open daily 10am-7pm. Last entry 6:30pm."}
+            placeholder={t.memoryContentPlaceholder || "The current fact, e.g. Free parking behind the shop."}
             className="rounded-xl border border-slate-700 bg-[#121826] px-3 py-2 text-sm text-slate-100 sm:col-span-3" />
           <div className="sm:col-span-3">
             <button type="button" disabled={!addDirty || busy !== ""}

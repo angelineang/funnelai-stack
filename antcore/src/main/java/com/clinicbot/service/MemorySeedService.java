@@ -114,6 +114,7 @@ public class MemorySeedService {
         if (tenant == null || tenant.getId() == null) {
             return result;
         }
+        retireStructuredDuplicates(tenant);
         List<Candidate> candidates = new ArrayList<Candidate>();
         candidates.addAll(setupCandidates(tenant));
         candidates.addAll(knowledgeCandidates(tenant));
@@ -159,6 +160,30 @@ public class MemorySeedService {
                     result.created, result.skipped, result.pending, tenant.getCode());
         }
         return result;
+    }
+
+    /** Pending proposals duplicating structured settings are retired, not shown for approval. */
+    void retireStructuredDuplicates(Tenant tenant) {
+        try {
+            for (MemoryProposal pending : pendingTenant(tenant)) {
+                if (isStructuredDuplicate(pending.getSourceRef(), pending.getTitle())) {
+                    pending.setStatus(MemoryProposal.STATUS_REJECTED);
+                    pending.setUpdatedAt(Instant.now());
+                    proposalRepository.save(pending);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Cleanup must never break the Memory tab.
+        }
+    }
+
+    static boolean isStructuredDuplicate(String sourceRef, String title) {
+        String ref = sourceRef == null ? "" : sourceRef;
+        String t = title == null ? "" : title.toLowerCase(Locale.ROOT);
+        return "setup:workingHours".equals(ref) || "setup:services".equals(ref)
+                || (ref.startsWith("setup:branch:") && ref.endsWith(":hours"))
+                || t.equals("opening hours") || t.endsWith(" opening hours")
+                || t.equals("services offered");
     }
 
     @Transactional(readOnly = true)
@@ -238,26 +263,13 @@ public class MemorySeedService {
                             + (tenant.getLoyaltyGoal() == null ? "" : " after " + tenant.getLoyaltyGoal() + " stamps"),
                     MemoryProposal.SOURCE_SETUP, "setup:loyalty");
         }
-        // Working hours summary
-        if (workingHoursRepository != null) {
-            try {
-                List<WorkingHours> hours = workingHoursRepository
-                        .findByTenantIdOrderByDayOfWeekAsc(tenant.getId());
-                String summary = summarizeHours(hours);
-                add(out, TenantMemory.CAT_OPERATIONS, "Opening hours", summary,
-                        MemoryProposal.SOURCE_SETUP, "setup:workingHours");
-            } catch (RuntimeException ignored) {
-                // Setup extraction must never break the Memory tab.
-            }
-        }
+        // Opening/rest hours and services live in Booking calendar settings
+        // (structured) - never duplicate them into Memory proposals.
         if (branchRepository != null) {
             try {
                 for (Branch branch : branchRepository
                         .findByTenantIdAndActiveTrueOrderByDefaultBranchDescNameAsc(tenant.getId())) {
                     if (branch == null || blank(branch.getName())) continue;
-                    add(out, TenantMemory.CAT_OPERATIONS, branch.getName() + " opening hours",
-                            branch.getOpeningHours(), MemoryProposal.SOURCE_SETUP,
-                            "setup:branch:" + branch.getId() + ":hours");
                     add(out, TenantMemory.CAT_OPERATIONS, branch.getName() + " address",
                             branch.getAddress(), MemoryProposal.SOURCE_SETUP,
                             "setup:branch:" + branch.getId() + ":address");
@@ -265,27 +277,10 @@ public class MemorySeedService {
             } catch (RuntimeException ignored) {
             }
         }
-        if (serviceItemRepository != null) {
-            try {
-                List<String> services = new ArrayList<String>();
-                for (BookingServiceItem item : serviceItemRepository.findByTenantIdOrderByNameAsc(tenant.getId())) {
-                    if (item == null || !item.isActive() || blank(item.getName())) continue;
-                    String line = item.getName().trim() + " (" + item.getDurationMinutes() + " min"
-                            + (item.getPriceSen() == null ? "" : ", RM" + formatSen(item.getPriceSen())) + ")";
-                    services.add(line);
-                    if (services.size() >= 12) break;
-                }
-                if (!services.isEmpty()) {
-                    add(out, TenantMemory.CAT_SERVICES, "Services offered",
-                            String.join("; ", services), MemoryProposal.SOURCE_SETUP, "setup:services");
-                }
-            } catch (RuntimeException ignored) {
-            }
-        }
         return out;
     }
 
-    static String summarizeHours(List<WorkingHours> hours) {
+    public static String summarizeHours(List<WorkingHours> hours) {
         if (hours == null || hours.isEmpty()) {
             return "";
         }
@@ -409,7 +404,9 @@ public class MemorySeedService {
         boolean hours = containsAny(t, "opening hour", "open daily", "open from", "closed on",
                 "business hour", "waktu operasi", "dibuka", "营业时间", "几点开", "休息")
                 || (containsAny(t, "am", "pm") && containsAny(t, "open", "close", "buka", "tutup", "营业"));
-        if (hours) return TenantMemory.CAT_OPERATIONS;
+        // Hours/rest are structured Booking calendar settings; a document
+        // line about them must not become a Memory fact that can go stale.
+        if (hours) return null;
         if (containsAny(t, "cancel", "refund", "reschedule", "deposit", "no-show", "no show",
                 "polisi", "pembatalan", "退款", "取消", "改期", "订金", "政策")) {
             return TenantMemory.CAT_POLICIES;

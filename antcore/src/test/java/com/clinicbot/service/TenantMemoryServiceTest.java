@@ -305,4 +305,16 @@ public class TenantMemoryServiceTest {
         assertEquals(null, MemorySeedService.extractPreference("How much is facial?"));
         assertEquals(null, MemorySeedService.extractPreference("I prefer paying by card 4111 1111 1111 1111"));
     }
+
+    @Test
+    public void openingHoursMemoryNeverOverridesCalendarSettings() {
+        TenantMemory stale = memory(1L, "OPERATIONS", "Opening hours", "Open 9am-5pm", 1);
+        stale.setSourceRef("setup:workingHours");
+        List<com.clinicbot.service.RagPassage> ranked = TenantMemoryService.rank(
+                Arrays.asList(stale), "What are your opening hours?", 3, Instant.now());
+        assertTrue(ranked.isEmpty());
+        assertTrue(MemorySeedService.isStructuredDuplicate("setup:workingHours", "Opening hours"));
+        assertTrue(MemorySeedService.isStructuredDuplicate("setup:services", "Services offered"));
+        assertEquals(null, MemorySeedService.factCategory("Opening hours: open daily 10am to 7pm"));
+    }
 }

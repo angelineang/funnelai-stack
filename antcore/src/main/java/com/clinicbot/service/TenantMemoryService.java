@@ -430,6 +430,11 @@ public class TenantMemoryService {
             if (row.getEffectiveAt() != null && now != null && row.getEffectiveAt().isAfter(now)) {
                 continue;
             }
+            // Opening/rest hours come from Booking calendar settings directly;
+            // an old approved Memory copy must never override them.
+            if (isOpeningHoursFact(row)) {
+                continue;
+            }
             double score = relevance(question, row);
             boolean tone = TenantMemory.CAT_TONE.equals(row.getCategory());
             if (score <= 0.0d && !tone) {
@@ -451,6 +456,14 @@ public class TenantMemoryService {
             out.add(toPassage(scored.get(i).row, scored.get(i).score));
         }
         return out;
+    }
+
+    static boolean isOpeningHoursFact(TenantMemory row) {
+        String title = MemorySafety.lower(row.getTitle());
+        String ref = row.getSourceRef() == null ? "" : row.getSourceRef();
+        return "setup:workingHours".equals(ref)
+                || (ref.startsWith("setup:branch:") && ref.endsWith(":hours"))
+                || title.equals("opening hours") || title.endsWith(" opening hours");
     }
 
     static RagPassage toPassage(TenantMemory row, double score) {

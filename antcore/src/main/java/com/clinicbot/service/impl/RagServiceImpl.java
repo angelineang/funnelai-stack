@@ -9,6 +9,7 @@ import com.clinicbot.repository.PgVectorSql;
 import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.QaCacheEntryRepository;
 import com.clinicbot.repository.UnansweredRepository;
+import com.clinicbot.repository.WorkingHoursRepository;
 import com.clinicbot.service.ChatbotAgentService;
 import com.clinicbot.service.CompanyVoiceService;
 import com.clinicbot.service.ConversationService;
@@ -36,6 +37,7 @@ import com.clinicbot.service.ReplyIntent;
 import com.clinicbot.service.ConfidenceScorer;
 import com.clinicbot.service.RerankService;
 import com.clinicbot.service.TelemetryService;
+import com.clinicbot.service.MemorySeedService;
 import com.clinicbot.service.TenantMemoryService;
 import com.clinicbot.service.SemanticGreetingService;
 import com.clinicbot.util.Bm25;
@@ -106,17 +108,68 @@ public class RagServiceImpl implements RagService {
         this.tenantMemoryService = tenantMemoryService;
     }
 
-    /** Active curated memory for this question; empty when unavailable. Never fails a reply. */
-    List<RagPassage> memoryPassages(Tenant tenant, String question) {
-        if (tenantMemoryService == null || tenant == null) {
+    /** Booking calendar hours: the single structured source for opening/rest hours. */
+    private WorkingHoursRepository workingHoursRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWorkingHoursRepository(WorkingHoursRepository workingHoursRepository) {
+        this.workingHoursRepository = workingHoursRepository;
+    }
+
+    static boolean asksHours(String question) {
+        String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
+        return q.contains("opening hour") || q.contains("business hour") || q.contains("what time")
+                || q.contains("open") || q.contains("close") || q.contains("closed")
+                || q.contains("rest") || q.contains("break") || q.contains("waktu operasi")
+                || q.contains("buka") || q.contains("tutup") || q.contains("rehat")
+                || q.contains("营业") || q.contains("几点") || q.contains("休息") || q.contains("关门");
+    }
+
+    /** Trusted passage built live from Booking calendar settings, never from Memory. */
+    List<RagPassage> calendarHoursPassage(Tenant tenant, String question) {
+        if (workingHoursRepository == null || tenant == null || tenant.getId() == null
+                || !asksHours(question)) {
             return Collections.emptyList();
         }
         try {
-            List<RagPassage> found = tenantMemoryService.search(tenant, question, 3);
-            return found == null ? Collections.<RagPassage>emptyList() : found;
+            String summary = MemorySeedService.summarizeHours(
+                    workingHoursRepository.findByTenantIdOrderByDayOfWeekAsc(tenant.getId()));
+            if (summary == null || summary.trim().isEmpty()) {
+                return Collections.emptyList();
+            }
+            RagPassage passage = new RagPassage();
+            passage.setContent(summary + " (from Booking calendar settings; trust this over any document)");
+            passage.setTitle("Opening hours");
+            passage.setSource("booking-calendar-settings");
+            passage.setDocumentKey("booking-calendar:hours");
+            passage.setSectionPath("operations");
+            passage.setSuperseded(false);
+            passage.setScore(3.0d);
+            passage.setCosine(1.0d);
+            passage.setLexical(1.0d);
+            passage.setKeyword(true);
+            passage.setCuratedMemory(true);
+            return Collections.singletonList(passage);
         } catch (RuntimeException ex) {
             return Collections.emptyList();
         }
+    }
+
+    /** Active curated memory for this question; empty when unavailable. Never fails a reply. */
+    List<RagPassage> memoryPassages(Tenant tenant, String question) {
+        List<RagPassage> out = new ArrayList<RagPassage>(calendarHoursPassage(tenant, question));
+        if (tenantMemoryService == null || tenant == null) {
+            return out;
+        }
+        try {
+            List<RagPassage> found = tenantMemoryService.search(tenant, question, 3);
+            if (found != null) {
+                out.addAll(found);
+            }
+        } catch (RuntimeException ex) {
+            // Calendar hours above still stand; memory failure never fails a reply.
+        }
+        return out;
     }
     /** Stage B context-budget record for the reply being built on this thread. */
     private final ThreadLocal<String> contextBudget = new ThreadLocal<String>();
