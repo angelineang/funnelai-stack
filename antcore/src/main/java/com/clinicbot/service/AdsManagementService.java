@@ -505,7 +505,7 @@ public class AdsManagementService {
         if (check.containsKey("status") || query == null || query.trim().length() < 2) return out;
         boolean geo = "geo".equalsIgnoreCase(type);
         String path = "search?type=" + (geo ? "adgeolocation" : "adinterest")
-                + "&q=" + enc(query.trim()) + (geo ? "&location_types=["country","region","city"]&country_code=MY" : "")
+                + "&q=" + enc(query.trim()) + (geo ? "&location_types=%5B%22country%22%2C%22region%22%2C%22city%22%5D&country_code=MY" : "")
                 + "&limit=8";
         JsonNode data = graphGet(path, token).path("data");
         if (data.isArray()) {
