@@ -485,7 +485,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
       {seo && seo.configured !== false && seo.connected !== true && (
         <div className="rounded-xl bg-[#0b1020] px-4 py-4">
           <p className="text-sm text-slate-400">{t.analyticsSeoOff || "Not connected. Connect Google on Dashboard to see clicks, impressions, CTR, position and top keywords."}</p>
-          <div className="mt-3"><a href="?page=dashboard#google-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a></div>
+          <div className="mt-3"><a href="?page=dashboard#google-business-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a></div>
         </div>
       )}
       {seo && seo.connected === true && (
@@ -502,7 +502,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
                 {busy && <BusySpinner onDark />}{busy ? (t.actionWorking || "Working…") : "Refresh"}
               </button>
-              <a href="?page=dashboard#google-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>
+              <a href="?page=dashboard#google-business-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>
             </span>
           </div>
           {seo.syncError && <p className="mt-1.5 text-xs text-amber-300">{String(seo.syncError)}</p>}
@@ -635,7 +635,7 @@ function GbpCard({ company, t }: { company: string; t: Record<string, string> })
         <div className="rounded-xl bg-[#0b1020] px-4 py-4">
           <p className="text-sm text-slate-400">Not connected. Connect Google on Dashboard to see your rating, reviews, search views, calls and top search keywords.</p>
           {gbp.scopeNote && <p className="mt-2 text-xs text-slate-500">{String(gbp.scopeNote)}</p>}
-          <div className="mt-3"><a href="?page=dashboard#google-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a></div>
+          <div className="mt-3"><a href="?page=dashboard#google-business-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a></div>
         </div>
       )}
       {gbp && gbp.connected === true && (
@@ -652,7 +652,7 @@ function GbpCard({ company, t }: { company: string; t: Record<string, string> })
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
                 {busy && <BusySpinner onDark />}{busy ? "Working…" : "Refresh"}
               </button>
-              <a href="?page=dashboard#google-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>
+              <a href="?page=dashboard#google-business-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>
             </span>
           </div>
           {gbp.needsApproval === true ? (
@@ -1837,10 +1837,13 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
   const checkGoogleStatus = () =>
     api("/api/oauth/google/status?company=" + company)
       .then((res: any) => {
-        setGoogleConnected(res.connected === true);
+        const business = res?.groups?.business;
+        setGoogleConnected(business ? business.connected === true : res.connected === true);
+        const email = business?.connectedEmail ?? res.connectedEmail;
+        const name = business?.connectedName ?? res.connectedName;
         setGoogleAccount({
-          email: typeof res.connectedEmail === "string" ? res.connectedEmail : "",
-          name: typeof res.connectedName === "string" ? res.connectedName : ""
+          email: typeof email === "string" ? email : "",
+          name: typeof name === "string" ? name : ""
         });
       })
       .catch(() => setGoogleConnected(false));
@@ -1955,8 +1958,8 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
                   {t.analyticsGoogleOff || "Google not connected"}
                 </span>
               )}
-              {googleConnected === false && (<a href="?page=dashboard#google-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>)}
-              {googleConnected === true && (<a href="?page=dashboard#google-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>)}
+              {googleConnected === false && (<a href="?page=dashboard#google-business-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>)}
+              {googleConnected === true && (<a href="?page=dashboard#google-business-connection" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInDashboard) || "Manage in Dashboard"} →</a>)}
             </div>
           {googleConnected === true && !googleAccount.email && (
             <ConnectedAccountLine email="" name="" t={t} />

@@ -59,20 +59,36 @@ public class GoogleOAuthController {
         this.portalAccessService = portalAccessService;
     }
 
-    /** Redirect the browser to Google consent screen. Accepts tenantId or company code. */
+    /**
+     * Redirect the browser to Google consent for ONE group
+     * (group=calendar | group=business). A legacy features list is only
+     * accepted when it stays inside a single group.
+     */
     @GetMapping("/initiate")
     public RedirectView initiate(@RequestParam(value = "tenantId", required = false) Long tenantId,
                                  @RequestParam(value = "company", required = false) String company,
+                                 @RequestParam(value = "group", required = false) String group,
                                  @RequestParam(value = "features", required = false) String features) {
         Long id = resolveTenantId(tenantId, company);
         Tenant tenant = tenantRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Tenant not found"));
-        String url = googleOAuthService.buildUnifiedAuthUrl(
-                tenant, GoogleOAuthService.parseFeatures(features));
-        return new RedirectView(url);
+        return new RedirectView(googleOAuthService.buildGroupAuthUrl(
+                tenant, resolveGroup(group, features)));
     }
 
-    /** Unified Google hub status (Dashboard Google card). Company session. */
+    private String resolveGroup(String group, String features) {
+        String parsed = GoogleOAuthService.parseGroup(group);
+        if (parsed != null) return parsed;
+        if (features != null && !features.trim().isEmpty()) {
+            String derived = GoogleOAuthService.groupForFeatures(
+                    GoogleOAuthService.parseFeatures(features));
+            if (derived != null) return derived;
+        }
+        throw new IllegalArgumentException(
+                "Choose one Google connection: group=calendar or group=business.");
+    }
+
+    /** Split Google status: groups.calendar + groups.business. Company session. */
     @GetMapping("/hub")
     public Map<String, Object> hub(@RequestHeader(value = "Authorization", required = false) String auth,
                                    @RequestParam(value = "company", required = false) String company) {
@@ -80,24 +96,26 @@ public class GoogleOAuthController {
         return googleOAuthService.status(tenant);
     }
 
-    /** One-login connect URL for the selected features. Owner/admin only. */
+    /** Connect URL for one group only. Owner/admin only. */
     @GetMapping("/connect-url")
     public Map<String, Object> connectUrl(@RequestHeader(value = "Authorization", required = false) String auth,
                                           @RequestParam(value = "company", required = false) String company,
+                                          @RequestParam(value = "group", required = false) String group,
                                           @RequestParam(value = "features", required = false) String features) {
         Tenant tenant = requireManager(auth, company);
         Map<String, Object> out = googleOAuthService.status(tenant);
-        out.put("url", googleOAuthService.buildUnifiedAuthUrl(
-                tenant, GoogleOAuthService.parseFeatures(features)));
+        out.put("url", googleOAuthService.buildGroupAuthUrl(
+                tenant, resolveGroup(group, features)));
         return out;
     }
 
-    /** Disconnect all Google features. Owner/admin only. */
-    @org.springframework.web.bind.annotation.PostMapping("/disconnect-all")
-    public Map<String, Object> disconnectAll(@RequestHeader(value = "Authorization", required = false) String auth,
-                                             @RequestParam(value = "company", required = false) String company) {
+    /** Disconnect one group only; the other card stays connected. Owner/admin only. */
+    @org.springframework.web.bind.annotation.PostMapping("/disconnect-group")
+    public Map<String, Object> disconnectGroup(@RequestHeader(value = "Authorization", required = false) String auth,
+                                               @RequestParam(value = "company", required = false) String company,
+                                               @RequestParam(value = "group", required = false) String group) {
         Tenant tenant = requireManager(auth, company);
-        googleOAuthService.disconnectAll(tenant);
+        googleOAuthService.disconnectGroup(tenant, resolveGroup(group, null));
         return googleOAuthService.status(tenant);
     }
 
@@ -147,6 +165,25 @@ public class GoogleOAuthController {
             return;
         }
 
+        if (state != null && state.startsWith(GoogleOAuthService.GROUP_STATE_PREFIX)) {
+            String rest = state.substring(GoogleOAuthService.GROUP_STATE_PREFIX.length());
+            String[] parts = rest.split(":", 2);
+            String group = GoogleOAuthService.parseGroup(parts.length > 1 ? parts[1] : null);
+            String hash = GoogleOAuthService.GROUP_CALENDAR.equals(group)
+                    ? "#google-calendar-connection" : "#google-business-connection";
+            String label = GoogleOAuthService.GROUP_CALENDAR.equals(group)
+                    ? "Google Calendar" : "Google Business + SEO";
+            try {
+                Long tenantId = Long.valueOf(parts[0]);
+                googleOAuthService.handleGroupCallback(code, tenantId, group);
+                response.setContentType("text/html");
+                response.getWriter().write(successPage(label, hash));
+            } catch (Exception e) {
+                response.setContentType("text/html");
+                response.getWriter().write(errorPage(label + " connect failed: " + e.getMessage(), hash));
+            }
+            return;
+        }
         if (state != null && state.startsWith(GoogleOAuthService.STATE_PREFIX)) {
             try {
                 String rest = state.substring(GoogleOAuthService.STATE_PREFIX.length());
@@ -155,7 +192,7 @@ public class GoogleOAuthController {
                 googleOAuthService.handleUnifiedCallback(code, tenantId,
                         GoogleOAuthService.parseFeatures(parts.length > 1 ? parts[1] : null));
                 response.setContentType("text/html");
-                response.getWriter().write(successPage("Google"));
+                response.getWriter().write(successPage("Google", "#google-business-connection"));
             } catch (Exception e) {
                 response.setContentType("text/html");
                 response.getWriter().write(errorPage("Google connect failed: " + e.getMessage()));
@@ -164,49 +201,49 @@ public class GoogleOAuthController {
         }
         if (state != null && state.startsWith(GoogleSearchConsoleService.STATE_PREFIX)) {
             if (error != null || code == null) {
-                response.sendRedirect("/?page=dashboard#google-connection");
+                response.sendRedirect("/?page=dashboard#google-business-connection");
                 return;
             }
             try {
                 Long tenantId = Long.valueOf(state.substring(GoogleSearchConsoleService.STATE_PREFIX.length()));
                 googleSearchConsoleService.handleCallback(code, tenantId);
                 response.setContentType("text/html");
-                response.getWriter().write(successPage("Google Search Console"));
+                response.getWriter().write(successPage("Google Search Console", "#google-business-connection"));
             } catch (Exception e) {
                 response.setContentType("text/html");
-                response.getWriter().write(errorPage("Google Search Console connect failed: " + e.getMessage()));
+                response.getWriter().write(errorPage("Google Search Console connect failed: " + e.getMessage(), "#google-business-connection"));
             }
             return;
         }
         if (state != null && state.startsWith(GoogleBusinessProfileService.STATE_PREFIX)) {
             if (error != null || code == null) {
-                response.sendRedirect("/?page=dashboard#google-connection");
+                response.sendRedirect("/?page=dashboard#google-business-connection");
                 return;
             }
             try {
                 Long tenantId = Long.valueOf(state.substring(GoogleBusinessProfileService.STATE_PREFIX.length()));
                 googleBusinessProfileService.handleCallback(code, tenantId);
                 response.setContentType("text/html");
-                response.getWriter().write(successPage("Google Business Profile"));
+                response.getWriter().write(successPage("Google Business Profile", "#google-business-connection"));
             } catch (Exception e) {
                 response.setContentType("text/html");
-                response.getWriter().write(errorPage("Google Business Profile connect failed: " + e.getMessage()));
+                response.getWriter().write(errorPage("Google Business Profile connect failed: " + e.getMessage(), "#google-business-connection"));
             }
             return;
         }
         if (state != null && state.startsWith(GoogleCalendarService.STATE_PREFIX)) {
             if (error != null || code == null) {
-                response.sendRedirect("/?page=dashboard#google-connection");
+                response.sendRedirect("/?page=dashboard#google-calendar-connection");
                 return;
             }
             try {
                 Long tenantId = Long.valueOf(state.substring(GoogleCalendarService.STATE_PREFIX.length()));
                 googleCalendarService.handleCallback(code, tenantId);
                 response.setContentType("text/html");
-                response.getWriter().write(successPage("Google Calendar"));
+                response.getWriter().write(successPage("Google Calendar", "#google-calendar-connection"));
             } catch (Exception e) {
                 response.setContentType("text/html");
-                response.getWriter().write(errorPage("Google Calendar connect failed: " + e.getMessage()));
+                response.getWriter().write(errorPage("Google Calendar connect failed: " + e.getMessage(), "#google-calendar-connection"));
             }
             return;
         }
@@ -244,21 +281,15 @@ public class GoogleOAuthController {
         return result;
     }
 
-    /** Disconnect Google from a tenant. */
+    /** Disconnect one Google group. Owner/admin only (was unauthenticated all-wipe). */
     @org.springframework.web.bind.annotation.PostMapping("/disconnect")
-    public Map<String, Object> disconnect(@RequestParam(value = "tenantId", required = false) Long tenantId,
-                                          @RequestParam(value = "company", required = false) String company) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        try {
-            Long id = resolveTenantId(tenantId, company);
-            Tenant tenant = tenantRepository.findById(id)
-                    .orElseThrow(() -> new RuntimeException("Tenant not found"));
-            googleOAuthService.disconnectAll(tenant);
-            result.put("disconnected", true);
-        } catch (Exception e) {
-            result.put("disconnected", false);
-            result.put("error", e.getMessage());
-        }
+    public Map<String, Object> disconnect(@RequestHeader(value = "Authorization", required = false) String auth,
+                                          @RequestParam(value = "company", required = false) String company,
+                                          @RequestParam(value = "group", required = false) String group) {
+        Tenant tenant = requireManager(auth, company);
+        googleOAuthService.disconnectGroup(tenant, resolveGroup(group, null));
+        Map<String, Object> result = googleOAuthService.status(tenant);
+        result.put("disconnected", true);
         return result;
     }
 
@@ -272,7 +303,9 @@ public class GoogleOAuthController {
         throw new RuntimeException("Either tenantId or company is required");
     }
 
-    private String successPage(String companyName) {
+    private String successPage(String companyName) { return successPage(companyName, "#google-business-connection"); }
+
+    private String successPage(String companyName, String hash) {
         return "<!DOCTYPE html><html><head><title>Google Connected</title>"
                 + "<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f0fdf4}"
                 + ".card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.1);text-align:center}"
@@ -280,12 +313,14 @@ public class GoogleOAuthController {
                 + "<body><div class='card'><h2>&#10003; Google Connected</h2>"
                 + "<p><strong>" + escapeHtml(companyName) + "</strong> is now connected to Google.</p>"
                 + "<p>This window will close.</p>"
-                + "<p><a href='/?page=dashboard#google-connection'>Manage Google in Dashboard</a></p></div>"
-                + "<script>setTimeout(function(){if(window.opener&&!window.opener.closed){window.close();}else{window.location.replace('/?page=dashboard#google-connection');}},900);</script>"
+                + "<p><a href='/?page=dashboard" + hash + "'>Manage Google in Dashboard</a></p></div>"
+                + "<script>setTimeout(function(){if(window.opener&&!window.opener.closed){window.close();}else{window.location.replace('/?page=dashboard" + hash + "');}},900);</script>"
                 + "</body></html>";
     }
 
-    private String errorPage(String message) {
+    private String errorPage(String message) { return errorPage(message, "#google-business-connection"); }
+
+    private String errorPage(String message, String hash) {
         return "<!DOCTYPE html><html><head><title>Connection Failed</title>"
                 + "<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#fef2f2}"
                 + ".card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.1);text-align:center}"
@@ -293,7 +328,7 @@ public class GoogleOAuthController {
                 + "<body><div class='card'><h2>&#10007; Connection Failed</h2>"
                 + "<p>" + escapeHtml(message) + "</p>"
                 + "<p>Please try again or contact support.</p>"
-                + "<p><a href='/?page=dashboard#google-connection'>Manage Google in Dashboard</a></p></div></body></html>";
+                + "<p><a href='/?page=dashboard" + hash + "'>Manage Google in Dashboard</a></p></div></body></html>";
     }
 
     private static String escapeHtml(String s) {

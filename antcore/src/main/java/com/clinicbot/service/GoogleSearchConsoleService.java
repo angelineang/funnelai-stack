@@ -124,6 +124,7 @@ public class GoogleSearchConsoleService {
         String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
         tenant.setGscEmail(account[0]);
         tenant.setGscName(account[1]);
+        GoogleOAuthService.clearDisabled(tenant, "gsc");
         tenant = tenantRepository.save(tenant);
         try {
             List<Map<String, Object>> properties = listProperties(tenant);
@@ -150,6 +151,7 @@ public class GoogleSearchConsoleService {
         tenant.setGscCacheJson(null);
         tenant.setGscEmail(null);
         tenant.setGscName(null);
+        GoogleOAuthService.markDisabled(tenant, "gsc");
         tenantRepository.save(tenant);
     }
 

@@ -183,6 +183,7 @@ public class GoogleCalendarService {
         String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
         tenant.setGcalEmail(account[0]);
         tenant.setGcalName(account[1]);
+        GoogleOAuthService.clearDisabled(tenant, "calendar");
         tenant = tenantRepository.save(tenant);
         try { pullBusy(tenant); } catch (Exception e) { markError(tenant, e); }
         return tenant;
@@ -196,6 +197,7 @@ public class GoogleCalendarService {
         tenant.setGcalSyncError(null);
         tenant.setGcalEmail(null);
         tenant.setGcalName(null);
+        GoogleOAuthService.markDisabled(tenant, "calendar");
         tenantRepository.save(tenant);
         busyRepo.deleteByTenantId(tenant.getId());
     }

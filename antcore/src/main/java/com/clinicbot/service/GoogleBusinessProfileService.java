@@ -149,6 +149,7 @@ public class GoogleBusinessProfileService {
         String[] account = GoogleAccountInfo.fetch(restTemplate, String.valueOf(resp.get("access_token")));
         tenant.setGbpEmail(account[0]);
         tenant.setGbpName(account[1]);
+        GoogleOAuthService.clearDisabled(tenant, "gbp");
         tenant = tenantRepository.save(tenant);
         try {
             List<Map<String, Object>> locations = listLocations(tenant);
@@ -180,6 +181,7 @@ public class GoogleBusinessProfileService {
         tenant.setGbpCacheJson(null);
         tenant.setGbpEmail(null);
         tenant.setGbpName(null);
+        GoogleOAuthService.markDisabled(tenant, "gbp");
         tenantRepository.save(tenant);
     }
 

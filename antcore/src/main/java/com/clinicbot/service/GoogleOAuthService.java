@@ -26,19 +26,22 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Unified Google connection (Angeline 2026-12-31: "why need connect google
- * acc in so many place, can just use one login?").
+ * Split Google connections (Stage 1): two separate Dashboard cards/groups.
  *
- * One OAuth consent (feature checkboxes in the Dashboard Google card) requests
- * the selected feature scopes + identity in a single login. The granted
- * token is stored AES-256-GCM encrypted as the unified connection AND
- * written into each selected feature's existing token fields, so Calendar /
- * Search Console / Business Profile keep working unchanged and one
- * reconnect refreshes every selected feature. Features not selected keep
- * their legacy per-feature token (fallback) until the owner connects them
- * through the hub. Per-feature disable clears only that feature locally;
- * revoking access on Google's side disconnects everything at once.
- * Tokens are never logged or returned.
+ * GROUP_CALENDAR ("calendar") requests only Calendar scopes and stores its
+ * grant in the existing gcal token columns. GROUP_BUSINESS ("business",
+ * shown as "Google Business + SEO") requests only webmasters.readonly +
+ * business.manage and stores its grant in the existing gsc/gbp token columns.
+ * Those columns already exist and are nullable, so old databases need no
+ * new DDL. Connect / reconnect / disconnect / expiry of one group never
+ * clears the other group's tokens.
+ *
+ * Existing unified connections are preserved with no forced reconnect: the
+ * old unified grant (google token columns) is copied into each enabled
+ * feature's columns that is still empty (see migrateUnified), so both
+ * groups keep working until each is reconnected on its own. A group the
+ * owner disconnects is marked disabled so the old unified grant is never
+ * silently copied back. Tokens are never logged or returned.
  */
 @Service
 public class GoogleOAuthService {
@@ -47,6 +50,11 @@ public class GoogleOAuthService {
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
 
     public static final String STATE_PREFIX = "google:";
+    public static final String GROUP_STATE_PREFIX = "google-group:";
+    public static final String GROUP_CALENDAR = "calendar";
+    public static final String GROUP_BUSINESS = "business";
+    public static final List<String> ALL_GROUPS =
+            Arrays.asList(GROUP_CALENDAR, GROUP_BUSINESS);
     public static final String FEATURE_CALENDAR = "calendar";
     public static final String FEATURE_GSC = "gsc";
     public static final String FEATURE_GBP = "gbp";
@@ -59,7 +67,8 @@ public class GoogleOAuthService {
     static final String GBP_SCOPE = "https://www.googleapis.com/auth/business.manage";
     static final String TESTING_NOTE =
             "While Google verification is pending (Testing mode), Google expires "
-                    + "connections after about 7 days. One reconnect here restores every selected feature.";
+                    + "connections after about 7 days. Reconnecting one card only "
+                    + "restores that card; the other Google card is not affected.";
 
     private final GoogleProperties googleProperties;
     private final AppProperties appProperties;
@@ -95,6 +104,35 @@ public class GoogleOAuthService {
         return out.isEmpty() ? new ArrayList<String>(ALL_FEATURES) : new ArrayList<String>(out);
     }
 
+    /** Normalise a group name; null when unknown (caller must reject). */
+    public static String parseGroup(String group) {
+        if (group == null) return null;
+        String g = group.trim().toLowerCase();
+        if (GROUP_CALENDAR.equals(g)) return GROUP_CALENDAR;
+        if (GROUP_BUSINESS.equals(g) || "business-seo".equals(g)
+                || "business_seo".equals(g) || "seo".equals(g)) return GROUP_BUSINESS;
+        return null;
+    }
+
+    public static List<String> featuresForGroup(String group) {
+        if (GROUP_CALENDAR.equals(group)) return Arrays.asList(FEATURE_CALENDAR);
+        if (GROUP_BUSINESS.equals(group)) return Arrays.asList(FEATURE_GSC, FEATURE_GBP);
+        throw new IllegalArgumentException("Unknown Google group: " + group);
+    }
+
+    /** Group for a legacy feature list, or null when it spans both groups. */
+    public static String groupForFeatures(List<String> features) {
+        boolean calendar = features.contains(FEATURE_CALENDAR);
+        boolean business = features.contains(FEATURE_GSC) || features.contains(FEATURE_GBP);
+        if (calendar && !business) return GROUP_CALENDAR;
+        if (business && !calendar) return GROUP_BUSINESS;
+        return null;
+    }
+
+    static String scopesForGroup(String group) {
+        return scopesFor(featuresForGroup(group));
+    }
+
     static String scopesFor(List<String> features) {
         List<String> scopes = new ArrayList<String>();
         if (features.contains(FEATURE_CALENDAR)) scopes.add(CALENDAR_SCOPES);
@@ -104,33 +142,61 @@ public class GoogleOAuthService {
         return String.join(" ", scopes);
     }
 
-    public String buildUnifiedAuthUrl(Tenant tenant, List<String> features) {
+    public String buildGroupAuthUrl(Tenant tenant, String group) {
+        String parsed = parseGroup(group);
+        if (parsed == null) throw new IllegalArgumentException("Unknown Google group: " + group);
         if (!configured()) return null;
-        List<String> selected = parseFeatures(String.join(",", features));
         try {
             return AUTH_URL
                     + "?client_id=" + encode(googleProperties.getClientId())
                     + "&redirect_uri=" + encode(redirectUri())
                     + "&response_type=code"
-                    + "&scope=" + encode(scopesFor(selected))
+                    + "&scope=" + encode(scopesForGroup(parsed))
                     + "&access_type=offline"
                     + "&prompt=consent"
-                    + "&state=" + encode(STATE_PREFIX + tenant.getId() + ":" + String.join(",", selected));
+                    + "&state=" + encode(GROUP_STATE_PREFIX + tenant.getId() + ":" + parsed);
         } catch (UnsupportedEncodingException e) {
             throw new RuntimeException("Failed to build Google auth URL", e);
         }
     }
 
-    /** Legacy entry point: now one unified login for all features. */
+    /** Legacy entry point: only a single-group feature list is allowed now. */
+    public String buildUnifiedAuthUrl(Tenant tenant, List<String> features) {
+        String group = groupForFeatures(features);
+        if (group == null) {
+            throw new IllegalArgumentException(
+                    "Google Calendar and Google Business + SEO connect separately.");
+        }
+        return buildGroupAuthUrl(tenant, group);
+    }
+
+    /** Legacy entry point: Calendar group only (its only historical caller). */
     public String buildAuthUrl(Long tenantId) {
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new RuntimeException("Tenant not found: " + tenantId));
-        return buildUnifiedAuthUrl(tenant, ALL_FEATURES);
+        return buildGroupAuthUrl(tenant, GROUP_CALENDAR);
+    }
+
+    @Transactional
+    public Tenant handleGroupCallback(String code, Long tenantId, String group) {
+        String parsed = parseGroup(group);
+        if (parsed == null) throw new IllegalArgumentException("Unknown Google group: " + group);
+        return applyGrant(code, tenantId, featuresForGroup(parsed), false);
+    }
+
+    /**
+     * Legacy unified-state callback (consent started before the split):
+     * the grant the owner already approved is stored as before so neither
+     * group needs a forced reconnect. New connects use group state only.
+     */
+    @Transactional
+    public Tenant handleUnifiedCallback(String code, Long tenantId, List<String> features) {
+        return applyGrant(code, tenantId, features, true);
     }
 
     @SuppressWarnings("unchecked")
-    @Transactional
-    public Tenant handleUnifiedCallback(String code, Long tenantId, List<String> features) {
+    private Tenant applyGrant(String code, Long tenantId, List<String> features,
+                              boolean storeUnified) {
         List<String> selected = parseFeatures(String.join(",", features));
         Map<String, Object> resp = exchangeCode(code);
         String accessToken = String.valueOf(resp.get("access_token"));
@@ -149,16 +215,23 @@ public class GoogleOAuthService {
                 .orElseThrow(() -> new RuntimeException("Tenant not found: " + tenantId));
         String[] account = GoogleAccountInfo.fetch(restTemplate, accessToken);
 
-        // Unified connection (encrypted; legacy plaintext rows are replaced).
-        tenant.setGoogleAccessToken(crypto.encrypt(accessToken));
-        tenant.setGoogleRefreshToken(crypto.encrypt(refreshToken));
-        tenant.setGoogleTokenExpiry(expiry);
-        tenant.setGoogleEmail(account[0]);
-        tenant.setGoogleName(account[1]);
-        tenant.setGoogleScopes(grantedScopes);
+        if (storeUnified) {
+            // Legacy unified connection (encrypted; plaintext rows replaced).
+            tenant.setGoogleAccessToken(crypto.encrypt(accessToken));
+            tenant.setGoogleRefreshToken(crypto.encrypt(refreshToken));
+            tenant.setGoogleTokenExpiry(expiry);
+            tenant.setGoogleEmail(account[0]);
+            tenant.setGoogleName(account[1]);
+            tenant.setGoogleScopes(grantedScopes);
+        }
+        // Preserve the other group first: if it still relies on the old
+        // unified grant, copy that grant into its columns before this
+        // group's new grant lands, so it is never wiped or forced to
+        // reconnect by this connect.
+        migrateUnified(tenant);
 
-        // Same grant into each selected feature so existing sync code works
-        // unchanged; unselected features keep their legacy token (fallback).
+        // Grant into this group's feature columns only; the other group's
+        // columns are untouched.
         if (selected.contains(FEATURE_CALENDAR)) {
             tenant.setGcalAccessToken(crypto.encrypt(accessToken));
             tenant.setGcalRefreshToken(crypto.encrypt(refreshToken));
@@ -188,18 +261,62 @@ public class GoogleOAuthService {
         return tenantRepository.save(tenant);
     }
 
-    /** Legacy numeric-state callback: treat as unified connect for all features. */
+    /** Legacy numeric-state callback: consent predates the split; keep it working for both groups. */
     public Tenant handleCallback(String code, Long tenantId) {
         return handleUnifiedCallback(code, tenantId, ALL_FEATURES);
     }
 
-    /** Hub status: one account, honest per-feature state, never raw errors. */
+    /**
+     * Copy an existing unified grant into each enabled feature column that
+     * is still empty, so a pre-split connection keeps both groups working
+     * with no forced reconnect. Disabled features are never re-filled.
+     * Returns true when something changed (caller persists).
+     */
+    boolean migrateUnified(Tenant tenant) {
+        if (tenant == null || !notBlank(tenant.getGoogleRefreshToken())
+                || !notBlank(tenant.getGoogleScopes())) return false;
+        boolean changed = false;
+        for (String feature : ALL_FEATURES) {
+            if (isDisabled(tenant, feature)) continue;
+            if (!scopeGranted(tenant.getGoogleScopes(), feature)) continue;
+            if (notBlank(featureRefreshToken(tenant, feature))) continue;
+            // Copy stored values as-is (encrypted stays encrypted; legacy
+            // plaintext still decrypts as plaintext downstream).
+            if (FEATURE_CALENDAR.equals(feature)) {
+                tenant.setGcalAccessToken(tenant.getGoogleAccessToken());
+                tenant.setGcalRefreshToken(tenant.getGoogleRefreshToken());
+                tenant.setGcalTokenExpiry(tenant.getGoogleTokenExpiry());
+                if (!notBlank(tenant.getGcalCalendarId())) tenant.setGcalCalendarId("primary");
+                tenant.setGcalEmail(tenant.getGoogleEmail());
+                tenant.setGcalName(tenant.getGoogleName());
+            } else if (FEATURE_GSC.equals(feature)) {
+                tenant.setGscAccessToken(tenant.getGoogleAccessToken());
+                tenant.setGscRefreshToken(tenant.getGoogleRefreshToken());
+                tenant.setGscTokenExpiry(tenant.getGoogleTokenExpiry());
+                tenant.setGscEmail(tenant.getGoogleEmail());
+                tenant.setGscName(tenant.getGoogleName());
+            } else {
+                tenant.setGbpAccessToken(tenant.getGoogleAccessToken());
+                tenant.setGbpRefreshToken(tenant.getGoogleRefreshToken());
+                tenant.setGbpTokenExpiry(tenant.getGoogleTokenExpiry());
+                tenant.setGbpEmail(tenant.getGoogleEmail());
+                tenant.setGbpName(tenant.getGoogleName());
+            }
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** Split status: per-group + per-feature state, never raw errors. */
     public Map<String, Object> status(Tenant tenant) {
+        if (tenant != null && migrateUnified(tenant) && tenant.getId() != null) {
+            tenantRepository.save(tenant);
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         boolean unified = tenant != null && notBlank(tenant.getGoogleRefreshToken())
                 && notBlank(tenant.getGoogleScopes());
         Map<String, Object> features = new LinkedHashMap<String, Object>();
-        boolean anyConnected = unified;
+        boolean anyConnected = false;
         boolean anyNeedsReconnect = false;
         Instant lastSyncedAt = null;
         String email = unified ? tenant.getGoogleEmail() : null;
@@ -230,8 +347,47 @@ public class GoogleOAuthService {
         // Latest real per-feature sync (Calendar/GSC/GBP stamps); null = never synced.
         out.put("lastSyncedAt", lastSyncedAt == null ? null : lastSyncedAt.toString());
         out.put("features", features);
+        Map<String, Object> groups = new LinkedHashMap<String, Object>();
+        for (String group : ALL_GROUPS) groups.put(group, groupStatus(group, features));
+        out.put("groups", groups);
         out.put("testingNote", TESTING_NOTE);
         return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> groupStatus(String group, Map<String, Object> features) {
+        Map<String, Object> g = new LinkedHashMap<String, Object>();
+        boolean connected = false;
+        boolean needsReconnect = false;
+        Instant lastSyncedAt = null;
+        String email = null;
+        String name = null;
+        Map<String, Object> groupFeatures = new LinkedHashMap<String, Object>();
+        for (String feature : featuresForGroup(group)) {
+            Map<String, Object> f = (Map<String, Object>) features.get(feature);
+            groupFeatures.put(feature, f);
+            if (Boolean.TRUE.equals(f.get("connected"))) {
+                connected = true;
+                if (email == null && f.get("connectedEmail") != null) {
+                    email = String.valueOf(f.get("connectedEmail"));
+                    name = f.get("connectedName") == null ? null
+                            : String.valueOf(f.get("connectedName"));
+                }
+                if (f.get("lastSyncedAt") != null) {
+                    Instant parsed = Instant.parse(String.valueOf(f.get("lastSyncedAt")));
+                    if (lastSyncedAt == null || parsed.isAfter(lastSyncedAt)) lastSyncedAt = parsed;
+                }
+            }
+            if (Boolean.TRUE.equals(f.get("needsReconnect"))) needsReconnect = true;
+        }
+        g.put("group", group);
+        g.put("connected", connected);
+        g.put("needsReconnect", needsReconnect);
+        g.put("connectedEmail", connected ? email : null);
+        g.put("connectedName", connected ? name : null);
+        g.put("lastSyncedAt", lastSyncedAt == null ? null : lastSyncedAt.toString());
+        g.put("features", groupFeatures);
+        return g;
     }
 
     private Map<String, Object> featureStatus(Tenant tenant, String feature, boolean unified) {
@@ -270,26 +426,47 @@ public class GoogleOAuthService {
                 || lower.contains("connection expired");
     }
 
-    /** Disconnect everything Google for this tenant (unified + all features). */
+    /**
+     * Disconnect one group only. The other group's tokens, account and
+     * last-sync are untouched; the old unified grant is kept while the
+     * other group may still rely on it, and this group is marked disabled
+     * so that grant is never copied back into it.
+     */
     @Transactional
-    public void disconnectAll(Tenant tenant) {
-        tenant.setGoogleAccessToken(null);
-        tenant.setGoogleRefreshToken(null);
-        tenant.setGoogleTokenExpiry(null);
-        tenant.setGoogleEmail(null);
-        tenant.setGoogleName(null);
-        tenant.setGoogleScopes(null);
-        tenant.setGoogleDisabledFeatures(null);
-        clearFeature(tenant, FEATURE_CALENDAR);
-        clearFeature(tenant, FEATURE_GSC);
-        clearFeature(tenant, FEATURE_GBP);
+    public void disconnectGroup(Tenant tenant, String group) {
+        String parsed = parseGroup(group);
+        if (parsed == null) throw new IllegalArgumentException("Unknown Google group: " + group);
+        migrateUnified(tenant);
+        List<String> groupFeatures = featuresForGroup(parsed);
+        for (String feature : groupFeatures) clearFeature(tenant, feature);
+        Set<String> disabled = new LinkedHashSet<String>();
+        if (notBlank(tenant.getGoogleDisabledFeatures())) {
+            for (String f : tenant.getGoogleDisabledFeatures().split(",")) {
+                if (notBlank(f)) disabled.add(f.trim());
+            }
+        }
+        disabled.addAll(groupFeatures);
+        tenant.setGoogleDisabledFeatures(String.join(",", disabled));
+        boolean anyLeft = false;
+        for (String feature : ALL_FEATURES) {
+            if (!disabled.contains(feature) && notBlank(featureRefreshToken(tenant, feature))) {
+                anyLeft = true;
+            }
+        }
+        if (!anyLeft) {
+            // Nothing connected any more: drop the orphaned unified grant.
+            tenant.setGoogleAccessToken(null);
+            tenant.setGoogleRefreshToken(null);
+            tenant.setGoogleTokenExpiry(null);
+            tenant.setGoogleEmail(null);
+            tenant.setGoogleName(null);
+            tenant.setGoogleScopes(null);
+            tenant.setGoogleDisabledFeatures(null);
+        }
         tenantRepository.save(tenant);
     }
 
-    /**
-     * Disable one feature locally. Note: the Google grant itself is shared,
-     * so revoking access in the Google account disconnects all features.
-     */
+    /** Disable one feature locally (legacy endpoint; UI disconnects per group). */
     @Transactional
     public void disableFeature(Tenant tenant, String feature) {
         if (!ALL_FEATURES.contains(feature)) {
@@ -319,6 +496,24 @@ public class GoogleOAuthService {
             tenant.setGbpTokenExpiry(null); tenant.setGbpSyncError(null);
             tenant.setGbpEmail(null); tenant.setGbpName(null);
         }
+    }
+
+    /** Mark a feature disconnected so unified migration never refills it. */
+    public static void markDisabled(Tenant tenant, String feature) {
+        Set<String> disabled = new LinkedHashSet<String>();
+        if (notBlank(tenant.getGoogleDisabledFeatures())) {
+            for (String f : tenant.getGoogleDisabledFeatures().split(",")) {
+                if (notBlank(f)) disabled.add(f.trim());
+            }
+        }
+        disabled.add(feature);
+        tenant.setGoogleDisabledFeatures(String.join(",", disabled));
+    }
+
+    public static void clearDisabled(Tenant tenant, String feature) {
+        tenant.setGoogleDisabledFeatures(
+                removeDisabled(tenant.getGoogleDisabledFeatures(),
+                        Arrays.asList(feature)));
     }
 
     private static boolean isDisabled(Tenant tenant, String feature) {

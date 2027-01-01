@@ -831,7 +831,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       {channelError && connectForm === "" && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => row.id === "google-business" ? (
-          <GoogleConnectionCard key={row.id} company={company} t={t} allowConnect={allowConnect} posts={row.value} />
+          <>
+            <GoogleConnectionCard key="google-calendar" company={company} t={t} allowConnect={allowConnect} group="calendar" />
+            <GoogleConnectionCard key="google-business-seo" company={company} t={t} allowConnect={allowConnect} posts={row.value} group="business" />
+          </>
         ) : (
           <li key={row.id} className={"relative min-w-0 break-words rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-3" + (openMenu === row.id ? " z-20" : "")}>
             <div className="absolute right-2 top-2" data-channel-menu>

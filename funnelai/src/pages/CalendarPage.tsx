@@ -286,7 +286,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             </p>
           )}
           <div className="mt-4 flex flex-wrap gap-2">
-            <a href="?page=dashboard#google-connection" className={ghostBtn + " inline-flex items-center"}>{t.googleManageInDashboard || "Manage in Dashboard"} →</a>
+            <a href="?page=dashboard#google-calendar-connection" className={ghostBtn + " inline-flex items-center"}>{t.googleManageInDashboard || "Manage in Dashboard"} →</a>
             {google.connected && <>
               {!google.needsReconnect && (
                 <button className={goldBtn} disabled={busy} onClick={() => run(() => api("/api/calendar/" + company + "/google/sync", { method: "POST" }), "Google busy times synced")}>Sync now</button>

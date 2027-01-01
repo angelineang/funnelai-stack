@@ -61,97 +61,185 @@ class GoogleOAuthServiceTest {
                 .thenThrow(new RuntimeException("no userinfo in test"));
     }
 
-    @Test
-    void parseFeaturesPartialAndFallback() {
-        assertEquals(Arrays.asList("calendar", "gbp"), GoogleOAuthService.parseFeatures("calendar,gbp"));
-        assertEquals(GoogleOAuthService.ALL_FEATURES, GoogleOAuthService.parseFeatures(""));
-        assertEquals(GoogleOAuthService.ALL_FEATURES, GoogleOAuthService.parseFeatures("bogus"));
-        String scopes = GoogleOAuthService.scopesFor(Arrays.asList("gsc"));
-        assertTrue(scopes.contains("webmasters.readonly"));
-        assertFalse(scopes.contains("business.manage"));
-        assertTrue(scopes.contains("openid"));
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> group(Map<String, Object> status, String name) {
+        return (Map<String, Object>) ((Map<String, Object>) status.get("groups")).get(name);
     }
 
     @Test
-    void unifiedCallbackWritesSelectedFeaturesAndKeepsLegacyFallback() {
-        tenant.setGbpRefreshToken(crypto.encrypt("legacy-gbp-refresh"));
-        tenant.setGbpEmail("old@example.com");
-        stubTokenExchange();
-        service.handleUnifiedCallback("code", 7L, Arrays.asList("calendar", "gsc"));
-        // Selected features share the unified grant (encrypted).
-        assertEquals("refresh-1", crypto.decrypt(tenant.getGcalRefreshToken()));
-        assertEquals("refresh-1", crypto.decrypt(tenant.getGscRefreshToken()));
-        assertEquals("refresh-1", crypto.decrypt(tenant.getGoogleRefreshToken()));
-        assertTrue(ModelKeyCrypto.isEncrypted(tenant.getGoogleRefreshToken()));
-        // Unselected feature keeps its legacy token.
-        assertEquals("legacy-gbp-refresh", crypto.decrypt(tenant.getGbpRefreshToken()));
-        Map<String, Object> status = service.status(tenant);
-        assertEquals(Boolean.TRUE, status.get("connected"));
-        assertEquals(Boolean.TRUE, status.get("unified"));
-        Map<?, ?> features = (Map<?, ?>) status.get("features");
-        assertEquals("unified", ((Map<?, ?>) features.get("calendar")).get("source"));
-        assertEquals("legacy", ((Map<?, ?>) features.get("gbp")).get("source"));
+    void groupScopesAndStateAreSeparate() {
+        assertEquals("calendar", GoogleOAuthService.parseGroup("calendar"));
+        assertEquals("business", GoogleOAuthService.parseGroup("business"));
+        assertNull(GoogleOAuthService.parseGroup("all"));
+        assertNull(GoogleOAuthService.parseGroup(null));
+        String cal = service.buildGroupAuthUrl(tenant, "calendar");
+        assertTrue(cal.contains("access_type=offline"));
+        assertTrue(cal.contains("prompt=consent"));
+        assertTrue(cal.contains("calendar.events"));
+        assertFalse(cal.contains("webmasters.readonly"));
+        assertFalse(cal.contains("business.manage"));
+        assertTrue(cal.contains("google-group%3A7%3Acalendar"));
+        String biz = service.buildGroupAuthUrl(tenant, "business");
+        assertTrue(biz.contains("webmasters.readonly"));
+        assertTrue(biz.contains("business.manage"));
+        assertFalse(biz.contains("calendar.events"));
+        assertTrue(biz.contains("google-group%3A7%3Abusiness"));
     }
 
     @Test
-    void duplicateConnectReplacesTokenAndClearsReconnect() {
-        tenant.setGcalSyncError("invalid_grant token has been expired or revoked");
-        stubTokenExchange();
-        service.handleUnifiedCallback("code", 7L, GoogleOAuthService.ALL_FEATURES);
-        service.handleUnifiedCallback("code2", 7L, GoogleOAuthService.ALL_FEATURES);
-        assertNull(tenant.getGcalSyncError());
-        assertEquals(Boolean.FALSE, service.status(tenant).get("needsReconnect"));
-    }
-
-    @Test
-    void legacyOnlyStatusAndRevokedNeedsReconnect() {
+    void calendarConnectLeavesBusinessUntouched() {
         tenant.setGscRefreshToken(crypto.encrypt("legacy-gsc"));
-        tenant.setGscEmail("nuvo@example.com");
-        tenant.setGscSyncError("Google connection expired — reconnect");
+        tenant.setGbpRefreshToken(crypto.encrypt("legacy-gbp"));
+        stubTokenExchange();
+        service.handleGroupCallback("code", 7L, "calendar");
+        assertEquals("refresh-1", crypto.decrypt(tenant.getGcalRefreshToken()));
+        assertEquals("legacy-gsc", crypto.decrypt(tenant.getGscRefreshToken()));
+        assertEquals("legacy-gbp", crypto.decrypt(tenant.getGbpRefreshToken()));
+        assertNull(tenant.getGoogleRefreshToken());
         Map<String, Object> status = service.status(tenant);
-        assertEquals(Boolean.TRUE, status.get("connected"));
-        assertEquals(Boolean.FALSE, status.get("unified"));
-        assertEquals("nuvo@example.com", status.get("connectedEmail"));
-        assertEquals(Boolean.TRUE, status.get("needsReconnect"));
+        assertEquals(Boolean.TRUE, group(status, "calendar").get("connected"));
+        assertEquals(Boolean.TRUE, group(status, "business").get("connected"));
     }
 
     @Test
-    void disableFeatureAndDisconnectAll() {
+    void businessConnectLeavesCalendarUntouched() {
+        tenant.setGcalRefreshToken(crypto.encrypt("legacy-cal"));
+        stubTokenExchange();
+        service.handleGroupCallback("code", 7L, "business");
+        assertEquals("legacy-cal", crypto.decrypt(tenant.getGcalRefreshToken()));
+        assertEquals("refresh-1", crypto.decrypt(tenant.getGscRefreshToken()));
+        assertEquals("refresh-1", crypto.decrypt(tenant.getGbpRefreshToken()));
+        assertNull(tenant.getGoogleRefreshToken());
+    }
+
+    @Test
+    void statusStatesBothOnlyCalendarOnlyBusinessNone() {
+        Map<String, Object> none = service.status(tenant);
+        assertEquals(Boolean.FALSE, group(none, "calendar").get("connected"));
+        assertEquals(Boolean.FALSE, group(none, "business").get("connected"));
+        assertEquals(Boolean.FALSE, none.get("connected"));
+
+        tenant.setGcalRefreshToken(crypto.encrypt("cal"));
+        tenant.setGcalEmail("cal@example.com");
+        Map<String, Object> onlyCal = service.status(tenant);
+        assertEquals(Boolean.TRUE, group(onlyCal, "calendar").get("connected"));
+        assertEquals("cal@example.com", group(onlyCal, "calendar").get("connectedEmail"));
+        assertEquals(Boolean.FALSE, group(onlyCal, "business").get("connected"));
+
+        tenant.setGcalRefreshToken(null);
+        tenant.setGscRefreshToken(crypto.encrypt("gsc"));
+        tenant.setGbpRefreshToken(crypto.encrypt("gbp"));
+        Map<String, Object> onlyBiz = service.status(tenant);
+        assertEquals(Boolean.FALSE, group(onlyBiz, "calendar").get("connected"));
+        assertEquals(Boolean.TRUE, group(onlyBiz, "business").get("connected"));
+
+        tenant.setGcalRefreshToken(crypto.encrypt("cal"));
+        Map<String, Object> both = service.status(tenant);
+        assertEquals(Boolean.TRUE, group(both, "calendar").get("connected"));
+        assertEquals(Boolean.TRUE, group(both, "business").get("connected"));
+    }
+
+    @Test
+    void oneGroupExpiredDoesNotAffectOther() {
+        tenant.setGcalRefreshToken(crypto.encrypt("cal"));
+        tenant.setGcalSyncError("invalid_grant token has been expired or revoked");
+        tenant.setGscRefreshToken(crypto.encrypt("gsc"));
+        tenant.setGbpRefreshToken(crypto.encrypt("gbp"));
+        Map<String, Object> status = service.status(tenant);
+        assertEquals(Boolean.TRUE, group(status, "calendar").get("needsReconnect"));
+        assertEquals(Boolean.FALSE, group(status, "business").get("needsReconnect"));
+        assertEquals(Boolean.TRUE, group(status, "business").get("connected"));
+        // Expiry is a status only: neither group's token is wiped.
+        assertEquals("cal", crypto.decrypt(tenant.getGcalRefreshToken()));
+        assertEquals("gsc", crypto.decrypt(tenant.getGscRefreshToken()));
+    }
+
+    @Test
+    void unifiedConnectionMigratesIntoBothGroupsNoForcedReconnect() {
+        // Old DB row: only the unified grant exists (feature columns empty).
+        tenant.setGoogleAccessToken(crypto.encrypt("access-u"));
+        tenant.setGoogleRefreshToken(crypto.encrypt("refresh-u"));
+        tenant.setGoogleEmail("owner@example.com");
+        tenant.setGoogleScopes(GoogleOAuthService.scopesFor(GoogleOAuthService.ALL_FEATURES));
+        Map<String, Object> status = service.status(tenant);
+        assertEquals(Boolean.TRUE, group(status, "calendar").get("connected"));
+        assertEquals(Boolean.TRUE, group(status, "business").get("connected"));
+        assertEquals("owner@example.com", group(status, "calendar").get("connectedEmail"));
+        assertEquals("owner@example.com", group(status, "business").get("connectedEmail"));
+        assertEquals("refresh-u", crypto.decrypt(tenant.getGcalRefreshToken()));
+        assertEquals("refresh-u", crypto.decrypt(tenant.getGscRefreshToken()));
+        assertEquals("refresh-u", crypto.decrypt(tenant.getGbpRefreshToken()));
+    }
+
+    @Test
+    void unifiedMigrationRespectsDisabledAndGrantedScopes() {
+        tenant.setGoogleRefreshToken(crypto.encrypt("refresh-u"));
+        tenant.setGoogleScopes(GoogleOAuthService.scopesFor(
+                Arrays.asList("calendar", "gsc")));
+        tenant.setGoogleDisabledFeatures("calendar");
+        Map<String, Object> status = service.status(tenant);
+        // Disabled calendar is not refilled; gbp scope was never granted.
+        assertEquals(Boolean.FALSE, group(status, "calendar").get("connected"));
+        assertNull(tenant.getGcalRefreshToken());
+        assertNull(tenant.getGbpRefreshToken());
+        assertEquals("refresh-u", crypto.decrypt(tenant.getGscRefreshToken()));
+        assertEquals(Boolean.TRUE, group(status, "business").get("connected"));
+    }
+
+    @Test
+    void disconnectOneGroupKeepsOtherAndUnified() {
+        tenant.setGoogleAccessToken(crypto.encrypt("access-u"));
+        tenant.setGoogleRefreshToken(crypto.encrypt("refresh-u"));
+        tenant.setGoogleEmail("owner@example.com");
+        tenant.setGoogleScopes(GoogleOAuthService.scopesFor(GoogleOAuthService.ALL_FEATURES));
+        service.disconnectGroup(tenant, "calendar");
+        Map<String, Object> status = service.status(tenant);
+        assertEquals(Boolean.FALSE, group(status, "calendar").get("connected"));
+        assertEquals(Boolean.TRUE, group(status, "business").get("connected"));
+        assertNull(tenant.getGcalRefreshToken());
+        assertEquals("refresh-u", crypto.decrypt(tenant.getGscRefreshToken()));
+        // Status must not copy the unified grant back into calendar.
+        assertNull(tenant.getGcalRefreshToken());
+        service.disconnectGroup(tenant, "business");
+        Map<String, Object> off = service.status(tenant);
+        assertEquals(Boolean.FALSE, off.get("connected"));
+        assertNull(tenant.getGoogleRefreshToken());
+        assertNull(tenant.getGscRefreshToken());
+        assertNull(tenant.getGbpRefreshToken());
+    }
+
+    @Test
+    void duplicateGroupConnectReplacesTokenAndClearsReconnect() {
+        tenant.setGcalSyncError("invalid_grant token has been expired or revoked");
+        tenant.setGscRefreshToken(crypto.encrypt("gsc-keep"));
+        stubTokenExchange();
+        service.handleGroupCallback("code", 7L, "calendar");
+        service.handleGroupCallback("code2", 7L, "calendar");
+        assertNull(tenant.getGcalSyncError());
+        assertEquals(Boolean.FALSE, group(service.status(tenant), "calendar").get("needsReconnect"));
+        assertEquals("gsc-keep", crypto.decrypt(tenant.getGscRefreshToken()));
+    }
+
+    @Test
+    void legacyUnifiedCallbackStillPreservesBothGroups() {
         stubTokenExchange();
         service.handleUnifiedCallback("code", 7L, GoogleOAuthService.ALL_FEATURES);
-        service.disableFeature(tenant, "gbp");
-        Map<?, ?> features = (Map<?, ?>) service.status(tenant).get("features");
-        assertEquals(Boolean.FALSE, ((Map<?, ?>) features.get("gbp")).get("connected"));
-        assertEquals(Boolean.TRUE, ((Map<?, ?>) features.get("gbp")).get("disabled"));
-        assertEquals(Boolean.TRUE, ((Map<?, ?>) features.get("calendar")).get("connected"));
-        service.disconnectAll(tenant);
-        assertEquals(Boolean.FALSE, service.status(tenant).get("connected"));
-        assertNull(tenant.getGoogleRefreshToken());
-        assertNull(tenant.getGcalRefreshToken());
+        Map<String, Object> status = service.status(tenant);
+        assertEquals(Boolean.TRUE, group(status, "calendar").get("connected"));
+        assertEquals(Boolean.TRUE, group(status, "business").get("connected"));
+        assertTrue(ModelKeyCrypto.isEncrypted(tenant.getGoogleRefreshToken()));
     }
 
     @Test
-    void statusExposesLatestRealFeatureSyncOnly() {
+    void groupLastSyncUsesOnlyThatGroupsFeatures() {
         tenant.setGcalRefreshToken(crypto.encrypt("cal"));
         tenant.setGscRefreshToken(crypto.encrypt("gsc"));
+        tenant.setGbpRefreshToken(crypto.encrypt("gbp"));
         tenant.setGcalLastSyncAt(java.time.Instant.parse("2027-01-01T10:00:00Z"));
         tenant.setGscLastSyncAt(java.time.Instant.parse("2027-01-01T12:00:00Z"));
-        // GBP has a newer stamp but is not connected: must not count.
-        tenant.setGbpLastSyncAt(java.time.Instant.parse("2027-01-01T13:00:00Z"));
+        tenant.setGbpLastSyncAt(java.time.Instant.parse("2027-01-01T11:00:00Z"));
         Map<String, Object> status = service.status(tenant);
-        assertEquals("2027-01-01T12:00:00Z", status.get("lastSyncedAt"));
-        Map<?, ?> features = (Map<?, ?>) status.get("features");
-        assertEquals("2027-01-01T10:00:00Z", ((Map<?, ?>) features.get("calendar")).get("lastSyncedAt"));
-        assertNull(((Map<?, ?>) features.get("gbp")).get("lastSyncedAt"));
-    }
-
-    @Test
-    void authUrlRequestsOfflineConsentAndSelectedScopes() {
-        String url = service.buildUnifiedAuthUrl(tenant, Arrays.asList("calendar"));
-        assertTrue(url.contains("access_type=offline"));
-        assertTrue(url.contains("prompt=consent"));
-        assertTrue(url.contains("calendar.events"));
-        assertFalse(url.contains("business.manage"));
-        assertTrue(url.contains("google%3A7%3Acalendar"));
+        assertEquals("2027-01-01T10:00:00Z", group(status, "calendar").get("lastSyncedAt"));
+        assertEquals("2027-01-01T12:00:00Z", group(status, "business").get("lastSyncedAt"));
     }
 }
