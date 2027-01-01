@@ -56,6 +56,9 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [tab, setTab] = useRememberedTab("adsTab", "campaigns", ["campaigns", "adsets", "ads"] as const);
   const [range, setRange] = useRememberedTab("adsRange", "last_30d", RANGES);
   const [search, setSearch] = useState("");
+  const [accountId, setAccountId] = useState<string>(() => {
+    try { return localStorage.getItem("antcore:adsAccount:" + company) || ""; } catch { return ""; }
+  });
   const [columns, setColumns] = useState<ColumnId[]>(loadColumns);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -78,8 +81,17 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [interestQuery, setInterestQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const base = "/api/analytics/" + company + "/ads";
-  const load = () => api(base + "?range=" + range).then(setData).catch((e: any) => setError(String(e.message || e)));
-  useEffect(() => { void load(); }, [company, range]);
+  const load = () => api(base + "?range=" + range + (accountId ? "&accountId=" + encodeURIComponent(accountId) : ""))
+    .then((r: any) => {
+      setData(r);
+      // Remember the account actually shown (backend matched it to this
+      // company), so refresh and Create ads stay on the same account.
+      if (r && r.accountId && r.accountMatched) {
+        try { localStorage.setItem("antcore:adsAccount:" + company, String(r.accountId)); } catch { /* ignore */ }
+        if (!accountId) setAccountId(String(r.accountId));
+      }
+    }).catch((e: any) => setError(String(e.message || e)));
+  useEffect(() => { void load(); }, [company, range, accountId]);
   useEffect(() => { setSelected([]); }, [tab]);
   const act = async (fn: () => Promise<any>) => {
     setBusy(true); setError("");
@@ -265,6 +277,24 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       {!data && !error && <SkeletonRows count={3} />}
       {data && <>
         <div className="mt-4 flex flex-wrap items-center gap-2">
+          {Array.isArray(data.accounts) && data.accounts.length > 0 && (
+            <label className="flex items-center gap-2 text-xs text-slate-400">
+              {t.adsAccountLabel || "Ad account"}
+              <select value={String(data.accountId || accountId || "")} aria-label={t.adsAccountLabel || "Ad account"}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  try { localStorage.setItem("antcore:adsAccount:" + company, next); } catch { /* ignore */ }
+                  setSelected([]); setAccountId(next);
+                }}
+                className="max-w-[260px] rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white">
+                {data.accounts.map((a: any) => (
+                  <option key={String(a.id)} value={String(a.id)}>
+                    {String(a.name || a.id)}{a.currency ? " (" + String(a.currency) + ")" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.adsSearch || "Search by name"}
             aria-label={t.adsSearch || "Search by name"}
             className="w-56 max-w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-1.5 text-xs text-white placeholder:text-slate-500" />
@@ -380,6 +410,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             startTime: wiz.startTime || undefined, endTime: wiz.endTime || undefined,
             adName: wiz.adName.trim(), headline: wiz.headline.trim(), adText: wiz.adText.trim(),
             destination: wiz.destination, cta: wiz.cta, link: wiz.link.trim(), whatsapp: wiz.whatsapp.trim(),
+            accountId: accountId || (data && data.accountId) || undefined,
             leadFormId: wiz.leadFormId || undefined, imageHash: wiz.imageHash || undefined, existingPostId: wiz.existingPostId || undefined,
           }) });
           setTab("ads");
@@ -541,7 +572,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
               <input type="file" accept="image/*" className={"mt-1 " + inputCls} disabled={uploading}
                 onChange={(e) => { const file = e.target.files && e.target.files[0]; if (!file) return;
                   setUploading(true); setError("");
-                  const form = new FormData(); form.append("file", file);
+                  const form = new FormData(); form.append("file", file); if (accountId) form.append("accountId", accountId);
                   api(base + "/creative-image", { method: "POST", body: form })
                     .then((r: any) => set({ imageHash: r.imageHash || "", imagePreview: URL.createObjectURL(file) }))
                     .catch((err: any) => setError(String(err.message || err)))

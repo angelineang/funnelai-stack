@@ -94,6 +94,108 @@ public class AdsManagementService {
         return DATE_PRESETS.contains(raw) ? raw : "last_30d";
     }
 
+    /** Lowercase letters/digits/spaces only, for matching business names. */
+    static String normalizeName(String value) {
+        if (value == null) return "";
+        return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim().replaceAll(" +", " ");
+    }
+
+    static String normalizeAccountId(String value) {
+        if (value == null) return "";
+        String id = value.trim();
+        return id.startsWith("act_") ? id.substring(4) : id;
+    }
+
+    /** How well an ad account name matches the connected Page / company name. */
+    static int accountMatchScore(String accountName, String businessName, List<String> hints) {
+        int best = 0;
+        String[] candidates = {normalizeName(accountName), normalizeName(businessName)};
+        if (hints != null) for (String hintRaw : hints) {
+            String hint = normalizeName(hintRaw);
+            if (hint.isEmpty()) continue;
+            for (String candidate : candidates) {
+                if (candidate.isEmpty()) continue;
+                if (candidate.equals(hint)) best = Math.max(best, 100);
+                else if (candidate.contains(hint) || hint.contains(candidate)) best = Math.max(best, 80);
+                else {
+                    // Token overlap, e.g. "NUVO CLINIC" vs hint "Nuvo Clinic".
+                    String[] hintTokens = hint.split(" ");
+                    int matched = 0;
+                    for (String token : hintTokens) {
+                        if (token.length() >= 3 && (" " + candidate + " ").contains(" " + token + " ")) matched++;
+                    }
+                    if (matched > 0) best = Math.max(best, 40 + (40 * matched / Math.max(1, hintTokens.length)));
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Pick which ad account to show. The login can reach many accounts
+     * (agencies, old clients) and Meta returns them in no useful order, so
+     * never blindly take the first: explicit owner choice wins, then the
+     * account whose name matches the connected Page/company, then the first
+     * active account.
+     */
+    static JsonNode chooseAccount(JsonNode accounts, String requestedId, List<String> hints) {
+        if (accounts == null || !accounts.isArray() || accounts.size() == 0) return null;
+        String wanted = normalizeAccountId(requestedId);
+        if (!wanted.isEmpty()) {
+            for (JsonNode account : accounts) {
+                if (wanted.equals(normalizeAccountId(account.path("id").asText("")))) return account;
+            }
+        }
+        JsonNode best = null; int bestScore = 0;
+        for (JsonNode account : accounts) {
+            int score = accountMatchScore(account.path("name").asText(""),
+                    account.path("business_name").asText(""), hints);
+            if (score > bestScore) { bestScore = score; best = account; }
+        }
+        if (best != null && bestScore >= 40) return best;
+        for (JsonNode account : accounts) {
+            if (account.path("account_status").asInt(0) == 1) return account;
+        }
+        return accounts.get(0);
+    }
+
+    private List<String> accountHints(Tenant tenant) {
+        List<String> hints = new ArrayList<String>();
+        CompanyChannel channel = facebook(tenant);
+        if (channel != null && channel.getAccountName() != null) hints.add(channel.getAccountName());
+        if (tenant != null && tenant.getName() != null) hints.add(tenant.getName());
+        return hints;
+    }
+
+    /** All ad accounts this login can reach (paged), not just the first few. */
+    private com.fasterxml.jackson.databind.node.ArrayNode listAdAccounts(String token) {
+        com.fasterxml.jackson.databind.node.ArrayNode all = mapper.createArrayNode();
+        String after = "";
+        for (int page = 0; page < 5; page++) {
+            String path = "me/adaccounts?fields=id,name,account_status,currency,business_name&limit=100"
+                    + (after.isEmpty() ? "" : "&after=" + after);
+            JsonNode response = graphGet(path, token);
+            JsonNode data = response.path("data");
+            if (data.isArray()) for (JsonNode node : data) all.add(node);
+            after = response.path("paging").path("cursors").path("after").asText("");
+            if (after.isEmpty() || !response.path("paging").has("next")) break;
+        }
+        return all;
+    }
+
+    private List<Map<String, Object>> accountRows(JsonNode accounts) {
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        if (accounts != null && accounts.isArray()) for (JsonNode account : accounts) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", account.path("id").asText(""));
+            row.put("name", account.path("name").asText(""));
+            row.put("currency", account.path("currency").asText("MYR"));
+            row.put("status", Integer.valueOf(account.path("account_status").asInt(0)));
+            rows.add(row);
+        }
+        return rows;
+    }
+
     // Result priority mirrors what Ads Manager shows per objective: leads and
     // messaging conversations first, never a double-counted sum of all actions.
     static final List<String> RESULT_TYPES = Arrays.asList(
@@ -242,9 +344,11 @@ public class AdsManagementService {
         return out;
     }
 
-    public Map<String, Object> view(Tenant tenant) { return view(tenant, "last_30d"); }
+    public Map<String, Object> view(Tenant tenant) { return view(tenant, "last_30d", null); }
 
-    public Map<String, Object> view(Tenant tenant, String range) {
+    public Map<String, Object> view(Tenant tenant, String range) { return view(tenant, range, null); }
+
+    public Map<String, Object> view(Tenant tenant, String range, String requestedAccountId) {
         String preset = datePreset(range);
         Map<String, Object> out = base(tenant);
         String token = String.valueOf(out.remove("_token"));
@@ -257,7 +361,8 @@ public class AdsManagementService {
             return out;
         }
         try {
-            JsonNode accounts = graphGet("me/adaccounts?fields=id,name,account_status,currency&limit=5", token).path("data");
+            JsonNode accounts = listAdAccounts(token);
+            out.put("accounts", accountRows(accounts));
             if (!accounts.isArray() || accounts.size() == 0) {
                 out.put("status", "no-ad-account");
                 out.put("note", "Connect Facebook to manage ads here.");
@@ -267,9 +372,13 @@ public class AdsManagementService {
                 out.put("sample", Boolean.TRUE);
                 return out;
             }
-            JsonNode account = accounts.get(0);
+            JsonNode account = chooseAccount(accounts, requestedAccountId, accountHints(tenant));
             String actId = account.path("id").asText("");
             out.put("accountId", actId);
+            out.put("accountMatched", Boolean.valueOf(
+                    normalizeAccountId(requestedAccountId).equals(normalizeAccountId(actId))
+                    || accountMatchScore(account.path("name").asText(""),
+                            account.path("business_name").asText(""), accountHints(tenant)) >= 40));
             out.put("accountName", account.path("name").asText(""));
             out.put("currency", account.path("currency").asText("MYR"));
             out.put("campaigns", rows(graphGet(actId + "/campaigns?fields=id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time&limit=100", token)));
@@ -566,12 +675,16 @@ public class AdsManagementService {
 
     /** Upload one ad image to the ad account; returns Meta image hash. */
     public Map<String, Object> uploadImage(Tenant tenant, String filename, String contentType, byte[] bytes) {
+        return uploadImage(tenant, filename, contentType, bytes, null);
+    }
+
+    public Map<String, Object> uploadImage(Tenant tenant, String filename, String contentType, byte[] bytes, String requestedAccountId) {
         Map<String, Object> state = new LinkedHashMap<String, Object>();
         String token = requireWritable(tenant, state);
         if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("Choose an image first.");
         if (bytes.length > 10 * 1024 * 1024) throw new IllegalArgumentException("Image is too large. Use an image under 10MB.");
         if (contentType == null || !contentType.startsWith("image/")) throw new IllegalArgumentException("Only image files can be used for ads.");
-        String actId = adAccountId(token);
+        String actId = adAccountId(tenant, token, requestedAccountId);
         final String safeName = filename == null || filename.trim().isEmpty() ? "ad-image.jpg" : filename.trim();
         ByteArrayResource resource = new ByteArrayResource(bytes) {
             @Override public String getFilename() { return safeName; }
@@ -613,7 +726,7 @@ public class AdsManagementService {
         CompanyChannel channel = facebook(tenant);
         String pageId = channel == null ? "" : String.valueOf(channel.getPageId() == null ? "" : channel.getPageId()).trim();
         if (pageId.isEmpty()) throw new IllegalStateException("Connect Facebook to manage ads here.");
-        String actId = adAccountId(token);
+        String actId = adAccountId(tenant, token, requestedAccount(body));
         String validation = validateWizard(body);
         if (validation != null) throw new IllegalArgumentException(validation);
         String objective = objective(body == null ? null : body.get("objective"));
@@ -770,12 +883,16 @@ public class AdsManagementService {
         return token;
     }
 
-    private String adAccountId(String token) {
-        JsonNode accounts = graphGet("me/adaccounts?fields=id&limit=5", token).path("data");
-        if (!accounts.isArray() || accounts.size() == 0) {
+    private String adAccountId(Tenant tenant, String token, String requestedId) {
+        JsonNode account = chooseAccount(listAdAccounts(token), requestedId, accountHints(tenant));
+        if (account == null) {
             throw new IllegalStateException("Connect Facebook to manage ads here.");
         }
-        return accounts.get(0).path("id").asText("");
+        return account.path("id").asText("");
+    }
+
+    private static String requestedAccount(Map<String, Object> body) {
+        return body == null || body.get("accountId") == null ? "" : String.valueOf(body.get("accountId"));
     }
 
     public Map<String, Object> createCampaign(Tenant tenant, Map<String, Object> body) {
@@ -790,7 +907,7 @@ public class AdsManagementService {
         form.add("special_ad_categories", "[]");
         Long cents = budgetCents(body.get("dailyBudget"));
         if (cents != null) form.add("daily_budget", String.valueOf(cents));
-        JsonNode created = graphPost(adAccountId(token) + "/campaigns", token, form);
+        JsonNode created = graphPost(adAccountId(tenant, token, requestedAccount(body)) + "/campaigns", token, form);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("id", created.path("id").asText(""));
         out.put("name", name);

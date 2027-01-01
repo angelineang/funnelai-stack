@@ -140,6 +140,27 @@ class AdsManagementServiceTest {
     }
 
     @Test
+    void chooseAccountMatchesPageNameNotFirstAccount() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode accounts = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "[{\"id\":\"act_111\",\"name\":\"Advent Medical\",\"account_status\":1},"
+                + "{\"id\":\"act_222\",\"name\":\"NUVO CLINIC\",\"account_status\":1}]");
+        java.util.List<String> hints = java.util.Arrays.asList("Nuvo Clinic", "demo-clinic");
+        // Regression: first account was an old client (Advent Medical 2018);
+        // the Nuvo account must win by Page/company name match.
+        assertEquals("act_222", AdsManagementService.chooseAccount(accounts, null, hints).path("id").asText());
+        // Owner explicit choice wins, with or without act_ prefix.
+        assertEquals("act_111", AdsManagementService.chooseAccount(accounts, "111", hints).path("id").asText());
+        // Unknown requested id falls back to name match, never crashes.
+        assertEquals("act_222", AdsManagementService.chooseAccount(accounts, "act_999", hints).path("id").asText());
+        // No name match: first active account.
+        com.fasterxml.jackson.databind.JsonNode other = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "[{\"id\":\"act_1\",\"name\":\"Closed Shop\",\"account_status\":2},"
+                + "{\"id\":\"act_2\",\"name\":\"Open Shop\",\"account_status\":1}]");
+        assertEquals("act_2", AdsManagementService.chooseAccount(other, null, hints).path("id").asText());
+        assertNull(AdsManagementService.chooseAccount(null, null, hints));
+    }
+
+    @Test
     void sampleCampaignsArePausedAndLabelled() {
         List<Map<String, Object>> rows = AdsManagementService.sampleCampaigns();
         assertFalse(rows.isEmpty());

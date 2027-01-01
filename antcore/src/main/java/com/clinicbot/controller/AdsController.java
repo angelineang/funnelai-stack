@@ -54,8 +54,9 @@ public class AdsController {
     @GetMapping
     public Map<String, Object> view(@RequestHeader(value = "Authorization", required = false) String auth,
                                     @PathVariable String tenantCode,
-                                    @RequestParam(value = "range", required = false) String range) {
-        return ads.view(portalAuthService.requireTenant(auth, tenantCode), range);
+                                    @RequestParam(value = "range", required = false) String range,
+                                    @RequestParam(value = "accountId", required = false) String accountId) {
+        return ads.view(portalAuthService.requireTenant(auth, tenantCode), range, accountId);
     }
 
     @GetMapping("/targeting/search")
@@ -85,9 +86,10 @@ public class AdsController {
     public Map<String, Object> uploadImage(
             @RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable String tenantCode,
-            @RequestParam("file") MultipartFile file) throws java.io.IOException {
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "accountId", required = false) String accountId) throws java.io.IOException {
         return ads.uploadImage(requireOwnerAdmin(auth, tenantCode),
-                file.getOriginalFilename(), file.getContentType(), file.getBytes());
+                file.getOriginalFilename(), file.getContentType(), file.getBytes(), accountId);
     }
 
     @PostMapping("/campaigns")
