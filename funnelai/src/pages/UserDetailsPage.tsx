@@ -73,8 +73,8 @@ export function UserDetails({ t, displayName, email, username, contactPhone, onC
   );
   const [section, setSection] = useState<"" | "profile" | "contact" | "billing" | "notifications" | "preferences" | "security">("");
   const photoBlock = (
-    <div className="mt-6">
-      {shown && !broken ? <img src={shown} alt="Company logo" className="mb-4 h-16 max-w-full object-contain object-left" onError={() => setBroken(true)} /> : null}
+    <div className="mt-6 flex flex-col items-center text-center">
+      {shown && !broken ? <img src={shown} alt="Company logo" className="mx-auto mb-4 h-16 max-w-full object-contain object-center" onError={() => setBroken(true)} /> : null}
       {canEdit ? <>
         <button type="button" className={btnCls} disabled={busy} onClick={() => { if (input.current) input.current.click(); }}>{t.editPhoto || "Edit photo"}</button>
         <input ref={input} className="hidden" type="file" accept={LOGO_ACCEPT} onChange={onFile} />
