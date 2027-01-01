@@ -4273,14 +4273,15 @@ export default function App() {
     ? nav.filter((item) => isSuperuserPage(item.id))
     : nav.filter((item) => item.id !== "telemetry" && item.id !== "models" && item.id !== "expertApprovals"
         && isTabVisibleOnFormFactor(item.id, mobileViewport)
-        && (item.id === "mobile" || item.id === "support" || item.id === "wallet" || item.id === "waba" || item.id === "branches" || pages.indexOf(item.id) >= 0)
+        && (item.id === "mobile" || item.id === "support" || item.id === "wallet" || item.id === "waba" || item.id === "branches" || item.id === "ads" || pages.indexOf(item.id) >= 0)
         && !(item.id === "market" && !companyAdmin)
         && !(item.id === "wallet" && !companyAdmin)
         && !(item.id === "waba" && !companyAdmin)
+        && !(item.id === "ads" && !companyAdmin)
         && !(item.id === "onboarding" && setupComplete));
   const screen: Page = siteSuperuser
     ? (isSuperuserPage(page) ? page : "users")
-    : ((page === "market" && !companyAdmin) || (page === "wallet" && !companyAdmin) || (page === "waba" && !companyAdmin) || page === "expertApprovals"
+    : ((page === "market" && !companyAdmin) || (page === "wallet" && !companyAdmin) || (page === "waba" && !companyAdmin) || (page === "ads" && !companyAdmin) || page === "expertApprovals"
         || (page === "mobile" && !mobileViewport) ? "dashboard" : page);
   const mark = logo || "";
   const antcoreHome = company.trim().toLowerCase() === "antcore";
@@ -4564,9 +4565,7 @@ export default function App() {
         </button>
       );
     }
-    const label = indent && item.id === "campaigns"
-      ? (t.campaignsShort || "Campaigns")
-      : t[item.key];
+    const label = t[item.key];
     return (
       <button key={item.id} type="button" className={itemClass(item.id, false, indent)} title={t[item.key]} onClick={() => choosePage(item.id)}>
         <span className="inline-flex shrink-0">

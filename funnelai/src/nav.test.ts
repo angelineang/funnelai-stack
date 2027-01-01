@@ -89,4 +89,6 @@ assert(canOpenOutsideServerPages("waba", true), "company admin opens WhatsApp se
 assert(!canOpenOutsideServerPages("wallet", false), "staff cannot open Wallet tab");
 assert(!canOpenOutsideServerPages("waba", false), "staff cannot open WhatsApp setup");
 assert(canOpenOutsideServerPages("support", false), "support exempt for everyone");
+assert(canOpenOutsideServerPages("ads", true), "company admin opens Manage ads outside server pages");
+assert(!canOpenOutsideServerPages("ads", false), "staff cannot open Manage ads");
 assert(!canOpenOutsideServerPages("billing", true), "ordinary pages still need server list");

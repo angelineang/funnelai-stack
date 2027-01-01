@@ -105,7 +105,7 @@ export function groupNavItems(visible: NavItem[]): NavEntry[] {
 }
 
 /** Company owner/admin-only pages (staff and superuser do not see them). */
-export const COMPANY_ADMIN_PAGE_IDS: Page[] = ["market", "wallet", "waba"];
+export const COMPANY_ADMIN_PAGE_IDS: Page[] = ["market", "wallet", "waba", "ads"];
 
 export function isCompanyAdminPage(id: Page): boolean {
   return COMPANY_ADMIN_PAGE_IDS.indexOf(id) >= 0;
