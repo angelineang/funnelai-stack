@@ -36,7 +36,8 @@ export function Login({ t, onIn, lang, setLang }: { t: Record<string, string>; o
     sessionStorage.setItem("logo", nextLogo);
     if (String(session.company || "").trim().toLowerCase() === "antcore" && nextLogo) sessionStorage.setItem("logoCustom", "1");
     else sessionStorage.removeItem("logoCustom");
-    sessionStorage.setItem("email", session.email || fallbackEmail);
+    sessionStorage.setItem("email", session.email || (fallbackEmail.indexOf("@") > 0 ? fallbackEmail : ""));
+    sessionStorage.setItem("contactPhone", typeof session.contactPhone === "string" ? session.contactPhone : "");
     sessionStorage.setItem("displayName", typeof session.displayName === "string" ? session.displayName : "");
     sessionStorage.setItem("username", typeof session.username === "string" ? session.username : "");
     sessionStorage.setItem("roles", JSON.stringify(Array.isArray(session.roles) ? session.roles : []));

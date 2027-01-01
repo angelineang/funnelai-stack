@@ -3,6 +3,7 @@ package com.clinicbot.service;
 import com.clinicbot.domain.PortalUser;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,6 +30,16 @@ class PortalLoginMatchTest {
         assertFalse(PortalAuthService.exactText("darryllim", "darryl"));
         assertFalse(PortalAuthService.exactText("billing@demo-clinic.local", "billing@"));
         assertFalse(PortalAuthService.exactText(null, "darryllim"));
+    }
+
+    @Test
+    void displayEmailAndUsernameAreNotSwapped() {
+        PortalUser adminCreated = account("owner@example.com", "ownerlogin");
+        assertEquals("owner@example.com", PortalAuthService.displayEmail(adminCreated));
+        assertEquals("ownerlogin", PortalAuthService.displayUsername(adminCreated));
+        PortalUser emailOnly = account(null, "owner@example.com");
+        assertEquals("owner@example.com", PortalAuthService.displayEmail(emailOnly));
+        assertEquals("", PortalAuthService.displayUsername(emailOnly));
     }
 
     private static PortalUser account(String username, String email) {

@@ -267,8 +267,9 @@ public class PortalAuthService {
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("company", tenant.getCode());
         out.put("name", tenant.getName());
-        out.put("email", user.getEmail());
-        out.put("username", user.getUsername() == null ? "" : user.getUsername());
+        out.put("email", displayEmail(user));
+        out.put("username", displayUsername(user));
+        out.put("contactPhone", user.getContactPhone() == null ? "" : user.getContactPhone());
         out.put("displayName", user.getDisplayName() == null ? "" : user.getDisplayName());
         out.put("token", user.getSessionToken());
         out.put("logo", sidebarLogo(tenant));
@@ -362,6 +363,112 @@ public class PortalAuthService {
         return left.getId() != null && left.getId().equals(right.getId());
     }
 
+    /** Stored email column is the login; username column holds contact email for admin-created users. */
+    public static String displayEmail(PortalUser user) {
+        if (user == null) return "";
+        if (isEmail(user.getUsername())) return user.getUsername().trim();
+        if (isEmail(user.getEmail())) return user.getEmail().trim();
+        if (isEmail(user.getGoogleEmail())) return user.getGoogleEmail().trim();
+        return "";
+    }
+    public static String displayUsername(PortalUser user) {
+        if (user == null) return "";
+        if (user.getEmail() != null && !user.getEmail().trim().isEmpty() && !isEmail(user.getEmail())) return user.getEmail().trim();
+        if (user.getUsername() != null && !user.getUsername().trim().isEmpty() && !isEmail(user.getUsername())) return user.getUsername().trim();
+        return "";
+    }
+    private static boolean isEmail(String v) { return v != null && v.trim().indexOf('@') > 0; }
+
+    @Transactional
+    public Map<String, Object> updateContactPhone(String authorization, String phone) {
+        if (!keepAlive(authorization)) throw new PortalForbiddenException("Sign in again.");
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null) throw new PortalForbiddenException("Sign in again.");
+        String next = phone == null ? "" : phone.trim();
+        if (!next.isEmpty() && !next.matches("^[+0-9][0-9 ()-]{6,30}$")) {
+            throw new IllegalArgumentException("Enter a valid phone / WhatsApp number.");
+        }
+        user.setContactPhone(next.isEmpty() ? null : next);
+        portalUserRepository.save(user);
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("ok", Boolean.TRUE);
+        out.put("contactPhone", next);
+        return out;
+    }
+
+
+    private PortalUser requireUser(String authorization) {
+        if (!keepAlive(authorization)) throw new PortalForbiddenException("Sign in again.");
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user == null) throw new PortalForbiddenException("Sign in again.");
+        return user;
+    }
+    private static String clean(String v, int max) {
+        String out = v == null ? "" : v.trim();
+        if (out.length() > max) throw new IllegalArgumentException("Value is too long.");
+        return out;
+    }
+    private static String cleanPhone(String v) {
+        String out = clean(v, 32);
+        if (!out.isEmpty() && !out.matches("^[+0-9][0-9 ()-]{6,30}$")) throw new IllegalArgumentException("Enter a valid phone / WhatsApp number.");
+        return out;
+    }
+    private static String cleanEmail(String v) {
+        String out = clean(v, 255);
+        if (!out.isEmpty() && !out.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw new IllegalArgumentException("Enter a valid email.");
+        return out;
+    }
+    @Transactional(readOnly = true)
+    public Map<String, Object> accountSettings(String authorization) {
+        PortalUser u = requireUser(authorization);
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("contactPhone", u.getContactPhone() == null ? "" : u.getContactPhone());
+        out.put("billingContactName", u.getBillingContactName() == null ? "" : u.getBillingContactName());
+        out.put("billingContactEmail", u.getBillingContactEmail() == null ? "" : u.getBillingContactEmail());
+        out.put("billingContactPhone", u.getBillingContactPhone() == null ? "" : u.getBillingContactPhone());
+        out.put("notifyEmail", Boolean.valueOf(u.getNotifyEmail() == null || u.getNotifyEmail().booleanValue()));
+        out.put("notifyWhatsapp", Boolean.valueOf(u.getNotifyWhatsapp() != null && u.getNotifyWhatsapp().booleanValue()));
+        out.put("preferredLanguage", u.getPreferredLanguage() == null ? "" : u.getPreferredLanguage());
+        out.put("preferredTimezone", u.getPreferredTimezone() == null ? "Asia/Kuala_Lumpur" : u.getPreferredTimezone());
+        out.put("preferredCurrency", u.getPreferredCurrency() == null ? "MYR" : u.getPreferredCurrency());
+        out.put("twoFactorEnabled", Boolean.FALSE);
+        out.put("twoFactorAvailable", Boolean.FALSE);
+        out.put("sessionSeenAt", u.getSessionSeenAt() == null ? "" : u.getSessionSeenAt().toString());
+        return out;
+    }
+    @Transactional
+    public Map<String, Object> updateAccountSettings(String authorization, Map<String, Object> body) {
+        PortalUser u = requireUser(authorization);
+        Map<String, Object> b = body == null ? new HashMap<String, Object>() : body;
+        String lang = clean(str(b.get("preferredLanguage")), 8);
+        if (!lang.isEmpty() && !"en".equals(lang) && !"ms".equals(lang) && !"zh".equals(lang)) throw new IllegalArgumentException("Choose English, Bahasa Malaysia, or Chinese.");
+        String tz = clean(str(b.get("preferredTimezone")), 64);
+        try { if (!tz.isEmpty()) java.time.ZoneId.of(tz); } catch (Exception e) { throw new IllegalArgumentException("Choose a valid timezone."); }
+        String cur = clean(str(b.get("preferredCurrency")), 8).toUpperCase();
+        if (!cur.isEmpty() && !"MYR".equals(cur) && !"USD".equals(cur) && !"SGD".equals(cur)) throw new IllegalArgumentException("Choose MYR, USD, or SGD.");
+        u.setContactPhone(emptyToNull(cleanPhone(str(b.get("contactPhone")))));
+        u.setBillingContactName(emptyToNull(clean(str(b.get("billingContactName")), 128)));
+        u.setBillingContactEmail(emptyToNull(cleanEmail(str(b.get("billingContactEmail")))));
+        u.setBillingContactPhone(emptyToNull(cleanPhone(str(b.get("billingContactPhone")))));
+        u.setNotifyEmail(Boolean.valueOf(bool(b.get("notifyEmail"), true)));
+        u.setNotifyWhatsapp(Boolean.valueOf(bool(b.get("notifyWhatsapp"), false)));
+        u.setPreferredLanguage(emptyToNull(lang));
+        u.setPreferredTimezone(emptyToNull(tz));
+        u.setPreferredCurrency(emptyToNull(cur));
+        portalUserRepository.save(u);
+        return accountSettings(authorization);
+    }
+    private static String str(Object v) { return v == null ? "" : String.valueOf(v); }
+    private static boolean bool(Object v, boolean dflt) { return v instanceof Boolean ? ((Boolean) v).booleanValue() : dflt; }
+    private static String emptyToNull(String v) { return v == null || v.isEmpty() ? null : v; }
+
+    @Transactional
+    public void changePassword(String authorization, String current, String next) {
+        PortalUser u = requireUser(authorization);
+        if (current == null || !encoder.matches(current, u.getPasswordHash())) throw new IllegalArgumentException("Current password is wrong.");
+        replacePassword(u, next);
+    }
+
     /** Current sign-in, including the pages this user may open. */
     @Transactional
     public Map<String, Object> sessionInfo(String authorization) {
@@ -375,8 +482,9 @@ public class PortalAuthService {
         Map<String, Object> out = new HashMap<String, Object>();
         out.put("idleMinutes", Integer.valueOf(idleMinutes(user)));
         out.put("pages", portalAccessService.pagesFor(user));
-        out.put("email", user.getEmail());
-        out.put("username", user.getUsername() == null ? "" : user.getUsername());
+        out.put("email", displayEmail(user));
+        out.put("username", displayUsername(user));
+        out.put("contactPhone", user.getContactPhone() == null ? "" : user.getContactPhone());
         out.put("displayName", user.getDisplayName() == null ? "" : user.getDisplayName());
         out.put("roles", portalAccessService.roleCodes(user));
         out.put("logo", sidebarLogo(user.getTenant()));

@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -96,6 +97,32 @@ public class AuthController {
     @GetMapping("/session")
     public Map<String, Object> session(@RequestHeader(value = "Authorization", required = false) String authorization) {
         return portalAuthService.sessionInfo(authorization);
+    }
+
+    @PutMapping("/contact")
+    public Map<String, Object> contact(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @RequestBody Map<String, String> body) {
+        return portalAuthService.updateContactPhone(authorization, body == null ? null : body.get("contactPhone"));
+    }
+
+    @GetMapping("/account-settings")
+    public Map<String, Object> accountSettings(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        return portalAuthService.accountSettings(authorization);
+    }
+
+    @PutMapping("/account-settings")
+    public Map<String, Object> updateAccountSettings(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                     @RequestBody Map<String, Object> body) {
+        return portalAuthService.updateAccountSettings(authorization, body);
+    }
+
+    @PostMapping("/change-password")
+    public Map<String, Object> changePassword(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                              @RequestBody Map<String, String> body) {
+        portalAuthService.changePassword(authorization, body == null ? null : body.get("currentPassword"), body == null ? null : body.get("newPassword"));
+        Map<String, Object> out = new HashMap<String, Object>();
+        out.put("ok", Boolean.TRUE);
+        return out;
     }
 
     @PostMapping("/touch")

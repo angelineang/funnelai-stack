@@ -31,6 +31,27 @@ public class PortalUser {
     @Column(name = "google_email", unique = true, length = 255)
     private String googleEmail;
 
+    /** Contact phone / WhatsApp. Null on old rows. */
+    @Column(name = "contact_phone", length = 32)
+    private String contactPhone;
+
+    @Column(name = "billing_contact_name", length = 128)
+    private String billingContactName;
+    @Column(name = "billing_contact_email", length = 255)
+    private String billingContactEmail;
+    @Column(name = "billing_contact_phone", length = 32)
+    private String billingContactPhone;
+    @Column(name = "notify_email")
+    private Boolean notifyEmail;
+    @Column(name = "notify_whatsapp")
+    private Boolean notifyWhatsapp;
+    @Column(name = "preferred_language", length = 8)
+    private String preferredLanguage;
+    @Column(name = "preferred_timezone", length = 64)
+    private String preferredTimezone;
+    @Column(name = "preferred_currency", length = 8)
+    private String preferredCurrency;
+
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 

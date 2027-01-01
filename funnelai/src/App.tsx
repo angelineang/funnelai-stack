@@ -906,6 +906,10 @@ const copy: Record<Lang, Record<string, string>> = {
     accountUsername: "Username",
     accountCompany: "Company",
     accountRole: "Role",
+    accountContact: "Contact phone / WhatsApp",
+    accountContactSave: "Save contact",
+    accountContactSaved: "Contact saved.",
+    accountSecurity: "Security", accountChangePassword: "Change password", accountCurrentPassword: "Current password", accountNewPassword: "New password (at least 8 characters)", accountPasswordChanged: "Password changed.", account2fa: "Two-factor authentication", account2faOff: "Not available yet", accountSessions: "Sessions", accountSessionCurrent: "This device", accountSignOutAll: "Sign out all sessions", accountNotifications: "Notification preferences", accountNotifyEmail: "Email notifications", accountNotifyWhatsapp: "WhatsApp notifications", accountBillingContact: "Billing contact", accountBillingName: "Billing contact name", accountBillingEmail: "Billing contact email", accountBillingPhone: "Billing contact phone", accountPreferences: "Preferences", accountLanguage: "Language", accountTimezone: "Timezone", accountCurrency: "Currency", accountSaveSettings: "Save settings", accountSettingsSaved: "Settings saved.",
     editPhoto: "Edit photo",
     editPhotoHint: "PNG, JPG, WEBP, or GIF. 3MB or smaller.",
     editPhotoCompany: "This is the company photo. Every person in this company sees it.",
@@ -2077,6 +2081,10 @@ const copy: Record<Lang, Record<string, string>> = {
     accountUsername: "Nama pengguna",
     accountCompany: "Syarikat",
     accountRole: "Peranan",
+    accountContact: "Telefon / WhatsApp hubungan",
+    accountContactSave: "Simpan hubungan",
+    accountContactSaved: "Hubungan disimpan.",
+    accountSecurity: "Keselamatan", accountChangePassword: "Tukar kata laluan", accountCurrentPassword: "Kata laluan semasa", accountNewPassword: "Kata laluan baharu (sekurang-kurangnya 8 aksara)", accountPasswordChanged: "Kata laluan ditukar.", account2fa: "Pengesahan dua faktor", account2faOff: "Belum tersedia", accountSessions: "Sesi", accountSessionCurrent: "Peranti ini", accountSignOutAll: "Log keluar semua sesi", accountNotifications: "Pilihan pemberitahuan", accountNotifyEmail: "Pemberitahuan e-mel", accountNotifyWhatsapp: "Pemberitahuan WhatsApp", accountBillingContact: "Hubungan bil", accountBillingName: "Nama hubungan bil", accountBillingEmail: "E-mel hubungan bil", accountBillingPhone: "Telefon hubungan bil", accountPreferences: "Pilihan", accountLanguage: "Bahasa", accountTimezone: "Zon masa", accountCurrency: "Mata wang", accountSaveSettings: "Simpan tetapan", accountSettingsSaved: "Tetapan disimpan.",
     editPhoto: "Sunting foto",
     editPhotoHint: "PNG, JPG, WEBP, atau GIF. 3MB atau lebih kecil.",
     editPhotoCompany: "Ini foto syarikat. Setiap orang dalam syarikat ini akan melihatnya.",
@@ -3260,6 +3268,10 @@ const copy: Record<Lang, Record<string, string>> = {
     accountUsername: "用户名",
     accountCompany: "公司",
     accountRole: "角色",
+    accountContact: "联系电话 / WhatsApp",
+    accountContactSave: "保存联系方式",
+    accountContactSaved: "联系方式已保存。",
+    accountSecurity: "安全", accountChangePassword: "更改密码", accountCurrentPassword: "当前密码", accountNewPassword: "新密码（至少 8 个字符）", accountPasswordChanged: "密码已更改。", account2fa: "双重验证", account2faOff: "尚未提供", accountSessions: "登录会话", accountSessionCurrent: "此设备", accountSignOutAll: "退出所有会话", accountNotifications: "通知偏好", accountNotifyEmail: "电子邮件通知", accountNotifyWhatsapp: "WhatsApp 通知", accountBillingContact: "账单联系人", accountBillingName: "账单联系人姓名", accountBillingEmail: "账单联系人邮箱", accountBillingPhone: "账单联系人电话", accountPreferences: "偏好设置", accountLanguage: "语言", accountTimezone: "时区", accountCurrency: "货币", accountSaveSettings: "保存设置", accountSettingsSaved: "设置已保存。",
     editPhoto: "编辑照片",
     editPhotoHint: "PNG、JPG、WEBP 或 GIF。不超过 3MB。",
     editPhotoCompany: "这是公司照片。本公司的每个人都会看到它。",
@@ -4096,6 +4108,7 @@ export default function App() {
   const [email, setEmail] = useState(sessionStorage.getItem("email") || "");
   const [displayName, setDisplayName] = useState(sessionStorage.getItem("displayName") || "");
   const [username, setUsername] = useState(sessionStorage.getItem("username") || "");
+  const [contactPhone, setContactPhone] = useState(sessionStorage.getItem("contactPhone") || "");
   const [roles, setRoles] = useState<string[]>(storedRoles);
   const [tokenLabel, setTokenLabel] = useState(sessionStorage.getItem("tokenLabel") || "platform_tokens");
   const [pages, setPages] = useState<Page[]>(storedPages);
@@ -4216,6 +4229,7 @@ export default function App() {
     sessionStorage.removeItem("email");
     sessionStorage.removeItem("displayName");
     sessionStorage.removeItem("username");
+    sessionStorage.removeItem("contactPhone");
     sessionStorage.removeItem("roles");
     sessionStorage.removeItem("tokenLabel");
     sessionStorage.removeItem("pages");
@@ -4234,6 +4248,7 @@ export default function App() {
     setEmail("");
     setDisplayName("");
     setUsername("");
+    setContactPhone("");
     setRoles([]);
     setTokenLabel("platform_tokens");
     setPages(nav.map((item) => item.id));
@@ -4400,9 +4415,13 @@ export default function App() {
           const nextColony = colonyCode(body.colony, typeof body.company === "string" ? body.company : company);
           sessionStorage.setItem("colony", nextColony);
           setColony(nextColony);
-          if (typeof body.email === "string" && body.email) {
+          if (typeof body.email === "string") {
             sessionStorage.setItem("email", body.email);
             setEmail(body.email);
+          }
+          if (typeof body.contactPhone === "string") {
+            sessionStorage.setItem("contactPhone", body.contactPhone);
+            setContactPhone(body.contactPhone);
           }
           if (typeof body.tokenLabel === "string" && body.tokenLabel) {
             sessionStorage.setItem("tokenLabel", body.tokenLabel);
@@ -4475,6 +4494,7 @@ export default function App() {
           setEmail(sessionStorage.getItem("email") || "");
           setDisplayName(sessionStorage.getItem("displayName") || "");
           setUsername(sessionStorage.getItem("username") || "");
+          setContactPhone(sessionStorage.getItem("contactPhone") || "");
           setRoles(storedRoles());
           setTokenLabel(sessionStorage.getItem("tokenLabel") || "platform_tokens");
           setColony(colonyCode(sessionStorage.getItem("colony"), code));
@@ -4785,6 +4805,8 @@ export default function App() {
               displayName={displayName}
               email={email}
               username={username}
+              contactPhone={contactPhone}
+              onContactPhone={(next: string) => { sessionStorage.setItem("contactPhone", next); setContactPhone(next); }}
               company={company}
               companyName={companyName}
               roles={roles}
@@ -4792,6 +4814,7 @@ export default function App() {
               canEdit={canChangePhoto(roles)}
               industry={industry}
               lang={lang}
+              setLang={setLang}
               onLogo={showLogo}
             />
             <button
