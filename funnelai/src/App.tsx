@@ -41,6 +41,7 @@ import { SupportPage } from "./pages/SupportPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
+import { CatalogPage } from "./pages/CatalogPage";
 import { BranchesPage } from "./pages/BranchesPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
 import { AdsPage } from "./pages/AdsPage";
@@ -614,6 +615,8 @@ const copy: Record<Lang, Record<string, string>> = {
     campaignsShort: "Campaigns",
     createCampaign: "Create campaign",
     calendar: "Booking calendar",
+    catalog: "Catalog",
+    catalogHint: "Business type (Service / Retail / Hybrid), service menu, products and orders — one home in Catalog.",
     branches: "Branches",
     promoScheduleIntro: "Send a verified promotion on the clinic WhatsApp number. Choose a monthly day, a custom period, one date, or an interest match.",
     promoSchedulePick: "Promo event",
@@ -1828,6 +1831,8 @@ const copy: Record<Lang, Record<string, string>> = {
     campaignsShort: "Kempen",
     createCampaign: "Cipta kempen",
     calendar: "Kalendar tempahan",
+    catalog: "Katalog",
+    catalogHint: "Jenis perniagaan (Servis / Runcit / Hibrid), menu servis, produk dan pesanan — satu tempat dalam Katalog.",
     branches: "Cawangan",
     promoScheduleIntro: "Hantar promosi yang disahkan pada nombor WhatsApp klinik. Pilih hari setiap bulan, tempoh tersuai, satu tarikh, atau padanan minat.",
     promoSchedulePick: "Acara promosi",
@@ -3054,6 +3059,8 @@ const copy: Record<Lang, Record<string, string>> = {
     campaignsShort: "活动",
     createCampaign: "创建活动",
     calendar: "预约日历",
+    catalog: "目录",
+    catalogHint: "业务类型（服务 / 零售 / 混合）、服务菜单、产品和订单——都在目录一个地方。",
     branches: "分店",
     promoScheduleIntro: "通过诊所 WhatsApp 号码发送已核实的促销。可选每月某一天、自定义间隔、指定日期，或按兴趣匹配。",
     promoSchedulePick: "促销活动",
@@ -4942,6 +4949,7 @@ export default function App() {
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
         {screen === "ads" && <AdsPage company={company} t={t} onNavigate={(target) => choosePage(target as Page)} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
+        {screen === "catalog" && <CatalogPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "branches" && <BranchesPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}
         {(screen === "expertApprovals" && siteSuperuser) && <ExpertApprovals lang={lang} />}
@@ -4960,6 +4968,7 @@ export default function App() {
             t={t}
             lang={lang}
             onReopenSetup={() => choosePage("onboarding")}
+            onOpenCatalog={() => choosePage("catalog")}
             onColony={(code) => {
               const next = colonyCode(code, company);
               sessionStorage.setItem("colony", next);

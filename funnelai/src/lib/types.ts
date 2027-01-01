@@ -13,6 +13,7 @@ export type Page =
   | "campaigns"
   | "ads"
   | "calendar"
+  | "catalog"
   | "branches"
   | "market"
   | "analytics"

@@ -17,6 +17,7 @@ export const nav: NavItem[] = [
   { id: "ads", key: "ads", r1: true, group: "marketing" },
   { id: "social", key: "social", r1: true, soon: true, group: "marketing" },
   { id: "calendar", key: "calendar", r1: true },
+  { id: "catalog", key: "catalog", r1: true },
   { id: "branches", key: "branches", r1: true },
   { id: "market", key: "market", r1: true },
   { id: "analytics", key: "analytics", r1: true },
@@ -118,6 +119,6 @@ export function isCompanyAdminPage(id: Page): boolean {
  * the sidebar filter and screen guard.
  */
 export function canOpenOutsideServerPages(id: Page, companyAdmin: boolean): boolean {
-  if (id === "onboarding" || id === "mobile" || id === "support" || id === "branches") return true;
+  if (id === "onboarding" || id === "mobile" || id === "support" || id === "branches" || id === "catalog") return true;
   return companyAdmin && isCompanyAdminPage(id);
 }

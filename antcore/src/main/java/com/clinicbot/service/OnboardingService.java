@@ -127,6 +127,14 @@ public class OnboardingService {
         if ("en".equals(locale) || "ms".equals(locale) || "zh".equals(locale)) {
             tenant.setLocale(locale);
         }
+        // Business type (P1d): same column the Catalog page controls.
+        // Absent/blank keeps the current value; the controller owner-gates
+        // an actual change.
+        String businessType = CatalogService.normalizeType(text(body, "businessType"));
+        if (businessType != null && !businessType.equals(CatalogService.typeOf(tenant))) {
+            tenant.setBusinessType(businessType);
+            tenant.setBusinessTypeSetAt(Instant.now());
+        }
         Map<String, Object> seeded = seedTemplate(tenant, industry);
         markDone(tenant, 1);
         advanceTo(tenant, 2);
@@ -790,6 +798,7 @@ public class OnboardingService {
         profile.put("phone", tenant.getBusinessPhone());
         profile.put("website", tenant.getBusinessWebsite());
         profile.put("locale", tenant.getLocale());
+        profile.put("businessType", CatalogService.typeOf(tenant));
         profile.put("persona", tenant.getPersonaPrompt());
 
         Map<String, Object> out = new LinkedHashMap<String, Object>();

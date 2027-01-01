@@ -45,7 +45,8 @@ export function Billing({
   t,
   lang,
   onColony,
-  onReopenSetup
+  onReopenSetup,
+  onOpenCatalog
 }: {
   company: string;
   colony: string;
@@ -54,6 +55,7 @@ export function Billing({
   lang?: Lang;
   onColony: (code: string) => void;
   onReopenSetup?: () => void;
+  onOpenCatalog?: () => void;
 }) {
   const [status, setStatus] = useState<any>(null);
   const [message, setMessage] = useState("");
@@ -220,6 +222,18 @@ export function Billing({
           <button type="button" onClick={onReopenSetup}
             className="rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]">
             {t.setupReopen || "Reopen setup wizard"} →
+          </button>
+        </div>
+      )}
+      {onOpenCatalog && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[20px] border border-[rgba(216,180,106,.3)] bg-card-grad px-4 py-3 shadow-card">
+          <div className="min-w-56 flex-1">
+            <p className="font-semibold text-[#f1dba4]">{t.catalog || "Catalog"}</p>
+            <p className="mt-0.5 text-sm text-slate-400">{t.catalogHint || ""}</p>
+          </div>
+          <button type="button" onClick={onOpenCatalog}
+            className="rounded-full border border-[rgba(216,180,106,.55)] px-4 py-2 text-sm font-bold text-[#f1dba4] transition hover:bg-[rgba(216,180,106,.12)]">
+            {t.catalog || "Catalog"} →
           </button>
         </div>
       )}

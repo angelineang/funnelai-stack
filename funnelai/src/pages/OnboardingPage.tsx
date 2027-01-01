@@ -19,7 +19,7 @@ const copy: Record<Lang, Record<string, string>> = {
     title: "Set up your business", subtitle: "Six steps to go live. Progress is saved — leave and resume any time.",
     s1: "Business profile", s2: "Connect channels", s3: "Import knowledge", s4: "Import contacts", s5: "Booking calendar", s6: "Go live",
     back: "Back", skip: "Skip for now", continue: "Continue", working: "Working…", saved: "Saved.", done: "Done", skipped: "Skipped",
-    name: "Business name", industry: "Industry template", description: "What does your business do?", address: "Address",
+    name: "Business name", industry: "Industry template", businessType: "Business type", btService: "Service (bookings only)", btRetail: "Retail (products & cart)", btHybrid: "Hybrid (booking + product add-on)", btUnset: "Not chosen yet", btNote: "Controls the WhatsApp menu: Book treatment / Shop products / Talk to team. Owner/admin only; change later in Catalog.", description: "What does your business do?", address: "Address",
     phone: "Business phone", website: "Website", language: "Bot language",
     templateNote: "Saving seeds starter knowledge, an inactive promo draft and a persona suggestion for your industry. Nothing you already wrote is overwritten.",
     seeded: "Template seeded", seededKnowledge: "starter knowledge", seededPromo: "promo draft (inactive)", seededPersona: "persona suggestion",
@@ -99,7 +99,7 @@ const copy: Record<Lang, Record<string, string>> = {
     title: "Sediakan perniagaan anda", subtitle: "Enam langkah untuk mula beroperasi. Kemajuan disimpan — sambung bila-bila masa.",
     s1: "Profil perniagaan", s2: "Sambung saluran", s3: "Import pengetahuan", s4: "Import kenalan", s5: "Kalendar tempahan", s6: "Mula beroperasi",
     back: "Kembali", skip: "Langkau dahulu", continue: "Teruskan", working: "Sedang proses…", saved: "Disimpan.", done: "Selesai", skipped: "Dilangkau",
-    name: "Nama perniagaan", industry: "Templat industri", description: "Apakah perniagaan anda?", address: "Alamat",
+    name: "Nama perniagaan", industry: "Templat industri", businessType: "Jenis perniagaan", btService: "Servis (tempahan sahaja)", btRetail: "Runcit (produk & troli)", btHybrid: "Hibrid (tempahan + tambahan produk)", btUnset: "Belum dipilih", btNote: "Kawal menu WhatsApp: Tempah rawatan / Beli produk / Cakap dengan pasukan. Pemilik/admin sahaja; tukar kemudian dalam Katalog.", description: "Apakah perniagaan anda?", address: "Alamat",
     phone: "Telefon perniagaan", website: "Laman web", language: "Bahasa bot",
     templateNote: "Menyimpan akan menambah pengetahuan permulaan, draf promosi tidak aktif dan cadangan persona mengikut industri. Kandungan sedia ada tidak ditimpa.",
     seeded: "Templat ditambah", seededKnowledge: "pengetahuan permulaan", seededPromo: "draf promosi (tidak aktif)", seededPersona: "cadangan persona",
@@ -179,7 +179,7 @@ const copy: Record<Lang, Record<string, string>> = {
     title: "设置您的业务", subtitle: "六个步骤即可上线。进度会自动保存，随时回来继续。",
     s1: "业务资料", s2: "连接渠道", s3: "导入知识", s4: "导入联系人", s5: "预约日历", s6: "上线",
     back: "返回", skip: "暂时跳过", continue: "继续", working: "处理中…", saved: "已保存。", done: "已完成", skipped: "已跳过",
-    name: "业务名称", industry: "行业模板", description: "您的业务是做什么的？", address: "地址",
+    name: "业务名称", industry: "行业模板", businessType: "业务类型", btService: "服务（只接受预约）", btRetail: "零售（产品与购物车）", btHybrid: "混合（预约 + 产品加购）", btUnset: "尚未选择", btNote: "控制 WhatsApp 菜单：预约护理 / 购买产品 / 联系团队。仅限店主/管理员；之后可在目录中更改。", description: "您的业务是做什么的？", address: "地址",
     phone: "业务电话", website: "网站", language: "机器人语言",
     templateNote: "保存后会按行业添加入门知识、未启用的促销草稿和人设建议。不会覆盖您已有的内容。",
     seeded: "已添加模板", seededKnowledge: "入门知识", seededPromo: "促销草稿（未启用）", seededPersona: "人设建议",
@@ -569,6 +569,15 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 onChange={(e) => setProfile({ ...profile, industry: e.target.value })}>
                 {industries.map((row) => <option key={row.id} value={row.id}>{industryLabel(row.id, lang)}</option>)}
               </select></label>
+            <label className="text-sm text-slate-300">{c.businessType}
+              <select className={input + " mt-1"} value={profile.businessType || ""}
+                onChange={(e) => setProfile({ ...profile, businessType: e.target.value })}>
+                <option value="">{c.btUnset}</option>
+                <option value="SERVICE">{c.btService}</option>
+                <option value="RETAIL">{c.btRetail}</option>
+                <option value="HYBRID">{c.btHybrid}</option>
+              </select>
+              <span className="mt-1 block text-xs text-slate-500">{c.btNote}</span></label>
             <label className="text-sm text-slate-300 sm:col-span-2">{c.description}
               <textarea className={input + " mt-1"} rows={2} value={profile.description || ""}
                 onChange={(e) => setProfile({ ...profile, description: e.target.value })} /></label>

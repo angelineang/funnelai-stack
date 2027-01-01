@@ -27,6 +27,7 @@ public class DeterministicReplyService {
 
     private final LoyaltyService loyaltyService;
     private CustomerPaymentService customerPaymentService;
+    private CatalogService catalogService;
     private final BookingRequestRepository bookingRequestRepository;
     private final KnowledgeChunkRepository knowledgeChunkRepository;
 
@@ -53,12 +54,26 @@ public class DeterministicReplyService {
         this.customerPaymentService = customerPaymentService;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCatalogService(CatalogService catalogService) {
+        this.catalogService = catalogService;
+    }
+
     /** Null = no deterministic answer; caller falls through to RAG/LLM. */
     public Reply reply(Tenant tenant, Lead lead, String userId, String text, String locale) {
         if (tenant == null || text == null) {
             return null;
         }
         String intent = ReplyIntent.classify(text);
+        if (catalogService != null) {
+            // Menu / shop / cart / checkout by business type. Null means
+            // not a catalog command; normal flow continues. A SERVICE
+            // business gets the booking menu, never a retail cart.
+            String catalog = catalogService.chatReply(tenant, lead, userId, text, locale);
+            if (catalog != null) {
+                return new Reply(catalog, "catalog");
+            }
+        }
         if (ReplyIntent.PAYMENT.equals(intent) && tenant.isSkillPayment()
                 && customerPaymentService != null) {
             // Only a team-approved amount/link is ever sent; otherwise the

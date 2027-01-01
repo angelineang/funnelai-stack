@@ -49,6 +49,7 @@ public class CustomerMessageService {
     private final AgentActionService agentActionService;
     private final AppProperties appProperties;
     private DeterministicReplyService deterministicReplyService;
+    private CatalogService catalogService;
     private TenantMemoryService tenantMemoryService;
     private AutomationFlowService automationFlowService;
 
@@ -65,6 +66,11 @@ public class CustomerMessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDeterministicReplyService(DeterministicReplyService deterministicReplyService) {
         this.deterministicReplyService = deterministicReplyService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCatalogService(CatalogService catalogService) {
+        this.catalogService = catalogService;
     }
 
     public CustomerMessageService(SubscriptionBillingService subscriptionBillingService,
@@ -434,6 +440,15 @@ public class CustomerMessageService {
             String status = loyaltyService.statusForCustomer(tenant, lead);
             if (status != null && !status.isEmpty()) {
                 hello = hello + "\n\n" + status;
+            }
+            // P1d: once the owner chose a business type, the greeting
+            // carries that type's menu (book / shop / talk to team).
+            // Unset tenants keep the previous greeting untouched.
+            if (catalogService != null && CatalogService.typeOf(tenant) != null) {
+                hello = hello + "\n\n" + catalogService.menuText(tenant, replyLocale);
+            }
+            if ((status != null && !status.isEmpty())
+                    || (catalogService != null && CatalogService.typeOf(tenant) != null)) {
                 ragService.closeTurnMeta(turn, hello, greet.getEmotion(), false, 0, ReplyIntent.GREETING, true, "greeting");
             }
             try {

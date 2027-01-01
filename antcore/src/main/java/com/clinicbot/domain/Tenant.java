@@ -237,6 +237,29 @@ public class Tenant {
     @Getter(AccessLevel.NONE)
     private String industryTemplate;
 
+    /**
+     * Business type (P1d catalog): SERVICE, RETAIL or HYBRID. Null on rows
+     * created before this column means the owner has not chosen yet — the
+     * bot keeps its previous behaviour and only a suggestion is shown.
+     * Owner/admin controlled; auto-detect never writes this column.
+     */
+    @Column(name = "business_type", length = 16)
+    private String businessType;
+
+    @Column(name = "business_type_set_by", length = 128)
+    private String businessTypeSetBy;
+
+    @Column(name = "business_type_set_at")
+    private Instant businessTypeSetAt;
+
+    /** Flat delivery fee in sen for retail carts. Null = no delivery fee charged. */
+    @Column(name = "catalog_delivery_fee_sen")
+    private Long catalogDeliveryFeeSen;
+
+    /** Hours an open cart may sit idle before the abandoned-recovery hook fires. Null = 4. */
+    @Column(name = "catalog_cart_recovery_hours")
+    private Integer catalogCartRecoveryHours;
+
     /** JSON array of staff strategy prompts for this company. */
     @Type(type = "text")
     @Column(name = "funnel_strategies")
