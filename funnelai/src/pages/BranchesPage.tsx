@@ -26,6 +26,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
   const blank = { id: null as number | null, name: "", area: "", openingHours: "", whatsapp: "", inheritKnowledgePricing: true };
   const [form, setForm] = useState(blank);
   const [formSaved, setFormSaved] = useState(blank);
+  const [formOpen, setFormOpen] = useState(false);
 
   async function load(branchId: number | null) {
     const out = await api("/api/branches/" + company + (branchId ? "?branchId=" + branchId : ""));
@@ -126,10 +127,17 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
         </div>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className={"grid gap-5 " + (formOpen ? "lg:grid-cols-2" : "lg:grid-cols-1")}>
         <section className={card}>
-          <h2 className="text-lg text-slate-100">Branches</h2>
-          <p className="mt-1 text-xs text-slate-400">HQ plus outlets. “Edit” loads the branch into the form.</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg text-slate-100">Branches</h2>
+              <p className="mt-1 text-xs text-slate-400">HQ plus outlets. Use “Add branch” for a new outlet, or “Edit” to change one.</p>
+            </div>
+            {canManage && !formOpen && (
+              <button type="button" className={goldBtn} onClick={() => { setForm(blank); setFormSaved(blank); setFormOpen(true); }}>Add branch</button>
+            )}
+          </div>
           <div className="mt-3 space-y-2">
             {branches.map((b) => (
               <div key={b.id} className="flex items-center gap-3 rounded-[14px] border border-slate-700/70 bg-slate-900/40 px-4 py-3">
@@ -144,16 +152,22 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
                 {canManage && (
                   <button type="button" className={ghostBtn} onClick={() => {
                     const next = { id: b.id, name: b.name || "", area: b.area || "", openingHours: b.openingHours || "", whatsapp: b.whatsapp || "", inheritKnowledgePricing: b.inheritKnowledgePricing !== false };
-                    setForm(next); setFormSaved(next);
+                    setForm(next); setFormSaved(next); setFormOpen(true);
                   }}>Edit</button>
                 )}
               </div>
             ))}
+            {!canManage && <p className="text-xs text-slate-400">Only the company owner or admin can add or edit branches.</p>}
+            {branches.length === 0 && <p className="text-sm text-slate-400">No branches yet. Click “Add branch” to create the first outlet.</p>}
           </div>
         </section>
 
+        {formOpen && (
         <section className={card}>
-          <h2 className="text-lg text-slate-100">{form.id ? "Edit branch — " + form.name : "Add branch"}</h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-lg text-slate-100">{form.id ? "Edit branch — " + form.name : "Add branch"}</h2>
+            <button type="button" aria-label="Close branch form" className={ghostBtn} onClick={() => { setForm(blank); setFormSaved(blank); setFormOpen(false); }}>×</button>
+          </div>
           <p className="mt-1 text-xs text-slate-400">{canManage ? "Saving creates or updates the branch for this company." : "Only the company owner or admin can add or edit branches."}</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="text-sm text-slate-300">Branch name
@@ -183,13 +197,15 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
                     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form)
                   });
                   setSelected(out.selectedBranchId || null);
-                  setForm(blank); setFormSaved(blank);
+                  setForm(blank); setFormSaved(blank); setFormOpen(false);
                   return out;
                 }, "Branch saved")}>Save branch</button>
-              <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} onClick={() => { setForm(blank); setFormSaved(blank); }}>Clear</button>
+              <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} disabled={!isDirty(formSaved, form)} onClick={() => setForm(formSaved)}>Clear</button>
+              <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} onClick={() => { setForm(blank); setFormSaved(blank); setFormOpen(false); }}>Cancel</button>
             </div>
           )}
         </section>
+        )}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
