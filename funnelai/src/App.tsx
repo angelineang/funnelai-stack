@@ -4197,6 +4197,29 @@ export default function App() {
     if (window.innerWidth < 768) setNavOpen(false);
   }
 
+  // In-app links like ?page=dashboard#platform-connections / ?page=ads /
+  // ?page=billing: page state lives in React, not the URL, so when the href
+  // matches the current URL the browser only changes the hash and nothing
+  // happens (Manage ads "Connect Facebook" no-response). Intercept and
+  // navigate in-app instead; modified clicks keep normal browser behaviour.
+  useEffect(() => {
+    function onClick(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest('a[href^="?page="]');
+      if (!(link instanceof HTMLAnchorElement)) return;
+      const url = new URL(link.href, window.location.href);
+      const id = url.searchParams.get("page");
+      if (!id || !nav.some((item) => item.id === id)) return;
+      event.preventDefault();
+      window.history.pushState({}, "", window.location.pathname + url.search + url.hash);
+      choosePage(id as Page);
+    }
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  });
+
   function openAccount() {
     setAccountOpen(true);
     if (window.innerWidth < 768) setNavOpen(false);
@@ -4776,7 +4799,7 @@ export default function App() {
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
-        {screen === "ads" && <AdsPage company={company} t={t} />}
+        {screen === "ads" && <AdsPage company={company} t={t} onNavigate={(target) => choosePage(target as Page)} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
         {screen === "branches" && <BranchesPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}

@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { SkeletonRows } from "../components/Skeleton";
 
-export function AdsPage({ company, t }: { company: string; t: Record<string, string> }) {
+export function AdsPage({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
   return (
     <div className="grid gap-4">
       <div>
         <h2 className="font-serif text-2xl text-white">{t.adsPageTitle || "Manage ads"}</h2>
         <p className="mt-1 text-sm leading-6 text-slate-400">{t.adsPageIntro || "Create, edit, pause and resume your Facebook and Instagram ads. New ads start paused — nothing spends until you confirm."}</p>
       </div>
-      <AdsManager company={company} t={t} />
+      <AdsManager company={company} t={t} onNavigate={onNavigate} />
     </div>
   );
 }
@@ -25,7 +25,7 @@ const toLocalInput = (v: any) => {
 const num = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("en-MY");
 const money = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : "RM" + Number(v).toFixed(2);
 
-function AdsManager({ company, t }: { company: string; t: Record<string, string> }) {
+function AdsManager({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,8 +71,15 @@ function AdsManager({ company, t }: { company: string; t: Record<string, string>
         {connected
           ? <button type="button" disabled={busy} onClick={() => setCreating(true)}
               className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206] disabled:opacity-40">+ {t.adsCreateButton || "Create ads"}</button>
-          : data && <a href="?page=dashboard#platform-connections"
-              className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206]">{t.adsConnectButton || "Connect Facebook"}</a>}
+          : data && <button type="button" onClick={() => {
+                // SPA page state is not in the URL, so a plain ?page= link can
+                // match the current URL and do nothing. Navigate in-app and
+                // set the hash Dashboard scrolls to once its data loads.
+                window.history.pushState({}, "", window.location.pathname + "?page=dashboard#platform-connections");
+                if (onNavigate) onNavigate("dashboard");
+                else window.location.assign("?page=dashboard#platform-connections");
+              }}
+              className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206]">{t.adsConnectButton || "Connect Facebook"}</button>}
       </div>
       {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
       {!data && !error && <SkeletonRows count={3} />}
