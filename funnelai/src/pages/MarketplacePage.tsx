@@ -87,6 +87,7 @@ export function Marketplace({ company, lang }:
   const [language, setLanguage] = useState("");
   const [location, setLocation] = useState("");
   const locationInputRef = useRef<HTMLInputElement | null>(null);
+  const [placesReady, setPlacesReady] = useState(false);
   const [view, setView] = useState<"cards" | "table">(() => {
     try {
       return window.localStorage.getItem("antcore-market-view") === "table" ? "table" : "cards";
@@ -194,7 +195,10 @@ export function Marketplace({ company, lang }:
       const g = (window as any).google;
       if (cancelled || !g || !g.maps || !g.maps.places || !locationInputRef.current) return;
       autocomplete = new g.maps.places.Autocomplete(locationInputRef.current, {
-        types: ["(cities)"],
+        // (regions) not (cities): (cities) is locality + admin_level_3 only and
+        // excludes sublocalities/towns like Puchong, Sri Petaling, Cheras.
+        // (regions) adds sublocality, postal_code, admin_level_1/2, country.
+        types: ["(regions)"],
         componentRestrictions: { country: ["my", "sg"] },
         fields: ["name", "formatted_address", "address_components"]
       });
@@ -205,10 +209,13 @@ export function Marketplace({ company, lang }:
           const c = comps.find((x: any) => (x.types || []).indexOf(type) >= 0);
           return c ? c.long_name : "";
         };
-        const city = pick("locality") || pick("administrative_area_level_2")
+        // Sublocality first so Puchong stays Puchong, not its parent city.
+        const city = pick("sublocality_level_1") || pick("sublocality")
+          || pick("locality") || pick("administrative_area_level_2")
           || pick("administrative_area_level_1") || place.name || "";
         if (city) setLocation(city);
       });
+      setPlacesReady(true);
     };
     const w = window as any;
     if (w.google && w.google.maps && w.google.maps.places) {
@@ -304,6 +311,11 @@ export function Marketplace({ company, lang }:
 
   return (
     <section>
+      <style>{".pac-container{z-index:9999!important;background:#0b1220;border:1px solid #334155;border-radius:10px;font-family:inherit;box-shadow:0 18px 40px rgba(0,0,0,.55)}"
+        + ".pac-item{color:#cbd5e1;border-top:1px solid #1e293b;padding:8px 10px;cursor:pointer}"
+        + ".pac-item:hover,.pac-item-selected{background:#1e293b}"
+        + ".pac-item-query{color:#f4eee2}.pac-matched{color:#f1dba4}"
+        + ".pac-icon{display:none}"}</style>
       <h1 className="text-4xl leading-none text-[#f4eee2]">{copy.title}</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-400">{copy.sub}</p>
       <p className="mt-1 text-xs text-slate-500">
@@ -346,7 +358,7 @@ export function Marketplace({ company, lang }:
             <div className="relative">
               <input ref={locationInputRef} className={inputCls + " pr-8"}
                 placeholder={copy.locationPlaceholder} aria-label={copy.allLocations}
-                list={googleMapsApiKey ? undefined : "market-locations"}
+                list={placesReady ? undefined : "market-locations"}
                 autoComplete="off"
                 value={location === "__remote" ? copy.remote : location}
                 onChange={(e) => setLocation(e.target.value)} />
@@ -356,7 +368,16 @@ export function Marketplace({ company, lang }:
                   onClick={() => setLocation("")}>×</button>
               )}
               <datalist id="market-locations">
-                {((data && data.locations) || []).map((loc: string) => (
+                {Array.from(new Set([
+                  ...((data && data.locations) || []),
+                  // Common MY towns/suburbs so fallback suggests e.g. Puchong
+                  // even when no expert is based there / Google key is absent.
+                  "Puchong", "Sri Petaling", "Cheras", "Subang Jaya", "Petaling Jaya",
+                  "Shah Alam", "Klang", "Ampang", "Kepong", "Setapak", "Bangsar",
+                  "Mont Kiara", "Damansara", "Kajang", "Cyberjaya", "Putrajaya",
+                  "Johor Bahru", "Penang", "George Town", "Ipoh", "Kuching",
+                  "Kota Kinabalu", "Melaka", "Seremban", "Kuantan", "Kuala Lumpur"
+                ])).map((loc: string) => (
                   <option key={loc} value={loc} />
                 ))}
                 {data && data.hasRemote && <option value={copy.remote} />}
