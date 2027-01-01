@@ -83,6 +83,12 @@ public class SocialInsightsService {
             {"unfollows", "page_daily_unfollows_unique"},
             {"conversations", "page_messages_new_conversations_unique"},
     };
+    /** Messaging metrics, fetched isolated; absent when Meta returns none. */
+    private static final String[][] FACEBOOK_MESSAGING_METRICS = {
+            {"messageOrders", "page_messages_order_count"},
+            {"contactsWithOrders", "page_messages_with_business_outcomes"},
+            {"messagingConnections", "page_messages_total_messaging_connections"},
+    };
     /** Snapshot metric (total followers per day), handled separately. */
     private static final String FACEBOOK_FOLLOWERS_METRIC = "page_follows";
 
@@ -165,9 +171,12 @@ public class SocialInsightsService {
                 : Instant.ofEpochMilli(state.startedAt).toString());
         out.put("syncFinishedAt", state == null || state.finishedAt == 0 ? null
                 : Instant.ofEpochMilli(state.finishedAt).toString());
-        out.put("note", "Meta Graph API daily totals for the last 30 days vs the previous 30 days. "
-                + "Daily-unique metrics (viewers/reach) are summed per day, so totals can differ "
-                + "slightly from Meta Business Suite period-unique counts. Audience demographics "
+        out.put("note", "Meta Graph API totals for the last 30 days vs the previous 30 days. "
+                + "Facebook viewers use Meta period-unique counts when Meta returns them "
+                + "(labelled on the card; 28-day unique or daily-sum fallback otherwise). "
+                + "Post engagements include clicks and video plays, so they differ from Meta "
+                + "Business Suite content interactions (reactions/comments/shares/saves), which "
+                + "Graph API does not return at Page level. Audience demographics "
                 + "are follower snapshots; city/country percentages use the locations Meta returned. "
                 + "Instagram story insights can only be captured while the story is live (24 hours); "
                 + "captured values are kept after expiry.");
@@ -200,6 +209,10 @@ public class SocialInsightsService {
         out.put("topPosts", cache == null || cache.get("topPosts") == null
                 ? Collections.emptyList() : cache.get("topPosts"));
         out.put("postInsights", cache == null ? null : cache.get("postInsights"));
+        out.put("ads", cache == null ? null : cache.get("ads"));
+        if ("facebook".equals(platform) && cache != null) {
+            out.put("adSuggestion", adSuggestion(cache));
+        }
         return out;
     }
 
@@ -313,6 +326,7 @@ public class SocialInsightsService {
         Map<String, Object> errors = new LinkedHashMap<String, Object>();
         Map<String, Object> diagnostics = new LinkedHashMap<String, Object>();
         Long followersTotal = null;
+        Map<String, Object> ads = null;
         Map<String, Object> oldCache = readCache(row);
 
         // Demographics FIRST (few calls), interim-persisted immediately,
@@ -359,6 +373,32 @@ public class SocialInsightsService {
                     errors.put(spec[0], describe(e));
                 }
             }
+            // Viewers: replace daily-unique sum with period-unique when
+            // Meta returns it (total_over_range exact window, else
+            // days_28 rolling unique, labelled). Daily series kept for trend.
+            try {
+                Map<String, Object> viewers = periodUniqueViewers(id, token, today, until);
+                if (viewers != null) metrics.put("viewers", viewers);
+            } catch (RuntimeException e) {
+                diagnostics.put("viewersPeriodUnique", describe(e));
+            }
+            // Messaging contacts (API-backed only): orders, contacts with
+            // orders, messaging connections. Total contacts / organic-paid
+            // / returning split is Business Suite internal, not Graph API.
+            for (String[] spec : FACEBOOK_MESSAGING_METRICS) {
+                try {
+                    TreeMap<LocalDate, Long> series = dailySeries(id, token, spec[1], since, until, null);
+                    if (series.isEmpty()) continue;
+                    metrics.put(spec[0], "messagingConnections".equals(spec[0])
+                            ? snapshotLatestSummary(series, today)
+                            : summarise(series, today));
+                } catch (RuntimeException e) {
+                    diagnostics.put(spec[0], describe(e));
+                }
+            }
+            // Read-only ads insights (ads_read). Suggest-only product:
+            // never creates ads or spends. Isolated failure -> status note.
+            ads = adsInsights(row);
             try {
                 TreeMap<LocalDate, Long> snapshot =
                         dailySeries(id, token, FACEBOOK_FOLLOWERS_METRIC, since, until, null);
@@ -481,6 +521,15 @@ public class SocialInsightsService {
                         platform, diagnostics.get("viewsBreakdown"));
             }
         }
+        if ("facebook".equals(platform)
+                && postInsights.get("linkClicksTotal") instanceof Number) {
+            // Lifetime link clicks of posts published in last 30 days
+            // (post_clicks_by_type); no Page-level link-click metric exists.
+            metrics.put("linkClicks", summary(
+                    ((Number) postInsights.get("linkClicksTotal")).longValue(), 0L,
+                    Collections.<Map<String, Object>>emptyList()));
+            metrics.put("linkClicksSource", "posts");
+        }
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> topPosts = postInsights.get("topPosts") instanceof List
                 ? (List<Map<String, Object>>) postInsights.get("topPosts")
@@ -522,6 +571,8 @@ public class SocialInsightsService {
         Map<String, Object> postSummary = new LinkedHashMap<String, Object>(postInsights);
         postSummary.remove("topPosts");
         cache.put("postInsights", postSummary);
+        cache.put("ads", ads != null ? ads
+                : oldCache == null ? null : oldCache.get("ads"));
         try {
             row.setInsightsCacheJson(mapper.writeValueAsString(cache));
         } catch (Exception e) {
@@ -934,6 +985,19 @@ public class SocialInsightsService {
             summary.put("viewsOrganicTotal", Long.valueOf(organicTotal));
             summary.put("viewsAdsTotal", Long.valueOf(adsTotal));
         }
+        if ("facebook".equals(platform)) {
+            long linkClicks = 0;
+            boolean anyLinkClicks = false;
+            for (Map<String, Object> row2 : top) {
+                Object metricsObj = row2.get("metrics");
+                if (metricsObj instanceof Map
+                        && ((Map<?, ?>) metricsObj).containsKey("linkClicks")) {
+                    anyLinkClicks = true;
+                    linkClicks += metricValue(row2, "linkClicks");
+                }
+            }
+            if (anyLinkClicks) summary.put("linkClicksTotal", Long.valueOf(linkClicks));
+        }
         summary.put("formats", formatBreakdown(recent, top));
         Collections.sort(top, new Comparator<Map<String, Object>>() {
             public int compare(Map<String, Object> a, Map<String, Object> b) {
@@ -1280,6 +1344,7 @@ public class SocialInsightsService {
             specs.add(new String[]{"views", "post_media_view"});
             specs.add(new String[]{"reach", "post_total_media_view_unique"});
             specs.add(new String[]{"clicks", "post_clicks"});
+            specs.add(new String[]{"clicksByType", "post_clicks_by_type"});
             if (isFacebookVideo(post)) {
                 specs.add(new String[]{"videoViews", "post_video_views"});
             }
@@ -1473,6 +1538,20 @@ public class SocialInsightsService {
                     metrics.put("comments", entry.getValue());
                 }
             }
+        }
+        Object clicksByType = metrics.get("clicksByType");
+        if (clicksByType instanceof Map && !metrics.containsKey("linkClicks")) {
+            long linkClicks = 0;
+            boolean anyLink = false;
+            for (Map.Entry<String, Long> entry
+                    : ((Map<String, Long>) clicksByType).entrySet()) {
+                if (entry.getKey() != null
+                        && entry.getKey().toLowerCase(Locale.ROOT).contains("link")) {
+                    linkClicks += entry.getValue() == null ? 0L : entry.getValue().longValue();
+                    anyLink = true;
+                }
+            }
+            if (anyLink) metrics.put("linkClicks", Long.valueOf(linkClicks));
         }
         if (!metrics.containsKey("interactions")) {
             long total = 0;
@@ -1818,11 +1897,10 @@ public class SocialInsightsService {
         String src = (source == null ? "" : source).toLowerCase(Locale.ROOT);
         if (type.contains("REEL") || src.contains("reel")) return "reels";
         if (type.contains("STORY") || src.contains("story")) return "stories";
-        if (type.contains("VIDEO") || type.contains("LIVE")) return "video";
-        if (type.contains("PHOTO") || type.contains("IMAGE") || type.contains("ALBUM")
-                || type.contains("CAROUSEL")) return "photo";
-        if (type.contains("LINK")) return "link";
-        return "others";
+        if (type.contains("LIVE")) return "live";
+        if (type.contains("VIDEO")) return "video";
+        // Meta format view: Reels / Posts / Stories / Live.
+        return "posts";
     }
 
     /**
@@ -2143,6 +2221,220 @@ public class SocialInsightsService {
             }
         }
         return fallback == null ? "Meta request failed" : fallback;
+    }
+
+    /**
+     * Read-only Meta ads summary for the connected user (ads_read).
+     * No ad creation, no spend changes — display + suggestion only.
+     * Creating/managing ads needs ads_management + App Review.
+     */
+    private Map<String, Object> adsInsights(CompanyChannel row) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        String userToken = row.getAccessToken() == null ? "" : row.getAccessToken().trim();
+        String scopes = row.getGrantedScopes() == null ? "" : row.getGrantedScopes();
+        out.put("permission", scopes.trim().isEmpty() ? "unknown"
+                : ("," + scopes.replace(" ", "") + ",").contains(",ads_read,")
+                ? "granted" : "missing");
+        if (userToken.isEmpty()) {
+            out.put("status", "unavailable");
+            out.put("note", "Reconnect Facebook to check ad account access.");
+            return out;
+        }
+        if ("missing".equals(out.get("permission"))) {
+            out.put("status", "permission-missing");
+            out.put("note", "ads_read was not granted. Reconnect Facebook granting ads_read "
+                    + "to see read-only ad spend/results. Creating ads needs "
+                    + "ads_management + Meta App Review.");
+            return out;
+        }
+        try {
+            JsonNode accounts = graphGet(GRAPH + "me/adaccounts?fields="
+                    + "id,name,account_status,currency&limit=5&access_token="
+                    + enc(userToken)).path("data");
+            if (!accounts.isArray() || accounts.size() == 0) {
+                out.put("status", "no-ad-account");
+                out.put("note", "No ad account returned for this Facebook login.");
+                return out;
+            }
+            JsonNode account = accounts.get(0);
+            String actId = account.path("id").asText("");
+            out.put("accountId", actId);
+            out.put("accountName", account.path("name").asText(""));
+            out.put("currency", account.path("currency").asText(""));
+            out.put("accountStatus", account.path("account_status").asInt(0));
+            JsonNode data = graphGet(GRAPH + enc(actId) + "/insights?fields="
+                    + "spend,impressions,reach,clicks,ctr,cpc"
+                    + "&date_preset=last_30d&access_token=" + enc(userToken)).path("data");
+            if (data.isArray() && data.size() > 0) {
+                JsonNode rowNode = data.get(0);
+                out.put("spend", rowNode.path("spend").asText("0"));
+                out.put("impressions", rowNode.path("impressions").asText("0"));
+                out.put("reach", rowNode.path("reach").asText("0"));
+                out.put("clicks", rowNode.path("clicks").asText("0"));
+                out.put("ctr", rowNode.path("ctr").asText("0"));
+                out.put("cpc", rowNode.path("cpc").asText("0"));
+                out.put("dateStart", rowNode.path("date_start").asText(""));
+                out.put("dateStop", rowNode.path("date_stop").asText(""));
+            }
+            out.put("status", "ok");
+            out.put("note", "Read-only last 30 days. AntcoreAI does not create ads or spend; "
+                    + "creating ads needs ads_management + Meta App Review approval.");
+            return out;
+        } catch (RuntimeException e) {
+            out.put("status", "unavailable");
+            out.put("note", "Meta did not return ad insights: " + describe(e));
+            return out;
+        }
+    }
+
+    /**
+     * Deterministic ad suggestion from synced evidence: best format by
+     * views, top post, audience snapshot. Suggest only, no creation/spend.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> adSuggestion(Map<String, Object> cache) {
+        if (cache == null) return null;
+        String bestFormat = null;
+        long bestViews = -1;
+        Object postInsights = cache.get("postInsights");
+        if (postInsights instanceof Map) {
+            Object formats = ((Map<String, Object>) postInsights).get("formats");
+            if (formats instanceof List) {
+                for (Object item : (List<Object>) formats) {
+                    if (!(item instanceof Map)) continue;
+                    Map<String, Object> format = (Map<String, Object>) item;
+                    long views = format.get("views") instanceof Number
+                            ? ((Number) format.get("views")).longValue() : 0L;
+                    if (views > bestViews) {
+                        bestViews = views;
+                        bestFormat = String.valueOf(format.get("format"));
+                    }
+                }
+            }
+        }
+        String topCaption = null;
+        Object topPosts = cache.get("topPosts");
+        if (topPosts instanceof List && !((List<Object>) topPosts).isEmpty()
+                && ((List<Object>) topPosts).get(0) instanceof Map) {
+            Object caption = ((Map<String, Object>) ((List<Object>) topPosts).get(0)).get("caption");
+            if (caption != null && !String.valueOf(caption).trim().isEmpty()) {
+                topCaption = String.valueOf(caption).trim();
+                if (topCaption.length() > 120) topCaption = topCaption.substring(0, 117) + "...";
+            }
+        }
+        if (bestFormat == null && topCaption == null) return null;
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("format", bestFormat);
+        out.put("formatViews", Long.valueOf(Math.max(0L, bestViews)));
+        out.put("topPostCaption", topCaption);
+        out.put("objective", "Click-to-WhatsApp / messages");
+        out.put("note", "Suggestion only, based on your synced top content. "
+                + "No ad is created and no money is spent without your approval in Meta Ads Manager.");
+        return out;
+    }
+
+    /**
+     * Period-unique Facebook viewers. Tries total_over_range for the exact
+     * 30-day windows, then days_28 rolling unique (latest vs ~30 days ago),
+     * labelled via "source". Null when Meta returns neither (caller keeps
+     * the daily-unique sum, also labelled in the UI note).
+     */
+    private Map<String, Object> periodUniqueViewers(String id, String token,
+                                                    LocalDate today, long until) {
+        long day = 24L * 3600L;
+        try {
+            Long current = periodValue(id, token, "page_total_media_view_unique",
+                    "total_over_range", until - WINDOW_DAYS * day, until);
+            Long previous = periodValue(id, token, "page_total_media_view_unique",
+                    "total_over_range", until - WINDOW_DAYS * 2L * day, until - WINDOW_DAYS * day);
+            if (current != null && previous != null) {
+                Map<String, Object> out = summary(current.longValue(), previous.longValue(),
+                        dailyPoints(id, token, today, until));
+                out.put("source", "period-unique");
+                return out;
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to days_28
+        }
+        TreeMap<LocalDate, Long> rolling = periodSeries(id, token,
+                "page_total_media_view_unique", "days_28",
+                until - (WINDOW_DAYS * 2L + 2L) * day, until);
+        if (rolling.isEmpty()) return null;
+        Long current = rolling.lastEntry().getValue();
+        Long previous = valueAtOrBefore(rolling, today.minusDays(WINDOW_DAYS));
+        if (current == null || previous == null) return null;
+        Map<String, Object> out = summary(current.longValue(), previous.longValue(),
+                dailyPoints(id, token, today, until));
+        out.put("source", "days_28");
+        return out;
+    }
+
+    private List<Map<String, Object>> dailyPoints(String id, String token,
+                                                  LocalDate today, long until) {
+        try {
+            TreeMap<LocalDate, Long> series = dailySeries(id, token,
+                    "page_total_media_view_unique",
+                    until - (WINDOW_DAYS + 2L) * 24L * 3600L, until, null);
+            Object points = summarise(series, today).get("series");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> list = points instanceof List
+                    ? (List<Map<String, Object>>) points
+                    : Collections.<Map<String, Object>>emptyList();
+            return list;
+        } catch (RuntimeException e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private Long periodValue(String id, String token, String metric, String period,
+                             long since, long until) {
+        TreeMap<LocalDate, Long> series = periodSeries(id, token, metric, period, since, until);
+        return series.isEmpty() ? null : series.lastEntry().getValue();
+    }
+
+    TreeMap<LocalDate, Long> periodSeries(String id, String token, String metric,
+                                          String period, long since, long until) {
+        String url = GRAPH + enc(id) + "/insights?metric=" + enc(metric)
+                + "&period=" + enc(period) + "&since=" + since + "&until=" + until
+                + "&access_token=" + enc(token);
+        return parsePeriodSeries(graphGet(url).path("data"), metric);
+    }
+
+    static TreeMap<LocalDate, Long> parsePeriodSeries(JsonNode data, String metric) {
+        TreeMap<LocalDate, Long> out = new TreeMap<LocalDate, Long>();
+        if (!data.isArray()) return out;
+        for (JsonNode entry : data) {
+            if (!metric.equals(entry.path("name").asText(""))) continue;
+            JsonNode total = entry.path("total_value").path("value");
+            if (total.isNumber()) {
+                out.put(LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")),
+                        Long.valueOf(total.asLong(0)));
+                continue;
+            }
+            JsonNode values = entry.path("values");
+            if (!values.isArray()) continue;
+            for (JsonNode value : values) {
+                if (!value.path("value").isNumber()) continue;
+                LocalDate date = parseDate(value.path("end_time").asText(""));
+                if (date == null) date = LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur"));
+                out.put(date, Long.valueOf(value.path("value").asLong(0)));
+            }
+        }
+        return out;
+    }
+
+    static Long valueAtOrBefore(TreeMap<LocalDate, Long> series, LocalDate date) {
+        Map.Entry<LocalDate, Long> entry = series.floorEntry(date);
+        return entry == null ? null : entry.getValue();
+    }
+
+    /** Snapshot-style summary: latest value vs value ~30 days ago. */
+    static Map<String, Object> snapshotLatestSummary(TreeMap<LocalDate, Long> series,
+                                                     LocalDate today) {
+        long current = series.isEmpty() ? 0L : series.lastEntry().getValue().longValue();
+        Long previous = valueAtOrBefore(series, today.minusDays(WINDOW_DAYS));
+        return summary(current, previous == null ? 0L : previous.longValue(),
+                Collections.<Map<String, Object>>emptyList());
     }
 
     // ---- summarising ------------------------------------------------------

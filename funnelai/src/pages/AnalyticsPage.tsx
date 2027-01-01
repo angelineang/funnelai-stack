@@ -1114,9 +1114,9 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
 
 const SOCIAL_METRIC_LABELS: Record<string, string> = {
   views: "Views", viewers: "Viewers", reach: "Reach", interactions: "Interactions",
-  visits: "Page visits", videoViews: "3-second video views", watchTime: "Watch time",
-  follows: "New follows",
-  unfollows: "Unfollows", conversations: "Conversations started",
+  visits: "Page visits", linkClicks: "Link clicks", videoViews: "3-second video views", watchTime: "Watch time",
+  follows: "Follows",
+  unfollows: "Unfollows", conversations: "New messaging contacts",
   accountsEngaged: "Accounts engaged", profileTaps: "Profile link taps",
   followers: "Net followers"
 };
@@ -1200,8 +1200,8 @@ function SocialFormats({ formats, t }: { formats: any; t: Record<string, string>
   const rows = Array.isArray(formats) ? formats.filter((f: any) => f && typeof f === "object") : [];
   if (rows.length === 0) return null;
   const labels: Record<string, string> = {
-    reels: "Reels", stories: "Stories", video: "Video", photo: "Photo",
-    link: "Link", others: "Others"
+    reels: "Reels", stories: "Stories", live: "Live", posts: "Posts", video: "Video", photo: "Posts",
+    link: "Posts", others: "Posts"
   };
   const maxViews = Math.max(1, ...rows.map((f: any) => finiteNumber(f.views) ?? 0));
   const maxInteractions = Math.max(1, ...rows.map((f: any) => finiteNumber(f.interactions) ?? 0));
@@ -1230,6 +1230,118 @@ function SocialFormats({ formats, t }: { formats: any; t: Record<string, string>
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+function SocialContacts({ metrics, t }: { metrics: any; t: Record<string, string> }) {
+  const rows: [string, any][] = [
+    [t.analyticsSocialNewContacts || "New contacts", metrics?.conversations],
+    [t.analyticsSocialMessageOrders || "Orders from messages", metrics?.messageOrders],
+    [t.analyticsSocialContactsWithOrders || "Contacts with orders", metrics?.contactsWithOrders],
+    [t.analyticsSocialMessagingConnections || "People you can message", metrics?.messagingConnections]
+  ];
+  const shown = rows.filter(([, m]) => m && finiteNumber(m.current) != null);
+  if (shown.length === 0) return null;
+  return (
+    <div className="mt-3 rounded-lg bg-[#0f1a31] px-3 py-2.5">
+      <h4 className="text-sm font-medium text-white">{t.analyticsSocialContacts || "Messaging contacts"}</h4>
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {shown.map(([label, m]) => {
+          const change = finiteNumber(m.changePct);
+          return (
+            <div key={label} className="min-w-0">
+              <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+                <span className="text-lg font-semibold tabular-nums text-white">{(finiteNumber(m.current) ?? 0).toLocaleString()}</span>
+                {change != null && <span className={`text-xs font-medium ${change < 0 ? "text-rose-400" : "text-emerald-400"}`}>{(change < 0 ? "↓ " : "↑ ") + Math.abs(change).toFixed(1) + "%"}</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[11px] leading-4 text-slate-500">{t.analyticsSocialContactsNote || "Total contacts, conversations started, organic vs paid and returning contacts are only in Meta Business Suite — Graph API does not return them."}</p>
+    </div>
+  );
+}
+
+function SocialAds({ ads, suggestion, t }: { ads: any; suggestion: any; t: Record<string, string> }) {
+  if (!ads && !suggestion) return null;
+  const num = (v: any) => { const n = finiteNumber(v); return n == null ? String(v ?? "—") : n.toLocaleString(undefined, { maximumFractionDigits: 2 }); };
+  return (
+    <div className="mt-3 rounded-lg bg-[#0f1a31] px-3 py-2.5">
+      <h4 className="text-sm font-medium text-white">{t.analyticsSocialAdsTitle || "Ads (read-only)"}</h4>
+      {ads?.status === "ok" ? (
+        <>
+          <p className="mt-1 text-xs text-slate-400">{String(ads.accountName || ads.accountId || "")}{ads.dateStart ? " · " + String(ads.dateStart) + " – " + String(ads.dateStop || "") : ""}</p>
+          <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+            {[[t.analyticsSocialAdSpend || "Spend", String(ads.currency || "") + " " + num(ads.spend)],
+              [t.analyticsSocialViews || "Views", num(ads.impressions)],
+              [t.analyticsSocialReach || "Reach", num(ads.reach)],
+              [t.analyticsSocialClicks || "Clicks", num(ads.clicks)],
+              ["CTR", num(ads.ctr) + "%"],
+              ["CPC", String(ads.currency || "") + " " + num(ads.cpc)]].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</div>
+                <div className="text-base font-semibold tabular-nums text-white">{value}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : ads?.note ? <p className="mt-1 text-xs leading-5 text-slate-500">{String(ads.note)}</p> : null}
+      {suggestion && (
+        <div className="mt-2 border-t border-slate-800 pt-2">
+          <p className="text-xs font-medium text-gold-200">{t.analyticsSocialAdSuggestion || "Suggested next ad"}</p>
+          <p className="mt-1 text-xs leading-5 text-slate-300">
+            {(t.analyticsSocialAdSuggestionBody || "Boost a {format} post ({views} views, your best format) with a {objective} objective.")
+              .replace("{format}", String(suggestion.format || "post"))
+              .replace("{views}", (finiteNumber(suggestion.formatViews) ?? 0).toLocaleString())
+              .replace("{objective}", String(suggestion.objective || "messages"))}
+            {suggestion.topPostCaption ? " " + (t.analyticsSocialAdTopPost || "Top post:") + " “" + String(suggestion.topPostCaption) + "”" : ""}
+          </p>
+          <p className="mt-1 text-[11px] leading-4 text-slate-500">{t.analyticsSocialAdSuggestionNote || "Suggestion only — no ad is created and no money is spent without your approval. Creating ads needs ads_management + Meta App Review."}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SocialAudienceTrends({ data, metrics, t }: { data: any; metrics: any; t: Record<string, string> }) {
+  const follows = finiteNumber(metrics?.follows?.current);
+  const unfollows = finiteNumber(metrics?.unfollows?.current);
+  const followsPrev = finiteNumber(metrics?.follows?.previous);
+  const unfollowsPrev = finiteNumber(metrics?.unfollows?.previous);
+  const net = follows != null && unfollows != null ? follows - unfollows : null;
+  const netPrev = followsPrev != null && unfollowsPrev != null ? followsPrev - unfollowsPrev : null;
+  const netChange = net != null && netPrev != null && netPrev !== 0 ? Math.round((net - netPrev) * 1000 / netPrev) / 10 : null;
+  const lifetime = finiteNumber(data?.followersTotal) ?? finiteNumber(metrics?.followers?.total);
+  const rows: [string, number | null, number | null][] = [
+    [t.analyticsSocialFollows || "Follows", follows, finiteNumber(metrics?.follows?.changePct)],
+    [t.analyticsSocialUnfollows || "Unfollows", unfollows, finiteNumber(metrics?.unfollows?.changePct)],
+    [t.analyticsSocialNetFollows || "Net follows", net, netChange],
+    [t.analyticsSocialMessagingContacts || "Messaging contacts (new)", finiteNumber(metrics?.conversations?.current), finiteNumber(metrics?.conversations?.changePct)],
+    [t.analyticsSocialFollowersLifetime || "Followers (lifetime)", lifetime, null],
+    [t.analyticsSocialReturningViewers || "Returning viewers", null, null],
+    [t.analyticsSocialEngagedFollowers || "Engaged followers", null, null]
+  ];
+  if (rows.every(([, v]) => v == null)) return null;
+  return (
+    <div className="mt-3 rounded-lg bg-[#0f1a31] px-3 py-2.5">
+      <h4 className="text-sm font-medium text-white">{t.analyticsSocialAudienceTrends || "Audience trends"}</h4>
+      <div className="mt-2 grid gap-1.5">
+        {rows.map(([label, value, change]) => (
+          <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
+            <span className="text-slate-300">{label}</span>
+            <span className="tabular-nums text-slate-400">
+              {value == null
+                ? <span className="text-slate-500">{t.analyticsSocialSuiteOnly || "Meta Business Suite only"}</span>
+                : <><span className="text-sm font-semibold text-white">{value.toLocaleString()}</span>
+                  {change != null && <span className={change < 0 ? " text-rose-400" : " text-emerald-400"}>{" " + (change < 0 ? "↓ " : "↑ ") + Math.abs(change).toFixed(1) + "%"}</span>}</>}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[11px] leading-4 text-slate-500">{t.analyticsSocialAudienceTrendsNote || "Returning viewers and engaged followers are not returned by Graph API; see Meta Business Suite. Net follows = follows − unfollows."}</p>
     </div>
   );
 }
@@ -1421,7 +1533,7 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
               const change = finiteNumber(metric.changePct);
               return (
                 <div key={key} className="min-w-0 rounded-lg bg-[#0f1a31] px-3 py-2">
-                  <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{key === "watchTime" ? (t.analyticsSocialWatchTime || SOCIAL_METRIC_LABELS[key]) : key === "videoViews" ? (t.analyticsSocial3sViews || SOCIAL_METRIC_LABELS[key]) : SOCIAL_METRIC_LABELS[key]}</div>
+                  <div className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">{key === "watchTime" ? (t.analyticsSocialWatchTime || SOCIAL_METRIC_LABELS[key]) : key === "videoViews" ? (t.analyticsSocial3sViews || SOCIAL_METRIC_LABELS[key]) : key === "interactions" && data.platform === "facebook" ? (t.analyticsSocialPostEngagements || "Post engagements") : key === "linkClicks" ? (t.analyticsSocialLinkClicks || SOCIAL_METRIC_LABELS[key]) : key === "conversations" ? (t.analyticsSocialNewContactsCard || SOCIAL_METRIC_LABELS[key]) : SOCIAL_METRIC_LABELS[key]}</div>
                   <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                     <span className="text-xl font-semibold tabular-nums text-white">{key === "watchTime" ? formatWatchTime(finiteNumber(metric.current) ?? 0) : (finiteNumber(metric.current) ?? 0).toLocaleString()}</span>
                     {change != null && (
@@ -1431,12 +1543,20 @@ function SocialPlatformPanel({ data, t }: { data: any; t: Record<string, string>
                     )}
                   </div>
                   <div className="text-[11px] text-slate-500">{(t.analyticsSocialPrev30 || "prev 30d") + ": " + (key === "watchTime" ? formatWatchTime(finiteNumber(metric.previous) ?? 0) : (finiteNumber(metric.previous) ?? 0).toLocaleString())}</div>
+                  {key === "viewers" && metric.source === "days_28" && <div className="text-[10px] leading-3 text-slate-500">{t.analyticsSocialViewers28 || "28-day unique viewers"}</div>}
+                  {key === "viewers" && metric.source === "period-unique" && <div className="text-[10px] leading-3 text-slate-500">{t.analyticsSocialViewersPeriod || "Unique viewers in period"}</div>}
+                  {key === "viewers" && !metric.source && <div className="text-[10px] leading-3 text-slate-500">{t.analyticsSocialViewersDailySum || "Daily unique viewers summed — refresh for period-unique"}</div>}
+                  {key === "interactions" && data.platform === "facebook" && <div className="text-[10px] leading-3 text-slate-500">{t.analyticsSocialEngagementsNote || "Incl. clicks & video plays; differs from Suite content interactions"}</div>}
+                  {key === "linkClicks" && <div className="text-[10px] leading-3 text-slate-500">{t.analyticsSocialLinkClicksNote || "Posts published last 30d, lifetime"}</div>}
                 </div>
               );
             })}
           </div>
           <SocialViewsBreakdown metrics={metrics} errors={data.metricErrors} diagnostic={data.metricDiagnostics?.viewsBreakdown} t={t} />
           <SocialFormats formats={data.postInsights?.formats} t={t} />
+          {data.platform === "facebook" && <SocialContacts metrics={metrics} t={t} />}
+          {data.platform === "facebook" && <SocialAudienceTrends data={data} metrics={metrics} t={t} />}
+          {data.platform === "facebook" && <SocialAds ads={data.ads} suggestion={data.adSuggestion} t={t} />}
           <SocialAudience demographics={data.demographics} connected={data.connected === true || data.historical === true} t={t} />
           <TrendChart title={(t.analyticsSocialTrend || "Views trend (30d)")}
             primaryLabel="Views" secondaryLabel={secondKey ? SOCIAL_METRIC_LABELS[secondKey] : "—"}

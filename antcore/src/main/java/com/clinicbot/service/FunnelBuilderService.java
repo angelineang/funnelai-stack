@@ -553,7 +553,11 @@ public class FunnelBuilderService {
                 + "visibility), Google Business Profile, social (Facebook/Instagram insights), content, campaigns and booking conversion. "
                 + "End with KPI to watch and a 7-day next step. Use only facts given; never invent "
                 + "prices, promotions, results or numbers. If a data source is missing, do not guess "
-                + "it — name the one enable step. If a metric is 0 or a channel is not connected, "
+                + "it — name the one enable step. Include one ad suggestion (format, objective, "
+                + "audience, creative angle) grounded in the top content/formats/audience evidence; "
+                + "suggestion only — never claim an ad was created or money spent, creating ads "
+                + "needs ads_management + Meta App Review and owner approval. "
+                + "If a metric is 0 or a channel is not connected, "
                 + "say what to fix first. Keep it under 450 words.";
         OpenAiClientService.LlmResult result = llmChatService.chatRoutedDifficulty(tenant, system,
                 user.toString(), null, "funnel strategy " + stage, null, LlmChatService.DIFFICULTY_COMPLEX);

@@ -513,6 +513,54 @@ class SocialInsightsServiceTest {
         assertNull(SocialInsightsService.breakdownKey("followers"));
     }
     @Test
+    void periodUniqueParsingAndSnapshotLatest() throws Exception {
+        JsonNode data = mapper.readTree("{\"data\":[{\"name\":\"page_total_media_view_unique\","
+                + "\"period\":\"days_28\",\"values\":[{\"value\":71200,"
+                + "\"end_time\":\"2026-12-02T08:00:00+0000\"},{\"value\":56023,"
+                + "\"end_time\":\"2027-01-01T08:00:00+0000\"}]}]}");
+        TreeMap<LocalDate, Long> rolling = SocialInsightsService.parsePeriodSeries(
+                data.path("data"), "page_total_media_view_unique");
+        assertEquals(Long.valueOf(56023L), rolling.lastEntry().getValue());
+        assertEquals(Long.valueOf(71200L), SocialInsightsService.valueAtOrBefore(
+                rolling, LocalDate.of(2026, 12, 2)));
+        assertNull(SocialInsightsService.valueAtOrBefore(
+                rolling, LocalDate.of(2026, 12, 1)));
+        TreeMap<LocalDate, Long> connections = new TreeMap<LocalDate, Long>();
+        connections.put(LocalDate.of(2026, 12, 2), Long.valueOf(600L));
+        connections.put(LocalDate.of(2027, 1, 1), Long.valueOf(706L));
+        Map<String, Object> summary = SocialInsightsService.snapshotLatestSummary(
+                connections, LocalDate.of(2027, 1, 1));
+        assertEquals(Long.valueOf(706L), summary.get("current"));
+        assertEquals(Long.valueOf(600L), summary.get("previous"));
+        assertEquals("live", SocialInsightsService.formatOf("LIVE", "facebook"));
+        assertEquals("posts", SocialInsightsService.formatOf("PHOTO", "facebook"));
+        assertEquals("reels", SocialInsightsService.formatOf("REEL", "facebook"));
+    }
+
+    @Test
+    void adSuggestionPicksBestFormatAndTopPost() {
+        java.util.Map<String, Object> cache = new java.util.LinkedHashMap<String, Object>();
+        java.util.Map<String, Object> postInsights = new java.util.LinkedHashMap<String, Object>();
+        java.util.Map<String, Object> reels = new java.util.LinkedHashMap<String, Object>();
+        reels.put("format", "reels");
+        reels.put("views", Long.valueOf(104366L));
+        java.util.Map<String, Object> posts = new java.util.LinkedHashMap<String, Object>();
+        posts.put("format", "posts");
+        posts.put("views", Long.valueOf(12000L));
+        postInsights.put("formats", Arrays.asList(posts, reels));
+        cache.put("postInsights", postInsights);
+        java.util.Map<String, Object> top = new java.util.LinkedHashMap<String, Object>();
+        top.put("caption", "RM399 V-shape firming treatment");
+        cache.put("topPosts", Arrays.asList(top));
+        java.util.Map<String, Object> suggestion = SocialInsightsService.adSuggestion(cache);
+        assertEquals("reels", suggestion.get("format"));
+        assertEquals(Long.valueOf(104366L), suggestion.get("formatViews"));
+        assertTrue(String.valueOf(suggestion.get("note")).contains("No ad is created"));
+        assertNull(SocialInsightsService.adSuggestion(
+                new java.util.LinkedHashMap<String, Object>()));
+    }
+
+    @Test
     void breakdownParserHandlesMetaShapesAndPlainTotals() throws Exception {
         LocalDate bucket = LocalDate.of(2026, 12, 31);
         // total_value breakdown results with true/false dimension values.
