@@ -10,6 +10,7 @@ import com.clinicbot.service.SocialAutoPosterService;
 import com.clinicbot.service.ChannelConnectService;
 import com.clinicbot.service.FacebookLeadSyncService;
 import com.clinicbot.service.InstagramSyncService;
+import com.clinicbot.service.AutomationFlowService;
 import com.clinicbot.service.CommentDmService;
 import com.clinicbot.service.SocialCommentService;
 import com.clinicbot.service.SocialInsightsService;
@@ -42,6 +43,7 @@ public class SocialController {
     private final WeekdayPlanService weekdayPlanService;
     private final CommentDmService commentDmService;
     private final SocialInsightsService socialInsightsService;
+    private final AutomationFlowService automationFlowService;
 
     public SocialController(PortalAuthService portalAuthService,
                             SocialAutoPosterService socialAutoPosterService,
@@ -54,7 +56,8 @@ public class SocialController {
                             RagService ragService,
                             WeekdayPlanService weekdayPlanService,
                             CommentDmService commentDmService,
-                            SocialInsightsService socialInsightsService) {
+                            SocialInsightsService socialInsightsService,
+                            AutomationFlowService automationFlowService) {
         this.portalAuthService = portalAuthService;
         this.socialAutoPosterService = socialAutoPosterService;
         this.socialCommentService = socialCommentService;
@@ -67,6 +70,7 @@ public class SocialController {
         this.weekdayPlanService = weekdayPlanService;
         this.commentDmService = commentDmService;
         this.socialInsightsService = socialInsightsService;
+        this.automationFlowService = automationFlowService;
     }
 
     @PostMapping("/{tenantCode}/command")
@@ -523,6 +527,82 @@ public class SocialController {
         try {
             Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
             return ResponseEntity.ok(commentDmService.simulate(tenant, body));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    // --- Chat keyword flows (same Automation tab, below Comment-to-DM) ---
+
+    @GetMapping("/{tenantCode}/automation/flows")
+    public Map<String, Object> flows(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return automationFlowService.overview(tenant);
+    }
+
+    @PostMapping("/{tenantCode}/automation/flows")
+    public ResponseEntity<?> createFlow(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode,
+                                        @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(automationFlowService.createFlow(tenant, body));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{tenantCode}/automation/flows/{flowId}")
+    public ResponseEntity<?> updateFlow(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode,
+                                        @PathVariable Long flowId,
+                                        @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(automationFlowService.updateFlow(tenant, flowId, body));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{tenantCode}/automation/flows/{flowId}/enabled")
+    public ResponseEntity<?> setFlowEnabled(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                            @PathVariable String tenantCode,
+                                            @PathVariable Long flowId,
+                                            @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            boolean enabled = body != null && Boolean.TRUE.equals(body.get("enabled"));
+            return ResponseEntity.ok(automationFlowService.setEnabled(tenant, flowId, enabled));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/{tenantCode}/automation/flows/{flowId}")
+    public ResponseEntity<?> deleteFlow(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable String tenantCode,
+                                        @PathVariable Long flowId) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            automationFlowService.deleteFlow(tenant, flowId);
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("deleted", Boolean.TRUE);
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(error(ex.getMessage()));
+        }
+    }
+
+    /** Test preview: sample message only, nothing is sent or saved. */
+    @PostMapping("/{tenantCode}/automation/flows/simulate")
+    public ResponseEntity<?> simulateFlow(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @PathVariable String tenantCode,
+                                          @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+            return ResponseEntity.ok(automationFlowService.simulate(tenant, body));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(error(ex.getMessage()));
         }

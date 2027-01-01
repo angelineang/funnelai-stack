@@ -50,6 +50,12 @@ public class CustomerMessageService {
     private final AppProperties appProperties;
     private DeterministicReplyService deterministicReplyService;
     private TenantMemoryService tenantMemoryService;
+    private AutomationFlowService automationFlowService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAutomationFlowService(AutomationFlowService automationFlowService) {
+        this.automationFlowService = automationFlowService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setTenantMemoryService(TenantMemoryService tenantMemoryService) {
@@ -336,6 +342,34 @@ public class CustomerMessageService {
             }
             customerMemoryService.remember(tenant, lead, replyLocale, null);
             return AskResult.fromLead(action.reply, emotion, false, 0, false, lead);
+        }
+        // Chat keyword flows (Automation tab): an enabled flow whose keyword
+        // matches runs its steps instead of the normal bot reply. Already-
+        // handover chats never reach here (held above), so flows cannot loop
+        // while staff owns the chat. No match / duplicate → normal path.
+        if (automationFlowService != null) {
+            AutomationFlowService.Outcome flow = automationFlowService.tryRun(
+                    tenant, lead, userId, text, channel, replyLocale,
+                    turn == null ? null : turn.getExternalId());
+            // Silent flow (tag / create-lead only): side effects ran, then the
+            // normal bot reply continues below.
+            if (flow != null && (flow.handover || (flow.reply != null && !flow.reply.trim().isEmpty()))) {
+                String reply = flow.reply == null ? "" : flow.reply;
+                ragService.closeTurnMeta(turn, reply, emotion, false, 0,
+                        flow.handover ? ReplyIntent.HANDOVER : ReplyIntent.classify(text), true, "deterministic");
+                if (!reply.isEmpty()) {
+                    try {
+                        deliver(turn, sender, reply);
+                    } catch (RuntimeException e) {
+                        log.warn("Flow reply failed for {}: {}", userId, e.getMessage());
+                    }
+                }
+                if (flow.handover) {
+                    return AskResult.paused(reply, emotion, lead);
+                }
+                customerMemoryService.remember(tenant, lead, replyLocale, null);
+                return AskResult.fromLead(reply, emotion, false, 0, false, lead);
+            }
         }
         // Keyword rules win. When none match, the cheap model may still ask for a person.
         String handoverReason = intakeSettings.detect(tenant, text, emotion);

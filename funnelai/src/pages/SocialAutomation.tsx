@@ -4,6 +4,7 @@ import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skelet
 import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import type { Lang } from "../lib/types";
+import { FlowAutomation } from "./FlowAutomation";
 
 const card = "rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]";
 const input = "w-full rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-[#d8b46a]/60 [color-scheme:dark]";
@@ -823,6 +824,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </form>
         </div>
       )}
+      <FlowAutomation company={company} lang={lang} />
     </div>
   );
 }
