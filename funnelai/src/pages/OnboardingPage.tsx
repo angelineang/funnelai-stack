@@ -36,7 +36,7 @@ const copy: Record<Lang, Record<string, string>> = {
     calEnabled: "Booking calendar on", teamConfirm: "Team confirms bookings (recommended)",
     teamConfirmHint: "On: requests wait for your team. Off: free slots auto-confirm.",
     services: "Services", serviceName: "Service name", minutes: "Minutes", addService: "Add service",
-    hours: "Opening hours", open: "Open", close: "Close", saveHours: "Save hours", openCalendar: "Open Booking calendar",
+    hours: "Opening hours", open: "Open", close: "Close", saveHours: "Save hours", openCalendar: "Open Booking calendar", rest: "Rest", restNote: "Rest hour is optional per day — leave both empty for no break. The bot will not offer slots during rest; team manual bookings can still be added then.", clearRest: "Clear rest hour",
     mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun",
     health: "Go-live health check", score: "Setup score", blockers: "Blockers — fix before going live",
     warnings: "Warnings — can fix later", fix: "Fix", ready: "Ready to go live.",
@@ -105,7 +105,7 @@ const copy: Record<Lang, Record<string, string>> = {
     calEnabled: "Kalendar tempahan hidup", teamConfirm: "Pasukan sahkan tempahan (disyorkan)",
     teamConfirmHint: "Hidup: permintaan menunggu pasukan anda. Mati: slot kosong disahkan automatik.",
     services: "Perkhidmatan", serviceName: "Nama perkhidmatan", minutes: "Minit", addService: "Tambah perkhidmatan",
-    hours: "Waktu operasi", open: "Buka", close: "Tutup", saveHours: "Simpan waktu", openCalendar: "Buka Kalendar tempahan",
+    hours: "Waktu operasi", open: "Buka", close: "Tutup", saveHours: "Simpan waktu", openCalendar: "Buka Kalendar tempahan", rest: "Rehat", restNote: "Waktu rehat pilihan setiap hari — kosongkan kedua-duanya jika tiada rehat. Bot tidak akan cadangkan slot semasa rehat; tempahan manual pasukan masih boleh ditambah.", clearRest: "Kosongkan waktu rehat",
     mon: "Isn", tue: "Sel", wed: "Rab", thu: "Kha", fri: "Jum", sat: "Sab", sun: "Aha",
     health: "Semakan kesihatan sebelum beroperasi", score: "Skor persediaan", blockers: "Penghalang — betulkan sebelum beroperasi",
     warnings: "Amaran — boleh betulkan kemudian", fix: "Betulkan", ready: "Sedia untuk beroperasi.",
@@ -174,7 +174,7 @@ const copy: Record<Lang, Record<string, string>> = {
     calEnabled: "开启预约日历", teamConfirm: "团队确认预约（推荐）",
     teamConfirmHint: "开：请求等待团队确认。关：空闲时段自动确认。",
     services: "服务", serviceName: "服务名称", minutes: "分钟", addService: "添加服务",
-    hours: "营业时间", open: "开", close: "关", saveHours: "保存时间", openCalendar: "打开预约日历",
+    hours: "营业时间", open: "开", close: "关", saveHours: "保存时间", openCalendar: "打开预约日历", rest: "休息", restNote: "每天休息时间可选——两个都留空表示不休息。机器人不会在休息时间提供时段；团队仍可手动添加预约。", clearRest: "清除休息时间",
     mon: "一", tue: "二", wed: "三", thu: "四", fri: "五", sat: "六", sun: "日",
     health: "上线健康检查", score: "设置分数", blockers: "阻碍项——上线前请修复",
     warnings: "提醒——可稍后处理", fix: "去修复", ready: "可以上线了。",
@@ -292,7 +292,8 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
       const rows = (data.hours || []).filter((h: any) => h.resourceId == null);
       const mapped = [1, 2, 3, 4, 5, 6, 7].map((dow) => {
         const found = rows.find((h: any) => h.dayOfWeek === dow);
-        return found || { dayOfWeek: dow, openTime: "10:00", closeTime: "18:00", closed: dow === 7 };
+        const base = found || { dayOfWeek: dow, openTime: "10:00", closeTime: "18:00", closed: dow === 7 };
+        return { ...base, breakStartTime: base.breakStartTime || "", breakEndTime: base.breakEndTime || "" };
       });
       setHours(mapped);
       setHoursSaved(JSON.parse(JSON.stringify(mapped)));
@@ -765,6 +766,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 </div>
 
                 <h3 className="mt-5 font-semibold text-amber-100">{c.hours}</h3>
+                <p className="mt-1 text-xs text-slate-400">{c.restNote}</p>
                 <div className="mt-2 space-y-2">
                   {hours.map((h, index) => (
                     <div key={h.dayOfWeek} className="flex flex-wrap items-center gap-2 text-sm text-slate-200">
@@ -776,6 +778,18 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                       <input type="time" aria-label={c.close} className="rounded-lg border border-slate-700 bg-[#0d1424] px-2 py-1.5"
                         value={h.closeTime} disabled={h.closed}
                         onChange={(e) => setHours(hours.map((row, i) => i === index ? { ...row, closeTime: e.target.value } : row))} />
+                      <span className="pl-1 text-slate-400">{c.rest}</span>
+                      <input type="time" aria-label={c.rest} title={c.rest} className="rounded-lg border border-slate-700 bg-[#0d1424] px-2 py-1.5"
+                        value={h.breakStartTime || ""} disabled={h.closed}
+                        onChange={(e) => setHours(hours.map((row, i) => i === index ? { ...row, breakStartTime: e.target.value } : row))} />
+                      <span>–</span>
+                      <input type="time" aria-label={c.rest} title={c.rest} className="rounded-lg border border-slate-700 bg-[#0d1424] px-2 py-1.5"
+                        value={h.breakEndTime || ""} disabled={h.closed}
+                        onChange={(e) => setHours(hours.map((row, i) => i === index ? { ...row, breakEndTime: e.target.value } : row))} />
+                      {(h.breakStartTime || h.breakEndTime) && !h.closed ? (
+                        <button type="button" className="text-slate-400 hover:text-amber-100" title={c.clearRest} aria-label={c.clearRest}
+                          onClick={() => setHours(hours.map((row, i) => i === index ? { ...row, breakStartTime: "", breakEndTime: "" } : row))}>×</button>
+                      ) : null}
                       <label className="flex items-center gap-1">
                         <input type="checkbox" checked={!h.closed}
                           onChange={(e) => setHours(hours.map((row, i) => i === index ? { ...row, closed: !e.target.checked } : row))} />
@@ -786,13 +800,17 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                 </div>
                 <button type="button" className={goldBtn + " mt-3"}
                   disabled={submitDisabled({ busy, dirty: isDirty(hoursSaved, hours),
-                    valid: hours.length > 0 && hours.every((h: any) => h.closed || (h.openTime && h.closeTime && h.openTime < h.closeTime)) })}
+                    valid: hours.length > 0 && hours.every((h: any) => h.closed || (h.openTime && h.closeTime && h.openTime < h.closeTime
+                      && ((!h.breakStartTime && !h.breakEndTime)
+                        || (h.breakStartTime && h.breakEndTime && h.openTime <= h.breakStartTime
+                          && h.breakStartTime < h.breakEndTime && h.breakEndTime <= h.closeTime)))) })}
                   onClick={() => run(async () => {
                     const next = await api("/api/calendar/" + company + "/hours", {
                       method: "PUT", headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ hours })
                     });
                     setCalendar(next);
+                    setHoursSaved(JSON.parse(JSON.stringify(hours)));
                     await load();
                     setNote(c.saved);
                   })}>{c.saveHours}</button>
