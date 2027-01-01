@@ -62,6 +62,25 @@ class AdsManagementServiceTest {
     }
 
     @Test
+    void datePresetWhitelistDefaultsToLast30() {
+        assertEquals("last_7d", AdsManagementService.datePreset("last_7d"));
+        assertEquals("last_30d", AdsManagementService.datePreset("hack"));
+        assertEquals("last_30d", AdsManagementService.datePreset(null));
+    }
+
+    @Test
+    void primaryResultPicksLeadWithoutDoubleCounting() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode actions = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "[{\"action_type\":\"link_click\",\"value\":\"920\"},{\"action_type\":\"lead\",\"value\":\"173\"},{\"action_type\":\"post_engagement\",\"value\":\"500\"}]");
+        Object[] result = AdsManagementService.primaryResult(actions);
+        assertEquals(Long.valueOf(173), result[0]);
+        assertEquals("lead", result[1]);
+        assertEquals(Double.valueOf(1810.20 / 173), AdsManagementService.costPerResult("1810.20", 173));
+        assertNull(AdsManagementService.costPerResult("10", 0));
+        assertNull(AdsManagementService.primaryResult(null));
+    }
+
+    @Test
     void sampleCampaignsArePausedAndLabelled() {
         List<Map<String, Object>> rows = AdsManagementService.sampleCampaigns();
         assertFalse(rows.isEmpty());

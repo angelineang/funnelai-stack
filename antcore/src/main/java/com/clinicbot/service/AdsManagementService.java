@@ -85,6 +85,52 @@ public class AdsManagementService {
         return body != null && Boolean.TRUE.equals(body.get("confirmed"));
     }
 
+    static final List<String> DATE_PRESETS = Arrays.asList(
+            "today", "yesterday", "last_7d", "last_30d", "last_90d", "this_month", "last_month");
+
+    static String datePreset(Object value) {
+        String raw = value == null ? "" : String.valueOf(value).trim().toLowerCase(Locale.ROOT);
+        return DATE_PRESETS.contains(raw) ? raw : "last_30d";
+    }
+
+    // Result priority mirrors what Ads Manager shows per objective: leads and
+    // messaging conversations first, never a double-counted sum of all actions.
+    static final List<String> RESULT_TYPES = Arrays.asList(
+            "lead", "offsite_conversion.fb_pixel_lead",
+            "onsite_conversion.messaging_conversation_started_7d",
+            "onsite_conversion.messaging_first_reply",
+            "offsite_conversion.fb_pixel_purchase", "purchase",
+            "offsite_conversion.fb_pixel_complete_registration", "complete_registration",
+            "landing_page_view", "link_click", "post_engagement", "page_engagement", "video_view");
+
+    /** Returns [count, actionType] for the primary result, or null when no actions. */
+    static Object[] primaryResult(JsonNode actions) {
+        if (actions == null || !actions.isArray() || actions.size() == 0) return null;
+        Map<String, Double> byType = new LinkedHashMap<String, Double>();
+        for (JsonNode action : actions) {
+            try {
+                byType.put(action.path("action_type").asText(""),
+                        Double.valueOf(Double.parseDouble(action.path("value").asText("0"))));
+            } catch (RuntimeException ignored) {}
+        }
+        for (String type : RESULT_TYPES) {
+            Double value = byType.get(type);
+            if (value != null) return new Object[]{Long.valueOf(Math.round(value.doubleValue())), type};
+        }
+        // Unknown objective: show the largest single action, still no double count.
+        String bestType = null; double best = -1;
+        for (Map.Entry<String, Double> e : byType.entrySet()) {
+            if (e.getValue().doubleValue() > best) { best = e.getValue().doubleValue(); bestType = e.getKey(); }
+        }
+        return bestType == null ? null : new Object[]{Long.valueOf(Math.round(best)), bestType};
+    }
+
+    static Double costPerResult(String spend, long results) {
+        if (results <= 0 || spend == null) return null;
+        try { return Double.valueOf(Double.parseDouble(spend) / results); }
+        catch (RuntimeException e) { return null; }
+    }
+
     static final ZoneId KL = ZoneId.of("Asia/Kuala_Lumpur");
 
     /** Parse UI datetime-local (KL time) or ISO instant -> epoch seconds. Null/blank -> null, invalid -> -1. */
@@ -153,9 +199,13 @@ public class AdsManagementService {
         return out;
     }
 
-    public Map<String, Object> view(Tenant tenant) {
+    public Map<String, Object> view(Tenant tenant) { return view(tenant, "last_30d"); }
+
+    public Map<String, Object> view(Tenant tenant, String range) {
+        String preset = datePreset(range);
         Map<String, Object> out = base(tenant);
         String token = String.valueOf(out.remove("_token"));
+        out.put("datePreset", preset);
         if (out.containsKey("status")) {
             out.put("campaigns", sampleCampaigns());
             out.put("adsets", new ArrayList<Object>());
@@ -179,10 +229,10 @@ public class AdsManagementService {
             out.put("accountId", actId);
             out.put("accountName", account.path("name").asText(""));
             out.put("currency", account.path("currency").asText("MYR"));
-            out.put("campaigns", rows(graphGet(actId + "/campaigns?fields=id,name,objective,status,effective_status,daily_budget,lifetime_budget&limit=50", token)));
-            out.put("adsets", rows(graphGet(actId + "/adsets?fields=id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,start_time,end_time&limit=50", token)));
-            out.put("ads", rows(graphGet(actId + "/ads?fields=id,name,campaign_id,adset_id,status,effective_status&limit=50", token)));
-            mergeInsights(out, actId, token);
+            out.put("campaigns", rows(graphGet(actId + "/campaigns?fields=id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time&limit=100", token)));
+            out.put("adsets", rows(graphGet(actId + "/adsets?fields=id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,start_time,end_time&limit=100", token)));
+            out.put("ads", rows(graphGet(actId + "/ads?fields=id,name,campaign_id,adset_id,status,effective_status,created_time&limit=100", token)));
+            mergeInsights(out, actId, token, preset);
             out.put("status", "ok");
             out.put("sample", Boolean.FALSE);
             out.put("note", "New ads start paused. Nothing spends until you confirm.");
@@ -199,20 +249,20 @@ public class AdsManagementService {
     }
 
 
-    /** Last-30-day results per campaign/ad set/ad; failure leaves dashes, never breaks the list. */
-    private void mergeInsights(Map<String, Object> out, String actId, String token) {
-        mergeLevel(out, "campaigns", "campaign", "campaign_id", actId, token);
-        mergeLevel(out, "adsets", "adset", "adset_id", actId, token);
-        mergeLevel(out, "ads", "ad", "ad_id", actId, token);
+    /** Results per campaign/ad set/ad for the chosen range; failure leaves dashes, never breaks the list. */
+    private void mergeInsights(Map<String, Object> out, String actId, String token, String preset) {
+        mergeLevel(out, "campaigns", "campaign", "campaign_id", actId, token, preset);
+        mergeLevel(out, "adsets", "adset", "adset_id", actId, token, preset);
+        mergeLevel(out, "ads", "ad", "ad_id", actId, token, preset);
     }
 
     @SuppressWarnings("unchecked")
     private void mergeLevel(Map<String, Object> out, String key, String level,
-                            String idField, String actId, String token) {
+                            String idField, String actId, String token, String preset) {
         try {
             JsonNode data = graphGet(actId + "/insights?level=" + level
-                    + "&date_preset=last_30d&fields=" + idField
-                    + ",spend,impressions,clicks,actions&limit=100", token).path("data");
+                    + "&date_preset=" + preset + "&fields=" + idField
+                    + ",spend,impressions,reach,frequency,cpm,clicks,inline_link_clicks,actions&limit=200", token).path("data");
             if (!data.isArray()) return;
             Map<String, JsonNode> byId = new LinkedHashMap<String, JsonNode>();
             for (JsonNode node : data) byId.put(node.path(idField).asText(""), node);
@@ -224,17 +274,22 @@ public class AdsManagementService {
                 JsonNode insight = byId.get(String.valueOf(row.get("id")));
                 if (insight == null) continue;
                 row.put("spend", insight.path("spend").asText(""));
+                row.put("amountSpent", insight.path("spend").asText(""));
                 row.put("impressions", insight.path("impressions").asText(""));
+                row.put("reach", insight.path("reach").asText(""));
+                row.put("frequency", insight.path("frequency").asText(""));
+                row.put("cpm", insight.path("cpm").asText(""));
                 row.put("clicks", insight.path("clicks").asText(""));
-                long results = 0;
-                JsonNode actions = insight.path("actions");
-                if (actions.isArray()) {
-                    for (JsonNode action : actions) {
-                        try { results += Math.round(Double.parseDouble(action.path("value").asText("0"))); }
-                        catch (RuntimeException ignored) {}
-                    }
+                String linkClicks = insight.path("inline_link_clicks").asText("");
+                row.put("linkClicks", linkClicks.isEmpty() ? insight.path("clicks").asText("") : linkClicks);
+                Object[] result = primaryResult(insight.path("actions"));
+                if (result != null) {
+                    long results = ((Long) result[0]).longValue();
+                    row.put("results", Long.valueOf(results));
+                    row.put("resultType", String.valueOf(result[1]));
+                    Double cost = costPerResult(insight.path("spend").asText(""), results);
+                    if (cost != null) row.put("costPerResult", cost);
                 }
-                row.put("results", Long.valueOf(results));
             }
         } catch (RuntimeException ignored) {
             // Results are optional; the ads list still works without them.
@@ -368,21 +423,21 @@ public class AdsManagementService {
             });
             // Normalise snake_case budget/status keys for the UI.
             if (row.containsKey("daily_budget")) row.put("dailyBudget", row.get("daily_budget"));
+            if (row.containsKey("lifetime_budget")) row.put("lifetimeBudget", row.get("lifetime_budget"));
+            row.put("delivery", String.valueOf(row.getOrDefault("effective_status", row.getOrDefault("status", ""))));
             if (row.containsKey("effective_status")) row.put("effectiveStatus", row.get("effective_status"));
             if (row.containsKey("campaign_id")) row.put("campaignId", row.get("campaign_id"));
             if (row.containsKey("adset_id")) row.put("adsetId", row.get("adset_id"));
             Long startEpoch = scheduleEpoch(row.get("start_time"));
-            Long endEpoch = scheduleEpoch(row.get("end_time"));
+            Long endEpoch = scheduleEpoch(row.containsKey("end_time") ? row.get("end_time") : row.get("stop_time"));
             if (startEpoch != null && startEpoch.longValue() > 0) {
                 row.put("startTime", Instant.ofEpochSecond(startEpoch.longValue()).toString());
             }
             if (endEpoch != null && endEpoch.longValue() > 0) {
                 row.put("endTime", Instant.ofEpochSecond(endEpoch.longValue()).toString());
             }
-            if (row.containsKey("start_time") || row.containsKey("end_time")) {
-                row.put("scheduleStatus", scheduleStatus(String.valueOf(row.get("status")),
-                        startEpoch, endEpoch, Instant.now().getEpochSecond()));
-            }
+            row.put("scheduleStatus", scheduleStatus(String.valueOf(row.get("status")),
+                    startEpoch, endEpoch, Instant.now().getEpochSecond()));
             out.add(row);
         }
         return out;

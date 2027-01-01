@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useRememberedTab } from "../lib/tabMemory";
 import { SkeletonRows } from "../components/Skeleton";
@@ -16,6 +16,7 @@ export function AdsPage({ company, t, onNavigate }: { company: string; t: Record
 }
 
 const fmtSchedule = (v: any) => v ? new Date(v).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+const fmtDate = (v: any) => v ? new Date(v).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "2-digit", month: "short", year: "numeric" }) : "";
 const toLocalInput = (v: any) => {
   if (!v) return "";
   const d = new Date(v); if (isNaN(d.getTime())) return "";
@@ -24,45 +25,199 @@ const toLocalInput = (v: any) => {
   return kl.getFullYear() + "-" + pad(kl.getMonth() + 1) + "-" + pad(kl.getDate()) + "T" + pad(kl.getHours()) + ":" + pad(kl.getMinutes());
 };
 const num = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : Number(v).toLocaleString("en-MY");
-const money = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : "RM" + Number(v).toFixed(2);
+const dec = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : Number(v).toFixed(2);
+const money = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : "RM" + Number(v).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const ALL_COLUMNS = ["onoff", "name", "delivery", "results", "reach", "frequency", "costPerResult", "budget", "amountSpent", "ends", "impressions", "cpm", "linkClicks", "schedule", "actions"] as const;
+type ColumnId = typeof ALL_COLUMNS[number];
+const DEFAULT_COLUMNS: ColumnId[] = ["onoff", "name", "delivery", "results", "reach", "frequency", "costPerResult", "budget", "amountSpent", "ends", "impressions", "cpm", "linkClicks", "actions"];
+const RANGES = ["today", "yesterday", "last_7d", "last_30d", "last_90d", "this_month", "last_month"] as const;
+
+function loadColumns(): ColumnId[] {
+  try {
+    const raw = localStorage.getItem("antcore:adsColumns");
+    if (raw) {
+      const parsed = JSON.parse(raw).filter((c: string) => (ALL_COLUMNS as readonly string[]).includes(c));
+      if (parsed.length) return parsed;
+    }
+  } catch { /* default below */ }
+  return DEFAULT_COLUMNS;
+}
 
 function AdsManager({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useRememberedTab("adsTab", "campaigns", ["campaigns", "adsets", "ads"] as const);
+  const [range, setRange] = useRememberedTab("adsRange", "last_30d", RANGES);
+  const [search, setSearch] = useState("");
+  const [columns, setColumns] = useState<ColumnId[]>(loadColumns);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "", dir: -1 });
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [budget, setBudget] = useState("30");
   const [objective, setObjective] = useState("OUTCOME_LEADS");
   const [confirm, setConfirm] = useState<any>(null);
   const [editing, setEditing] = useState<any>(null);
+  const [bulkBudget, setBulkBudget] = useState<string | null>(null);
   const base = "/api/analytics/" + company + "/ads";
-  const load = () => api(base).then(setData).catch((e: any) => setError(String(e.message || e)));
-  useEffect(() => { void load(); }, [company]);
+  const load = () => api(base + "?range=" + range).then(setData).catch((e: any) => setError(String(e.message || e)));
+  useEffect(() => { void load(); }, [company, range]);
+  useEffect(() => { setSelected([]); }, [tab]);
   const act = async (fn: () => Promise<any>) => {
     setBusy(true); setError("");
     try { await fn(); await load(); }
     catch (e: any) { setError(String(e.message || e)); }
-    finally { setBusy(false); setConfirm(null); setEditing(null); setCreating(false); }
+    finally { setBusy(false); setConfirm(null); setEditing(null); setCreating(false); setBulkBudget(null); }
+  };
+  // Bulk actions run one by one through the same safe endpoints; partial
+  // failures are reported, never hidden.
+  const bulk = async (action: (item: any) => Promise<any>) => {
+    const targets = items.filter((i: any) => selected.includes(String(i.id)) && !i.sample);
+    let failed = 0;
+    for (const item of targets) { try { await action(item); } catch { failed++; } }
+    if (failed) throw new Error(failed + " / " + targets.length + " " + (t.adsBulkFailed || "could not be updated. Please try again."));
+    setSelected([]);
   };
   const connected = data && data.status === "ok";
-  const items: any[] = data && Array.isArray(data[tab]) ? data[tab] : [];
-  const statusLabel = (item: any) => item.scheduleStatus === "SCHEDULED" ? (t.analyticsAdsScheduled || "Scheduled")
-    : item.scheduleStatus === "ENDED" ? (t.analyticsAdsEnded || "Ended")
-    : item.scheduleStatus === "RUNNING" || item.status === "ACTIVE" ? (t.analyticsAdsRunning || "Running")
-    : (t.analyticsAdsPaused || "Paused");
+  const allItems: any[] = data && Array.isArray(data[tab]) ? data[tab] : [];
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = q ? allItems.filter((i: any) => String(i.name || "").toLowerCase().includes(q) || String(i.id || "").includes(q)) : [...allItems];
+    if (sort.key) {
+      filtered.sort((a: any, b: any) => {
+        const av = sort.key === "name" ? String(a.name || "") : Number(a[sort.key] ?? -1);
+        const bv = sort.key === "name" ? String(b.name || "") : Number(b[sort.key] ?? -1);
+        return (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
+      });
+    }
+    return filtered;
+  }, [allItems, search, sort]);
+  const deliveryLabel = (item: any) => {
+    if (item.scheduleStatus === "SCHEDULED") return t.analyticsAdsScheduled || "Scheduled";
+    if (item.scheduleStatus === "ENDED") return t.analyticsAdsEnded || "Ended";
+    const d = String(item.delivery || item.effectiveStatus || item.status || "");
+    if (d === "ACTIVE") return t.adsDeliveryActive || "Active";
+    if (d.includes("PAUSED")) return t.adsDeliveryOff || "Off";
+    if (d === "DISAPPROVED") return t.adsDeliveryDisapproved || "Not approved";
+    if (d === "PENDING_REVIEW" || d === "IN_PROCESS" || d === "PREAPPROVED") return t.adsDeliveryReview || "In review";
+    if (d === "WITH_ISSUES") return t.adsDeliveryIssue || "Has issues";
+    if (d === "ARCHIVED" || d === "DELETED") return t.analyticsAdsEnded || "Ended";
+    return item.status === "ACTIVE" ? (t.adsDeliveryActive || "Active") : (t.adsDeliveryOff || "Off");
+  };
+  const resultTypeLabel = (item: any) => {
+    const r = String(item.resultType || "");
+    if (r.includes("lead")) return t.adsResultLeads || "Leads";
+    if (r.includes("messaging")) return t.adsResultMessaging || "Messaging conversations";
+    if (r.includes("purchase")) return t.adsResultPurchases || "Purchases";
+    if (r.includes("complete_registration")) return t.adsResultRegistrations || "Registrations";
+    if (r === "link_click" || r === "landing_page_view") return t.adsResultLinkClicks || "Link clicks";
+    if (r.includes("engagement")) return t.adsResultEngagement || "Engagement";
+    if (r.includes("video")) return t.adsResultViews || "Video views";
+    return "";
+  };
+  const columnLabel: Record<ColumnId, string> = {
+    onoff: t.adsColOnOff || "On / Off",
+    name: t.adsColName || "Name",
+    delivery: t.adsColDelivery || "Delivery",
+    results: t.adsColResults || "Results",
+    reach: t.adsColReach || "Reach",
+    frequency: t.adsColFrequency || "Frequency",
+    costPerResult: t.adsColCostPerResult || "Cost per result",
+    budget: t.adsColBudget || "Budget",
+    amountSpent: t.adsColAmountSpent || "Amount spent",
+    ends: t.adsColEnds || "Ends",
+    impressions: t.adsColImpressions || "Impressions",
+    cpm: t.adsColCpm || "CPM",
+    linkClicks: t.adsColLinkClicks || "Link clicks",
+    schedule: t.adsColSchedule || "Schedule",
+    actions: t.adsColActions || "Actions",
+  };
+  const rangeLabel: Record<string, string> = {
+    today: t.adsRangeToday || "Today",
+    yesterday: t.adsRangeYesterday || "Yesterday",
+    last_7d: t.adsRange7 || "Last 7 days",
+    last_30d: t.adsRange30 || "Last 30 days",
+    last_90d: t.adsRange90 || "Last 90 days",
+    this_month: t.adsRangeThisMonth || "This month",
+    last_month: t.adsRangeLastMonth || "Last month",
+  };
+  const toggleColumn = (c: ColumnId) => {
+    setColumns((prev) => {
+      const next = prev.includes(c) ? prev.filter((x) => x !== c) : ALL_COLUMNS.filter((x) => prev.includes(x) || x === c);
+      try { localStorage.setItem("antcore:adsColumns", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+  const sortBy = (key: string) => setSort((s) => ({ key, dir: s.key === key && s.dir === -1 ? 1 : -1 }));
   const tabs = [
     { id: "campaigns" as const, label: t.analyticsAdsCampaigns || "Campaigns" },
     { id: "adsets" as const, label: t.analyticsAdsAdsets || "Ad sets" },
     { id: "ads" as const, label: t.analyticsAdsAds || "Ads" },
   ];
   const inputCls = "w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-white";
+  const btnCls = "rounded border border-slate-700 px-2 py-1 text-slate-200 disabled:opacity-40";
+  const selectable = items.filter((i: any) => !i.sample);
+  const allSelected = selectable.length > 0 && selectable.every((i: any) => selected.includes(String(i.id)));
+  const budgetCell = (item: any) => item.dailyBudget != null
+    ? "RM" + (Number(item.dailyBudget) / 100).toFixed(2) + (t.adsPerDay || "/day")
+    : item.lifetimeBudget != null
+      ? "RM" + (Number(item.lifetimeBudget) / 100).toFixed(2)
+      : tab === "campaigns" ? (t.adsUsingAdsetBudget || "Using ad set budget") : "—";
+  const cell = (c: ColumnId, item: any) => {
+    switch (c) {
+      case "onoff": return (
+        <button type="button" role="switch" aria-checked={item.status === "ACTIVE"} aria-label={columnLabel.onoff + " " + String(item.name || "")}
+          disabled={busy || item.sample}
+          onClick={() => item.status === "ACTIVE"
+            ? void act(() => api(base + "/" + tab + "/" + item.id + "/pause", { method: "POST" }))
+            : setConfirm({ kind: tab, id: item.id, name: String(item.name || "") })}
+          className={"relative h-5 w-9 shrink-0 rounded-full transition disabled:opacity-40 " + (item.status === "ACTIVE" ? "bg-sky-500" : "bg-slate-700")}>
+          <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all " + (item.status === "ACTIVE" ? "left-[18px]" : "left-0.5")} />
+        </button>);
+      case "name": return (<>
+        <span className="block truncate font-medium text-slate-100" title={String(item.name || "")}>{String(item.name || item.id)}</span>
+        {item.sample && <span className="mt-1 inline-block rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">{t.analyticsAdsSample || "Sample"}</span>}
+      </>);
+      case "delivery": { const label = deliveryLabel(item); return (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-200">
+          <span className={"h-2 w-2 rounded-full " + (label === (t.adsDeliveryActive || "Active") ? "bg-emerald-400" : label === (t.adsDeliveryIssue || "Has issues") || label === (t.adsDeliveryDisapproved || "Not approved") ? "bg-rose-400" : "bg-slate-500")} />
+          {label}
+        </span>); }
+      case "results": return (<span className="block">{num(item.results)}{resultTypeLabel(item) && <span className="block text-[10px] text-slate-500">{resultTypeLabel(item)}</span>}</span>);
+      case "reach": return num(item.reach);
+      case "frequency": return dec(item.frequency);
+      case "costPerResult": return money(item.costPerResult);
+      case "budget": return <span className="whitespace-nowrap">{budgetCell(item)}</span>;
+      case "amountSpent": return money(item.amountSpent ?? item.spend);
+      case "ends": return item.endTime ? fmtDate(item.endTime) : (t.adsOngoing || "Ongoing");
+      case "impressions": return num(item.impressions);
+      case "cpm": return money(item.cpm);
+      case "linkClicks": return num(item.linkClicks ?? item.clicks);
+      case "schedule": return <span className="whitespace-nowrap">{(item.startTime || item.endTime) ? fmtSchedule(item.startTime) + (item.endTime ? " → " + fmtSchedule(item.endTime) : "") : "—"}</span>;
+      case "actions": return !item.sample && (
+        <span className="inline-flex gap-1.5">
+          <button type="button" disabled={busy} className={btnCls}
+            onClick={() => setEditing({ kind: tab, id: item.id, name: String(item.name || ""), budget: item.dailyBudget != null ? String(Number(item.dailyBudget) / 100) : "", startTime: toLocalInput(item.startTime), endTime: toLocalInput(item.endTime), activateOnSchedule: false })}>{t.analyticsAdsEdit || "Edit"}</button>
+          <button type="button" disabled={busy} className={btnCls}
+            onClick={() => void act(() => api(base + "/" + tab + "/" + item.id + "/duplicate", { method: "POST" }))}>{t.adsDuplicate || "Duplicate"}</button>
+          {item.status === "ACTIVE"
+            ? <button type="button" disabled={busy} className={btnCls}
+                onClick={() => void act(() => api(base + "/" + tab + "/" + item.id + "/pause", { method: "POST" }))}>{t.analyticsAdsPause || "Pause"}</button>
+            : <button type="button" disabled={busy} className="rounded bg-gold-grad px-2 py-1 font-semibold text-[#1a1206] disabled:opacity-40"
+                onClick={() => setConfirm({ kind: tab, id: item.id, name: String(item.name || "") })}>{t.analyticsAdsResume || "Resume"}</button>}
+        </span>);
+    }
+  };
+  const numericCols: ColumnId[] = ["results", "reach", "frequency", "costPerResult", "amountSpent", "impressions", "cpm", "linkClicks"];
+  const sortKey: Partial<Record<ColumnId, string>> = { name: "name", results: "results", reach: "reach", frequency: "frequency", costPerResult: "costPerResult", amountSpent: "amountSpent", impressions: "impressions", cpm: "cpm", linkClicks: "linkClicks" };
   return (
     <div className="rounded-xl bg-[#0f1a31] px-4 py-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h4 className="text-sm font-medium text-white">{t.analyticsAdsManageTitle || "Manage ads"}</h4>
+          <h4 className="text-sm font-medium text-white">{t.analyticsAdsManageTitle || "Manage ads"}{data && data.accountName ? <span className="ml-2 text-xs font-normal text-slate-400">{String(data.accountName)}</span> : null}</h4>
           <p className="mt-1 text-xs leading-5 text-slate-400">
             {connected
               ? (t.analyticsAdsManageNote || "New ads start paused. Nothing spends until you confirm.")
@@ -82,59 +237,83 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
       {!data && !error && <SkeletonRows count={3} />}
       {data && <>
-        <div className="mt-4 flex flex-wrap gap-1" role="tablist" aria-label={t.analyticsAdsManageTitle || "Manage ads"}>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.adsSearch || "Search by name"}
+            aria-label={t.adsSearch || "Search by name"}
+            className="w-56 max-w-full rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-1.5 text-xs text-white placeholder:text-slate-500" />
+          <select value={range} onChange={(e) => setRange(e.target.value as typeof RANGES[number])} aria-label={t.adsRange30 || "Last 30 days"}
+            className="rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white">
+            {RANGES.map((r) => <option key={r} value={r}>{rangeLabel[r]}</option>)}
+          </select>
+          <div className="relative ml-auto">
+            <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen}
+              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200">{t.adsColumns || "Columns"} ▾</button>
+            {columnsOpen && (
+              <div className="absolute right-0 z-20 mt-1 w-52 rounded-lg border border-slate-700 bg-[#0b1220] p-2 shadow-xl">
+                {ALL_COLUMNS.map((c) => (
+                  <label key={c} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs text-slate-200 hover:bg-white/[0.04]">
+                    <input type="checkbox" checked={columns.includes(c)} onChange={() => toggleColumn(c)} />
+                    {columnLabel[c]}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1" role="tablist" aria-label={t.analyticsAdsManageTitle || "Manage ads"}>
           {tabs.map((x) => (
             <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} onClick={() => setTab(x.id)}
               className={"rounded-full px-4 py-1.5 text-xs font-medium " + (tab === x.id ? "bg-gold-grad font-semibold text-[#1a1206]" : "border border-slate-700 text-slate-300")}>{x.label}</button>
           ))}
-          <span className="ml-auto self-center text-[11px] text-slate-500">{t.adsResultsNote || "Results: last 30 days"}</span>
         </div>
+        {selected.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-slate-200">
+            <span className="font-medium">{selected.length} {t.adsSelected || "selected"}</span>
+            <button type="button" disabled={busy} className={btnCls}
+              onClick={() => void act(() => bulk((item) => api(base + "/" + tab + "/" + item.id + "/pause", { method: "POST" })))}>{t.analyticsAdsPause || "Pause"}</button>
+            <button type="button" disabled={busy} className={btnCls}
+              onClick={() => setConfirm({ bulk: true, name: selected.length + " " + (t.adsSelected || "selected") })}>{t.analyticsAdsResume || "Resume"}</button>
+            <button type="button" disabled={busy} className={btnCls}
+              onClick={() => void act(() => bulk((item) => api(base + "/" + tab + "/" + item.id + "/duplicate", { method: "POST" })))}>{t.adsDuplicate || "Duplicate"}</button>
+            {tab !== "ads" && <button type="button" disabled={busy} className={btnCls}
+              onClick={() => setBulkBudget("30")}>{t.analyticsAdsEdit || "Edit"}</button>}
+            <button type="button" className="ml-auto text-slate-400" onClick={() => setSelected([])}>✕</button>
+          </div>
+        )}
         <div className="mt-3 overflow-x-auto rounded-lg border border-slate-800">
-          <table className="w-full min-w-[980px] text-left text-xs">
+          <table className="w-full min-w-[1180px] text-left text-xs">
             <thead className="bg-[#0b1020] text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
-                <th className="px-3 py-2.5 font-medium">{t.adsColName || "Name"}</th>
-                <th className="px-3 py-2.5 font-medium">{t.adsColStatus || "Status"}</th>
-                <th className="px-3 py-2.5 font-medium">{t.adsColBudget || "Budget"}</th>
-                <th className="px-3 py-2.5 font-medium">{t.adsColSchedule || "Schedule"}</th>
-                <th className="px-3 py-2.5 text-right font-medium">{t.adsColResults || "Results"}</th>
-                <th className="px-3 py-2.5 text-right font-medium">{t.adsColSpend || "Spend"}</th>
-                <th className="px-3 py-2.5 text-right font-medium">{t.adsColImpressions || "Impressions"}</th>
-                <th className="px-3 py-2.5 text-right font-medium">{t.adsColClicks || "Clicks"}</th>
-                <th className="px-3 py-2.5 text-right font-medium">{t.adsColActions || "Actions"}</th>
+                <th className="w-9 px-3 py-2.5">
+                  <input type="checkbox" aria-label={t.adsSelectAll || "Select all"} checked={allSelected} disabled={!selectable.length}
+                    onChange={(e) => setSelected(e.target.checked ? selectable.map((i: any) => String(i.id)) : [])} />
+                </th>
+                {columns.map((c) => (
+                  <th key={c} className={"whitespace-nowrap px-3 py-2.5 font-medium " + (numericCols.includes(c) || c === "actions" ? "text-right" : "")}>
+                    {sortKey[c]
+                      ? <button type="button" onClick={() => sortBy(sortKey[c]!)} className="uppercase tracking-wider hover:text-white">{columnLabel[c]}{sort.key === sortKey[c] ? (sort.dir === -1 ? " ↓" : " ↑") : ""}</button>
+                      : columnLabel[c]}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {items.map((item: any) => (
-                <tr key={tab + item.id} className="border-t border-slate-800/80 hover:bg-white/[0.02]">
-                  <td className="max-w-[280px] px-3 py-3">
-                    <span className="block truncate font-medium text-slate-100" title={String(item.name || "")}>{String(item.name || item.id)}</span>
-                    {item.sample && <span className="mt-1 inline-block rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">{t.analyticsAdsSample || "Sample"}</span>}
+                <tr key={tab + item.id} className={"border-t border-slate-800/80 hover:bg-white/[0.02] " + (selected.includes(String(item.id)) ? "bg-amber-500/[0.06]" : "")}>
+                  <td className="px-3 py-3">
+                    <input type="checkbox" aria-label={String(item.name || item.id)} disabled={item.sample}
+                      checked={selected.includes(String(item.id))}
+                      onChange={(e) => setSelected(e.target.checked ? [...selected, String(item.id)] : selected.filter((x) => x !== String(item.id)))} />
                   </td>
-                  <td className="px-3 py-3"><span className={"rounded-full px-2 py-0.5 text-[11px] " + (statusLabel(item) === (t.analyticsAdsRunning || "Running") ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-800 text-slate-300")}>{statusLabel(item)}</span></td>
-                  <td className="whitespace-nowrap px-3 py-3 text-slate-300">{item.dailyBudget != null ? "RM" + (Number(item.dailyBudget) / 100).toFixed(2) + (t.adsPerDay || "/day") : item.lifetimeBudget != null ? "RM" + (Number(item.lifetimeBudget) / 100).toFixed(2) : "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-3 text-slate-400">{(item.startTime || item.endTime) ? fmtSchedule(item.startTime) + (item.endTime ? " → " + fmtSchedule(item.endTime) : "") : "—"}</td>
-                  <td className="px-3 py-3 text-right text-slate-200">{num(item.results)}</td>
-                  <td className="px-3 py-3 text-right text-slate-200">{money(item.spend)}</td>
-                  <td className="px-3 py-3 text-right text-slate-200">{num(item.impressions)}</td>
-                  <td className="px-3 py-3 text-right text-slate-200">{num(item.clicks)}</td>
-                  <td className="whitespace-nowrap px-3 py-3 text-right">
-                    {!item.sample && <span className="inline-flex gap-1.5">
-                      <button type="button" disabled={busy} className="rounded border border-slate-700 px-2 py-1 text-slate-200 disabled:opacity-40"
-                        onClick={() => setEditing({ kind: tab, id: item.id, name: String(item.name || ""), budget: item.dailyBudget != null ? String(Number(item.dailyBudget) / 100) : "", startTime: toLocalInput(item.startTime), endTime: toLocalInput(item.endTime), activateOnSchedule: false })}>{t.analyticsAdsEdit || "Edit"}</button>
-                      <button type="button" disabled={busy} className="rounded border border-slate-700 px-2 py-1 text-slate-200 disabled:opacity-40"
-                        onClick={() => void act(() => api(base + "/" + tab + "/" + item.id + "/duplicate", { method: "POST" }))}>{t.adsDuplicate || "Duplicate"}</button>
-                      {item.status === "ACTIVE"
-                        ? <button type="button" disabled={busy} className="rounded border border-slate-700 px-2 py-1 text-slate-200 disabled:opacity-40"
-                            onClick={() => void act(() => api(base + "/" + tab + "/" + item.id + "/pause", { method: "POST" }))}>{t.analyticsAdsPause || "Pause"}</button>
-                        : <button type="button" disabled={busy} className="rounded bg-gold-grad px-2 py-1 font-semibold text-[#1a1206] disabled:opacity-40"
-                            onClick={() => setConfirm({ kind: tab, id: item.id, name: String(item.name || "") })}>{t.analyticsAdsResume || "Resume"}</button>}
-                    </span>}
-                  </td>
+                  {columns.map((c) => (
+                    <td key={c} className={"px-3 py-3 text-slate-300 " + (c === "name" ? "max-w-[280px]" : "") + (numericCols.includes(c) ? " text-right text-slate-200" : "") + (c === "actions" ? " whitespace-nowrap text-right" : "")}>
+                      {cell(c, item)}
+                    </td>
+                  ))}
                 </tr>
               ))}
               {items.length === 0 && (
-                <tr className="border-t border-slate-800/80"><td colSpan={9} className="px-3 py-8 text-center text-slate-500">{t.adsEmpty || "Nothing here yet."}</td></tr>
+                <tr className="border-t border-slate-800/80"><td colSpan={columns.length + 1} className="px-3 py-8 text-center text-slate-500">{search ? (t.adsNoMatch || "No ads match your search.") : (t.adsEmpty || "Nothing here yet.")}</td></tr>
               )}
             </tbody>
           </table>
@@ -203,6 +382,21 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
           </div>
         </div>
       )}
+      {bulkBudget !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0f1a31] p-5">
+            <h3 className="text-base font-medium text-white">{t.analyticsAdsEdit || "Edit"} — {selected.length} {t.adsSelected || "selected"}</h3>
+            <p className="mt-1 text-xs leading-5 text-slate-400">{t.adsBulkEditNote || "Set the same daily budget for all selected."}</p>
+            <label className="mt-3 block text-[11px] uppercase tracking-wider text-slate-400">{t.analyticsAdsDailyBudget || "Daily budget (RM)"}</label>
+            <input value={bulkBudget} onChange={(e) => setBulkBudget(e.target.value)} inputMode="decimal" className={"mt-1 " + inputCls} />
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200" onClick={() => setBulkBudget(null)}>{t.analyticsAdsCancel || "Cancel"}</button>
+              <button type="button" disabled={busy || !(Number(bulkBudget) > 0)} className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
+                onClick={() => void act(() => bulk((item) => api(base + "/" + tab + "/" + item.id, { method: "PATCH", body: JSON.stringify({ dailyBudget: Number(bulkBudget) }) })))}>{t.analyticsAdsSave || "Save"}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {confirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-sm rounded-2xl bg-[#0f1a31] p-5">
@@ -211,9 +405,11 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200" onClick={() => setConfirm(null)}>{t.analyticsAdsCancel || "Cancel"}</button>
               <button type="button" disabled={busy} className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
-                onClick={() => void act(() => confirm.payload
-                  ? api(base + "/" + confirm.kind + "/" + confirm.id, { method: "PATCH", body: JSON.stringify({ ...confirm.payload, confirmed: true }) })
-                  : api(base + "/" + confirm.kind + "/" + confirm.id + "/resume", { method: "POST", body: JSON.stringify({ confirmed: true }) }))}>{t.analyticsAdsConfirmYes || "Yes, start"}</button>
+                onClick={() => void act(() => confirm.bulk
+                  ? bulk((item) => api(base + "/" + tab + "/" + item.id + "/resume", { method: "POST", body: JSON.stringify({ confirmed: true }) }))
+                  : confirm.payload
+                    ? api(base + "/" + confirm.kind + "/" + confirm.id, { method: "PATCH", body: JSON.stringify({ ...confirm.payload, confirmed: true }) })
+                    : api(base + "/" + confirm.kind + "/" + confirm.id + "/resume", { method: "POST", body: JSON.stringify({ confirmed: true }) }))}>{t.analyticsAdsConfirmYes || "Yes, start"}</button>
             </div>
           </div>
         </div>

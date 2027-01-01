@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -51,8 +52,9 @@ public class AdsController {
 
     @GetMapping
     public Map<String, Object> view(@RequestHeader(value = "Authorization", required = false) String auth,
-                                    @PathVariable String tenantCode) {
-        return ads.view(portalAuthService.requireTenant(auth, tenantCode));
+                                    @PathVariable String tenantCode,
+                                    @RequestParam(value = "range", required = false) String range) {
+        return ads.view(portalAuthService.requireTenant(auth, tenantCode), range);
     }
 
     @PostMapping("/campaigns")
