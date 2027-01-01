@@ -38,7 +38,8 @@ public class IdleSessionFilter extends OncePerRequestFilter {
     private static boolean guarded(HttpServletRequest request) {
         String path = request.getRequestURI();
         if (path == null || !path.startsWith("/api/") || path.startsWith("/api/auth/login")
-                || path.startsWith("/api/public/") || path.startsWith("/api/integrations/inbound/")) {
+                || path.startsWith("/api/public/") || path.startsWith("/api/meta/data-deletion/")
+                || path.startsWith("/api/integrations/inbound/")) {
             return false;
         }
         String authorization = request.getHeader("Authorization");
