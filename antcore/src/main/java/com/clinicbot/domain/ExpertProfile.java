@@ -13,7 +13,7 @@ import java.time.Instant;
  * Contact, KYC and payout details are private: never in a public listing,
  * contact is revealed to a tenant only after that tenant paid a deposit,
  * and the payout account is stored encrypted and shown masked.
- * There is no sample/seed path for this table — rows come from signups only.
+ * Sample rows (is_sample=true) are preview-only: labelled in UI, never hireable.
  */
 @Entity
 @Table(name = "expert_profile", indexes = {
@@ -137,6 +137,9 @@ public class ExpertProfile {
     @Type(type = "text")
     @Column(name = "admin_note")
     private String adminNote;
+
+    @Column(name = "is_sample", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean sample = false;
 
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;

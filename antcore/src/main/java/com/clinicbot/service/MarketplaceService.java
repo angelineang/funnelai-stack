@@ -546,6 +546,9 @@ public class MarketplaceService {
                 || !expert.isEmailVerified()) {
             throw new IllegalArgumentException("That expert is not listed. No hire request was created.");
         }
+        if (expert.isSample()) {
+            throw new IllegalStateException("Sample profile — for preview only. No hire request was created.");
+        }
         if (ExpertProfile.UNAVAILABLE.equals(expert.getAvailability())) {
             throw new IllegalStateException("This expert is currently unavailable. No hire request was created.");
         }
@@ -1383,6 +1386,7 @@ public class MarketplaceService {
         out.put("rating", Double.valueOf(Math.round(ratingAvg(e) * 10.0) / 10.0));
         out.put("ratingCount", Integer.valueOf(e.getRatingCount()));
         out.put("completedJobs", Integer.valueOf(e.getCompletedJobs()));
+        out.put("isSample", Boolean.valueOf(e.isSample()));
         out.put("kycVerified", Boolean.valueOf(ExpertProfile.KYC_VERIFIED.equals(e.getKycStatus())));
         out.put("contactMasked", Boolean.TRUE);
         return out;

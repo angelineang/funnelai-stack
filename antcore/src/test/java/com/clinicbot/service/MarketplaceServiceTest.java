@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.AppProperties;
+import com.clinicbot.config.MarketplaceSampleSeeder;
 import com.clinicbot.config.PaymentProperties;
 import com.clinicbot.domain.ExpertProfile;
 import com.clinicbot.domain.MarketplaceJob;
@@ -235,6 +236,49 @@ class MarketplaceServiceTest {
         when(experts.findById(2L)).thenReturn(Optional.of(unverified));
         assertThrows(IllegalStateException.class, () ->
                 service.adminExpertDecision("admin", 2L, "approve", new HashMap<String, Object>()));
+    }
+
+    @Test
+    void sampleExpertCannotBeHiredAndSeederIsIdempotent() {
+        ExpertProfileRepository experts = Mockito.mock(ExpertProfileRepository.class);
+        MarketplaceService service = new MarketplaceService(experts,
+                Mockito.mock(MarketplaceJobRepository.class),
+                Mockito.mock(MarketplaceMessageRepository.class),
+                Mockito.mock(MarketplacePaymentRepository.class),
+                Mockito.mock(ExpertReviewRepository.class),
+                Mockito.mock(PlatformSettingRepository.class),
+                Mockito.mock(PlatformAuditLogRepository.class),
+                Mockito.mock(ModelKeyCrypto.class),
+                new PaymentProperties(), new AppProperties(),
+                Mockito.mock(MarketplaceMailer.class));
+        ExpertProfile sample = expert(9L, ExpertProfile.APPROVED, true);
+        sample.setSample(true);
+        when(experts.findById(9L)).thenReturn(Optional.of(sample));
+        Map<String, Object> body = new HashMap<String, Object>();
+        body.put("expertId", Long.valueOf(9L));
+        body.put("title", "Ads");
+        body.put("brief", "Please run our ads for a month.");
+        assertThrows(IllegalStateException.class, () ->
+                service.hire(new Tenant(), "owner@test", body));
+        assertEquals(Boolean.TRUE, service.expertPublicView(sample).get("isSample"));
+
+        // Seeder: first run inserts 8, second run inserts none.
+        java.util.Set<String> emails = new java.util.HashSet<String>();
+        when(experts.findByEmailIgnoreCase(any(String.class))).thenAnswer(inv -> {
+            String email = inv.getArgument(0);
+            return emails.contains(email) ? Optional.of(new ExpertProfile()) : Optional.empty();
+        });
+        when(experts.save(any(ExpertProfile.class))).thenAnswer(inv -> {
+            ExpertProfile e = inv.getArgument(0);
+            emails.add(e.getEmail());
+            assertTrue(e.isSample());
+            return e;
+        });
+        MarketplaceSampleSeeder seeder = new MarketplaceSampleSeeder(experts);
+        seeder.run();
+        assertEquals(8, emails.size());
+        seeder.run();
+        assertEquals(8, emails.size());
     }
 
     private static ExpertProfile expert(Long id, String status, boolean verified) {

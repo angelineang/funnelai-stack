@@ -283,6 +283,7 @@ export function Marketplace({ company, lang }:
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
                   <Chip>{availabilityLabel(copy, expert.availability)}</Chip>
+                  {expert.isSample && <Chip>{copy.sample}</Chip>}
                   {expert.kycVerified && <Chip>{copy.kycVerified}</Chip>}
                   {expert.remote && <Chip>{copy.remote}</Chip>}
                   {expert.location && <Chip>{expert.location}</Chip>}
@@ -300,7 +301,7 @@ export function Marketplace({ company, lang }:
                   {(expert.categories || []).map((c: string) => categoryLabel(copy, c)).join(" · ")}
                   {" · "}{(expert.languages || []).map((l: string) => languageLabel(copy, l)).join(" · ")}
                 </div>
-                <div className="mt-1 text-xs text-slate-500">{copy.contactMasked}</div>
+                <div className="mt-1 text-xs text-slate-500">{expert.isSample ? copy.sampleNote : copy.contactMasked}</div>
                 <button type="button" className={goldBtn + " mt-3 w-full"}
                   disabled={busy !== ""} onClick={() => openExpert(expert)}>
                   {copy.viewProfile} · {copy.hire}
@@ -405,6 +406,9 @@ export function Marketplace({ company, lang }:
             {(detail.reviews || []).map((r: any, i: number) => (
               <p key={i} className="mt-1 text-sm text-slate-300">★ {r.rating} — {r.text}</p>
             ))}
+            {detail.isSample ? (
+              <div className="mt-5 border-t border-slate-800 pt-4 text-sm text-amber-200">{copy.sampleNote}</div>
+            ) : (
             <div className="mt-5 border-t border-slate-800 pt-4">
               <div className="text-lg text-[#f4eee2]">{copy.hire} {detail.name}</div>
               <label className={labelCls + " mt-3"}>{copy.hireTitle}</label>
@@ -435,6 +439,7 @@ export function Marketplace({ company, lang }:
                   await refresh();
                 })}>{copy.sendRequest}</button>
             </div>
+            )}
           </div>
         </div>
       )}
