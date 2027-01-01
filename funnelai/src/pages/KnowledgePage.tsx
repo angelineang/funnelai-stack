@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { BotEvalPanel } from "../components/BotEvalPanel";
-import { MemoryPanel } from "../components/MemoryPanel";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { DisabledHint } from "../components/DisabledHint";
 import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
@@ -77,7 +76,6 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const [viewing, setViewing] = useState<KnowledgeRecord | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [tab, setTab] = useState<"knowledge" | "memory">("knowledge");
   const [downloadingId, setDownloadingId] = useState("");
   const knowledgeLock = useRef("");
   const listToken = useRef(0);
@@ -350,31 +348,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           </button>
         </div>
       </div>
-      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label={t.knowledge}>
-        <button type="button" role="tab" aria-selected={tab === "knowledge"}
-          title={t.memoryKnowledgeExplain || "Knowledge = documents the bot searches."}
-          className={"rounded-full px-4 py-1.5 text-sm font-semibold " + (tab === "knowledge"
-            ? "bg-gold-grad text-[#1a1206] shadow-gold"
-            : "border border-[rgba(216,180,106,.22)] text-slate-300 hover:border-[#d8b46a] hover:text-[#f1dba4]")}
-          onClick={() => setTab("knowledge")}>
-          {t.memoryTabKnowledge || "Knowledge"}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "memory"}
-          title={t.memoryExplain || "Memory = confirmed facts the bot trusts first."}
-          className={"rounded-full px-4 py-1.5 text-sm font-semibold " + (tab === "memory"
-            ? "bg-gold-grad text-[#1a1206] shadow-gold"
-            : "border border-[rgba(216,180,106,.22)] text-slate-300 hover:border-[#d8b46a] hover:text-[#f1dba4]")}
-          onClick={() => setTab("memory")}>
-          {t.memoryTab || "Memory"}
-        </button>
-      </div>
-      <p className="mt-2 text-xs text-slate-500">
-        {tab === "memory"
-          ? (t.memoryExplain || "Memory = confirmed facts the bot trusts first.")
-          : (t.memoryKnowledgeExplain || "Knowledge = documents the bot searches.")}
-      </p>
-      {tab === "memory" && <MemoryPanel company={company} t={t} />}
-      {tab === "knowledge" && (<>
+      {/* Memory tab hidden from customers (Angeline 2027-01-01): Knowledge only. Backend memory data/APIs stay intact. */}
       {initialLoading && !quota && <SkeletonBlock className="mt-2 h-4 w-48" />}
       {quota && (
         <p className="mt-2 text-sm text-slate-300">
@@ -623,7 +597,6 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           )}
         </>)}
       </div>
-      </>)}
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-4" onClick={() => setViewing(null)}>
           <div className="mt-16 w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift p-4 shadow-2xl" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label={viewing.title}>
