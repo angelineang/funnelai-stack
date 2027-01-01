@@ -554,9 +554,9 @@ public class FunnelBuilderService {
                 + "End with KPI to watch and a 7-day next step. Use only facts given; never invent "
                 + "prices, promotions, results or numbers. If a data source is missing, do not guess "
                 + "it — name the one enable step. Include one ad suggestion (format, objective, "
-                + "audience, creative angle) grounded in the top content/formats/audience evidence; "
+                + "audience, creative angle) grounded in the Ads evidence when given (best/worst campaign, ad set and ad, cost per result, reach, frequency, CPM, CPC, CTR, objective, delivery, budget and schedule) plus top content/formats/audience; recommend scale only proven winners, pause/fix high-cost or zero-result spend, refresh creative for high frequency/low CTR, tighten audience/placements for high CPM/CPC; "
                 + "suggestion only — never claim an ad was created or money spent, creating ads "
-                + "needs ads_management + Meta App Review and owner approval. "
+                + "needs owner approval in Marketing → Manage ads, never auto-spend. "
                 + "If a metric is 0 or a channel is not connected, "
                 + "say what to fix first. Keep it under 450 words.";
         OpenAiClientService.LlmResult result = llmChatService.chatRoutedDifficulty(tenant, system,

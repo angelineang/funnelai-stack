@@ -35,6 +35,7 @@ class StrategyEvidenceServiceTest {
     private LeadRepository leads;
     private BookingRequestRepository bookings;
     private CustomerPaymentRepository payments;
+    private AdsManagementService ads;
     private StrategyEvidenceService service;
     private Tenant tenant;
 
@@ -49,8 +50,9 @@ class StrategyEvidenceServiceTest {
         leads = mock(LeadRepository.class);
         bookings = mock(BookingRequestRepository.class);
         payments = mock(CustomerPaymentRepository.class);
+        ads = mock(AdsManagementService.class);
         service = new StrategyEvidenceService(social, gsc, gbp, geo, digest, tracking,
-                leads, bookings, payments);
+                leads, bookings, payments, ads);
         tenant = new Tenant();
         tenant.setId(7L);
         tenant.setCode("nuvo");
@@ -80,6 +82,7 @@ class StrategyEvidenceServiceTest {
                 .thenReturn(Collections.<Lead>emptyList());
         when(bookings.findByTenantIdOrderByCreatedAtDesc(7L))
                 .thenReturn(Collections.<BookingRequest>emptyList());
+        Map<String,Object> adsEmpty=new HashMap<String,Object>(); adsEmpty.put("status","not-connected"); adsEmpty.put("sample",Boolean.TRUE); when(ads.view(tenant,"last_30d",null)).thenReturn(adsEmpty);
         when(payments.findByTenantIdOrderByCreatedAtDesc(7L))
                 .thenReturn(Collections.<CustomerPayment>emptyList());
     }
@@ -181,6 +184,7 @@ class StrategyEvidenceServiceTest {
         CustomerPayment payment = new CustomerPayment();
         payment.setStatus(CustomerPayment.PAID);
         payment.setAmountSen(29900L);
+        Map<String,Object> adsEmpty=new HashMap<String,Object>(); adsEmpty.put("status","not-connected"); adsEmpty.put("sample",Boolean.TRUE); when(ads.view(tenant,"last_30d",null)).thenReturn(adsEmpty);
         when(payments.findByTenantIdOrderByCreatedAtDesc(7L))
                 .thenReturn(Collections.singletonList(payment));
 
@@ -307,5 +311,25 @@ class StrategyEvidenceServiceTest {
         StrategyEvidenceService.Evidence evidence = service.build(tenant);
         assertEquals("error", source(evidence, "seo").get("state"));
         assertEquals(6, evidence.sources.size());
+    }
+
+    @Test
+    void adsEvidenceIncludesAccountTotalsTopWorstAndNoAutoSpend() {
+        Map<String,Object> view=new HashMap<String,Object>();
+        view.put("status","ok"); view.put("sample",Boolean.FALSE);
+        view.put("accountName","NUVO CLINIC"); view.put("currency","MYR");
+        Map<String,Object> c=new LinkedHashMap<String,Object>();
+        c.put("name","PB Serum"); c.put("objective","OUTCOME_LEADS"); c.put("effectiveStatus","ACTIVE");
+        c.put("dailyBudget",7500L); c.put("spend","1810.20"); c.put("results",173L); c.put("resultType","Leads");
+        c.put("costPerResult",10.46); c.put("reach","18471"); c.put("frequency","2.69");
+        c.put("impressions","49695"); c.put("cpm","36.43"); c.put("cpcLink","1.97"); c.put("ctrLink","1.85"); c.put("linkClicks","920");
+        view.put("campaigns",Arrays.asList(c)); view.put("adsets",Arrays.asList(c)); view.put("ads",Arrays.asList(c));
+        when(ads.view(tenant,"last_30d",null)).thenReturn(view);
+        StrategyEvidenceService.Evidence e=service.build(tenant);
+        assertTrue(e.availableIds.contains("ads"));
+        assertTrue(e.promptSection.contains("NUVO CLINIC"));
+        assertTrue(e.promptSection.contains("PB Serum"));
+        assertTrue(e.promptSection.contains("cost/result RM10.46"));
+        assertTrue(e.promptSection.contains("never auto-spend"));
     }
 }

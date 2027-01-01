@@ -120,6 +120,7 @@ public class AiReportService {
                 + "Then these headings, translated into " + languageName(language) + ":\n"
                 + "## Verdict — 2-3 sentences, headline numbers.\n"
                 + "## What improved / what dropped — bullets, each with its number and change % where given.\n"
+                + "## Ads performance — if Ads evidence is given: account, spend, results, cost per result, reach, frequency, CPM/CPC/CTR, best and worst campaign/ad set/ad by name with numbers, and whether to scale, pause/fix, refresh creative or tighten audience. Suggestion only, owner confirms in Marketing → Manage ads, never auto-spend. Omit if no Ads evidence.\n"
                 + "## Top post / top query — name the best post and/or search query with its numbers; "
                 + "if none in the data, say so in one line.\n"
                 + "## Recommended actions — exactly 3 numbered actions, each tied to a cited number.\n"

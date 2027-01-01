@@ -1796,7 +1796,7 @@ function AiReportsCard({ company, t, lang }: { company: string; t: Record<string
         <div className="min-w-0">
           <h2 className="text-base font-medium text-white">{t.analyticsReports}</h2>
           <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
-            {t.analyticsReportsExplain || "Owner report from your real SEO, GEO, Business Profile, social, funnel and chat data. Auto-generated every Monday 8am."}
+            {t.analyticsReportsExplain || "Owner report from your real SEO, GEO, Business Profile, social, ads, funnel and chat data. Auto-generated every Monday 8am."}
           </p>
         </div>
         <button

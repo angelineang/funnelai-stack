@@ -10,6 +10,8 @@ import com.clinicbot.repository.LeadRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +47,7 @@ public class StrategyEvidenceService {
     private final LeadRepository leadRepository;
     private final BookingRequestRepository bookingRepository;
     private final CustomerPaymentRepository paymentRepository;
+    private final AdsManagementService adsManagement;
 
     public StrategyEvidenceService(SocialInsightsService socialInsights,
                                    GoogleSearchConsoleService searchConsole,
@@ -54,7 +57,8 @@ public class StrategyEvidenceService {
                                    FunnelTrackingService funnelTracking,
                                    LeadRepository leadRepository,
                                    BookingRequestRepository bookingRepository,
-                                   CustomerPaymentRepository paymentRepository) {
+                                   CustomerPaymentRepository paymentRepository,
+                                   AdsManagementService adsManagement) {
         this.socialInsights = socialInsights;
         this.searchConsole = searchConsole;
         this.businessProfile = businessProfile;
@@ -64,6 +68,7 @@ public class StrategyEvidenceService {
         this.leadRepository = leadRepository;
         this.bookingRepository = bookingRepository;
         this.paymentRepository = paymentRepository;
+        this.adsManagement = adsManagement;
     }
 
     public Evidence build(Tenant tenant) {
@@ -73,11 +78,12 @@ public class StrategyEvidenceService {
         geo(tenant, evidence, prompt);
         gbp(tenant, evidence, prompt);
         social(tenant, evidence, prompt);
+        ads(tenant, evidence, prompt);
         funnel(tenant, evidence, prompt);
         chat(tenant, evidence, prompt);
         String section = prompt.toString().trim();
-        if (section.length() > 7000) {
-            section = section.substring(0, 7000);
+        if (section.length() > 10000) {
+            section = section.substring(0, 10000);
         }
         evidence.promptSection = section;
         return evidence;
@@ -618,6 +624,106 @@ public class StrategyEvidenceService {
                 .append(num(Long.valueOf(totalInteractions)));
         return line.toString();
     }
+
+
+    // ---- Meta ads (selected/matched ad account, last 30 days) -----------
+
+    private void ads(Tenant tenant, Evidence evidence, StringBuilder prompt) {
+        try {
+            Map<String, Object> view = adsManagement.view(tenant, "last_30d", null);
+            if (!"ok".equals(str(view.get("status"))) || Boolean.TRUE.equals(view.get("sample"))) {
+                source(evidence, "ads", "Ads", false, "not_connected", "",
+                        "Connect Facebook in Marketing → Manage ads and pick your ad account to include ads data.");
+                return;
+            }
+            List<Map<String, Object>> campaigns = maps(view.get("campaigns"));
+            List<Map<String, Object>> adsets = maps(view.get("adsets"));
+            List<Map<String, Object>> ads = maps(view.get("ads"));
+            String currency = str(view.get("currency")).isEmpty() ? "MYR" : str(view.get("currency"));
+            double spend = sum(campaigns, "spend"), results = sum(campaigns, "results");
+            double reach = sum(campaigns, "reach"), impressions = sum(campaigns, "impressions");
+            long active = campaigns.stream().filter(r -> "ACTIVE".equalsIgnoreCase(str(r.get("effectiveStatus")))).count();
+            String detail = str(view.get("accountName")) + " · " + money(currency, spend) + " spent · "
+                    + fmt(results) + " results (30d)";
+            source(evidence, "ads", "Ads", true, "available", detail, "");
+            prompt.append("Ads evidence (Meta ad account ").append(str(view.get("accountName")))
+                    .append(", last 30 days, currency ").append(currency).append("):\n");
+            prompt.append("- Totals: spend ").append(money(currency, spend))
+                    .append(", results ").append(fmt(results))
+                    .append(results > 0 ? ", cost per result " + money(currency, spend / results) : "")
+                    .append(", reach ").append(fmt(reach)).append(", impressions ").append(fmt(impressions))
+                    .append(", frequency ").append(impressions > 0 && reach > 0 ? fmt2(impressions / reach) : "—")
+                    .append(", CPM ").append(impressions > 0 ? money(currency, spend / impressions * 1000) : "—")
+                    .append(", link clicks ").append(fmt(sum(campaigns, "linkClicks")))
+                    .append(", CTR ").append(impressions > 0 ? fmt2(sum(campaigns, "linkClicks") / impressions * 100) + "%" : "—")
+                    .append(", CPC ").append(sum(campaigns, "linkClicks") > 0 ? money(currency, spend / sum(campaigns, "linkClicks")) : "—")
+                    .append("; ").append(campaigns.size()).append(" campaigns (").append(active)
+                    .append(" active), ").append(adsets.size()).append(" ad sets, ").append(ads.size()).append(" ads\n");
+            prompt.append("- Campaigns by spend (objective, delivery, budget, schedule, results, cost/result, reach, frequency, CPM, CPC, CTR):\n");
+            for (Map<String, Object> r : topBy(campaigns, "spend", 8)) prompt.append("  * ").append(adsLine(r, currency)).append("\n");
+            prompt.append("- Top ad sets by results:\n");
+            for (Map<String, Object> r : topBy(adsets, "results", 5)) prompt.append("  * ").append(adsLine(r, currency)).append("\n");
+            prompt.append("- Top ads by results (creative performance):\n");
+            for (Map<String, Object> r : topBy(ads, "results", 5)) prompt.append("  * ").append(adsLine(r, currency)).append("\n");
+            List<Map<String, Object>> worst = new ArrayList<Map<String, Object>>();
+            for (Map<String, Object> r : campaigns) if (dbl(r.get("spend")) > 0) worst.add(r);
+            Collections.sort(worst, Comparator.comparingDouble((Map<String, Object> r) -> dbl(r.get("costPerResult"))).reversed());
+            if (!worst.isEmpty()) {
+                prompt.append("- Highest cost-per-result campaigns (pause/fix candidates, owner must confirm):\n");
+                for (int i = 0; i < Math.min(3, worst.size()); i++)
+                    prompt.append("  * ").append(adsLine(worst.get(i), currency)).append("\n");
+            }
+            prompt.append("- Ads strategy rules: recommend scale only proven low cost-per-result winners, "
+                    + "pause/fix high cost or zero-result spend, refresh creative when frequency is high and CTR low, "
+                    + "tighten audience/placements when CPM/CPC is high; suggestions only, owner confirms in "
+                    + "Marketing → Manage ads before any budget, pause or activation change — never auto-spend.\n");
+        } catch (RuntimeException e) {
+            source(evidence, "ads", "Ads", false, "error", "", "Ads data could not be read — open Marketing → Manage ads to check the connection.");
+        }
+    }
+
+    static String adsLine(Map<String, Object> r, String currency) {
+        StringBuilder s = new StringBuilder();
+        s.append('"').append(truncate(str(r.get("name")), 80)).append('"');
+        if (!str(r.get("objective")).isEmpty()) s.append(" objective ").append(str(r.get("objective")));
+        s.append(", delivery ").append(str(r.get("effectiveStatus")).isEmpty() ? str(r.get("status")) : str(r.get("effectiveStatus")));
+        if (dbl(r.get("dailyBudget")) > 0) s.append(", budget ").append(money(currency, dbl(r.get("dailyBudget")) / 100)).append("/day");
+        else if (dbl(r.get("lifetimeBudget")) > 0) s.append(", lifetime budget ").append(money(currency, dbl(r.get("lifetimeBudget")) / 100));
+        String start = str(r.get("startTime")).isEmpty() ? str(r.get("start_time")) : str(r.get("startTime"));
+        String end = str(r.get("endTime")).isEmpty() ? (str(r.get("end_time")).isEmpty() ? str(r.get("stop_time")) : str(r.get("end_time"))) : str(r.get("endTime"));
+        if (!start.isEmpty() || !end.isEmpty()) s.append(", schedule ").append(start).append(" to ").append(end.isEmpty() ? "ongoing" : end);
+        s.append(", spend ").append(money(currency, dbl(r.get("spend"))))
+         .append(", results ").append(fmt(dbl(r.get("results"))))
+         .append(str(r.get("resultType")).isEmpty() ? "" : " " + str(r.get("resultType")))
+         .append(", cost/result ").append(dbl(r.get("costPerResult")) > 0 ? money(currency, dbl(r.get("costPerResult"))) : "—")
+         .append(", reach ").append(fmt(dbl(r.get("reach"))))
+         .append(", frequency ").append(str(r.get("frequency")).isEmpty() ? "—" : str(r.get("frequency")))
+         .append(", impressions ").append(fmt(dbl(r.get("impressions"))))
+         .append(", CPM ").append(str(r.get("cpm")).isEmpty() ? "—" : money(currency, dbl(r.get("cpm"))))
+         .append(", CPC ").append(str(r.get("cpcLink")).isEmpty() ? "—" : money(currency, dbl(r.get("cpcLink"))))
+         .append(", CTR ").append(str(r.get("ctrLink")).isEmpty() ? "—" : fmt2(dbl(r.get("ctrLink"))) + "%")
+         .append(", link clicks ").append(fmt(dbl(r.get("linkClicks"))));
+        return s.toString();
+    }
+
+    private static List<Map<String, Object>> topBy(List<Map<String, Object>> rows, String key, int limit) {
+        List<Map<String, Object>> sorted = new ArrayList<Map<String, Object>>(rows);
+        Collections.sort(sorted, Comparator.comparingDouble((Map<String, Object> r) -> dbl(r.get(key))).reversed());
+        return sorted.subList(0, Math.min(limit, sorted.size()));
+    }
+    private static double sum(List<Map<String, Object>> rows, String key) {
+        double total = 0; for (Map<String, Object> r : rows) total += dbl(r.get(key)); return total;
+    }
+    static double dbl(Object v) {
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        try { return v == null || str(v).isEmpty() ? 0 : Double.parseDouble(str(v)); }
+        catch (RuntimeException e) { return 0; }
+    }
+    private static String money(String currency, double v) {
+        return ("MYR".equals(currency) ? "RM" : currency + " ") + String.format(Locale.US, "%,.2f", v);
+    }
+    private static String fmt(double v) { return String.format(Locale.US, "%,.0f", v); }
+    private static String fmt2(double v) { return String.format(Locale.US, "%.2f", v); }
 
     // ---- Chat insights (learning digest) --------------------------------
 
