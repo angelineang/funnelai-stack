@@ -151,6 +151,46 @@ export function completionPercent(state: any): number {
   return Math.max(0, Math.min(100, Math.round(raw)));
 }
 
+export type ChecklistItem = {
+  code: "channels" | "knowledge" | "booking" | "testDm" | "goLive";
+  done: boolean;
+  step: number;
+  fixPage: string;
+};
+
+/**
+ * 15-minute go-live checklist from real setup data. Backend sends
+ * `checklist`; older payloads derive the same rows from the facts already
+ * in the state, so the UI never shows a second, disagreeing status.
+ * Starter-template knowledge alone is not "imported".
+ */
+export function fifteenMinuteChecklist(state: any): ChecklistItem[] {
+  const sent = state && Array.isArray(state.checklist) ? state.checklist : null;
+  if (sent && sent.length === 5) {
+    return sent.map((row: any) => ({
+      code: row.code,
+      done: row.done === true,
+      step: Number(row.step) || 6,
+      fixPage: String(row.fixPage || "onboarding")
+    }));
+  }
+  const channels = (state && state.channels) || {};
+  const anyChannel = !!(state && (state.anyChannel
+    || channels.whatsapp?.connected || channels.facebook?.connected
+    || channels.instagram?.connected));
+  return [
+    { code: "channels", done: anyChannel, step: 2, fixPage: "dashboard" },
+    { code: "knowledge", done: Number(state?.knowledgeCount || 0) > 0, step: 3, fixPage: "knowledge" },
+    { code: "booking", done: state?.calendarReady === true, step: 5, fixPage: "calendar" },
+    { code: "testDm", done: !!(state && state.testedAt), step: 6, fixPage: "chatbot" },
+    { code: "goLive", done: !!(state && state.completed), step: 6, fixPage: "onboarding" }
+  ];
+}
+
+export function checklistDoneCount(state: any): number {
+  return fifteenMinuteChecklist(state).filter((row) => row.done).length;
+}
+
 /** Resume at the first step neither done nor skipped (backend resumeStep wins). */
 export function resumeStep(state: any): number {
   if (!state) return 1;

@@ -54,6 +54,21 @@ export const wabaCopy = {
     mock: "Mock Meta is on — nothing really sends or syncs.",
     done: "Done",
     numericIds: "WABA ID and Phone number ID must be numbers only — copy them from Meta WhatsApp Manager / API Setup.",
+    honestTitle: "WhatsApp is not fully connected yet",
+    honestBody: "The IDs below are saved, but Meta will not let this login sync or send for this WhatsApp account yet. This is a Meta permission problem, not a typing mistake — retrying sync alone will keep failing.",
+    honestTestWaba: "Test WhatsApp account (under Antcore.ai): WABA {wabaId} · phone {phone}.",
+    honestTemplate: "Template appointment_reminder was created in WhatsApp Manager and is In review there. It is not synced here yet, so it cannot be used for reminders or campaigns until Meta approves it and sync works.",
+    honestOldPhoneId: "The Phone number ID saved here ({phoneNumberId}) is still the old one — it does not match the test number above yet.",
+    honestWhy: "Why sync fails (#100 permission): the Facebook login used the General setup, which shared no WhatsApp account with AntcoreAI, so the saved login has no access to this WABA.",
+    honestFixTitle: "How to fix it (owner / superuser)",
+    honestFix: ["Option A: create a WhatsApp-type Embedded Signup configuration and finish Tech Provider onboarding in Meta, then connect again from this page.", "Option B: in Meta Business Settings, assign a system user to this WABA with WhatsApp permissions, generate its token, then paste WABA ID + Phone number ID + that token in Advanced manual setup below.", "After either option, tap Sync templates — appointment_reminder should appear with its real Meta status."],
+    honestNoSend: "This panel sends nothing and adds no payment method. Nothing is charged or sent until the owner confirms it.",
+    plainError: "Something did not work. Check the guidance on this page, then try again.",
+    technicalDetails: "Technical details",
+    retrySync: "Retry sync",
+    syncBlockedEmpty: "No templates are synced here yet because Meta blocked the sync (see above). That does not mean no template exists in WhatsApp Manager.",
+    testBlocked: "Test send is paused while Meta blocks this account — sending now would fail. Fix the permission above first.",
+    lastSyncNever: "Not synced yet",
   },
   ms: {
     title: "Tetapan WhatsApp",
@@ -108,6 +123,21 @@ export const wabaCopy = {
     mock: "Mock Meta aktif — tiada apa benar-benar dihantar/disegerak.",
     done: "Siap",
     numericIds: "WABA ID dan Phone number ID mesti nombor sahaja — salin dari Meta WhatsApp Manager / API Setup.",
+    honestTitle: "WhatsApp belum bersambung sepenuhnya",
+    honestBody: "ID di bawah telah disimpan, tetapi Meta belum membenarkan log masuk ini menyegerak atau menghantar untuk akaun WhatsApp ini. Ini masalah kebenaran Meta, bukan salah taip — mencuba segerak semula sahaja akan terus gagal.",
+    honestTestWaba: "Akaun WhatsApp ujian (di bawah Antcore.ai): WABA {wabaId} · telefon {phone}.",
+    honestTemplate: "Templat appointment_reminder telah dibuat dalam WhatsApp Manager dan sedang In review di sana. Ia belum disegerakkan di sini, jadi belum boleh digunakan untuk peringatan atau kempen sehingga Meta meluluskannya dan segerak berfungsi.",
+    honestOldPhoneId: "Phone number ID yang disimpan di sini ({phoneNumberId}) masih yang lama — belum sepadan dengan nombor ujian di atas.",
+    honestWhy: "Mengapa segerak gagal (kebenaran #100): log masuk Facebook menggunakan tetapan General, yang tidak berkongsi akaun WhatsApp dengan AntcoreAI, jadi log masuk yang disimpan tiada akses kepada WABA ini.",
+    honestFixTitle: "Cara membetulkannya (pemilik / superuser)",
+    honestFix: ["Pilihan A: buat konfigurasi Embedded Signup jenis WhatsApp dan selesaikan onboarding Tech Provider dalam Meta, kemudian sambung semula dari halaman ini.", "Pilihan B: dalam Meta Business Settings, tugaskan system user kepada WABA ini dengan kebenaran WhatsApp, jana tokennya, kemudian tampal WABA ID + Phone number ID + token itu dalam tetapan manual Lanjutan di bawah.", "Selepas mana-mana pilihan, ketik Segerak templat — appointment_reminder sepatutnya muncul dengan status Meta sebenarnya."],
+    honestNoSend: "Panel ini tidak menghantar apa-apa dan tidak menambah kaedah bayaran. Tiada caj atau hantaran sehingga pemilik mengesahkannya.",
+    plainError: "Sesuatu tidak berfungsi. Semak panduan di halaman ini, kemudian cuba lagi.",
+    technicalDetails: "Butiran teknikal",
+    retrySync: "Cuba segerak lagi",
+    syncBlockedEmpty: "Tiada templat disegerakkan di sini lagi kerana Meta menyekat segerak (lihat di atas). Itu tidak bermakna tiada templat dalam WhatsApp Manager.",
+    testBlocked: "Hantaran ujian dijeda semasa Meta menyekat akaun ini — menghantar sekarang akan gagal. Betulkan kebenaran di atas dahulu.",
+    lastSyncNever: "Belum disegerakkan",
   },
   zh: {
     title: "WhatsApp 设置",
@@ -162,10 +192,45 @@ export const wabaCopy = {
     mock: "Mock Meta 已开启——不会真实发送/同步。",
     done: "完成",
     numericIds: "WABA ID 和 Phone number ID 只能是数字 — 从 Meta WhatsApp Manager / API Setup 复制。",
+    honestTitle: "WhatsApp 还没有完全连接",
+    honestBody: "下面的 ID 已保存，但 Meta 还不允许这个登录为此 WhatsApp 账户同步或发送。这是 Meta 权限问题，不是输错 — 只重试同步会一直失败。",
+    honestTestWaba: "测试 WhatsApp 账户（在 Antcore.ai 下）：WABA {wabaId} · 号码 {phone}。",
+    honestTemplate: "模板 appointment_reminder 已在 WhatsApp Manager 创建，正在那里审核（In review）。它还没有同步到这里，所以在 Meta 批准且同步恢复前，不能用于提醒或活动。",
+    honestOldPhoneId: "这里保存的 Phone number ID（{phoneNumberId}）还是旧的 — 还没有对应上面的测试号码。",
+    honestWhy: "同步失败原因（#100 权限）：Facebook 登录用的是 General 设置，没有把 WhatsApp 账户分享给 AntcoreAI，所以保存的登录无权访问这个 WABA。",
+    honestFixTitle: "如何修复（店主 / superuser）",
+    honestFix: ["方案 A：在 Meta 创建 WhatsApp 类型的 Embedded Signup configuration 并完成 Tech Provider onboarding，然后在本页重新连接。", "方案 B：在 Meta Business Settings 把一个 system user 分配给这个 WABA 并给予 WhatsApp 权限，生成其 token，再把 WABA ID + Phone number ID + 该 token 填入下方高级手动设置。", "任一方案完成后，点同步模板 — appointment_reminder 应会出现并显示真实的 Meta 状态。"],
+    honestNoSend: "此面板不会发送任何消息，也不会添加付款方式。未经店主确认，不会收费或发送。",
+    plainError: "有一步没有成功。请先看本页指引，再重试。",
+    technicalDetails: "技术详情",
+    retrySync: "重试同步",
+    syncBlockedEmpty: "这里还没有同步到模板，因为 Meta 阻止了同步（见上方）。这不代表 WhatsApp Manager 里没有模板。",
+    testBlocked: "Meta 阻止此账户期间，测试发送已暂停 — 现在发送会失败。请先修复上方权限。",
+    lastSyncNever: "尚未同步",
   },
 } as const;
 
 export type WabaCopy = (typeof wabaCopy)["en"];
 export function wabaText(lang: Lang): WabaCopy {
   return (wabaCopy[lang] || wabaCopy.en) as WabaCopy;
+}
+
+/** Antcore.ai's own test WABA (Meta console fact, shown only for that WABA). */
+export const ANTCORE_TEST_WABA_ID = "3366927996836733";
+export const ANTCORE_TEST_PHONE = "+60 11-7417 2562";
+
+/**
+ * Saved IDs whose stored login Meta rejects for this WABA (#100 permission)
+ * are not "connected", whatever the form shows. Backend sends
+ * permissionBlocked/honestStatus; older payloads derive it from lastError.
+ */
+export function wabaPermissionBlocked(status: any): boolean {
+  if (!status) return false;
+  if (status.permissionBlocked === true || status.honestStatus === "permission_blocked") return true;
+  const error = String(status.lastError || "").toLowerCase();
+  return error.indexOf("#100") >= 0 || (error.indexOf("permission") >= 0 && error.indexOf("whatsapp") >= 0);
+}
+
+export function isAntcoreTestWaba(status: any): boolean {
+  return !!status && String(status.wabaId || "") === ANTCORE_TEST_WABA_ID;
 }

@@ -3,7 +3,7 @@ import { hasRememberedTab, useRememberedTab } from "../lib/tabMemory";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { industries, industryLabel } from "../lib/industries";
-import { clampStep, completionPercent, pickNextAction, resumeStep, stepForHealthCode, stepStatus } from "../lib/onboarding";
+import { clampStep, completionPercent, fifteenMinuteChecklist, pickNextAction, resumeStep, stepForHealthCode, stepStatus } from "../lib/onboarding";
 import type { Lang } from "../lib/types";
 import { MetaConnectGuide } from "../components/MetaConnect";
 import { SkeletonCards, SkeletonRows } from "../components/Skeleton";
@@ -82,7 +82,18 @@ const copy: Record<Lang, Record<string, string>> = {
     waStep3: "3. Paste the Phone number ID below and connect. Add the WABA ID on Dashboard so templates/campaigns work.",
     waStep4: "4. Send a test WhatsApp to your business number and check the bot replies in Chatbot inbox.",
     openMetaSettings: "Open Meta Business Settings", openMetaApps: "Open Meta for Developers",
-    loadFailed: "Could not load setup."
+    loadFailed: "Could not load setup.",
+    checklistTitle: "15-minute go-live checklist",
+    checklistNote: "Real status from your data — done means done. Each item opens the one place that controls it; nothing is set up twice.",
+    checklistChannels: "Connect a channel (WhatsApp / Facebook / Instagram)",
+    checklistKnowledge: "Import your knowledge / price list",
+    checklistBooking: "Booking hours + rest time",
+    checklistTestDm: "Send a test DM and see the reply",
+    checklistGoLive: "Go live",
+    checklistBookingHint: "Your team confirms every booking first — the bot never promises a slot.",
+    checklistTestHint: "Message your own business number/page, then check Chatbot inbox.",
+    checklistGoLiveHint: "Nothing sends or charges until you confirm it.",
+    notDoneYet: "Not done yet", openItem: "Open"
   },
   ms: {
     title: "Sediakan perniagaan anda", subtitle: "Enam langkah untuk mula beroperasi. Kemajuan disimpan — sambung bila-bila masa.",
@@ -151,7 +162,18 @@ const copy: Record<Lang, Record<string, string>> = {
     waStep3: "3. Tampal Phone number ID di bawah dan sambung. Tambah ID WABA di Papan pemuka supaya templat/kempen berfungsi.",
     waStep4: "4. Hantar WhatsApp ujian ke nombor perniagaan anda dan semak bot membalas dalam peti masuk Chatbot.",
     openMetaSettings: "Buka Meta Business Settings", openMetaApps: "Buka Meta for Developers",
-    loadFailed: "Tidak dapat memuatkan persediaan."
+    loadFailed: "Tidak dapat memuatkan persediaan.",
+    checklistTitle: "Senarai semak mula beroperasi 15 minit",
+    checklistNote: "Status sebenar daripada data anda — selesai bermakna selesai. Setiap item membuka satu tempat yang mengawalnya; tiada tetapan dibuat dua kali.",
+    checklistChannels: "Sambung saluran (WhatsApp / Facebook / Instagram)",
+    checklistKnowledge: "Import pengetahuan / senarai harga anda",
+    checklistBooking: "Waktu tempahan + waktu rehat",
+    checklistTestDm: "Hantar DM ujian dan lihat balasannya",
+    checklistGoLive: "Mula beroperasi",
+    checklistBookingHint: "Pasukan anda sahkan setiap tempahan dahulu — bot tidak pernah janjikan slot.",
+    checklistTestHint: "Mesej nombor/page perniagaan anda sendiri, kemudian semak peti masuk Chatbot.",
+    checklistGoLiveHint: "Tiada apa-apa dihantar atau dicaj sehingga anda mengesahkannya.",
+    notDoneYet: "Belum selesai", openItem: "Buka"
   },
   zh: {
     title: "设置您的业务", subtitle: "六个步骤即可上线。进度会自动保存，随时回来继续。",
@@ -220,7 +242,18 @@ const copy: Record<Lang, Record<string, string>> = {
     waStep3: "3. 在下方粘贴 Phone number ID 并连接。在仪表盘添加 WABA ID，模板/活动才能使用。",
     waStep4: "4. 向您的业务号码发送一条测试 WhatsApp，检查机器人在聊天收件箱中回复。",
     openMetaSettings: "打开 Meta Business Settings", openMetaApps: "打开 Meta for Developers",
-    loadFailed: "无法加载设置。"
+    loadFailed: "无法加载设置。",
+    checklistTitle: "15 分钟上线清单",
+    checklistNote: "这是您数据的真实状态——完成就是完成。每一项打开唯一控制它的地方，不会重复设置。",
+    checklistChannels: "连接渠道（WhatsApp / Facebook / Instagram）",
+    checklistKnowledge: "导入您的知识 / 价目表",
+    checklistBooking: "预约时间 + 休息时间",
+    checklistTestDm: "发送一条测试私信并查看回复",
+    checklistGoLive: "上线",
+    checklistBookingHint: "每个预约先由您的团队确认——机器人不会承诺时段。",
+    checklistTestHint: "给您自己的业务号码/主页发消息，然后查看聊天收件箱。",
+    checklistGoLiveHint: "未经您确认，不会发送或收费。",
+    notDoneYet: "尚未完成", openItem: "打开"
   }
 };
 
@@ -428,6 +461,40 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
         <button type="button" className={goldBtn} onClick={doNextAction}>{c.doNext} →</button>
         <button type="button" className={ghostBtn} disabled={busy} onClick={toggleDemo}
           aria-pressed={demoOn}>{demoOn ? c.demoOff : c.demoOn}</button>
+      </div>
+      <div className={card + " mt-4"}>
+        <h2 className="font-display text-xl text-ivory">{c.checklistTitle}</h2>
+        <p className="mt-1 text-sm text-slate-400">{c.checklistNote}</p>
+        <ul className="mt-3 space-y-2">
+          {fifteenMinuteChecklist(state).map((item) => {
+            const label = item.code === "channels" ? c.checklistChannels
+              : item.code === "knowledge" ? c.checklistKnowledge
+              : item.code === "booking" ? c.checklistBooking
+              : item.code === "testDm" ? c.checklistTestDm : c.checklistGoLive;
+            const hint = item.code === "booking" ? c.checklistBookingHint
+              : item.code === "testDm" ? c.checklistTestHint
+              : item.code === "goLive" ? c.checklistGoLiveHint : "";
+            return (
+              <li key={item.code} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-700 bg-[#0d1424] p-3">
+                <span aria-hidden="true" className={item.done ? "text-emerald-300" : "text-slate-500"}>
+                  {item.done ? "✓" : "○"}
+                </span>
+                <span className="min-w-48 flex-1">
+                  <span className="block text-sm font-semibold text-slate-100">{label}</span>
+                  {hint && <span className="block text-xs text-slate-400">{hint}</span>}
+                </span>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${item.done
+                  ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200"}`}>
+                  {item.done ? c.done : c.notDoneYet}
+                </span>
+                <button type="button" className={ghostBtn}
+                  onClick={() => item.code === "goLive" ? goto(6) : onNavigate(item.fixPage)}>
+                  {c.openItem} →
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </div>
       {demoOn && demo && (
         <div className="mt-4 rounded-[20px] border border-dashed border-[rgba(216,180,106,.55)] bg-[#0d1424] p-5">

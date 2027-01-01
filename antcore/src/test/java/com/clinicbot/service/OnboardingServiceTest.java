@@ -338,6 +338,46 @@ public class OnboardingServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void checklistIsRealDataOnlyAndLinksOneHomeEach() {
+        // Empty tenant: nothing done, nothing faked.
+        Map<String, Object> out = service.state(tenant);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("checklist");
+        assertEquals(5, rows.size());
+        for (Map<String, Object> row : rows) {
+            assertEquals(Boolean.FALSE, row.get("done"), String.valueOf(row.get("code")));
+        }
+        assertEquals("dashboard", rows.get(0).get("fixPage"));
+        assertEquals("knowledge", rows.get(1).get("fixPage"));
+        assertEquals("calendar", rows.get(2).get("fixPage"));
+        assertEquals("chatbot", rows.get(3).get("fixPage"));
+        assertEquals("onboarding", rows.get(4).get("fixPage"));
+        // Template-only knowledge does not tick the import row.
+        when(documentRepo.findByTenantId(7L)).thenReturn(Collections.singletonList(
+                doc("onboarding-template-beauty", "READY")));
+        rows = (List<Map<String, Object>>) service.state(tenant).get("checklist");
+        assertEquals(Boolean.FALSE, rows.get(1).get("done"));
+        // Real knowledge + tested tick their rows; go-live still not done.
+        when(documentRepo.findByTenantId(7L)).thenReturn(Collections.singletonList(
+                doc("price-list", "READY")));
+        tenant.setOnboardingTestedAt(java.time.Instant.now());
+        rows = (List<Map<String, Object>>) service.state(tenant).get("checklist");
+        assertEquals(Boolean.TRUE, rows.get(1).get("done"));
+        assertEquals(Boolean.TRUE, rows.get(3).get("done"));
+        assertEquals(Boolean.FALSE, rows.get(4).get("done"));
+    }
+
+    @Test
+    void wabaPermissionBlockedIsHonest() {
+        assertTrue(WabaSetupService.isPermissionBlocked(
+                "Template sync failed: (#100) Missing permission"));
+        assertTrue(WabaSetupService.isPermissionBlocked(
+                "WhatsApp permission denied for this account"));
+        assertFalse(WabaSetupService.isPermissionBlocked(null));
+        assertFalse(WabaSetupService.isPermissionBlocked("Template name already exists"));
+    }
+
+    @Test
     void missingScopesUnknownIsNotMissing() {
         assertEquals("", OnboardingService.missingScopes(null, new String[] {"pages_messaging"}));
         assertEquals("", OnboardingService.missingScopes("", new String[] {"pages_messaging"}));

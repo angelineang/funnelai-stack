@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
 import type { Lang } from "../lib/types";
-import { wabaText } from "../lib/waba";
+import { ANTCORE_TEST_PHONE, isAntcoreTestWaba, wabaPermissionBlocked, wabaText } from "../lib/waba";
 import { BusyLine, BusySpinner } from "../components/Busy";
 import { SkeletonBlock, SkeletonRows } from "../components/Skeleton";
 
@@ -160,6 +160,9 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
   );
   const valid = /^[0-9]{5,32}$/.test(form.wabaId.trim()) && /^[0-9]{5,32}$/.test(form.phoneNumberId.trim());
   const embeddedReady = status?.embeddedSignup?.ready === true;
+  const permissionBlocked = wabaPermissionBlocked(status);
+  const testWaba = isAntcoreTestWaba(status);
+  const honestConnected = !!status?.connected && !permissionBlocked;
   const showSkeleton = initialLoading && !status;
 
   return (
@@ -169,22 +172,57 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         <p className="mt-1 text-sm text-slate-400">{s.sub}</p>
         {status?.mockMeta && <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100">{s.mock}</p>}
         {error && (
-          <p className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-200">
-            <span>{error}</span>
-            <button type="button" className={slateBtn} onClick={() => { setError(""); if (!status) setInitialLoading(true); void load(); }}>
-              {(s as any).retry || "Retry"}
-            </button>
-          </p>
+          <div className="mt-2 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-200">
+            <p className="flex flex-wrap items-center gap-3">
+              <span>{(s as any).plainError || error}</span>
+              <button type="button" className={slateBtn} onClick={() => { setError(""); if (!status) setInitialLoading(true); void load(); }}>
+                {(s as any).retry || "Retry"}
+              </button>
+            </p>
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs text-red-200/70">{(s as any).technicalDetails || "Technical details"}</summary>
+              <p className="mt-1 break-words text-xs text-red-200/80">{error}</p>
+            </details>
+          </div>
         )}
         {notice && !error && <p className="mt-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">{notice}</p>}
       </div>
+
+      {!showSkeleton && (permissionBlocked || testWaba) && (
+        <section className={cardCls + " border-amber-500/50 bg-amber-950/20"} role="alert">
+          <h3 className="font-semibold text-amber-100">{(s as any).honestTitle}</h3>
+          <p className="mt-1 text-sm text-amber-100/90">{(s as any).honestBody}</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-200">
+            {testWaba && (
+              <li>{String((s as any).honestTestWaba || "")
+                .replace("{wabaId}", String(status?.wabaId || ""))
+                .replace("{phone}", ANTCORE_TEST_PHONE)}</li>
+            )}
+            {testWaba && <li>{(s as any).honestTemplate}</li>}
+            {testWaba && status?.phoneNumberId && (
+              <li>{String((s as any).honestOldPhoneId || "")
+                .replace("{phoneNumberId}", String(status.phoneNumberId))}</li>
+            )}
+            {permissionBlocked && <li>{(s as any).honestWhy}</li>}
+          </ul>
+          <p className="mt-3 text-sm font-semibold text-amber-100">{(s as any).honestFixTitle}</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-slate-200">
+            {(((s as any).honestFix || []) as string[]).map((step) => <li key={step}>{step}</li>)}
+          </ol>
+          <p className="mt-2 text-xs text-slate-400">{(s as any).honestNoSend}</p>
+          <button type="button" className={slateBtn + " mt-3"} disabled={busy !== "" || !status?.wabaId}
+            onClick={() => void run("templates", "/setup/templates-sync")}>
+            {busy === "templates" ? s.saving : (s as any).retrySync || s.templatesSync}
+          </button>
+        </section>
+      )}
 
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-slate-100">{s.status}</h3>
           {showSkeleton ? <SkeletonBlock className="h-6 w-24 rounded-full" /> : (
-          <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (status?.connected ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200")}>
-            {status?.connected ? s.connected : s.notConnected}
+          <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (honestConnected ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200")}>
+            {honestConnected ? s.connected : s.notConnected}
           </span>
           )}
         </div>
@@ -199,8 +237,19 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
           <div><dt className="text-xs text-slate-500">{s.source}</dt><dd>{status?.source || "—"}</dd></div>
           <div><dt className="text-xs text-slate-500">{s.webhook}</dt><dd>{status?.webhookSubscribedAt ? s.webhookDone + " · " + when(status.webhookSubscribedAt) : s.webhookPending}</dd></div>
           <div><dt className="text-xs text-slate-500">{s.webhookUrl}</dt><dd className="break-all">{status?.webhookUrl || "—"}</dd></div>
+          <div><dt className="text-xs text-slate-500">{s.lastSync}</dt><dd>{status?.whatsappLastSyncAt || status?.templatesSyncedAt
+            ? when(status.whatsappLastSyncAt || status.templatesSyncedAt)
+            : (s as any).lastSyncNever || "—"}</dd></div>
         </dl>
-        {status?.lastError && <p className="mt-3 text-xs text-red-300">{s.lastError}: {status.lastError}</p>}
+        {status?.lastError && (
+          <div className="mt-3 text-sm text-red-200">
+            <p>{s.lastError}: {(s as any).plainError}</p>
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs text-red-200/70">{(s as any).technicalDetails || "Technical details"}</summary>
+              <p className="mt-1 break-words text-xs text-red-200/80">{status.lastError}</p>
+            </details>
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className={slateBtn} disabled={busy !== "" || !status?.wabaId}
             onClick={() => void run("webhook", "/setup/webhook-subscribe")}>
@@ -301,7 +350,8 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         </div>
         {showSkeleton && <SkeletonRows count={3} className="mt-3" />}
         {!showSkeleton && (!status?.templates || status.templates.length === 0) && (
-          <p className="mt-2 text-sm text-slate-400">{s.templatesEmpty}</p>
+          <p className="mt-2 text-sm text-slate-400">{permissionBlocked
+            ? (s as any).syncBlockedEmpty || s.templatesEmpty : s.templatesEmpty}</p>
         )}
         {!showSkeleton && (
         <ul className="mt-2 divide-y divide-slate-800">
@@ -318,6 +368,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
       <section className={cardCls}>
         <h3 className="font-semibold text-slate-100">{s.test}</h3>
         <p className="mt-1 text-sm text-slate-400">{s.testHint}</p>
+        {permissionBlocked && <p className="mt-1 text-sm text-amber-200">{(s as any).testBlocked}</p>}
         {showSkeleton ? <SkeletonRows count={2} className="mt-3" /> : (
         <>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -330,7 +381,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
               onChange={(e) => setTest({ ...test, templateName: e.target.value })} />
           </label>
         </div>
-        <button type="button" className={goldBtn + " mt-4"} disabled={busy !== "" || !test.to.trim() || !status?.phoneNumberId}
+        <button type="button" className={goldBtn + " mt-4"} disabled={busy !== "" || permissionBlocked || !test.to.trim() || !status?.phoneNumberId}
           onClick={() => void run("test", "/setup/test-send", test)}>
           {busy === "test" ? s.saving : s.testSend}
         </button>

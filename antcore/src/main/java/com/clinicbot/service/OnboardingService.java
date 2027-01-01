@@ -579,9 +579,13 @@ public class OnboardingService {
             }
         }
         int openDays = 0;
+        int restDays = 0;
         for (WorkingHours hours : hoursRepository.findByTenantIdOrderByDayOfWeekAsc(tenant.getId())) {
             if (hours.getResourceId() == null && !hours.isClosed()) {
                 openDays++;
+                if (accountValue(hours.getBreakStartTime()) && accountValue(hours.getBreakEndTime())) {
+                    restDays++;
+                }
             }
         }
         boolean calendarEnabled = Boolean.TRUE.equals(tenant.getCalendarEnabled());
@@ -598,6 +602,7 @@ public class OnboardingService {
         facts.put("calendarEnabled", Boolean.valueOf(calendarEnabled));
         facts.put("serviceCount", Integer.valueOf(services));
         facts.put("openDays", Integer.valueOf(openDays));
+        facts.put("restDays", Integer.valueOf(restDays));
         facts.put("calendarReady", Boolean.valueOf(calendarMissing.isEmpty()));
         facts.put("calendarMissing", join(calendarMissing, ","));
         boolean googleConnected = accountValue(tenant.getGcalRefreshToken())
@@ -807,11 +812,39 @@ public class OnboardingService {
                 ? null : tenant.getOnboardingTestedAt().toString());
         out.put("profile", profile);
         out.putAll(facts);
+        out.put("checklist", checklist(tenant, facts));
         out.put("health", health);
         if (seeded != null) {
             out.put("seeded", seeded);
         }
         return out;
+    }
+
+    /**
+     * 15-minute go-live checklist, derived from real tenant data only (never
+     * the saved step flags): connect a channel, import real knowledge/prices,
+     * booking hours/rest ready, test DM/bot, go live. Each row names the one
+     * page that controls it, so the UI links there instead of duplicating
+     * settings. Starter-template knowledge does not count as imported.
+     */
+    static List<Map<String, Object>> checklist(Tenant tenant, Map<String, Object> facts) {
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        rows.add(checklistRow("channels", Boolean.TRUE.equals(facts.get("anyChannel")), 2, "dashboard"));
+        rows.add(checklistRow("knowledge",
+                ((Number) facts.get("knowledgeCount")).longValue() > 0, 3, "knowledge"));
+        rows.add(checklistRow("booking", Boolean.TRUE.equals(facts.get("calendarReady")), 5, "calendar"));
+        rows.add(checklistRow("testDm", tenant.getOnboardingTestedAt() != null, 6, "chatbot"));
+        rows.add(checklistRow("goLive", tenant.getOnboardingCompletedAt() != null, 6, "onboarding"));
+        return rows;
+    }
+
+    private static Map<String, Object> checklistRow(String code, boolean done, int step, String fixPage) {
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("code", code);
+        row.put("done", Boolean.valueOf(done));
+        row.put("step", Integer.valueOf(step));
+        row.put("fixPage", fixPage);
+        return row;
     }
 
     private void markDone(Tenant tenant, int step) {

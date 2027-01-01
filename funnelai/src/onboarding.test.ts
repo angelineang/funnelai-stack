@@ -10,6 +10,8 @@ import {
   showSetupBanner,
   showSetupCompleteBanner,
   showSetupInSidebar,
+  checklistDoneCount,
+  fifteenMinuteChecklist,
   stepForHealthCode,
   stepStatus
 } from "./lib/onboarding";
@@ -71,5 +73,26 @@ assert(showSetupCompleteBanner({ completed: true }, true) === false, "complete b
 assert(showSetupCompleteBanner({ completionPercent: 50 }, false) === false, "no complete banner mid-setup");
 assert(setupBannerDismissKey("kopi", true) !== setupBannerDismissKey("kopi", false), "separate dismiss keys");
 assert(setupBannerDismissKey("kopi", true) !== setupBannerDismissKey("tea", true), "per-company dismiss key");
+
+const emptyChecklist = fifteenMinuteChecklist(null);
+assert(emptyChecklist.length === 5 && emptyChecklist.every((r) => !r.done), "empty state: nothing done, nothing faked");
+assert(emptyChecklist.map((r) => r.fixPage).join(",") === "dashboard,knowledge,calendar,chatbot,onboarding",
+  "each checklist row links to the one home controlling it");
+const templateOnly = fifteenMinuteChecklist({ knowledgeCount: 0, templateKnowledgeCount: 3 });
+assert(templateOnly[1].done === false, "starter template is not imported knowledge");
+const realState = {
+  anyChannel: true, knowledgeCount: 2, calendarReady: true,
+  testedAt: "2027-01-02T00:00:00Z", completed: false
+};
+assert(checklistDoneCount(realState) === 4, "real data counts done rows");
+assert(fifteenMinuteChecklist(realState)[4].done === false, "not live until go-live completes");
+const backendRows = fifteenMinuteChecklist({ checklist: [
+  { code: "channels", done: true, step: 2, fixPage: "dashboard" },
+  { code: "knowledge", done: false, step: 3, fixPage: "knowledge" },
+  { code: "booking", done: false, step: 5, fixPage: "calendar" },
+  { code: "testDm", done: false, step: 6, fixPage: "chatbot" },
+  { code: "goLive", done: false, step: 6, fixPage: "onboarding" }
+]});
+assert(backendRows[0].done && !backendRows[1].done, "backend checklist wins when sent");
 
 console.log("onboarding tests passed");

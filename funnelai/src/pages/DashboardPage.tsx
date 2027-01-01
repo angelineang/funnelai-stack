@@ -5,7 +5,7 @@ import { platformLabel } from "../lib/platforms";
 import { lastSyncedLabel } from "../lib/lastSynced";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
 import { GoogleConnectionCard } from "../components/GoogleConnection";
-import { completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
+import { checklistDoneCount, completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 
@@ -239,6 +239,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             </div>
             <p className="mt-1 text-xs text-slate-400">
               {completionPercent(setup)}% · {t.setupScore || "Setup score"} {(setup.health && setup.health.score) || 0}/100
+              {" · "}{checklistDoneCount(setup)}/5
               {" · "}{t.setupNextStep || "Next: step"} {resumeStep(setup)}/6
             </p>
           </div>

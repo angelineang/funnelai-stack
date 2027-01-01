@@ -80,8 +80,17 @@ public class WabaSetupService {
         out.put("source", tenant.getMetaWabaSource());
         out.put("tokenSet", Boolean.valueOf(ownToken));
         out.put("usingPlatformToken", Boolean.valueOf(!ownToken && meta.tokenConfigured()));
-        out.put("connected", Boolean.valueOf(notBlank(tenant.getMetaWabaId())
-                && notBlank(tenant.getMetaPhoneNumberId()) && meta.tokenConfiguredFor(tenant)));
+        boolean idsSaved = notBlank(tenant.getMetaWabaId()) && notBlank(tenant.getMetaPhoneNumberId());
+        boolean permissionBlocked = isPermissionBlocked(tenant.getMetaLastError());
+        out.put("idsSaved", Boolean.valueOf(idsSaved));
+        out.put("permissionBlocked", Boolean.valueOf(permissionBlocked));
+        // Honest status: saved IDs + a token Meta rejects for this WABA
+        // (#100 permission) is NOT connected, however complete the form looks.
+        out.put("honestStatus", permissionBlocked ? "permission_blocked"
+                : idsSaved && meta.tokenConfiguredFor(tenant) ? "connected" : "not_connected");
+        out.put("connected", Boolean.valueOf(idsSaved && !permissionBlocked
+                && meta.tokenConfiguredFor(tenant)));
+        out.put("whatsappLastSyncAt", text(tenant.getWhatsappLastSyncAt()));
         out.put("webhookSubscribedAt", text(tenant.getMetaWebhookSubscribedAt()));
         out.put("webhookUrl", baseUrl() + "/webhooks/meta");
         out.put("templatesSyncedAt", text(tenant.getMetaTemplatesSyncedAt()));
@@ -650,6 +659,22 @@ public class WabaSetupService {
 
     private static String text(Instant instant) {
         return instant == null ? null : instant.toString();
+    }
+
+    /**
+     * Meta (#100) permission errors mean the stored token has no access to
+     * this WABA (e.g. an Embedded Signup General-variation configuration
+     * that shared no WhatsApp asset). Sync/webhook will keep failing until
+     * a WhatsApp-variation/Tech Provider connection or a system-user token
+     * assigned to the WABA replaces it.
+     */
+    static boolean isPermissionBlocked(String lastError) {
+        if (lastError == null) {
+            return false;
+        }
+        String error = lastError.toLowerCase();
+        return error.contains("(#100") || error.contains("#100")
+                || error.contains("permission") && error.contains("whatsapp");
     }
 
     static boolean notBlank(String value) {

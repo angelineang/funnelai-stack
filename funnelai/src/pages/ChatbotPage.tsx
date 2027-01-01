@@ -1717,7 +1717,7 @@ export function Child({
           </button>
         </div>
       )}
-      {sessions.length === 0 && activity && !initialLoading && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p></div>}
+      {sessions.length === 0 && activity && !initialLoading && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p><p className="max-w-sm text-sm text-slate-500">{lang === "zh" ? "给您自己的业务号码/主页发一条测试私信，然后回到这里查看。没有出现时，先在 Dashboard 检查渠道是否已连接、上次同步时间。" : lang === "ms" ? "Hantar DM ujian ke nombor/page perniagaan anda sendiri, kemudian semak di sini. Jika tidak muncul, semak di Dashboard sama ada saluran disambung dan masa segerak terakhir." : "Send a test DM to your own business number/page, then check back here. If it does not appear, check Dashboard: is the channel connected, and when did it last sync?"}</p></div>}
       {(sessions.length > 0 || socialCounts) && (
         <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
           <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
