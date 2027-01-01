@@ -65,7 +65,20 @@ const STR: Record<string, Record<string, string>> = {
     birthdayPreview: "Preview", birthdayDue: "due next run", birthdayWith: "contacts with birthday saved",
     birthdayLast: "Last run", birthdaySent: "sent", birthdayRunNow: "Run now", birthdaySaved: "Birthday settings saved.",
     birthdayNotApproved: "Birthday template is not approved by Meta yet — create starter templates, wait for approval, then sync.",
-    birthdayCol: "Birthday", birthdaySave: "Save"
+    birthdayCol: "Birthday", birthdaySave: "Save",
+    lastInteraction: "Last interaction", within24h: "Within 24 hours", within7d: "Within 7 days",
+    within30d: "Within 30 days", over30d: "Over 30 days ago", never: "Never messaged",
+    bookingStatus: "Latest booking", bookingNone: "No booking yet", bookingPending: "Waiting for team confirm",
+    bookingConfirmedOpt: "Confirmed", bookingCompleted: "Completed", bookingCancelled: "Cancelled / declined",
+    bookingNoShow: "No-show",
+    dripTitle: "Drip follow-ups (optional)", dripSub: "Extra approved-template messages sent days after the first. Each step re-checks opt-in — anyone who replies STOP is skipped. Same variables as above.",
+    dripAdd: "Add follow-up step", dripRemove: "Remove", dripStep: "Step", dripDelay: "Days after first send",
+    ownerConfirm: "I am the owner/admin. I checked the recipient count and cost, and I confirm this send.",
+    inside24h: "Inside 24h window", outside24h: "Outside 24h (approved template required)",
+    windowNote: "WhatsApp only allows free-text replies inside 24 hours of the customer's last message. Broadcasts always use a Meta-approved template, so outside-window recipients are covered.",
+    firstSend: "First send", totalAllSteps: "Total, all steps", stepsCount: "follow-up step(s)",
+    optHistory: "History", optSource: "Source", noHistory: "No opt-in changes recorded yet.",
+    confirmedBy: "Confirmed by"
   },
   ms: {
     title: "Kempen WhatsApp", intro: "Hantar templat WhatsApp yang diluluskan kepada kontak yang opt-in, dengan kos ditunjuk sebelum hantar dan tempahan/hasil dijejak selepasnya.",
@@ -119,7 +132,20 @@ const STR: Record<string, Record<string, string>> = {
     birthdayPreview: "Pratonton", birthdayDue: "akan dihantar larian seterusnya", birthdayWith: "kontak dengan hari lahir disimpan",
     birthdayLast: "Larian terakhir", birthdaySent: "dihantar", birthdayRunNow: "Jalankan sekarang", birthdaySaved: "Tetapan hari lahir disimpan.",
     birthdayNotApproved: "Templat hari lahir belum diluluskan Meta — cipta templat permulaan, tunggu kelulusan, kemudian segerak.",
-    birthdayCol: "Hari lahir", birthdaySave: "Simpan"
+    birthdayCol: "Hari lahir", birthdaySave: "Simpan",
+    lastInteraction: "Interaksi terakhir", within24h: "Dalam 24 jam", within7d: "Dalam 7 hari",
+    within30d: "Dalam 30 hari", over30d: "Lebih 30 hari lalu", never: "Belum pernah mesej",
+    bookingStatus: "Tempahan terkini", bookingNone: "Belum ada tempahan", bookingPending: "Menunggu pengesahan pasukan",
+    bookingConfirmedOpt: "Disahkan", bookingCompleted: "Selesai", bookingCancelled: "Dibatalkan / ditolak",
+    bookingNoShow: "Tidak hadir",
+    dripTitle: "Susulan drip (pilihan)", dripSub: "Mesej templat diluluskan tambahan dihantar beberapa hari selepas yang pertama. Setiap langkah menyemak semula opt-in — sesiapa yang balas STOP akan dilangkau. Pemboleh ubah sama seperti di atas.",
+    dripAdd: "Tambah langkah susulan", dripRemove: "Buang", dripStep: "Langkah", dripDelay: "Hari selepas hantaran pertama",
+    ownerConfirm: "Saya pemilik/admin. Saya telah semak bilangan penerima dan kos, dan saya sahkan hantaran ini.",
+    inside24h: "Dalam tetingkap 24 jam", outside24h: "Luar 24 jam (templat diluluskan diperlukan)",
+    windowNote: "WhatsApp hanya membenarkan balasan teks bebas dalam 24 jam selepas mesej terakhir pelanggan. Siaran sentiasa menggunakan templat diluluskan Meta, jadi penerima luar tetingkap dilindungi.",
+    firstSend: "Hantaran pertama", totalAllSteps: "Jumlah, semua langkah", stepsCount: "langkah susulan",
+    optHistory: "Sejarah", optSource: "Sumber", noHistory: "Belum ada perubahan opt-in direkod.",
+    confirmedBy: "Disahkan oleh"
   },
   zh: {
     title: "WhatsApp 活动", intro: "向已订阅联系人广播已批准的 WhatsApp 模板，发送前显示费用，发送后追踪预约与收入。",
@@ -173,7 +199,20 @@ const STR: Record<string, Record<string, string>> = {
     birthdayPreview: "预览", birthdayDue: "下次运行将发送", birthdayWith: "位联系人已存生日",
     birthdayLast: "上次运行", birthdaySent: "已发送", birthdayRunNow: "立即运行", birthdaySaved: "生日设置已保存。",
     birthdayNotApproved: "生日模板尚未获 Meta 批准 — 先创建入门模板，等批准后同步。",
-    birthdayCol: "生日", birthdaySave: "保存"
+    birthdayCol: "生日", birthdaySave: "保存",
+    lastInteraction: "最后互动", within24h: "24 小时内", within7d: "7 天内",
+    within30d: "30 天内", over30d: "30 天前", never: "从未发消息",
+    bookingStatus: "最近预约", bookingNone: "尚无预约", bookingPending: "等待团队确认",
+    bookingConfirmedOpt: "已确认", bookingCompleted: "已完成", bookingCancelled: "已取消 / 被拒绝",
+    bookingNoShow: "未到店",
+    dripTitle: "滴灌跟进（可选）", dripSub: "首条之后隔几天再发的已批准模板消息。每一步都会重新检查订阅 — 回复 STOP 的人会被跳过。变量与上方相同。",
+    dripAdd: "添加跟进步骤", dripRemove: "移除", dripStep: "步骤", dripDelay: "首条后几天",
+    ownerConfirm: "我是店主/管理员。我已核对接收人数和费用，并确认发送。",
+    inside24h: "24 小时窗口内", outside24h: "24 小时窗口外（需要已批准模板）",
+    windowNote: "WhatsApp 只允许在客户最后消息后 24 小时内自由回复。广播一律使用 Meta 已批准模板，所以窗口外接收者也合规。",
+    firstSend: "首条发送", totalAllSteps: "全部步骤总计", stepsCount: "个跟进步骤",
+    optHistory: "记录", optSource: "来源", noHistory: "尚无订阅变更记录。",
+    confirmedBy: "确认人"
   }
 };
 
@@ -204,7 +243,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [name, setName] = useState("");
   const [promoId, setPromoId] = useState("");
   const [templateId, setTemplateId] = useState("");
-  const [segment, setSegment] = useState<any>({ channel: "any", stage: "any", tag: "", converted: "any", stamp: "any", optIn: "opted_in" });
+  const [segment, setSegment] = useState<any>({ channel: "any", stage: "any", tag: "", converted: "any", stamp: "any", optIn: "opted_in", lastInteraction: "any", bookingStatus: "any" });
   const [preset, setPreset] = useState("all");
   const [variables, setVariables] = useState<string[]>([]);
   const [mode, setMode] = useState<"now" | "schedule" | "draft">("now");
@@ -217,12 +256,16 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [tplForm, setTplForm] = useState({ name: "", language: "en", category: "MARKETING", bodyText: "", buttons: "" });
   const [wabaId, setWabaId] = useState("");
   const [contacts, setContacts] = useState<any[]>([]);
-  const [audFilter, setAudFilter] = useState({ channel: "any", stage: "any", tag: "", optIn: "any", converted: "any" });
+  const [audFilter, setAudFilter] = useState({ channel: "any", stage: "any", tag: "", optIn: "any", converted: "any", lastInteraction: "any", bookingStatus: "any" });
   const [attest, setAttest] = useState(false);
   const [wabaSaved, setWabaSaved] = useState("");
   const [bday, setBday] = useState<any>({ enabled: false, treat: "", daysBefore: 0, templateName: "birthday_treat" });
   const [bdaySaved, setBdaySaved] = useState<any>(null);
   const [starterResult, setStarterResult] = useState<any>(null);
+  const [dripSteps, setDripSteps] = useState<any[]>([]);
+  const [ownerTick, setOwnerTick] = useState(false);
+  const [detailTick, setDetailTick] = useState(false);
+  const [historyFor, setHistoryFor] = useState<any>(null);
   const busyRef = useRef(false);
 
   const templates = data?.templates || [];
@@ -299,10 +342,11 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     if (!data) return;
     api("/api/campaigns/" + company + "/preview", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ segment, templateId: templateId ? Number(templateId) : null })
+      body: JSON.stringify({ segment, templateId: templateId ? Number(templateId) : null,
+        dripSteps: dripSteps.filter((d: any) => d.templateId).map((d: any) => ({ delayDays: Number(d.delayDays) || 0, templateId: Number(d.templateId) })) })
     }).then(setPreview).catch(() => setPreview(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segment, templateId, data?.presets?.optedIn]);
+  }, [segment, templateId, dripSteps, data?.presets?.optedIn]);
 
   const previewText = useMemo(() => {
     if (!template?.bodyText) return s.previewPlaceholder;
@@ -333,7 +377,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
 
   function applyPreset(key: string) {
     setPreset(key);
-    const base = { channel: "any", stage: "any", tag: "", converted: "any", stamp: "any", optIn: "opted_in" };
+    const base: any = { channel: "any", stage: "any", tag: "", converted: "any", stamp: "any", optIn: "opted_in", lastInteraction: "any", bookingStatus: "any" };
     if (key === "past") base.converted = "yes";
     if (key === "leads") base.converted = "no";
     if (key === "stamp") base.stamp = "yes";
@@ -344,7 +388,10 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     const body: any = {
       name, promotionId: promoId ? Number(promoId) : null,
       templateId: templateId ? Number(templateId) : null,
-      segment, variables, mode: sendMode, clientRequestId: requestId
+      segment, variables, mode: sendMode, clientRequestId: requestId,
+      ownerConfirmed: sendMode !== "draft" && ownerTick,
+      dripSteps: dripSteps.filter((d: any) => d.templateId)
+        .map((d: any) => ({ delayDays: Number(d.delayDays) || 0, templateId: Number(d.templateId) }))
     };
     if (sendMode === "schedule") {
       body.scheduledAt = scheduleAt ? new Date(scheduleAt).toISOString() : null;
@@ -354,6 +401,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     }), sendMode === "draft" ? s.draftSaved : sendMode === "schedule" ? s.campaignScheduled : s.campaignSent);
     if (created) {
       setConfirmOpen(false);
+      setOwnerTick(false);
       setRequestId("req-" + Math.random().toString(36).slice(2) + Date.now());
       setDetail(created);
       setManualRevenue(created.manualRevenueRm != null ? String(created.manualRevenueRm) : "");
@@ -373,7 +421,8 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   async function loadAudience() {
     const query = "?channel=" + audFilter.channel + "&stage=" + audFilter.stage
       + "&tag=" + encodeURIComponent(audFilter.tag) + "&optIn=" + audFilter.optIn
-      + "&converted=" + audFilter.converted;
+      + "&converted=" + audFilter.converted + "&lastInteraction=" + audFilter.lastInteraction
+      + "&bookingStatus=" + audFilter.bookingStatus;
     setAudienceLoading(true);
     try {
       const result = await api("/api/campaigns/" + company + "/audience" + query);
@@ -549,7 +598,50 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                       <select className={input} value={segment.stamp} onChange={(e) => { setPreset("custom"); setSegment({ ...segment, stamp: e.target.value }); }}>
                         <option value="any">{s.any}</option><option value="yes">{s.yes}</option>
                       </select></div>
+                    <div><span className={label}>{s.lastInteraction}</span>
+                      <select className={input} value={segment.lastInteraction} onChange={(e) => { setPreset("custom"); setSegment({ ...segment, lastInteraction: e.target.value }); }}>
+                        <option value="any">{s.any}</option><option value="within_24h">{s.within24h}</option>
+                        <option value="within_7d">{s.within7d}</option><option value="within_30d">{s.within30d}</option>
+                        <option value="over_30d">{s.over30d}</option><option value="never">{s.never}</option>
+                      </select></div>
+                    <div><span className={label}>{s.bookingStatus}</span>
+                      <select className={input} value={segment.bookingStatus} onChange={(e) => { setPreset("custom"); setSegment({ ...segment, bookingStatus: e.target.value }); }}>
+                        <option value="any">{s.any}</option><option value="none">{s.bookingNone}</option>
+                        <option value="pending">{s.bookingPending}</option><option value="confirmed">{s.bookingConfirmedOpt}</option>
+                        <option value="completed">{s.bookingCompleted}</option><option value="cancelled">{s.bookingCancelled}</option>
+                        <option value="no_show">{s.bookingNoShow}</option>
+                      </select></div>
                   </div>
+                </div>
+                <div>
+                  <span className={label}>{s.dripTitle}</span>
+                  <p className="mb-2 text-xs text-slate-500">{s.dripSub}</p>
+                  <div className="space-y-2">
+                    {dripSteps.map((d: any, i: number) => (
+                      <div key={i} className="grid gap-2 md:grid-cols-[auto_140px_minmax(0,1fr)_auto] md:items-end">
+                        <span className="text-sm font-bold text-amber-200">{s.dripStep} {i + 2}</span>
+                        <div><span className={label}>{s.dripDelay}</span>
+                          <input className={input} type="number" min={1} max={90} value={d.delayDays}
+                            onChange={(e) => setDripSteps(dripSteps.map((x: any, j: number) => j === i ? { ...x, delayDays: e.target.value } : x))} /></div>
+                        <div><span className={label}>{s.template}</span>
+                          <select className={input} value={d.templateId}
+                            onChange={(e) => setDripSteps(dripSteps.map((x: any, j: number) => j === i ? { ...x, templateId: e.target.value } : x))}>
+                            <option value="">—</option>
+                            {templates.map((t: any) => (
+                              <option key={t.id} value={t.id}>{t.name} · {t.language} · {t.status}</option>
+                            ))}
+                          </select></div>
+                        <button type="button" className="text-sm font-semibold text-rose-300"
+                          onClick={() => setDripSteps(dripSteps.filter((_: any, j: number) => j !== i))}>{s.dripRemove}</button>
+                      </div>
+                    ))}
+                  </div>
+                  {dripSteps.length < 4 && (
+                    <button type="button" className={ghostBtn + " mt-2"}
+                      onClick={() => setDripSteps([...dripSteps, { delayDays: dripSteps.length ? Number(dripSteps[dripSteps.length - 1].delayDays || 3) + 4 : 3, templateId: templateId }])}>
+                      {s.dripAdd}
+                    </button>
+                  )}
                 </div>
                 {variables.length > 0 && (
                   <div>
@@ -611,9 +703,15 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                   <div className="flex justify-between border-b border-dashed border-slate-800 pb-2"><span className="text-slate-400">{s.recipients}</span><b className="text-ivory">{preview?.recipients ?? "—"}</b></div>
                   <div className="flex justify-between border-b border-dashed border-slate-800 pb-2"><span className="text-slate-400">{s.category}</span><b className="text-ivory">{preview?.category || template?.category || "—"}</b></div>
                   <div className="flex justify-between border-b border-dashed border-slate-800 pb-2"><span className="text-slate-400">{s.feePer}</span><b className="text-ivory">{preview ? rm(preview.rateRm) : "—"}</b></div>
-                  <div className="flex justify-between text-base"><span className="text-slate-300">{s.estTotal}</span><b className="text-amber-200">{preview ? rm(preview.estimatedCostRm) : "—"}</b></div>
+                  <div className="flex justify-between border-b border-dashed border-slate-800 pb-2"><span className="text-slate-400">{s.inside24h}</span><b className="text-ivory">{preview?.inside24h ?? "—"}</b></div>
+                  <div className="flex justify-between border-b border-dashed border-slate-800 pb-2"><span className="text-slate-400">{s.outside24h}</span><b className="text-ivory">{preview?.outside24h ?? "—"}</b></div>
+                  {(preview?.dripSteps ?? 0) > 0 && (
+                    <div className="flex justify-between border-b border-dashed border-slate-800 pb-2"><span className="text-slate-400">{s.firstSend}</span><b className="text-ivory">{rm(preview?.firstSendCostRm)}</b></div>
+                  )}
+                  <div className="flex justify-between text-base"><span className="text-slate-300">{(preview?.dripSteps ?? 0) > 0 ? s.totalAllSteps : s.estTotal}</span><b className="text-amber-200">{preview ? rm(preview.estimatedCostRm) : "—"}</b></div>
                 </div>
-                <p className="mt-2 text-xs text-slate-500">{s.costNote}</p>
+                <p className="mt-2 text-xs text-slate-500">{s.windowNote}</p>
+                <p className="mt-1 text-xs text-slate-500">{s.costNote}</p>
                 {preview?.duplicateWarning && <p className="mt-2 text-xs text-amber-200">{s.duplicateWarn}: {preview.duplicateWarning}</p>}
               </div>
             </div>
@@ -628,7 +726,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                   <span>
                     <b className="text-sm text-ivory">{c.name}</b>
                     <span className="block text-xs text-slate-500">
-                      {c.promo ? c.promo.title + " · " : ""}{c.templateName} · {c.category}
+                      {c.dripStep > 1 ? s.dripStep + " " + c.dripStep + " · " : ""}{c.promo ? c.promo.title + " · " : ""}{c.templateName} · {c.category}
                       {c.scheduledAt && c.status === "SCHEDULED" ? " · " + s.scheduledFor + " " + fmtDate(c.scheduledAt) : ""}
                       {c.sentAt ? " · " + fmtDate(c.sentAt) : ""}
                     </span>
@@ -762,6 +860,19 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                 <option value="any">{s.any}</option><option value="opted_in">{s.optedIn}</option>
                 <option value="opted_out">{s.optedOut}</option><option value="unknown">{s.unknown}</option>
               </select></div>
+            <div><span className={label}>{s.lastInteraction}</span>
+              <select className={input} value={audFilter.lastInteraction} onChange={(e) => setAudFilter({ ...audFilter, lastInteraction: e.target.value })}>
+                <option value="any">{s.any}</option><option value="within_24h">{s.within24h}</option>
+                <option value="within_7d">{s.within7d}</option><option value="within_30d">{s.within30d}</option>
+                <option value="over_30d">{s.over30d}</option><option value="never">{s.never}</option>
+              </select></div>
+            <div><span className={label}>{s.bookingStatus}</span>
+              <select className={input} value={audFilter.bookingStatus} onChange={(e) => setAudFilter({ ...audFilter, bookingStatus: e.target.value })}>
+                <option value="any">{s.any}</option><option value="none">{s.bookingNone}</option>
+                <option value="pending">{s.bookingPending}</option><option value="confirmed">{s.bookingConfirmedOpt}</option>
+                <option value="completed">{s.bookingCompleted}</option><option value="cancelled">{s.bookingCancelled}</option>
+                <option value="no_show">{s.bookingNoShow}</option>
+              </select></div>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-[#0d1424] p-3">
             <label className="flex items-center gap-2 text-sm text-slate-300">
@@ -806,6 +917,15 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                         }}>
                         {c.optIn === true ? s.optedIn : c.optIn === false ? s.optedOut : s.unknown}
                       </button>
+                      {c.optInAt && <span className="block text-[11px] text-slate-500">{c.optInSource || ""} · {fmtDate(c.optInAt)}</span>}
+                      <button type="button" className="text-[11px] font-semibold text-amber-200 underline"
+                        onClick={async () => {
+                          if (historyFor?.id === c.id) { setHistoryFor(null); return; }
+                          try {
+                            const result = await api("/api/campaigns/" + company + "/audience/" + c.id + "/opt-in-history");
+                            setHistoryFor({ id: c.id, name: c.name, rows: result.history || [] });
+                          } catch (e: any) { setError(e.message || "Failed"); }
+                        }}>{s.optHistory}</button>
                     </td>
                     <td className="px-3 py-2">
                       <span className="flex items-center gap-1">
@@ -829,6 +949,19 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
             </table>
           </div>
             )}
+          {historyFor && (
+            <div className="mt-3 rounded-xl border border-slate-800 bg-[#0d1424] p-3 text-sm">
+              <b className="text-ivory">{s.optHistory} · {historyFor.name || ""}</b>
+              {historyFor.rows.length === 0 && <p className="mt-1 text-slate-500">{s.noHistory}</p>}
+              {historyFor.rows.map((r: any, i: number) => (
+                <div key={i} className="mt-1 flex flex-wrap gap-2 text-slate-300">
+                  <span className={statusPill(r.optIn ? "APPROVED" : "REJECTED")}>{r.optIn ? s.optedIn : s.optedOut}</span>
+                  <span>{s.optSource}: {r.source || "—"}{r.actor ? " · " + r.actor : ""}</span>
+                  <span className="text-slate-500">{fmtDate(r.at)}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -846,15 +979,24 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               <div className="flex justify-between"><span className="text-slate-400">{s.recipients}</span><b className="text-ivory">{preview?.recipients ?? "—"}</b></div>
               <div className="flex justify-between"><span className="text-slate-400">{s.excluded}</span>
                 <span className="text-right text-slate-300">{preview?.excludedOptOut ?? 0} {s.exclOptOut} · {preview?.excludedUnknown ?? 0} {s.exclUnknown} · {preview?.excludedNoPhone ?? 0} {s.exclNoPhone} · {preview?.excludedDuplicate ?? 0} {s.exclDup}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">{s.inside24h} / {s.outside24h}</span><b className="text-ivory">{preview?.inside24h ?? "—"} / {preview?.outside24h ?? "—"}</b></div>
+              {(preview?.dripSteps ?? 0) > 0 && (
+                <div className="flex justify-between"><span className="text-slate-400">{s.dripTitle}</span><b className="text-ivory">{preview.dripSteps} {s.stepsCount}</b></div>
+              )}
               <div className="flex justify-between"><span className="text-slate-400">{s.feePer}</span><b className="text-ivory">{preview ? rm(preview.rateRm) : "—"}</b></div>
-              <div className="flex justify-between text-base"><span className="text-slate-300">{s.estTotal}</span><b className="text-amber-200">{preview ? rm(preview.estimatedCostRm) : "—"}</b></div>
+              <div className="flex justify-between text-base"><span className="text-slate-300">{(preview?.dripSteps ?? 0) > 0 ? s.totalAllSteps : s.estTotal}</span><b className="text-amber-200">{preview ? rm(preview.estimatedCostRm) : "—"}</b></div>
               {mode === "schedule" && <div className="flex justify-between"><span className="text-slate-400">{s.scheduledFor}</span><b className="text-ivory">{scheduleAt ? fmtDate(new Date(scheduleAt).toISOString()) : "—"}</b></div>}
             </div>
             {preview?.duplicateWarning && <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">{s.duplicateWarn}: {preview.duplicateWarning}</p>}
             {template && template.status !== "APPROVED" && <p className="mt-3 text-sm text-amber-200">{s.notApproved}</p>}
-            <p className="mt-3 text-xs text-slate-500">{s.costNote}</p>
+            <p className="mt-3 text-xs text-slate-500">{s.windowNote}</p>
+            <p className="mt-1 text-xs text-slate-500">{s.costNote}</p>
+            <label className="mt-3 flex items-start gap-2 rounded-xl border border-[rgba(216,180,106,.35)] bg-[#171204] px-3 py-2 text-sm text-amber-100">
+              <input type="checkbox" className="mt-0.5" checked={ownerTick} onChange={(e) => setOwnerTick(e.target.checked)} />
+              <span>{s.ownerConfirm}</span>
+            </label>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button className={goldBtn} disabled={busy || !preview?.recipients || template?.status !== "APPROVED"}
+              <button className={goldBtn} disabled={busy || !ownerTick || !preview?.recipients || template?.status !== "APPROVED"}
                 onClick={() => createCampaign(mode)}>{mode === "schedule" ? s.confirmSchedule : s.confirmSend}</button>
               <button className={ghostBtn} disabled={busy} onClick={() => setConfirmOpen(false)}>{s.cancel}</button>
             </div>
@@ -897,6 +1039,21 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               <div>{s.costEstimate}: <b className="text-ivory">{rm(detail.estimatedCostRm)}</b></div>
               <div>{s.skipped}: <b className="text-ivory">{detail.stats?.skipped ?? 0}</b></div>
             </div>
+            {detail.confirmedBy && <p className="mt-2 text-xs text-slate-500">{s.confirmedBy}: {detail.confirmedBy}{detail.confirmedAt ? " · " + fmtDate(detail.confirmedAt) : ""}</p>}
+            {(detail.dripSteps || []).length > 0 && (
+              <div className="mt-3 space-y-1 rounded-xl border border-slate-800 bg-[#0d1424] p-3 text-sm">
+                <b className="text-ivory">{s.dripTitle}</b>
+                {detail.dripSteps.map((step: any) => (
+                  <div key={step.id} className="flex flex-wrap items-center gap-2 text-slate-300">
+                    <span className="font-bold text-amber-200">{s.dripStep} {step.dripStep}</span>
+                    <span>{step.templateName} · +{step.dripDelayDays}d</span>
+                    <span className={statusPill(step.status)}>{step.status}</span>
+                    <span className="text-slate-500">{step.sentAt ? fmtDate(step.sentAt) : step.scheduledAt ? s.scheduledFor + " " + fmtDate(step.scheduledAt) : ""}</span>
+                    <span className="text-slate-500">{rm(step.estimatedCostRm)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {detail.lastError && <p className="mt-2 text-sm text-rose-300">{detail.lastError}</p>}
             <div className="mt-4 flex flex-wrap items-end gap-2">
               <div>
@@ -915,9 +1072,16 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               }}>{s.save}</button>
               {(detail.status === "DRAFT" || detail.status === "SCHEDULED") && (
                 <>
-                  <button className={goldBtn} disabled={busy} onClick={async () => {
-                    const updated = await run(() => api("/api/campaigns/" + company + "/" + detail.id + "/send", { method: "POST" }), s.campaignSent);
-                    if (updated) setDetail(updated);
+                  <label className="flex max-w-md items-start gap-2 text-xs text-amber-100">
+                    <input type="checkbox" className="mt-0.5" checked={detailTick} onChange={(e) => setDetailTick(e.target.checked)} />
+                    <span>{s.ownerConfirm}</span>
+                  </label>
+                  <button className={goldBtn} disabled={busy || !detailTick} onClick={async () => {
+                    const updated = await run(() => api("/api/campaigns/" + company + "/" + detail.id + "/send", {
+                      method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ ownerConfirmed: true })
+                    }), s.campaignSent);
+                    if (updated) { setDetail(updated); setDetailTick(false); }
                   }}>{s.sendNowBtn}</button>
                   <button className={ghostBtn} disabled={busy} onClick={async () => {
                     await run(() => api("/api/campaigns/" + company + "/" + detail.id + "/cancel", { method: "POST" }), s.cancelBtn);

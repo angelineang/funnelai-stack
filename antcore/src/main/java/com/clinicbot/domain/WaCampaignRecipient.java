@@ -21,6 +21,8 @@ import java.time.Instant;
 public class WaCampaignRecipient {
 
     public static final String QUEUED = "QUEUED";
+    /** Claimed by one sender instance; a crash here never re-sends. */
+    public static final String SENDING = "SENDING";
     public static final String SENT = "SENT";
     public static final String DELIVERED = "DELIVERED";
     public static final String READ = "READ";

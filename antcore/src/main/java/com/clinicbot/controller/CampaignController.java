@@ -142,15 +142,19 @@ public class CampaignController {
                                        @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
         return campaigns.preview(tenant, CampaignServiceText.map(body.get("segment")),
-                CampaignServiceText.longOrNull(body.get("templateId")));
+                CampaignServiceText.longOrNull(body.get("templateId")), body.get("dripSteps"));
     }
 
     @PostMapping("/{tenantCode}")
     public Map<String, Object> create(@RequestHeader(value = "Authorization", required = false) String auth,
                                       @PathVariable String tenantCode,
                                       @RequestBody Map<String, Object> body) {
-        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
-        WaCampaign campaign = campaigns.create(tenant, body);
+        String mode = CampaignServiceText.text(body.get("mode"));
+        boolean sending = "now".equals(mode) || "schedule".equals(mode);
+        Tenant tenant = sending
+                ? portalAuthService.requireCampaignSender(auth, tenantCode)
+                : portalAuthService.requireTenant(auth, tenantCode);
+        WaCampaign campaign = campaigns.create(tenant, body, portalAuthService.actorLabel(auth));
         return campaigns.campaignView(campaign, true);
     }
 
@@ -163,9 +167,12 @@ public class CampaignController {
 
     @PostMapping("/{tenantCode}/{id}/send")
     public Map<String, Object> send(@RequestHeader(value = "Authorization", required = false) String auth,
-                                    @PathVariable String tenantCode, @PathVariable Long id) {
-        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
-        return campaigns.campaignView(campaigns.sendNow(tenant, id), true);
+                                    @PathVariable String tenantCode, @PathVariable Long id,
+                                    @RequestBody(required = false) Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireCampaignSender(auth, tenantCode);
+        boolean ownerConfirmed = body != null && Boolean.TRUE.equals(body.get("ownerConfirmed"));
+        return campaigns.campaignView(campaigns.sendNow(tenant, id,
+                portalAuthService.actorLabel(auth), ownerConfirmed), true);
     }
 
     @PostMapping("/{tenantCode}/{id}/cancel")
@@ -205,6 +212,12 @@ public class CampaignController {
         if (!WaCampaign.DRAFT.equals(campaign.getStatus())
                 && !WaCampaign.CANCELLED.equals(campaign.getStatus())) {
             throw new IllegalArgumentException("Only draft or cancelled campaigns can be deleted.");
+        }
+        for (WaCampaign child : campaignRepo.findByParentCampaignIdOrderByDripStepAsc(campaign.getId())) {
+            if (WaCampaign.DRAFT.equals(child.getStatus())
+                    || WaCampaign.CANCELLED.equals(child.getStatus())) {
+                campaignRepo.delete(child);
+            }
         }
         campaignRepo.delete(campaign);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -265,7 +278,7 @@ public class CampaignController {
     @PostMapping("/{tenantCode}/birthday/run")
     public Map<String, Object> birthdayRun(@RequestHeader(value = "Authorization", required = false) String auth,
                                            @PathVariable String tenantCode) {
-        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        Tenant tenant = portalAuthService.requireCampaignSender(auth, tenantCode);
         return campaigns.runBirthdayAutomation(tenant,
                 LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
     }
@@ -313,7 +326,9 @@ public class CampaignController {
                                         @RequestParam(required = false) String stage,
                                         @RequestParam(required = false) String tag,
                                         @RequestParam(required = false) String optIn,
-                                        @RequestParam(required = false) String converted) {
+                                        @RequestParam(required = false) String converted,
+                                        @RequestParam(required = false) String lastInteraction,
+                                        @RequestParam(required = false) String bookingStatus) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
         Map<String, Object> segment = new LinkedHashMap<String, Object>();
         segment.put("channel", channel == null ? "any" : channel);
@@ -321,6 +336,8 @@ public class CampaignController {
         segment.put("tag", tag == null ? "" : tag);
         segment.put("optIn", optIn == null ? "any" : optIn);
         segment.put("converted", converted == null ? "any" : converted);
+        segment.put("lastInteraction", lastInteraction == null ? "any" : lastInteraction);
+        segment.put("bookingStatus", bookingStatus == null ? "any" : bookingStatus);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (com.clinicbot.domain.Lead lead : campaigns.audienceList(tenant, segment)) {
             if (rows.size() >= 500) {
@@ -340,7 +357,8 @@ public class CampaignController {
                                      @RequestBody Map<String, Object> body) {
         Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
         boolean optIn = Boolean.TRUE.equals(body.get("optIn"));
-        return campaigns.leadView(campaigns.setOptIn(tenant, leadId, optIn, "staff"));
+        return campaigns.leadView(campaigns.setOptIn(tenant, leadId, optIn, "staff",
+                portalAuthService.actorLabel(auth)));
     }
 
     @PostMapping("/{tenantCode}/audience/opt-in-bulk")
@@ -364,10 +382,21 @@ public class CampaignController {
         }
         Map<String, Object> segment = body.get("segment") instanceof Map
                 ? CampaignServiceText.map(body.get("segment")) : null;
-        int changed = campaigns.setOptInBulk(tenant, leadIds, segment, optIn, "bulk-staff");
+        int changed = campaigns.setOptInBulk(tenant, leadIds, segment, optIn, "bulk-staff",
+                portalAuthService.actorLabel(auth));
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("changed", changed);
         out.put("presets", campaigns.presetCounts(tenant));
+        return out;
+    }
+
+    /** Append-only opt-in/out history (source + time) for one contact. */
+    @GetMapping("/{tenantCode}/audience/{leadId}/opt-in-history")
+    public Map<String, Object> optInHistory(@RequestHeader(value = "Authorization", required = false) String auth,
+                                            @PathVariable String tenantCode, @PathVariable Long leadId) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("history", campaigns.optInHistory(tenant, leadId));
         return out;
     }
 

@@ -1,10 +1,12 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.domain.WaCampaign;
 import com.clinicbot.domain.WaCampaignRecipient;
+import com.clinicbot.domain.WaOptInRecord;
 import com.clinicbot.domain.WaTemplate;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.LeadRepository;
@@ -13,6 +15,7 @@ import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.repository.WaCampaignRecipientRepository;
 import com.clinicbot.repository.WaCampaignRepository;
+import com.clinicbot.repository.WaOptInRecordRepository;
 import com.clinicbot.repository.WaTemplateRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,9 +54,10 @@ public class CampaignServiceTest {
     private final TenantRepository tenantRepo = mock(TenantRepository.class);
     private final BookingRequestRepository bookingRepo = mock(BookingRequestRepository.class);
     private final LoyaltyCardRepository loyaltyRepo = mock(LoyaltyCardRepository.class);
+    private final WaOptInRecordRepository optInRepo = mock(WaOptInRecordRepository.class);
     private final MetaWhatsAppService meta = mock(MetaWhatsAppService.class);
     private final CampaignService campaigns = new CampaignService(campaignRepo, recipientRepo,
-            templateRepo, leadRepo, promotionRepo, tenantRepo, bookingRepo, loyaltyRepo, meta);
+            templateRepo, leadRepo, promotionRepo, tenantRepo, bookingRepo, loyaltyRepo, optInRepo, meta);
 
     private Tenant tenant() {
         Tenant t = new Tenant();
@@ -173,6 +178,7 @@ public class CampaignServiceTest {
         Map<String, Object> body = new HashMap<String, Object>();
         body.put("templateId", 3L);
         body.put("mode", "now");
+        body.put("ownerConfirmed", true);
         assertThrows(IllegalArgumentException.class, () -> campaigns.create(tenant(), body));
         verify(campaignRepo, never()).save(any(WaCampaign.class));
     }
@@ -228,6 +234,7 @@ public class CampaignServiceTest {
             return r;
         });
         when(campaignRepo.save(any(WaCampaign.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(recipientRepo.claimRecipient(any(), anyString(), anyString())).thenReturn(1);
 
         campaigns.executeSend(11L);
 
@@ -435,5 +442,286 @@ public class CampaignServiceTest {
         String saved = campaigns.handleConsentReply(tenant, "60121111111", "20/05");
         assertTrue(saved.contains("Saved"));
         assertEquals("2000-05-20", lead.getBirthday());
+    }
+
+    // ---------- P1b: segmentation, opt-in history, drip, owner confirm ----------
+
+    @Test
+    void segmentFiltersLastInteractionBookingStatusAndExactTag() {
+        Lead recentConfirmed = lead(1L, "60121111111", Boolean.TRUE);
+        recentConfirmed.setCrmTags("vip, facial");
+        recentConfirmed.setLastMessageAt(Instant.now().minus(2, java.time.temporal.ChronoUnit.HOURS));
+        Lead oldPending = lead(2L, "60122222222", Boolean.TRUE);
+        oldPending.setCrmTags("vip2");
+        oldPending.setLastMessageAt(Instant.now().minus(60, java.time.temporal.ChronoUnit.DAYS));
+        Lead neverNoBooking = lead(3L, "60123333333", Boolean.TRUE);
+        neverNoBooking.setLastMessageAt(null);
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Arrays.asList(recentConfirmed, oldPending, neverNoBooking));
+        BookingRequest confirmed = new BookingRequest();
+        confirmed.setTenantId(7L); confirmed.setLeadId(1L); confirmed.setWaUser("60121111111");
+        confirmed.setStatus(BookingRequest.CONFIRMED);
+        BookingRequest pending = new BookingRequest();
+        pending.setTenantId(7L); pending.setLeadId(2L); pending.setWaUser("60122222222");
+        pending.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+        when(bookingRepo.findByTenantIdOrderByCreatedAtDesc(7L))
+                .thenReturn(Arrays.asList(confirmed, pending));
+
+        Map<String, Object> seg = new HashMap<String, Object>();
+        seg.put("tag", "vip"); // exact token: must not match vip2
+        seg.put("lastInteraction", "within_24h");
+        seg.put("bookingStatus", "confirmed");
+        CampaignService.Audience a = campaigns.resolveAudience(tenant(), seg);
+        assertEquals(1, a.eligible.size());
+        assertEquals(Long.valueOf(1L), a.eligible.get(0).getId());
+
+        Map<String, Object> seg2 = new HashMap<String, Object>();
+        seg2.put("lastInteraction", "over_30d");
+        seg2.put("bookingStatus", "pending");
+        CampaignService.Audience b = campaigns.resolveAudience(tenant(), seg2);
+        assertEquals(1, b.eligible.size());
+        assertEquals(Long.valueOf(2L), b.eligible.get(0).getId());
+
+        Map<String, Object> seg3 = new HashMap<String, Object>();
+        seg3.put("bookingStatus", "none");
+        CampaignService.Audience c = campaigns.resolveAudience(tenant(), seg3);
+        assertEquals(1, c.eligible.size());
+        assertEquals(Long.valueOf(3L), c.eligible.get(0).getId());
+    }
+
+    @Test
+    void optInChangesAppendHistoryRecordsWithSourceAndActor() {
+        Lead lead = lead(1L, "60121111111", Boolean.TRUE);
+        when(leadRepo.findByTenantIdAndWaUser(7L, "60121111111")).thenReturn(Optional.of(lead));
+        campaigns.handleOptKeyword(tenant(), "60121111111", "STOP");
+        campaigns.handleOptKeyword(tenant(), "60121111111", "START");
+        when(leadRepo.findById(1L)).thenReturn(Optional.of(lead));
+        campaigns.setOptIn(tenant(), 1L, false, "staff", "owner@demo.my");
+        org.mockito.ArgumentCaptor<WaOptInRecord> captor =
+                org.mockito.ArgumentCaptor.forClass(WaOptInRecord.class);
+        verify(optInRepo, org.mockito.Mockito.times(3)).save(captor.capture());
+        assertEquals(false, captor.getAllValues().get(0).isOptIn());
+        assertEquals("keyword", captor.getAllValues().get(0).getSource());
+        assertEquals(true, captor.getAllValues().get(1).isOptIn());
+        assertEquals("staff", captor.getAllValues().get(2).getSource());
+        assertEquals("owner@demo.my", captor.getAllValues().get(2).getActor());
+        for (WaOptInRecord r : captor.getAllValues()) {
+            assertEquals(Long.valueOf(7L), r.getTenantId());
+            assertNotNull(r.getCreatedAt());
+        }
+        // STOP from a number with no lead row is still recorded.
+        when(leadRepo.findByTenantIdAndWaUser(7L, "60129999999")).thenReturn(Optional.empty());
+        campaigns.handleOptKeyword(tenant(), "60129999999", "berhenti");
+        verify(optInRepo, org.mockito.Mockito.times(4)).save(any(WaOptInRecord.class));
+    }
+
+    @Test
+    void previewCountsInsideAndOutside24hAndDripCost() {
+        Lead inside = lead(1L, "60121111111", Boolean.TRUE);
+        inside.setLastMessageAt(Instant.now().minus(1, java.time.temporal.ChronoUnit.HOURS));
+        Lead outside = lead(2L, "60122222222", Boolean.TRUE);
+        outside.setLastMessageAt(Instant.now().minus(3, java.time.temporal.ChronoUnit.DAYS));
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Arrays.asList(inside, outside));
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.APPROVED)));
+        when(meta.rateRm("MARKETING")).thenReturn(0.10);
+        when(campaignRepo.findByTenantIdAndTemplateNameAndSentAtAfter(eq(7L), eq("promo_august"), any(Instant.class)))
+                .thenReturn(Collections.<WaCampaign>emptyList());
+        Map<String, Object> step = new HashMap<String, Object>();
+        step.put("delayDays", 3);
+        step.put("templateId", 3L);
+        Map<String, Object> preview = campaigns.preview(tenant(), new HashMap<String, Object>(), 3L,
+                Collections.singletonList(step));
+        assertEquals(2, preview.get("recipients"));
+        assertEquals(1, preview.get("inside24h"));
+        assertEquals(1, preview.get("outside24h"));
+        assertEquals(Boolean.TRUE, preview.get("requiresApprovedTemplate"));
+        assertEquals(1, preview.get("dripSteps"));
+        assertEquals(0.20, (Double) preview.get("firstSendCostRm"), 0.001);
+        assertEquals(0.40, (Double) preview.get("estimatedCostRm"), 0.001);
+    }
+
+    private Map<String, Object> dripBody(String mode) {
+        Map<String, Object> body = new HashMap<String, Object>();
+        body.put("name", "Winback");
+        body.put("templateId", 3L);
+        body.put("mode", mode);
+        body.put("ownerConfirmed", true);
+        body.put("clientRequestId", "req-drip");
+        Map<String, Object> step1 = new HashMap<String, Object>();
+        step1.put("delayDays", 3); step1.put("templateId", 3L);
+        Map<String, Object> step2 = new HashMap<String, Object>();
+        step2.put("delayDays", 7); step2.put("templateId", 3L);
+        body.put("dripSteps", Arrays.asList(step1, step2));
+        return body;
+    }
+
+    @Test
+    void dripCreateSchedulesStepsWithDelaysAndOwnerConfirmRecorded() {
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.APPROVED)));
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Collections.singletonList(lead(1L, "60121111111", Boolean.TRUE)));
+        when(meta.rateRm("MARKETING")).thenReturn(0.10);
+        final List<WaCampaign> saved = new ArrayList<WaCampaign>();
+        when(campaignRepo.save(any(WaCampaign.class))).thenAnswer(inv -> {
+            WaCampaign c = inv.getArgument(0);
+            if (c.getId() == null) c.setId(100L + saved.size());
+            saved.add(c);
+            return c;
+        });
+        Map<String, Object> body = dripBody("schedule");
+        body.put("scheduledAt", Instant.now().plus(1, java.time.temporal.ChronoUnit.DAYS).toString());
+        WaCampaign root = campaigns.create(tenant(), body, "owner@demo.my");
+        assertEquals(Integer.valueOf(1), root.getDripStep());
+        assertEquals("owner@demo.my", root.getConfirmedBy());
+        assertNotNull(root.getConfirmedAt());
+        assertEquals(3, saved.size());
+        assertEquals(Integer.valueOf(2), saved.get(1).getDripStep());
+        assertEquals(Integer.valueOf(3), saved.get(1).getDripDelayDays());
+        assertEquals(root.getId(), saved.get(1).getParentCampaignId());
+        assertEquals("req-drip:step2", saved.get(1).getClientRequestId());
+        assertEquals(WaCampaign.SCHEDULED, saved.get(1).getStatus());
+        assertEquals(Integer.valueOf(7), saved.get(2).getDripDelayDays());
+        long gapDays = java.time.temporal.ChronoUnit.DAYS.between(
+                saved.get(1).getScheduledAt(), saved.get(2).getScheduledAt());
+        assertEquals(4L, gapDays);
+    }
+
+    @Test
+    void sendWithoutOwnerConfirmationIsRejected() {
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.APPROVED)));
+        Map<String, Object> body = dripBody("now");
+        body.remove("ownerConfirmed");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> campaigns.create(tenant(), body, "staff@demo.my"));
+        assertTrue(e.getMessage().contains("Owner confirmation"), e.getMessage());
+        verify(campaignRepo, never()).save(any(WaCampaign.class));
+
+        WaCampaign draft = new WaCampaign();
+        draft.setId(11L); draft.setTenantId(7L); draft.setStatus(WaCampaign.DRAFT);
+        when(campaignRepo.findByIdAndTenantId(11L, 7L)).thenReturn(Optional.of(draft));
+        assertThrows(IllegalArgumentException.class,
+                () -> campaigns.sendNow(tenant(), 11L, "owner@demo.my", false));
+    }
+
+    @Test
+    void dripRejectsUnapprovedStepAndBadDelays() {
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.PENDING)));
+        Map<String, Object> body = dripBody("draft");
+        body.put("templateId", 3L);
+        // Draft may hold unapproved templates; sending may not.
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Collections.singletonList(lead(1L, "60121111111", Boolean.TRUE)));
+        when(campaignRepo.save(any(WaCampaign.class))).thenAnswer(inv -> inv.getArgument(0));
+        campaigns.create(tenant(), body, null);
+        Map<String, Object> sendBody = dripBody("now");
+        // main template unapproved already blocks; make main approved, step pending via second template
+        WaTemplate approved = template(WaTemplate.APPROVED);
+        WaTemplate pending = template(WaTemplate.PENDING);
+        pending.setId(4L); pending.setName("winback_2");
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(approved));
+        when(templateRepo.findByIdAndTenantId(4L, 7L)).thenReturn(Optional.of(pending));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> steps = (List<Map<String, Object>>) sendBody.get("dripSteps");
+        steps.get(0).put("templateId", 4L);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> campaigns.create(tenant(), sendBody, "owner@demo.my"));
+        assertTrue(e.getMessage().contains("24-hour"), e.getMessage());
+        // Out-of-order delays rejected.
+        steps.get(0).put("templateId", 3L);
+        steps.get(0).put("delayDays", 7);
+        steps.get(1).put("delayDays", 3);
+        assertThrows(IllegalArgumentException.class,
+                () -> campaigns.create(tenant(), sendBody, "owner@demo.my"));
+    }
+
+    @Test
+    void cancelRootCancelsPendingDripSteps() {
+        WaCampaign root = new WaCampaign();
+        root.setId(11L); root.setTenantId(7L); root.setStatus(WaCampaign.SCHEDULED);
+        WaCampaign child = new WaCampaign();
+        child.setId(12L); child.setTenantId(7L); child.setStatus(WaCampaign.SCHEDULED);
+        child.setParentCampaignId(11L); child.setDripStep(2);
+        WaCampaign sentChild = new WaCampaign();
+        sentChild.setId(13L); sentChild.setTenantId(7L); sentChild.setStatus(WaCampaign.SENT);
+        sentChild.setParentCampaignId(11L); sentChild.setDripStep(3);
+        when(campaignRepo.findByIdAndTenantId(11L, 7L)).thenReturn(Optional.of(root));
+        when(campaignRepo.findByParentCampaignIdOrderByDripStepAsc(11L))
+                .thenReturn(Arrays.asList(child, sentChild));
+        when(campaignRepo.save(any(WaCampaign.class))).thenAnswer(inv -> inv.getArgument(0));
+        campaigns.cancel(tenant(), 11L);
+        assertEquals(WaCampaign.CANCELLED, root.getStatus());
+        assertEquals(WaCampaign.CANCELLED, child.getStatus());
+        assertEquals(WaCampaign.SENT, sentChild.getStatus());
+    }
+
+    @Test
+    void schedulerClaimLoserDoesNotDispatch() {
+        WaCampaign due = new WaCampaign();
+        due.setId(11L); due.setTenantId(7L); due.setStatus(WaCampaign.SCHEDULED);
+        due.setUpdatedAt(Instant.now());
+        when(campaignRepo.findByStatusAndScheduledAtLessThanEqual(eq(WaCampaign.SCHEDULED), any(Instant.class)))
+                .thenReturn(Collections.singletonList(due));
+        when(campaignRepo.findByStatusAndUpdatedAtLessThan(eq(WaCampaign.SENDING), any(Instant.class)))
+                .thenReturn(Collections.<WaCampaign>emptyList());
+        when(campaignRepo.claimStatus(eq(11L), eq(WaCampaign.SCHEDULED), eq(WaCampaign.SENDING), any(Instant.class)))
+                .thenReturn(0);
+        campaigns.sendDueCampaigns();
+        // Loser never loads/executes the campaign.
+        verify(campaignRepo, never()).findById(11L);
+    }
+
+    @Test
+    void executeSendRerunDoesNotResendHistory() {
+        WaCampaign campaign = new WaCampaign();
+        campaign.setId(11L); campaign.setTenantId(7L); campaign.setCategory("MARKETING");
+        campaign.setStatus(WaCampaign.SENDING); campaign.setSegmentJson("{}");
+        campaign.setVariablesJson("[]"); campaign.setTemplateName("promo_august");
+        campaign.setTemplateLanguage("en");
+        WaCampaignRecipient done = new WaCampaignRecipient();
+        done.setId(1L); done.setCampaignId(11L); done.setTenantId(7L);
+        done.setWaUser("60121111111"); done.setStatus(WaCampaignRecipient.DELIVERED);
+        done.setSentAt(Instant.now());
+        when(campaignRepo.findById(11L)).thenReturn(Optional.of(campaign));
+        when(tenantRepo.findById(7L)).thenReturn(Optional.of(tenant()));
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Collections.singletonList(lead(1L, "60121111111", Boolean.TRUE)));
+        when(recipientRepo.findByCampaignIdOrderByIdAsc(11L))
+                .thenReturn(Collections.singletonList(done));
+        when(meta.rateRm("MARKETING")).thenReturn(0.10);
+        when(campaignRepo.save(any(WaCampaign.class))).thenAnswer(inv -> inv.getArgument(0));
+        campaigns.executeSend(11L);
+        verify(meta, never()).sendTemplate(anyString(), anyString(), anyString(), anyString(), anyList());
+        assertEquals(WaCampaign.SENT, campaign.getStatus());
+    }
+
+    @Test
+    void emptyAudienceSendAndDripRejected() {
+        when(templateRepo.findByIdAndTenantId(3L, 7L)).thenReturn(Optional.of(template(WaTemplate.APPROVED)));
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenReturn(Collections.singletonList(lead(1L, "60121111111", Boolean.FALSE)));
+        assertThrows(IllegalArgumentException.class,
+                () -> campaigns.create(tenant(), dripBody("now"), "owner@demo.my"));
+        verify(campaignRepo, never()).save(any(WaCampaign.class));
+    }
+
+    @Test
+    void newCampaignColumnsAreNullableForOldDatabase() throws Exception {
+        for (String field : Arrays.asList("parentCampaignId", "dripStep", "dripDelayDays",
+                "confirmedBy", "confirmedAt")) {
+            javax.persistence.Column col = WaCampaign.class.getDeclaredField(field)
+                    .getAnnotation(javax.persistence.Column.class);
+            assertTrue(col == null || col.nullable(), field + " must be nullable for old rows");
+        }
+        // Pre-drip row shape: all new fields null, view still renders.
+        WaCampaign old = new WaCampaign();
+        old.setId(1L); old.setTenantId(7L); old.setName("Old"); old.setStatus(WaCampaign.SENT);
+        when(recipientRepo.findByCampaignIdOrderByIdAsc(1L))
+                .thenReturn(Collections.<WaCampaignRecipient>emptyList());
+        when(campaignRepo.findByParentCampaignIdOrderByDripStepAsc(1L))
+                .thenReturn(Collections.<WaCampaign>emptyList());
+        Map<String, Object> view = campaigns.campaignView(old, true);
+        assertNull(view.get("dripStep"));
+        assertEquals(0, ((List<?>) view.get("dripSteps")).size());
     }
 }

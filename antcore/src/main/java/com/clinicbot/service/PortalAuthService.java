@@ -719,6 +719,23 @@ public class PortalAuthService {
         throw new PortalForbiddenException("Only a company owner or admin can delete a contact.");
     }
 
+    /**
+     * Owner or admin of this company may confirm and send WhatsApp
+     * broadcasts (money leaves the account per message). Staff may build
+     * drafts and view results, but cannot send or schedule.
+     */
+    @Transactional
+    public Tenant requireCampaignSender(String authorization, String tenantCode) {
+        Tenant tenant = requireTenant(authorization, tenantCode);
+        PortalUser user = portalUserRepository.findBySessionToken(bearerToken(authorization)).orElse(null);
+        if (user != null && portalAccessService.canManageUsers(user)) {
+            return tenant;
+        }
+        throw new PortalForbiddenException(
+                "Only an owner or admin can confirm and send a WhatsApp campaign. "
+                        + "Staff can save it as a draft for the owner to confirm.");
+    }
+
     /** Clears the sign-in. A missing token is already signed out. */
     @Transactional
     public void logout(String authorization) {

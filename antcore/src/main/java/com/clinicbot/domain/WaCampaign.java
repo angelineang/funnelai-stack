@@ -94,6 +94,29 @@ public class WaCampaign {
     @Column(name = "last_error")
     private String lastError;
 
+    /**
+     * Drip sequence link. Null on a normal campaign and on step 1 (the root);
+     * follow-up steps point at the root campaign. All nullable so campaigns
+     * created before drip existed read back unchanged.
+     */
+    @Column(name = "parent_campaign_id")
+    private Long parentCampaignId;
+
+    /** 1 = first send, 2..n = drip follow-ups. Null on pre-drip rows. */
+    @Column(name = "drip_step")
+    private Integer dripStep;
+
+    /** Days after the first send this step fires. Null/0 on step 1. */
+    @Column(name = "drip_delay_days")
+    private Integer dripDelayDays;
+
+    /** Owner/admin who confirmed the send (preview + recipient count). */
+    @Column(name = "confirmed_by", length = 191)
+    private String confirmedBy;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

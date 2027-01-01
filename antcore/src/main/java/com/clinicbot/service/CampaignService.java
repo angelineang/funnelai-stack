@@ -7,6 +7,7 @@ import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.domain.WaCampaign;
 import com.clinicbot.domain.WaCampaignRecipient;
+import com.clinicbot.domain.WaOptInRecord;
 import com.clinicbot.domain.WaTemplate;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.LeadRepository;
@@ -15,6 +16,7 @@ import com.clinicbot.repository.PromotionRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.clinicbot.repository.WaCampaignRecipientRepository;
 import com.clinicbot.repository.WaCampaignRepository;
+import com.clinicbot.repository.WaOptInRecordRepository;
 import com.clinicbot.repository.WaTemplateRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -63,6 +65,7 @@ public class CampaignService {
     private final TenantRepository tenantRepo;
     private final BookingRequestRepository bookingRepo;
     private final LoyaltyCardRepository loyaltyRepo;
+    private final WaOptInRecordRepository optInRepo;
     private final MetaWhatsAppService meta;
 
     public CampaignService(WaCampaignRepository campaignRepo,
@@ -73,6 +76,7 @@ public class CampaignService {
                            TenantRepository tenantRepo,
                            BookingRequestRepository bookingRepo,
                            LoyaltyCardRepository loyaltyRepo,
+                           WaOptInRecordRepository optInRepo,
                            MetaWhatsAppService meta) {
         this.campaignRepo = campaignRepo;
         this.recipientRepo = recipientRepo;
@@ -82,6 +86,7 @@ public class CampaignService {
         this.tenantRepo = tenantRepo;
         this.bookingRepo = bookingRepo;
         this.loyaltyRepo = loyaltyRepo;
+        this.optInRepo = optInRepo;
         this.meta = meta;
     }
 
@@ -115,12 +120,12 @@ public class CampaignService {
         if (!"any".equals(stage) && (lead.getStatus() == null || !stage.equals(lead.getStatus().name()))) {
             return false;
         }
-        String tag = text(segment.get("tag"), "");
-        if (!tag.isEmpty()) {
-            String tags = lead.getCrmTags() == null ? "" : lead.getCrmTags().toLowerCase();
-            if (!tags.contains(tag.toLowerCase())) {
-                return false;
-            }
+        String tag = text(segment.get("tag"), "").trim();
+        if (!tag.isEmpty() && !hasTag(lead, tag)) {
+            return false;
+        }
+        if (!matchesLastInteraction(lead, text(segment.get("lastInteraction"), "any"), Instant.now())) {
+            return false;
         }
         String converted = text(segment.get("converted"), "any");
         if ("yes".equals(converted) && !lead.isConverted()) {
@@ -146,6 +151,129 @@ public class CampaignService {
         return true;
     }
 
+    /** Exact CRM tag token match (tag "vip" must not match "vip2"). */
+    static boolean hasTag(Lead lead, String tag) {
+        if (lead.getCrmTags() == null) {
+            return false;
+        }
+        for (String token : lead.getCrmTags().split("[,;|]")) {
+            if (token.trim().equalsIgnoreCase(tag.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Last-interaction segment on Lead.lastMessageAt. Null (old rows never
+     * messaged) counts as "over_30d"/"never", never as recent.
+     */
+    static boolean matchesLastInteraction(Lead lead, String value, Instant now) {
+        if (value == null || "any".equals(value)) {
+            return true;
+        }
+        Instant last = lead.getLastMessageAt();
+        if ("never".equals(value)) {
+            return last == null;
+        }
+        if ("within_24h".equals(value)) {
+            return last != null && !last.isBefore(now.minus(24, ChronoUnit.HOURS));
+        }
+        if ("within_7d".equals(value)) {
+            return last != null && !last.isBefore(now.minus(7, ChronoUnit.DAYS));
+        }
+        if ("within_30d".equals(value)) {
+            return last != null && !last.isBefore(now.minus(30, ChronoUnit.DAYS));
+        }
+        if ("over_30d".equals(value)) {
+            return last == null || last.isBefore(now.minus(30, ChronoUnit.DAYS));
+        }
+        return true;
+    }
+
+    /**
+     * Booking-status segment on the contact's LATEST booking (by lead id,
+     * else phone). "pending" = still waiting for the team to confirm;
+     * a campaign never confirms a booking itself.
+     */
+    static boolean matchesBookingStatus(String latestStatus, String value) {
+        if (value == null || "any".equals(value)) {
+            return true;
+        }
+        if ("none".equals(value)) {
+            return latestStatus == null;
+        }
+        if (latestStatus == null) {
+            return false;
+        }
+        if ("pending".equals(value)) {
+            return BookingRequest.COLLECTING.equals(latestStatus)
+                    || BookingRequest.SENT_TO_RECEPTIONIST.equals(latestStatus);
+        }
+        if ("confirmed".equals(value)) {
+            return BookingRequest.CONFIRMED.equals(latestStatus);
+        }
+        if ("completed".equals(value)) {
+            return BookingRequest.COMPLETED.equals(latestStatus);
+        }
+        if ("cancelled".equals(value)) {
+            return BookingRequest.CANCELLED.equals(latestStatus)
+                    || BookingRequest.REJECTED.equals(latestStatus)
+                    || BookingRequest.EXPIRED.equals(latestStatus);
+        }
+        if ("no_show".equals(value)) {
+            return BookingRequest.NO_SHOW.equals(latestStatus);
+        }
+        return true;
+    }
+
+    /**
+     * Latest booking status per lead for this tenant, only loaded when the
+     * segment actually filters on it. Keyed by lead id and by phone digits
+     * so bookings made before lead linking still count.
+     */
+    private Map<String, String> latestBookingByLead(Tenant tenant, Map<String, Object> segment) {
+        Map<String, String> out = new HashMap<String, String>();
+        if (segment == null || "any".equals(text(segment.get("bookingStatus"), "any"))) {
+            return out;
+        }
+        for (BookingRequest booking : bookingRepo.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (BookingRequest.SUPERSEDED.equals(booking.getStatus())) {
+                continue;
+            }
+            if (booking.getLeadId() != null && !out.containsKey("lead:" + booking.getLeadId())) {
+                out.put("lead:" + booking.getLeadId(), booking.getStatus());
+            }
+            String phone = booking.getPhone() == null ? "" : booking.getPhone().replaceAll("[^0-9]", "");
+            if (!phone.isEmpty() && !out.containsKey("phone:" + phone)) {
+                out.put("phone:" + phone, booking.getStatus());
+            }
+            String wa = booking.getWaUser() == null ? "" : booking.getWaUser().replaceAll("[^0-9]", "");
+            if (!wa.isEmpty() && !out.containsKey("phone:" + wa)) {
+                out.put("phone:" + wa, booking.getStatus());
+            }
+        }
+        return out;
+    }
+
+    private static String bookingStatusFor(Lead lead, Map<String, String> latest) {
+        if (latest.isEmpty()) {
+            return null;
+        }
+        String byLead = lead.getId() == null ? null : latest.get("lead:" + lead.getId());
+        if (byLead != null) {
+            return byLead;
+        }
+        String phone = phoneFor(lead);
+        return phone == null ? null : latest.get("phone:" + phone);
+    }
+
+    private boolean matchesAll(Lead lead, Map<String, Object> segment, Map<String, String> latestBookings) {
+        return matchesSegment(lead, segment)
+                && matchesBookingStatus(bookingStatusFor(lead, latestBookings),
+                        text(segment == null ? null : segment.get("bookingStatus"), "any"));
+    }
+
     /** Segment match ignoring opt-in, so preview can count who gets excluded. */
     private static Map<String, Object> withoutOptIn(Map<String, Object> segment) {
         Map<String, Object> copy = new LinkedHashMap<String, Object>();
@@ -169,9 +297,10 @@ public class CampaignService {
     public Audience resolveAudience(Tenant tenant, Map<String, Object> segment) {
         Audience out = new Audience();
         Map<String, Object> base = withoutOptIn(segment);
+        Map<String, String> latestBookings = latestBookingByLead(tenant, base);
         Set<String> seenPhones = new HashSet<String>();
         for (Lead lead : leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
-            if (!matchesSegment(lead, base)) {
+            if (!matchesAll(lead, base, latestBookings)) {
                 continue;
             }
             out.matched++;
@@ -199,8 +328,9 @@ public class CampaignService {
 
     public List<Lead> audienceList(Tenant tenant, Map<String, Object> segment) {
         List<Lead> out = new ArrayList<Lead>();
+        Map<String, String> latestBookings = latestBookingByLead(tenant, segment);
         for (Lead lead : leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
-            if (matchesSegment(lead, segment)) {
+            if (matchesAll(lead, segment, latestBookings)) {
                 out.add(lead);
             }
         }
@@ -248,30 +378,61 @@ public class CampaignService {
 
     @Transactional
     public Lead setOptIn(Tenant tenant, Long leadId, boolean optIn, String source) {
+        return setOptIn(tenant, leadId, optIn, source, null);
+    }
+
+    @Transactional
+    public Lead setOptIn(Tenant tenant, Long leadId, boolean optIn, String source, String actor) {
         Lead lead = leadRepo.findById(leadId).orElse(null);
         if (lead == null || !tenant.getId().equals(lead.getTenantId())) {
             throw new IllegalArgumentException("Contact not found.");
         }
-        applyOptIn(lead, optIn, source);
+        applyOptIn(tenant, lead, optIn, source, actor);
         return leadRepo.save(lead);
+    }
+
+    /** Append-only opt-in/out history for one contact, newest first. */
+    public List<Map<String, Object>> optInHistory(Tenant tenant, Long leadId) {
+        Lead lead = leadRepo.findById(leadId).orElse(null);
+        if (lead == null || !tenant.getId().equals(lead.getTenantId())) {
+            throw new IllegalArgumentException("Contact not found.");
+        }
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (WaOptInRecord record : optInRepo
+                .findByTenantIdAndLeadIdOrderByCreatedAtDesc(tenant.getId(), leadId)) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("optIn", record.isOptIn());
+            row.put("source", record.getSource());
+            row.put("actor", record.getActor());
+            row.put("at", iso(record.getCreatedAt()));
+            out.add(row);
+        }
+        return out;
     }
 
     @Transactional
     public int setOptInBulk(Tenant tenant, List<Long> leadIds, Map<String, Object> segment,
                             boolean optIn, String source) {
+        return setOptInBulk(tenant, leadIds, segment, optIn, source, null);
+    }
+
+    @Transactional
+    public int setOptInBulk(Tenant tenant, List<Long> leadIds, Map<String, Object> segment,
+                            boolean optIn, String source, String actor) {
         Set<Long> ids = new HashSet<Long>();
         if (leadIds != null) {
             ids.addAll(leadIds);
         }
         int changed = 0;
+        Map<String, String> latestBookings = latestBookingByLead(tenant, segment);
         for (Lead lead : leadRepo.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             boolean targeted = ids.contains(lead.getId())
-                    || (segment != null && matchesSegment(lead, withoutOptIn(segment)));
+                    || (segment != null && matchesAll(lead, withoutOptIn(segment), latestBookings));
             if (!targeted) {
                 continue;
             }
             if (!Boolean.valueOf(optIn).equals(lead.getWaOptIn())) {
-                applyOptIn(lead, optIn, source);
+                applyOptIn(tenant, lead, optIn, source, actor);
                 leadRepo.save(lead);
                 changed++;
             }
@@ -279,10 +440,30 @@ public class CampaignService {
         return changed;
     }
 
-    private static void applyOptIn(Lead lead, boolean optIn, String source) {
+    /**
+     * Sets current opt-in state on the lead AND appends a history record
+     * (source + time + actor). A repeat of the same state still records —
+     * e.g. a second STOP is proof the customer asked again.
+     */
+    private void applyOptIn(Tenant tenant, Lead lead, boolean optIn, String source, String actor) {
+        Instant now = Instant.now();
         lead.setWaOptIn(optIn);
-        lead.setWaOptInAt(Instant.now());
+        lead.setWaOptInAt(now);
         lead.setWaOptInSource(source);
+        recordOptIn(tenant, lead.getId(), lead.getWaUser(), optIn, source, actor, now);
+    }
+
+    private void recordOptIn(Tenant tenant, Long leadId, String waUser, boolean optIn,
+                             String source, String actor, Instant at) {
+        WaOptInRecord record = new WaOptInRecord();
+        record.setTenantId(tenant.getId());
+        record.setLeadId(leadId);
+        record.setWaUser(waUser);
+        record.setOptIn(optIn);
+        record.setSource(source);
+        record.setActor(actor == null || actor.trim().isEmpty() ? null : actor.trim());
+        record.setCreatedAt(at);
+        optInRepo.save(record);
     }
 
     private static final Set<String> STOP_WORDS = new HashSet<String>(java.util.Arrays.asList(
@@ -317,8 +498,12 @@ public class CampaignService {
         }
         Lead lead = leadRepo.findByTenantIdAndWaUser(tenant.getId(), waUser).orElse(null);
         if (lead != null) {
-            applyOptIn(lead, optIn, "keyword");
+            applyOptIn(tenant, lead, optIn, "keyword", null);
             leadRepo.save(lead);
+        } else {
+            // STOP/START before any lead row: still record it. The contact
+            // has no opt-in on file, so campaigns exclude them either way.
+            recordOptIn(tenant, null, waUser, optIn, "keyword", null, Instant.now());
         }
         return optIn
                 ? "You're subscribed. You'll receive our offers and updates here. Reply STOP anytime to opt out."
@@ -976,7 +1161,7 @@ public class CampaignService {
         }
         if ("wa_opt_in".equals(lead.getIntakePending())) {
             if (isYes(text)) {
-                applyOptIn(lead, true, "chat");
+                applyOptIn(tenant, lead, true, "chat", null);
                 if (parseBirthday(lead.getBirthday()) == null) {
                     lead.setIntakePending("birthday");
                     leadRepo.save(lead);
@@ -988,7 +1173,7 @@ public class CampaignService {
                 return "Thank you! You'll receive our offers and birthday treats here. Reply STOP anytime to opt out.";
             }
             if (isNo(text)) {
-                applyOptIn(lead, false, "chat");
+                applyOptIn(tenant, lead, false, "chat", null);
                 lead.setIntakePending(null);
                 leadRepo.save(lead);
                 return "No problem — we won't send you offers. You can reply START anytime if you change your mind.";
@@ -1043,11 +1228,98 @@ public class CampaignService {
 
     // ---------- campaigns ----------
 
+    /** One drip follow-up step: an approved template sent delayDays after step 1. */
+    static class DripStep {
+        int delayDays;
+        WaTemplate template;
+        List<String> variables;
+    }
+
+    /**
+     * Parses/validates drip follow-ups from the portal. Max 4 follow-ups
+     * (5 messages total), delays 1-90 days after the first send and strictly
+     * increasing, templates tenant-scoped. When sending/scheduling, every
+     * step template must be Meta-approved — steps land days later, outside
+     * the 24-hour window, so a free-text message is never an option.
+     */
+    List<DripStep> parseDripSteps(Tenant tenant, Object raw, boolean sending) {
+        List<DripStep> steps = new ArrayList<DripStep>();
+        if (!(raw instanceof List)) {
+            return steps;
+        }
+        List<?> list = (List<?>) raw;
+        if (list.size() > 4) {
+            throw new IllegalArgumentException("A drip sequence can have at most 4 follow-up steps.");
+        }
+        int previousDelay = 0;
+        int index = 0;
+        for (Object item : list) {
+            index++;
+            Map<String, Object> map = mapOrEmpty(item);
+            DripStep step = new DripStep();
+            Object delay = map.get("delayDays");
+            step.delayDays = delay instanceof Number ? ((Number) delay).intValue()
+                    : parseIntOrZero(text(delay, ""));
+            if (step.delayDays < 1 || step.delayDays > 90) {
+                throw new IllegalArgumentException("Drip step " + (index + 1)
+                        + ": pick a delay between 1 and 90 days after the first send.");
+            }
+            if (step.delayDays <= previousDelay) {
+                throw new IllegalArgumentException("Drip steps must be in order — each step's delay "
+                        + "must be later than the step before it.");
+            }
+            previousDelay = step.delayDays;
+            Long stepTemplateId = longOrNull(map.get("templateId"));
+            step.template = stepTemplateId == null ? null
+                    : templateRepo.findByIdAndTenantId(stepTemplateId, tenant.getId()).orElse(null);
+            if (step.template == null) {
+                throw new IllegalArgumentException("Drip step " + (index + 1) + ": pick a template.");
+            }
+            if (sending && !step.template.isApproved()) {
+                throw new IllegalArgumentException("Drip step " + (index + 1) + " template \""
+                        + step.template.getName() + "\" is " + step.template.getStatus()
+                        + ". Follow-ups send outside the 24-hour window, so only Meta-approved "
+                        + "templates can be used.");
+            }
+            step.variables = stringList(map.get("variables"));
+            steps.add(step);
+        }
+        return steps;
+    }
+
+    private static int parseIntOrZero(String value) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     public Map<String, Object> preview(Tenant tenant, Map<String, Object> segment, Long templateId) {
+        return preview(tenant, segment, templateId, null);
+    }
+
+    public Map<String, Object> preview(Tenant tenant, Map<String, Object> segment, Long templateId,
+                                       Object dripStepsRaw) {
         Audience audience = resolveAudience(tenant, segment);
         WaTemplate template = templateId == null ? null
                 : templateRepo.findByIdAndTenantId(templateId, tenant.getId()).orElse(null);
         double rate = meta.rateRm(template == null ? "MARKETING" : template.getCategory());
+        List<DripStep> steps = parseDripSteps(tenant, dripStepsRaw, false);
+        double totalRate = rate;
+        for (DripStep step : steps) {
+            totalRate += meta.rateRm(step.template.getCategory());
+        }
+        // 24-hour customer-service window: inside it the bot can reply free;
+        // outside it WhatsApp requires an approved template (which is all a
+        // broadcast ever sends, so the rule holds for every recipient).
+        Instant windowStart = Instant.now().minus(24, ChronoUnit.HOURS);
+        int inside24h = 0;
+        for (Lead lead : audience.eligible) {
+            if (lead.getLastMessageAt() != null && !lead.getLastMessageAt().isBefore(windowStart)) {
+                inside24h++;
+            }
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("matched", audience.matched);
         out.put("recipients", audience.eligible.size());
@@ -1055,9 +1327,14 @@ public class CampaignService {
         out.put("excludedUnknown", audience.excludedUnknown);
         out.put("excludedNoPhone", audience.excludedNoPhone);
         out.put("excludedDuplicate", audience.excludedDuplicate);
+        out.put("inside24h", inside24h);
+        out.put("outside24h", audience.eligible.size() - inside24h);
+        out.put("requiresApprovedTemplate", audience.eligible.size() - inside24h > 0);
         out.put("category", template == null ? "MARKETING" : template.getCategory());
         out.put("rateRm", round2(rate));
-        out.put("estimatedCostRm", round2(rate * audience.eligible.size()));
+        out.put("dripSteps", steps.size());
+        out.put("firstSendCostRm", round2(rate * audience.eligible.size()));
+        out.put("estimatedCostRm", round2(totalRate * audience.eligible.size()));
         out.put("templateApproved", template != null && template.isApproved());
         out.put("duplicateWarning", duplicateWarning(tenant, template));
         return out;
@@ -1080,6 +1357,18 @@ public class CampaignService {
 
     @Transactional
     public WaCampaign create(Tenant tenant, Map<String, Object> body) {
+        return create(tenant, body, null);
+    }
+
+    /**
+     * Creates a broadcast (step 1) plus any drip follow-up steps as linked
+     * campaigns in the same WhatsApp Campaigns home. Sending or scheduling
+     * needs explicit owner confirmation after the recipient preview —
+     * drafts do not. The promo/birthday definitions are never duplicated:
+     * a campaign only references the linked promo event.
+     */
+    @Transactional
+    public WaCampaign create(Tenant tenant, Map<String, Object> body, String actor) {
         String clientRequestId = emptyToNull(text(body.get("clientRequestId"), ""));
         if (clientRequestId != null) {
             WaCampaign existing = campaignRepo
@@ -1104,10 +1393,16 @@ public class CampaignService {
         }
         String mode = text(body.get("mode"), "draft");
         boolean sending = "now".equals(mode) || "schedule".equals(mode);
+        if (sending && !Boolean.TRUE.equals(body.get("ownerConfirmed"))) {
+            throw new IllegalArgumentException("Owner confirmation needed: check the recipient "
+                    + "count and cost in the preview, then tick confirm before sending.");
+        }
         if (sending && !template.isApproved()) {
             throw new IllegalArgumentException("Template \"" + template.getName() + "\" is "
-                    + template.getStatus() + ". Only Meta-approved templates can be broadcast.");
+                    + template.getStatus() + ". Only Meta-approved templates can be broadcast — "
+                    + "recipients outside the 24-hour window cannot receive free-text messages.");
         }
+        List<DripStep> dripSteps = parseDripSteps(tenant, body.get("dripSteps"), sending);
         Map<String, Object> segment = mapOrEmpty(body.get("segment"));
         Audience audience = resolveAudience(tenant, segment);
         if (sending && audience.eligible.isEmpty()) {
@@ -1141,8 +1436,50 @@ public class CampaignService {
         } else {
             campaign.setStatus(WaCampaign.DRAFT);
         }
+        if (!dripSteps.isEmpty()) {
+            campaign.setDripStep(1);
+            campaign.setDripDelayDays(0);
+        }
+        if (sending) {
+            campaign.setConfirmedBy(actor == null || actor.trim().isEmpty() ? null : actor.trim());
+            campaign.setConfirmedAt(Instant.now());
+        }
         campaign.setUpdatedAt(Instant.now());
         campaign = campaignRepo.save(campaign);
+        Instant firstSendAt = "schedule".equals(mode) ? campaign.getScheduledAt() : Instant.now();
+        int stepNumber = 1;
+        for (DripStep step : dripSteps) {
+            stepNumber++;
+            WaCampaign child = new WaCampaign();
+            child.setTenantId(tenant.getId());
+            child.setName(campaign.getName() + " · Step " + stepNumber);
+            child.setPromotionId(promotionId);
+            child.setTemplateId(step.template.getId());
+            child.setTemplateName(step.template.getName());
+            child.setTemplateLanguage(step.template.getLanguage());
+            child.setCategory(step.template.getCategory());
+            child.setSegmentJson(campaign.getSegmentJson());
+            child.setVariablesJson(toJson(step.variables.isEmpty()
+                    ? stringList(body.get("variables")) : step.variables));
+            child.setClientRequestId(clientRequestId == null ? null
+                    : clientRequestId + ":step" + stepNumber);
+            child.setRecipientCount(audience.eligible.size());
+            child.setEstimatedCostRm(round2(
+                    meta.rateRm(step.template.getCategory()) * audience.eligible.size()));
+            child.setParentCampaignId(campaign.getId());
+            child.setDripStep(stepNumber);
+            child.setDripDelayDays(step.delayDays);
+            child.setConfirmedBy(campaign.getConfirmedBy());
+            child.setConfirmedAt(campaign.getConfirmedAt());
+            if (sending) {
+                child.setStatus(WaCampaign.SCHEDULED);
+                child.setScheduledAt(firstSendAt.plus(step.delayDays, ChronoUnit.DAYS));
+            } else {
+                child.setStatus(WaCampaign.DRAFT);
+            }
+            child.setUpdatedAt(Instant.now());
+            campaignRepo.save(child);
+        }
         if ("now".equals(mode)) {
             dispatchAsync(campaign.getId());
         }
@@ -1152,6 +1489,20 @@ public class CampaignService {
     /** Send a draft/scheduled campaign now. Status guard stops a double-send. */
     @Transactional
     public WaCampaign sendNow(Tenant tenant, Long campaignId) {
+        return sendNow(tenant, campaignId, null, true);
+    }
+
+    /**
+     * Owner-confirmed send of a draft/scheduled campaign. Drip follow-ups
+     * still in draft are scheduled from now by their delay; every step
+     * template must be approved before anything sends.
+     */
+    @Transactional
+    public WaCampaign sendNow(Tenant tenant, Long campaignId, String actor, boolean ownerConfirmed) {
+        if (!ownerConfirmed) {
+            throw new IllegalArgumentException("Owner confirmation needed: check the recipient "
+                    + "count, then tick confirm before sending.");
+        }
         WaCampaign campaign = requireCampaign(tenant, campaignId);
         if (WaCampaign.SENDING.equals(campaign.getStatus())
                 || WaCampaign.SENT.equals(campaign.getStatus())
@@ -1166,9 +1517,41 @@ public class CampaignService {
         if (template == null || !template.isApproved()) {
             throw new IllegalArgumentException("Only Meta-approved templates can be broadcast.");
         }
+        List<WaCampaign> children = campaignRepo.findByParentCampaignIdOrderByDripStepAsc(campaignId);
+        for (WaCampaign child : children) {
+            if (!WaCampaign.DRAFT.equals(child.getStatus())
+                    && !WaCampaign.SCHEDULED.equals(child.getStatus())) {
+                continue;
+            }
+            WaTemplate childTemplate = child.getTemplateId() == null ? null
+                    : templateRepo.findByIdAndTenantId(child.getTemplateId(), tenant.getId()).orElse(null);
+            if (childTemplate == null || !childTemplate.isApproved()) {
+                throw new IllegalArgumentException("Drip step " + child.getDripStep()
+                        + " template is not Meta-approved yet, so nothing was sent.");
+            }
+        }
+        Instant now = Instant.now();
+        for (WaCampaign child : children) {
+            if (WaCampaign.DRAFT.equals(child.getStatus())) {
+                int delay = child.getDripDelayDays() == null ? 1 : child.getDripDelayDays();
+                child.setStatus(WaCampaign.SCHEDULED);
+                child.setScheduledAt(now.plus(delay, ChronoUnit.DAYS));
+                child.setConfirmedBy(actor == null || actor.trim().isEmpty() ? null : actor.trim());
+                child.setConfirmedAt(now);
+                child.setUpdatedAt(now);
+                campaignRepo.save(child);
+            }
+        }
+        int claimed = campaignRepo.claimStatus(campaignId, campaign.getStatus(),
+                WaCampaign.SENDING, now);
+        if (claimed == 0) {
+            throw new IllegalArgumentException("This campaign was already sent. Duplicate sends are blocked.");
+        }
         campaign.setStatus(WaCampaign.SENDING);
         campaign.setScheduledAt(null);
-        campaign.setUpdatedAt(Instant.now());
+        campaign.setConfirmedBy(actor == null || actor.trim().isEmpty() ? null : actor.trim());
+        campaign.setConfirmedAt(now);
+        campaign.setUpdatedAt(now);
         campaign = campaignRepo.save(campaign);
         dispatchAsync(campaign.getId());
         return campaign;
@@ -1184,7 +1567,17 @@ public class CampaignService {
         }
         campaign.setStatus(WaCampaign.CANCELLED);
         campaign.setUpdatedAt(Instant.now());
-        return campaignRepo.save(campaign);
+        WaCampaign saved = campaignRepo.save(campaign);
+        // Cancelling step 1 stops the whole drip sequence still to come.
+        for (WaCampaign child : campaignRepo.findByParentCampaignIdOrderByDripStepAsc(campaignId)) {
+            if (WaCampaign.DRAFT.equals(child.getStatus())
+                    || WaCampaign.SCHEDULED.equals(child.getStatus())) {
+                child.setStatus(WaCampaign.CANCELLED);
+                child.setUpdatedAt(Instant.now());
+                campaignRepo.save(child);
+            }
+        }
+        return saved;
     }
 
     private void dispatchAsync(final Long campaignId) {
@@ -1200,16 +1593,31 @@ public class CampaignService {
         });
     }
 
-    /** Every minute: fire scheduled campaigns that are due. */
+    /**
+     * Every minute: fire scheduled campaigns that are due (including drip
+     * steps). Each campaign is claimed with one atomic status update, so
+     * overlapping sweeps or two app instances send it exactly once. A
+     * campaign stuck in SENDING for 30+ minutes (crash after claim) is
+     * re-driven once; recipient rows make that re-drive idempotent.
+     */
     @Scheduled(fixedDelay = 60000L)
     public void sendDueCampaigns() {
         try {
+            Instant now = Instant.now();
             for (WaCampaign due : campaignRepo.findByStatusAndScheduledAtLessThanEqual(
-                    WaCampaign.SCHEDULED, Instant.now())) {
-                due.setStatus(WaCampaign.SENDING);
-                due.setUpdatedAt(Instant.now());
-                campaignRepo.save(due);
-                dispatchAsync(due.getId());
+                    WaCampaign.SCHEDULED, now)) {
+                if (campaignRepo.claimStatus(due.getId(), WaCampaign.SCHEDULED,
+                        WaCampaign.SENDING, now) == 1) {
+                    dispatchAsync(due.getId());
+                }
+            }
+            for (WaCampaign stale : campaignRepo.findByStatusAndUpdatedAtLessThan(
+                    WaCampaign.SENDING, now.minus(30, ChronoUnit.MINUTES))) {
+                if (campaignRepo.claimStale(stale.getId(), WaCampaign.SENDING,
+                        stale.getUpdatedAt(), now) == 1) {
+                    log.warn("Re-driving stale campaign {} stuck in SENDING", stale.getId());
+                    dispatchAsync(stale.getId());
+                }
             }
         } catch (Exception e) {
             log.error("Scheduled campaign sweep failed", e);
@@ -1258,16 +1666,27 @@ public class CampaignService {
 
         int sent = 0;
         int failed = 0;
+        int pending = 0;
         String lastError = null;
         for (WaCampaignRecipient recipient : recipientRepo.findByCampaignIdOrderByIdAsc(campaignId)) {
             if (!WaCampaignRecipient.QUEUED.equals(recipient.getStatus())) {
                 if (WaCampaignRecipient.FAILED.equals(recipient.getStatus())) {
                     failed++;
+                } else if (WaCampaignRecipient.SENDING.equals(recipient.getStatus())) {
+                    // Claimed by another sender (or a crashed one): never
+                    // re-send, count honestly as not finished.
+                    pending++;
                 } else if (!recipient.getStatus().startsWith("SKIPPED")) {
                     sent++;
                 }
                 continue;
             }
+            if (recipientRepo.claimRecipient(recipient.getId(), WaCampaignRecipient.QUEUED,
+                    WaCampaignRecipient.SENDING) == 0) {
+                pending++;
+                continue;
+            }
+            recipient.setStatus(WaCampaignRecipient.SENDING);
             Lead lead = recipient.getLeadId() == null ? null
                     : leadRepo.findById(recipient.getLeadId()).orElse(null);
             if (lead == null || !Boolean.TRUE.equals(lead.getWaOptIn())) {
@@ -1304,8 +1723,8 @@ public class CampaignService {
         campaign.setRecipientCount(sent + failed);
         campaign.setEstimatedCostRm(round2(meta.rateRm(campaign.getCategory()) * sent));
         campaign.setLastError(failed == 0 ? null : trim(lastError, 500));
-        campaign.setStatus(sent == 0 && failed > 0 ? WaCampaign.FAILED
-                : failed > 0 ? WaCampaign.PARTIAL : WaCampaign.SENT);
+        campaign.setStatus(sent == 0 && failed > 0 && pending == 0 ? WaCampaign.FAILED
+                : failed > 0 || pending > 0 ? WaCampaign.PARTIAL : WaCampaign.SENT);
         campaign.setUpdatedAt(Instant.now());
         campaignRepo.save(campaign);
         log.info("Campaign {} finished status={} sent={} failed={}",
@@ -1453,6 +1872,11 @@ public class CampaignService {
         out.put("scheduledAt", iso(campaign.getScheduledAt()));
         out.put("sentAt", iso(campaign.getSentAt()));
         out.put("createdAt", iso(campaign.getCreatedAt()));
+        out.put("parentCampaignId", campaign.getParentCampaignId());
+        out.put("dripStep", campaign.getDripStep());
+        out.put("dripDelayDays", campaign.getDripDelayDays());
+        out.put("confirmedBy", campaign.getConfirmedBy());
+        out.put("confirmedAt", iso(campaign.getConfirmedAt()));
         out.put("recipientCount", campaign.getRecipientCount());
         out.put("estimatedCostRm", campaign.getEstimatedCostRm());
         out.put("manualRevenueRm", campaign.getManualRevenueRm());
@@ -1475,6 +1899,23 @@ public class CampaignService {
             }
         }
         if (detail) {
+            List<Map<String, Object>> steps = new ArrayList<Map<String, Object>>();
+            for (WaCampaign child : campaignRepo
+                    .findByParentCampaignIdOrderByDripStepAsc(campaign.getId())) {
+                Map<String, Object> step = new LinkedHashMap<String, Object>();
+                step.put("id", child.getId());
+                step.put("name", child.getName());
+                step.put("dripStep", child.getDripStep());
+                step.put("dripDelayDays", child.getDripDelayDays());
+                step.put("templateName", child.getTemplateName());
+                step.put("status", child.getStatus());
+                step.put("scheduledAt", iso(child.getScheduledAt()));
+                step.put("sentAt", iso(child.getSentAt()));
+                step.put("recipientCount", child.getRecipientCount());
+                step.put("estimatedCostRm", child.getEstimatedCostRm());
+                steps.add(step);
+            }
+            out.put("dripSteps", steps);
             out.put("attribution", attribution(campaign, phones));
             List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
             for (WaCampaignRecipient r : recipients) {
