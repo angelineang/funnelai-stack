@@ -332,6 +332,10 @@ public class Tenant {
     @Column(name = "social_auto_post_minute")
     private Integer socialAutoPostMinute;
 
+    /** Team-inbox first-response SLA target in minutes. Null means 15. */
+    @Column(name = "inbox_sla_minutes")
+    private Integer inboxSlaMinutes;
+
     /** Owner's content direction for AI auto-posts (topics, tone, language). */
     @Column(name = "social_auto_post_content", columnDefinition = "text")
     private String socialAutoPostContent;

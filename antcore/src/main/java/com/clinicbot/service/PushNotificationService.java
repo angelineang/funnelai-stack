@@ -2,6 +2,7 @@ package com.clinicbot.service;
 
 import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
+import com.clinicbot.domain.CustomerPayment;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.PushNotificationLog;
 import com.clinicbot.domain.PushPreference;
@@ -9,6 +10,7 @@ import com.clinicbot.domain.PushSubscription;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
 import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.CustomerPaymentRepository;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PushNotificationLogRepository;
 import com.clinicbot.repository.PushPreferenceRepository;
@@ -36,7 +38,7 @@ import java.util.Set;
  * PWA push notifications + mobile home data.
  *
  * Events are found by a short poller over the last 15 minutes (handover,
- * new lead, booking request) instead of hooks in every channel, so
+ * new lead, booking request, paid payment) instead of hooks in every channel, so
  * WhatsApp / Facebook / Instagram / website all notify the same way.
  * Each event is claimed in push_notification_log before sending, so it is
  * pushed at most once. Per-user switches live in push_preference; a user
@@ -55,6 +57,7 @@ public class PushNotificationService {
     public static final String TYPE_HANDOVER = "handover";
     public static final String TYPE_NEW_LEAD = "new_lead";
     public static final String TYPE_BOOKING = "booking";
+    public static final String TYPE_PAYMENT = "payment";
     public static final String TYPE_TEST = "test";
 
     private final WebPushService webPush;
@@ -65,6 +68,12 @@ public class PushNotificationService {
     private final BookingRequestRepository bookingRepo;
     private final ChatLogRepository chatLogRepo;
     private BookingExpiryService bookingExpiryService;
+    private CustomerPaymentRepository paymentRepo;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPaymentRepo(CustomerPaymentRepository paymentRepo) {
+        this.paymentRepo = paymentRepo;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBookingExpiryService(BookingExpiryService bookingExpiryService) {
@@ -109,6 +118,13 @@ public class PushNotificationService {
     @Transactional
     public PushPreference savePreference(Long tenantId, Long userId, Boolean handover,
                                          Boolean newLead, Boolean booking, String lang) {
+        return savePreference(tenantId, userId, handover, newLead, booking, null, lang);
+    }
+
+    @Transactional
+    public PushPreference savePreference(Long tenantId, Long userId, Boolean handover,
+                                         Boolean newLead, Boolean booking, Boolean payment,
+                                         String lang) {
         PushPreference pref = preferenceRepo.findByUserId(userId).orElse(null);
         if (pref == null) {
             pref = new PushPreference();
@@ -118,6 +134,7 @@ public class PushNotificationService {
         if (handover != null) pref.setHandoverEnabled(handover.booleanValue());
         if (newLead != null) pref.setNewLeadEnabled(newLead.booleanValue());
         if (booking != null) pref.setBookingEnabled(booking.booleanValue());
+        if (payment != null) pref.setPaymentEnabled(payment);
         if (lang != null && ("en".equals(lang) || "ms".equals(lang) || "zh".equals(lang))) {
             pref.setLang(lang);
         }
@@ -169,6 +186,7 @@ public class PushNotificationService {
         if (TYPE_HANDOVER.equals(type)) return pref.isHandoverEnabled();
         if (TYPE_NEW_LEAD.equals(type)) return pref.isNewLeadEnabled();
         if (TYPE_BOOKING.equals(type)) return pref.isBookingEnabled();
+        if (TYPE_PAYMENT.equals(type)) return pref.isPaymentEnabled();
         return true; // test pushes always go to the user who asked
     }
 
@@ -430,6 +448,9 @@ public class PushNotificationService {
                     (who.isEmpty() ? "Seorang pelanggan" : who) + " menunggu balasan pasukan anda."};
             if (TYPE_NEW_LEAD.equals(type)) return new String[]{
                     "Lead baharu", (who.isEmpty() ? "Lead baharu masuk." : who + " baru masuk.")};
+            if (TYPE_PAYMENT.equals(type)) return new String[]{
+                    "Pembayaran diterima",
+                    (who.isEmpty() ? "Pembayaran pelanggan telah diterima." : who)};
             if (TYPE_BOOKING.equals(type)) return new String[]{
                     "Permintaan tempahan baharu",
                     (who.isEmpty() ? "Tempahan menunggu pengesahan pasukan." : who + " — menunggu pengesahan pasukan.")};
@@ -440,6 +461,8 @@ public class PushNotificationService {
                     "需要人工跟进", (who.isEmpty() ? "一位客户" : who) + " 正在等待团队回复。"};
             if (TYPE_NEW_LEAD.equals(type)) return new String[]{
                     "新 Lead", who.isEmpty() ? "有新 lead 进来。" : who + " 刚进来。"};
+            if (TYPE_PAYMENT.equals(type)) return new String[]{
+                    "已收到付款", who.isEmpty() ? "客户付款已收到。" : who};
             if (TYPE_BOOKING.equals(type)) return new String[]{
                     "新的预约请求",
                     who.isEmpty() ? "预约等待团队确认。" : who + " — 等待团队确认。"};
@@ -450,6 +473,9 @@ public class PushNotificationService {
                 (who.isEmpty() ? "A customer" : who) + " is waiting for your team to reply."};
         if (TYPE_NEW_LEAD.equals(type)) return new String[]{
                 "New lead", who.isEmpty() ? "A new lead just came in." : who + " just came in."};
+        if (TYPE_PAYMENT.equals(type)) return new String[]{
+                "Payment received",
+                who.isEmpty() ? "A customer payment was received." : who};
         if (TYPE_BOOKING.equals(type)) return new String[]{
                 "New booking request",
                 who.isEmpty() ? "A booking is waiting for team confirmation."
@@ -492,6 +518,17 @@ public class PushNotificationService {
             add(grouped, new Event(booking.getTenantId(), TYPE_BOOKING,
                     "booking:" + booking.getId(),
                     bookingDetail(booking), "/app?page=mobile&tab=bookings"));
+        }
+
+        if (paymentRepo != null) {
+            for (CustomerPayment payment : paymentRepo
+                    .findByStatusAndPaidAtGreaterThanEqualOrderByPaidAtAsc(
+                            CustomerPayment.PAID, from)) {
+                if (payment.isMock() || payment.getTenantId() == null) continue;
+                add(grouped, new Event(payment.getTenantId(), TYPE_PAYMENT,
+                        "payment:" + payment.getId(),
+                        paymentDetail(payment), "/app?page=payments"));
+            }
         }
 
         for (List<Event> events : grouped.values()) {
@@ -577,6 +614,21 @@ public class PushNotificationService {
         if (!when.isEmpty()) {
             if (detail.length() > 0) detail.append(" · ");
             detail.append(when);
+        }
+        return detail.toString();
+    }
+
+    static String paymentDetail(CustomerPayment payment) {
+        StringBuilder detail = new StringBuilder();
+        if (payment.getCustomerName() != null && !payment.getCustomerName().trim().isEmpty()) {
+            detail.append(payment.getCustomerName().trim());
+        }
+        String amount = "RM" + String.format(java.util.Locale.US, "%.2f",
+                payment.getAmountSen() / 100.0);
+        if (detail.length() > 0) detail.append(" \u00b7 ");
+        detail.append(amount);
+        if (payment.getTitle() != null && !payment.getTitle().trim().isEmpty()) {
+            detail.append(" \u00b7 ").append(payment.getTitle().trim());
         }
         return detail.toString();
     }

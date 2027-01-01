@@ -35,9 +35,17 @@ public class PushPreference {
     @Column(name = "booking_enabled", nullable = false)
     private boolean bookingEnabled = true;
 
+    /** Payment push. Nullable so old rows migrate; null means on. */
+    @Column(name = "payment_enabled")
+    private Boolean paymentEnabled;
+
     /** Notification language: en, ms or zh. */
     @Column(length = 8)
     private String lang = "en";
+
+    public boolean isPaymentEnabled() {
+        return paymentEnabled == null || paymentEnabled.booleanValue();
+    }
 
     @Column(name = "updated_at")
     private Instant updatedAt = Instant.now();

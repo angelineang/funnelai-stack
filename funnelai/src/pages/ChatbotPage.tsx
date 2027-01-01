@@ -16,6 +16,7 @@ import { channelIdText, maskChannelId, realContact } from "../lib/channelId";
 import { WalletCardButtons } from "../components/WalletPanel";
 import { PaymentHistory } from "../components/PaymentHistory";
 import { BotVoiceSettings, StaffVoiceComposer, VoiceBubble } from "../components/VoiceNotes";
+import { CannedPicker, TeamInboxPanel, slaChipText, teamLabels } from "../components/TeamInbox";
 import type { Lang } from "../lib/types";
 
 function fill(template: string, values: Record<string, string | number>) {
@@ -786,6 +787,10 @@ export function Child({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteNote, setDeleteNote] = useState("");
   const [replyText, setReplyText] = useState("");
+  const [teamOverview, setTeamOverview] = useState<any>(null);
+  const [assignFilter, setAssignFilter] = useState<string>("all");
+  const [presenceOthers, setPresenceOthers] = useState<any[]>([]);
+  const [assignBusy, setAssignBusy] = useState(false);
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
   const [threadError, setThreadError] = useState("");
   const [downReasonFor, setDownReasonFor] = useState<number | null>(null);
@@ -874,6 +879,54 @@ export function Child({
     }
   }
 
+  function refreshTeam() {
+    const forCompany = companyRef.current;
+    api("/api/team-inbox/" + forCompany)
+      .then((body: any) => { if (companyRef.current === forCompany) setTeamOverview(body); })
+      .catch(() => {});
+  }
+
+  useEffect(() => {
+    if (panel !== "conversation") return;
+    refreshTeam();
+    const timer = window.setInterval(refreshTeam, 20000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company, panel]);
+
+  function assignedIdOf(session: any): number | null {
+    const waUser = sessionWaUser(session);
+    const row = teamOverview && teamOverview.assignments ? teamOverview.assignments[waUser] : null;
+    const raw = row ? row.assignedUserId : (session && session.facts ? session.facts.assignedUserId : null);
+    return raw == null || raw === "" ? null : Number(raw);
+  }
+  function assignedNameOf(session: any): string {
+    const waUser = sessionWaUser(session);
+    const row = teamOverview && teamOverview.assignments ? teamOverview.assignments[waUser] : null;
+    if (row && row.assignedName) return String(row.assignedName);
+    const id = assignedIdOf(session);
+    if (id == null) return "";
+    const staff = teamOverview && Array.isArray(teamOverview.staff)
+      ? teamOverview.staff.find((item: any) => Number(item.id) === id) : null;
+    return staff ? String(staff.name || "") : "";
+  }
+  function slaOf(session: any): any {
+    const waUser = sessionWaUser(session);
+    const row = teamOverview && teamOverview.assignments ? teamOverview.assignments[waUser] : null;
+    return row ? row.sla : null;
+  }
+  function matchesAssignFilter(session: any): boolean {
+    if (assignFilter === "all") return true;
+    const id = assignedIdOf(session);
+    if (assignFilter === "unassigned") return id == null;
+    if (assignFilter === "mine") {
+      const me = teamOverview && teamOverview.me ? teamOverview.me.id : null;
+      return me != null && id === Number(me);
+    }
+    if (assignFilter.indexOf("user:") === 0) return id === Number(assignFilter.slice(5));
+    return true;
+  }
+
   function openProfile(waUser: string) {
     setProfileOpen(true);
     setProfileData(null);
@@ -940,6 +993,9 @@ export function Child({
     setSessionSearch("");
     setSessionKey(storedChatbotSession(company));
     setReplyText("");
+    setTeamOverview(null);
+    setAssignFilter("all");
+    setPresenceOthers([]);
     setThreadError("");
     setThreadBusy("");
     expireKey.current = "";
@@ -1149,7 +1205,7 @@ export function Child({
 
   const sessions = mergeLeadSessions(conversationSessions((activity && activity.activity) || []), crmLeads);
   const visibleSessions = sessions
-    .filter((row) => sessionMatches(row, channelFilter, sessionSearch))
+    .filter((row) => sessionMatches(row, channelFilter, sessionSearch) && matchesAssignFilter(row))
     .sort((a, b) => {
       const pa = sessionPending(a) ? 0 : 1;
       const pb = sessionPending(b) ? 0 : 1;
@@ -1233,7 +1289,7 @@ export function Child({
     setStampPromos([]);
     setStampNote("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelFilter, sessionSearch, activity, crmLeads, sessionKey, initialLoading]);
+  }, [channelFilter, sessionSearch, assignFilter, teamOverview, activity, crmLeads, sessionKey, initialLoading]);
   const selectedLeadId = selected && selected.facts
     ? (selected.facts.leadId || selected.facts.id || null) : null;
   useEffect(() => {
@@ -1303,6 +1359,72 @@ export function Child({
   const threadMessages = visibleThread(selected ? selected.messages : [], floorId, olderMessages);
   const waitingForBot = threadWaitingForBot(threadMessages, selected ? selected.handover === true : false);
   activeWaRef.current = selected ? sessionWaUser(selected) : "";
+  const team = teamLabels(lang);
+  const selectedWaUser = selected ? sessionWaUser(selected) : "";
+
+  async function assignSelected(assignedUserId: number | null) {
+    if (!selectedWaUser || assignBusy) return;
+    setAssignBusy(true);
+    setThreadError("");
+    try {
+      await api("/api/team-inbox/" + company + "/assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selectedWaUser, assignedUserId })
+      });
+      refreshTeam();
+      const fresh = await loadDashboard(company).catch(() => null);
+      if (fresh) applyDashboard(fresh);
+    } catch (err) {
+      setThreadError(err instanceof Error ? err.message : String(err));
+    } finally { setAssignBusy(false); }
+  }
+
+  // Collision presence: viewing heartbeat while a chat is open; typing
+  // heartbeat while the reply box has text. Server expires both, so a
+  // closed tab never leaves a stale warning.
+  useEffect(() => {
+    if (panel !== "conversation" || !selectedWaUser) { setPresenceOthers([]); return; }
+    let stopped = false;
+    const beat = () => {
+      api("/api/team-inbox/" + company + "/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selectedWaUser, state: "viewing" })
+      }).then((body: any) => {
+        if (!stopped && activeWaRef.current === selectedWaUser) {
+          setPresenceOthers(Array.isArray(body.presence) ? body.presence : []);
+        }
+      }).catch(() => {});
+    };
+    beat();
+    const timer = window.setInterval(beat, 10000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      api("/api/team-inbox/" + company + "/presence/leave", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selectedWaUser })
+      }).catch(() => {});
+    };
+  }, [company, panel, selectedWaUser]);
+
+  useEffect(() => {
+    if (panel !== "conversation" || !selectedWaUser || replyText.trim() === "") return;
+    const timer = window.setTimeout(() => {
+      api("/api/team-inbox/" + company + "/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waUser: selectedWaUser, state: "typing" })
+      }).then((body: any) => {
+        if (activeWaRef.current === selectedWaUser) {
+          setPresenceOthers(Array.isArray(body.presence) ? body.presence : []);
+        }
+      }).catch(() => {});
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [company, panel, selectedWaUser, replyText]);
 
   useEffect(() => {
     if (!waitingForBot) return;
@@ -1479,6 +1601,7 @@ export function Child({
       });
       if (companyRef.current !== forCompany) return;
       setReplyText("");
+      refreshTeam();
       await reloadConversation(keepKey, forCompany);
       scrollMode.current = "bottom";
       readyForHistory.current = false;
@@ -1697,8 +1820,10 @@ export function Child({
       )}
       {panel === "conversation" && (
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <TeamInboxPanel company={company} lang={lang} overview={teamOverview}
+        refresh={refreshTeam} selectedWaUser={selectedWaUser} />
       {initialLoading && sessions.length === 0 && (
-        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
           <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
             <div className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</div>
             <SkeletonRows count={5} className="mt-2" />
@@ -1719,7 +1844,7 @@ export function Child({
       )}
       {sessions.length === 0 && activity && !initialLoading && <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[rgba(216,180,106,.3)] bg-card-grad p-8 text-center"><span className="font-display text-2xl text-[#f1dba4]">{conversationTabLabel(t)}</span><p className="max-w-sm text-sm text-slate-400">{t.noConversations}</p><p className="max-w-sm text-sm text-slate-500">{lang === "zh" ? "给您自己的业务号码/主页发一条测试私信，然后回到这里查看。没有出现时，先在 Dashboard 检查渠道是否已连接、上次同步时间。" : lang === "ms" ? "Hantar DM ujian ke nombor/page perniagaan anda sendiri, kemudian semak di sini. Jika tidak muncul, semak di Dashboard sama ada saluran disambung dan masa segerak terakhir." : "Send a test DM to your own business number/page, then check back here. If it does not appear, check Dashboard: is the channel connected, and when did it last sync?"}</p></div>}
       {(sessions.length > 0 || socialCounts) && (
-        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,14rem)_minmax(0,1fr)] gap-3 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-1">
           <div className="min-h-0 overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad p-3 shadow-card">
             <div className="flex items-center justify-between px-1 pb-1"><span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d8b46a]">{t.recentSessions}</span>{initialLoading && sessions.length === 0
                 ? <SkeletonBlock className="h-5 w-10" />
@@ -1758,6 +1883,31 @@ export function Child({
                   {t.clearFilter || "Clear"}
                 </button>
               )}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={team.teamInbox}>
+              {[
+                { id: "all", label: team.all },
+                { id: "mine", label: team.mine + (teamOverview?.counts ? " " + Number(teamOverview.counts.mine || 0) : "") },
+                { id: "unassigned", label: team.unassigned + (teamOverview?.counts ? " " + Number(teamOverview.counts.unassigned || 0) : "") }
+              ].map((chip) => (
+                <button key={chip.id} type="button" aria-pressed={assignFilter === chip.id}
+                  onClick={() => setAssignFilter(chip.id)}
+                  className={"rounded-full border px-2.5 py-1 text-[11px] font-semibold "
+                    + (assignFilter === chip.id
+                      ? "border-[#d8b46a] bg-gold-grad text-[#1a1206]"
+                      : "border-[rgba(216,180,106,.35)] text-slate-300 hover:border-[#d8b46a] hover:text-[#f1dba4]")}>
+                  {chip.label}
+                </button>
+              ))}
+              <select aria-label={team.assignedTo}
+                value={assignFilter.indexOf("user:") === 0 ? assignFilter : ""}
+                onChange={(e) => setAssignFilter(e.target.value || "all")}
+                className="min-w-0 flex-1 rounded-full border border-[rgba(216,180,106,.35)] bg-[#0f1a31] px-2.5 py-1 text-[11px] font-semibold text-slate-200">
+                <option value="">{team.assignedTo}…</option>
+                {(teamOverview && Array.isArray(teamOverview.staff) ? teamOverview.staff : []).map((staff: any) => (
+                  <option key={String(staff.id)} value={"user:" + staff.id}>{staff.name}</option>
+                ))}
+              </select>
             </div>
             {channelFilter === "Instagram" && socialCounts && !instagramConnected && (
               <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
@@ -1823,6 +1973,17 @@ export function Child({
                           <span className="truncate text-[10px] text-slate-400">{usernameHandle(row.facts)}</span>
                         )}
                         <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold " + (row.handover ? "bg-amber-500/15 text-amber-300" : "bg-slate-800 text-slate-300")}>{sessionStatus(row, t)}</span>
+                        <span className="inline-flex rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                          {assignedNameOf(row) ? team.assignedTo + ": " + assignedNameOf(row) : team.unassigned}
+                        </span>
+                        {slaOf(row) && slaOf(row).state !== "none" && (
+                          <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold "
+                            + (slaOf(row).state === "breached" ? "bg-rose-500/20 text-rose-200"
+                              : slaOf(row).state === "warning" ? "bg-amber-500/20 text-amber-200"
+                              : "bg-emerald-500/15 text-emerald-200")}>
+                            {slaChipText(slaOf(row), lang)}
+                          </span>
+                        )}
                       </span>
                     </span>
                   </div>
@@ -1867,8 +2028,34 @@ export function Child({
                   {(realContact(selected.facts) || channelIdText(selected.facts)) !== "" && (
                     <span className="truncate text-[11px] text-slate-500">{realContact(selected.facts) || channelIdText(selected.facts)}</span>
                   )}
+                  {slaOf(selected) && slaOf(selected).state !== "none" && (
+                    <span className={"inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold "
+                      + (slaOf(selected).state === "breached" ? "bg-rose-500/20 text-rose-200"
+                        : slaOf(selected).state === "warning" ? "bg-amber-500/20 text-amber-200"
+                        : "bg-emerald-500/15 text-emerald-200")}>
+                      {slaChipText(slaOf(selected), lang)}
+                    </span>
+                  )}
                 </div>
               </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <select aria-label={team.assignedTo} disabled={assignBusy}
+                value={assignedIdOf(selected) == null ? "" : String(assignedIdOf(selected))}
+                onChange={(e) => { void assignSelected(e.target.value === "" ? null : Number(e.target.value)); }}
+                className="rounded-full border border-[rgba(216,180,106,.45)] bg-[#0f1a31] px-3 py-1.5 text-xs font-semibold text-[#f1dba4] disabled:opacity-60">
+                <option value="">{team.unassigned}</option>
+                {(teamOverview && Array.isArray(teamOverview.staff) ? teamOverview.staff : []).map((staff: any) => (
+                  <option key={String(staff.id)} value={String(staff.id)}>{team.assignedTo}: {staff.name}</option>
+                ))}
+              </select>
+              {teamOverview?.me?.id != null && assignedIdOf(selected) !== Number(teamOverview.me.id) && (
+                <button type="button" disabled={assignBusy}
+                  className="shrink-0 rounded-full border border-[rgba(216,180,106,.45)] px-3.5 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)] disabled:opacity-60"
+                  onClick={() => { void assignSelected(Number(teamOverview.me.id)); }}>
+                  {team.assignMe}
+                </button>
+              )}
+            </div>
             {stampWaUser && (
                 <button
                   type="button"
@@ -1917,6 +2104,13 @@ export function Child({
                 </button>
             )}
             </div>
+            {presenceOthers.length > 0 && (
+              <div className="shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-100" role="alert">
+                {presenceOthers.map((row: any) => String(row.name || "") + " "
+                  + (row.state === "typing" ? team.typing : team.viewing)).join(" · ")}
+                {" — "}{team.collision}
+              </div>
+            )}
             <CapturedFacts session={selected} t={t} company={company} />
             {selectedSiblings.length > 1 && (
               <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-4 pt-2">
@@ -2141,6 +2335,9 @@ export function Child({
                     {threadBusy === "suggest" ? (t.conversationGenerating || "Generating") : (t.conversationGenerate || "Generate reply")}
                     {threadBusy === "suggest" && <SavingDots />}
                   </button>
+                  <CannedPicker canned={teamOverview && Array.isArray(teamOverview.canned) ? teamOverview.canned : []}
+                    lang={lang}
+                    onPick={(text) => setReplyText((current) => current.trim() ? current.replace(/\s+$/, "") + " " + text : text)} />
                   <form className="flex gap-2" onSubmit={sendStaffReply}>
                     <input
                       className="min-w-0 flex-1 rounded-full border border-[rgba(216,180,106,.25)] bg-[#0f1a31] px-4 py-2.5 text-sm text-[#f4eee2] disabled:opacity-70"

@@ -185,6 +185,17 @@ public class Lead {
     @Column(name = "wa_opt_in_asked_at")
     private Instant waOptInAskedAt;
 
+    /** Team-inbox assignee (portal user id). Null = unassigned / old rows. */
+    @Column(name = "assigned_user_id")
+    private Long assignedUserId;
+
+    @Column(name = "assigned_at")
+    private Instant assignedAt;
+
+    /** First human reply ever recorded by the team inbox. Null on old rows. */
+    @Column(name = "first_staff_response_at")
+    private Instant firstStaffResponseAt;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 

@@ -48,6 +48,9 @@ final class LeadViews {
         row.put("handover", lead.isHandover());
         row.put("handoverReason", lead.getHandoverReason());
         row.put("handoverAt", lead.getHandoverAt());
+        row.put("assignedUserId", lead.getAssignedUserId());
+        row.put("assignedAt", lead.getAssignedAt());
+        row.put("firstStaffResponseAt", lead.getFirstStaffResponseAt());
         row.put("interest", lead.getInterestTreatment());
         row.put("campaign", lead.getCampaign());
         row.put("preferredSlot", lead.getPreferredSlot());
@@ -165,6 +168,10 @@ final class LeadViews {
         row.put("handoverReason", lead == null ? null : emptyToNull(lead.getHandoverReason()));
         row.put("chatbotAgentId", lead == null ? null : lead.getChatbotAgentId());
         row.put("chatbotAgentUntil", lead == null ? null : instant(lead.getChatbotAgentUntil()));
+        row.put("assignedUserId", lead == null ? null : lead.getAssignedUserId());
+        row.put("assignedAt", lead == null ? null : lead.getAssignedAt());
+        row.put("handoverAt", lead == null ? null : lead.getHandoverAt());
+        row.put("firstStaffResponseAt", lead == null ? null : lead.getFirstStaffResponseAt());
         row.put("interest", lead == null ? null : emptyToNull(lead.getInterestTreatment()));
         row.put("preferredTime", lead == null ? null : emptyToNull(lead.getPreferredTime()));
         row.put("preferredDate", lead == null ? null : emptyToNull(lead.getPreferredDay()));

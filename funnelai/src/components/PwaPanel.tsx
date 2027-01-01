@@ -72,7 +72,7 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => onInstallPromptChange(() => setInstallable(canPromptInstall())), []);
 
-  const prefs = (status && status.preferences) || { handover: true, newLead: true, booking: true };
+  const prefs = (status && status.preferences) || { handover: true, newLead: true, booking: true, payment: true };
 
   async function savePref(type: PushType, value: boolean) {
     setBusy(type);
@@ -193,7 +193,8 @@ export function PwaPanel({ company, lang }: { company: string; lang: Lang }) {
   const typeRows: Array<{ id: PushType; label: string; hint: string }> = [
     { id: "handover", label: c.handover, hint: c.handoverHint },
     { id: "newLead", label: c.newLead, hint: c.newLeadHint },
-    { id: "booking", label: c.booking, hint: c.bookingHint }
+    { id: "booking", label: c.booking, hint: c.bookingHint },
+    { id: "payment", label: (c as any).payment || "Payment received", hint: (c as any).paymentHint || "" }
   ];
 
   return (

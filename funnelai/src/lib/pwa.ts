@@ -5,7 +5,7 @@ import type { Lang } from "./types";
  * No native app / store — installable web app only.
  */
 
-export type PushType = "handover" | "newLead" | "booking";
+export type PushType = "handover" | "newLead" | "booking" | "payment";
 
 export function pwaCopy(lang: Lang) {
   if (lang === "ms") {
@@ -54,6 +54,8 @@ export function pwaCopy(lang: Lang) {
       newLeadHint: "Lead baharu dari mana-mana saluran",
       booking: "Permintaan tempahan",
       bookingHint: "Tempahan menunggu pengesahan pasukan",
+      payment: "Pembayaran diterima",
+      paymentHint: "Pembayaran pelanggan telah diterima",
       saved: "Disimpan.",
       inboxTab: "Serahan manusia",
       bookingsTab: "Tempahan hari ini",
@@ -135,6 +137,8 @@ export function pwaCopy(lang: Lang) {
       newLeadHint: "任何渠道的新 lead",
       booking: "预约请求",
       bookingHint: "预约等待团队确认",
+      payment: "已收到付款",
+      paymentHint: "客户付款已收到",
       saved: "已保存。",
       inboxTab: "人工跟进",
       bookingsTab: "今日预约",
@@ -215,6 +219,8 @@ export function pwaCopy(lang: Lang) {
     newLeadHint: "New lead from any channel",
     booking: "Booking request",
     bookingHint: "Booking waiting for team confirmation",
+    payment: "Payment received",
+    paymentHint: "A customer payment was received",
     saved: "Saved.",
     inboxTab: "Human handover",
     bookingsTab: "Bookings today",

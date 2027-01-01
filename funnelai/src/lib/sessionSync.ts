@@ -116,7 +116,11 @@ export function mergeLeadSessions(sessions: any[], leads: any[]) {
           ...(lead.id ? { id: lead.id, leadId: lead.id } : {}),
           ...(lead.channel ? { channel: lead.channel } : {}),
           ...(lead.channelIdMasked ? { channelIdMasked: lead.channelIdMasked } : {}),
-          ...(lead.channelIdLabel ? { channelIdLabel: lead.channelIdLabel } : {})
+          ...(lead.channelIdLabel ? { channelIdLabel: lead.channelIdLabel } : {}),
+          ...("assignedUserId" in lead ? { assignedUserId: lead.assignedUserId } : {}),
+          ...(lead.assignedAt ? { assignedAt: lead.assignedAt } : {}),
+          ...(lead.handoverAt ? { handoverAt: lead.handoverAt } : {}),
+          ...(lead.firstStaffResponseAt ? { firstStaffResponseAt: lead.firstStaffResponseAt } : {})
         };
       }
       return;

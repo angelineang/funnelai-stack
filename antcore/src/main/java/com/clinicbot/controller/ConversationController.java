@@ -103,6 +103,13 @@ public class ConversationController {
         this.bookingReminderService = bookingReminderService;
     }
 
+    private com.clinicbot.service.TeamInboxService teamInboxService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTeamInboxService(com.clinicbot.service.TeamInboxService teamInboxService) {
+        this.teamInboxService = teamInboxService;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setChatLogRepository(ChatLogRepository chatLogRepository) {
         this.chatLogRepository = chatLogRepository;
@@ -312,7 +319,10 @@ public class ConversationController {
         if (waUser == null || waUser.trim().isEmpty()) {
             throw new IllegalArgumentException("waUser is required");
         }
+        Instant waitingSince = teamInboxService == null ? null
+                : teamInboxService.waitingSinceFor(tenant, waUser.trim());
         Lead lead = conversationService.staffReply(tenant, waUser.trim(), text);
+        recordFirstResponse(tenant, waUser.trim(), authorization, waitingSince);
         Map<String, Object> out = new LinkedHashMap<String, Object>(LeadViews.lead(lead));
         out.put("status", "sent");
         return out;
@@ -340,8 +350,11 @@ public class ConversationController {
                                                @RequestParam("waUser") String waUser,
                                                @RequestParam("file") org.springframework.web.multipart.MultipartFile file) throws Exception {
         Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        Instant waitingSince = teamInboxService == null ? null
+                : teamInboxService.waitingSinceFor(tenant, waUser.trim());
         ChatLog row = voiceNoteService.staffVoiceReply(tenant, waUser.trim(), file.getBytes(),
                 file.getContentType() == null ? "audio/webm" : file.getContentType());
+        recordFirstResponse(tenant, waUser.trim(), authorization, waitingSince);
         return inboxRow(row);
     }
 
@@ -398,6 +411,17 @@ public class ConversationController {
         Lead lead = conversationService.clearHandover(tenant, waUser.trim());
         answerHeldAfterHandback(tenant, waUser.trim());
         return LeadViews.lead(lead);
+    }
+
+    private void recordFirstResponse(Tenant tenant, String waUser, String authorization,
+                                     Instant waitingSince) {
+        if (teamInboxService == null) return;
+        try {
+            teamInboxService.recordFirstResponse(tenant, waUser,
+                    portalAuthService.findSessionUser(authorization), waitingSince, Instant.now());
+        } catch (RuntimeException ex) {
+            log.warn("Team inbox first-response record failed for {}: {}", waUser, ex.getMessage());
+        }
     }
 
     private void answerHeldAfterHandback(Tenant tenant, String waUser) {

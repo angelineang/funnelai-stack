@@ -11,6 +11,7 @@ public interface CustomerPaymentRepository extends JpaRepository<CustomerPayment
     List<CustomerPayment> findByTenantIdAndLeadIdOrderByCreatedAtDesc(Long tenantId, Long leadId);
     List<CustomerPayment> findByTenantIdAndWaUserOrderByCreatedAtDesc(Long tenantId, String waUser);
     Optional<CustomerPayment> findByIdAndTenantId(Long id, Long tenantId);
+    java.util.List<CustomerPayment> findByStatusAndPaidAtGreaterThanEqualOrderByPaidAtAsc(String status, java.time.Instant from);
     Optional<CustomerPayment> findFirstByStripeSessionId(String stripeSessionId);
     Optional<CustomerPayment> findFirstByStripePaymentIntentId(String stripePaymentIntentId);
 }

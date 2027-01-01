@@ -126,7 +126,7 @@ public class PwaController {
         if (body == null) body = new LinkedHashMap<String, Object>();
         push.savePreference(tenant.getId(), user.getId(),
                 boolOrNull(body.get("handover")), boolOrNull(body.get("newLead")),
-                boolOrNull(body.get("booking")),
+                boolOrNull(body.get("booking")), boolOrNull(body.get("payment")),
                 body.get("lang") == null ? null : String.valueOf(body.get("lang")));
         return status(tenant, user);
     }
@@ -281,6 +281,7 @@ public class PwaController {
             prefs.put("handover", pref.isHandoverEnabled());
             prefs.put("newLead", pref.isNewLeadEnabled());
             prefs.put("booking", pref.isBookingEnabled());
+            prefs.put("payment", pref.isPaymentEnabled());
             prefs.put("lang", pref.getLang());
             out.put("preferences", prefs);
             out.put("deviceCount", push.deviceCount(user.getId()));

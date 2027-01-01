@@ -5,8 +5,15 @@ import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.ChatLog;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.PushNotificationLog;
+import com.clinicbot.domain.CustomerPayment;
 import com.clinicbot.domain.PushPreference;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.ChatLogRepository;
+import com.clinicbot.repository.CustomerPaymentRepository;
+import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.PushNotificationLogRepository;
+import com.clinicbot.repository.PushPreferenceRepository;
+import com.clinicbot.repository.PushSubscriptionRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -19,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 class PushNotificationServiceTest {
@@ -34,6 +42,29 @@ class PushNotificationServiceTest {
         assertFalse(PushNotificationService.typeEnabled(pref, "booking"));
         assertTrue(PushNotificationService.typeEnabled(pref, "test"));
         assertTrue(PushNotificationService.typeEnabled(null, "handover"));
+        // Payment switch: old rows (null) mean on; explicit off is honoured.
+        assertTrue(PushNotificationService.typeEnabled(pref, "payment"));
+        pref.setPaymentEnabled(Boolean.FALSE);
+        assertFalse(PushNotificationService.typeEnabled(pref, "payment"));
+        assertTrue(PushNotificationService.typeEnabled(null, "payment"));
+    }
+
+    @Test
+    void paymentPushTextAndDetail() {
+        assertEquals("Payment received",
+                PushNotificationService.pushText("payment", "en", "Aisha")[0]);
+        assertEquals("Pembayaran diterima",
+                PushNotificationService.pushText("payment", "ms", "Aisha")[0]);
+        assertEquals("已收到付款",
+                PushNotificationService.pushText("payment", "zh", "Aisha")[0]);
+        CustomerPayment payment = new CustomerPayment();
+        payment.setCustomerName("Aisha");
+        payment.setAmountSen(18800L);
+        payment.setTitle("Facial deposit");
+        String detail = PushNotificationService.paymentDetail(payment);
+        assertTrue(detail.contains("Aisha"), detail);
+        assertTrue(detail.contains("RM188.00"), detail);
+        assertTrue(detail.contains("Facial deposit"), detail);
     }
 
     @Test
@@ -104,6 +135,51 @@ class PushNotificationServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         assertTrue(service.claim(event));
         assertFalse(service.claim(event));
+    }
+
+    @Test
+    void paymentScanClaimsOnceAndSkipsMock() {
+        WebPushService webPush = Mockito.mock(WebPushService.class);
+        when(webPush.configured()).thenReturn(true);
+        PushSubscriptionRepository subs = Mockito.mock(PushSubscriptionRepository.class);
+        when(subs.findByTenantId(1L)).thenReturn(Collections.emptyList());
+        PushNotificationLogRepository logRepo = Mockito.mock(PushNotificationLogRepository.class);
+        LeadRepository leadRepo = Mockito.mock(LeadRepository.class);
+        BookingRequestRepository bookingRepo = Mockito.mock(BookingRequestRepository.class);
+        ChatLogRepository chatRepo = Mockito.mock(ChatLogRepository.class);
+        Instant from = Instant.parse("2027-01-02T00:00:00Z");
+        when(leadRepo.findByHandoverTrueAndHandoverAtGreaterThanEqualOrderByHandoverAtAsc(from))
+                .thenReturn(Collections.<Lead>emptyList());
+        when(leadRepo.findByCreatedAtGreaterThanEqualOrderByCreatedAtAsc(from))
+                .thenReturn(Collections.<Lead>emptyList());
+        when(bookingRepo.findByStatusAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(
+                eq(BookingRequest.SENT_TO_RECEPTIONIST), eq(from)))
+                .thenReturn(Collections.<BookingRequest>emptyList());
+        CustomerPayment paid = new CustomerPayment();
+        paid.setId(7L);
+        paid.setTenantId(1L);
+        paid.setStatus(CustomerPayment.PAID);
+        paid.setPaidAt(from.plusSeconds(60));
+        paid.setAmountSen(5000L);
+        CustomerPayment mock = new CustomerPayment();
+        mock.setId(8L);
+        mock.setTenantId(1L);
+        mock.setStatus(CustomerPayment.PAID);
+        mock.setPaidAt(from.plusSeconds(60));
+        mock.setMock(true);
+        CustomerPaymentRepository paymentRepo = Mockito.mock(CustomerPaymentRepository.class);
+        when(paymentRepo.findByStatusAndPaidAtGreaterThanEqualOrderByPaidAtAsc(
+                CustomerPayment.PAID, from)).thenReturn(Arrays.asList(paid, mock));
+        PushNotificationService service = new PushNotificationService(webPush, subs,
+                Mockito.mock(PushPreferenceRepository.class), logRepo, leadRepo, bookingRepo, chatRepo);
+        service.setPaymentRepo(paymentRepo);
+        when(logRepo.existsByDedupeKey("payment:7")).thenReturn(false, true);
+        when(logRepo.save(any(PushNotificationLog.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        service.scan(from);
+        service.scan(from);
+        // One claim for the real payment across both scans; mock never claimed.
+        Mockito.verify(logRepo, Mockito.times(1)).save(any(PushNotificationLog.class));
     }
 
     @Test
