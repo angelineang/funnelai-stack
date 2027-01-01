@@ -155,6 +155,7 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
   const total = usage?.total || {};
   const today = usage?.today || {};
   const rerank = usage?.rerank || {};
+  const rerankStatus = usage?.rerankStatus || {};
   const rerankToday = usage?.rerankToday || {};
   const contextBudget = usage?.contextBudget || {};
   const daily: any[] = Array.isArray(usage?.daily) ? usage.daily : [];
@@ -251,9 +252,15 @@ function TokenUsageCard({ company, t }: { company: string; t: Record<string, str
           </div>
           <div className="mt-4 rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] px-3 py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-medium text-white">Rerank (complex questions only)</h3>
-              <span className="text-[11px] uppercase tracking-wider text-slate-500">Auxiliary · estimated · not in LLM tokens/cost</span>
+              <h3 className="text-sm font-medium text-white">{t.tokenUsageRerankTitle || "Rerank (complex questions only)"}</h3>
+              <span className="text-[11px] uppercase tracking-wider text-slate-500">{t.tokenUsageRerankAuxiliary || "Auxiliary · estimated · not in LLM tokens/cost"}</span>
             </div>
+            <p className="mt-1 text-xs text-slate-400">
+              {rerankStatus.enabled
+                ? (t.tokenUsageRerankEnabled || "Rerank enabled") + (rerankStatus.provider ? " · " + String(rerankStatus.provider) : "") + (rerankStatus.model ? " · " + String(rerankStatus.model) : "")
+                : (t.tokenUsageRerankDisabled || "Rerank not configured")}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">{t.tokenUsageRerankZeroNote || "0 calls means no complex or low-confidence reply triggered rerank in this window — simple replies skip it. Metering started 27 Dec 2026; older replies show 0."}</p>
             <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div><div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Rerank calls</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-white">{num(rerank.calls)}</div>

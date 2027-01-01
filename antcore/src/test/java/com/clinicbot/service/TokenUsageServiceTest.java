@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TokenUsageServiceTest {
@@ -132,5 +133,15 @@ public class TokenUsageServiceTest {
         assertEquals(100.0d, total.get("deterministicPercent"));
         List<?> byIntent = (List<?>) out.get("byIntent");
         assertEquals("price", ((Map<?, ?>) byIntent.get(0)).get("key"));
+    }
+
+    @Test
+    public void rerankStatusViewHandlesMissingService() {
+        Map<String, Object> status = TokenUsageService.rerankStatusView(null);
+        assertEquals(Boolean.FALSE, status.get("enabled"));
+        assertEquals("", status.get("provider"));
+        assertEquals("", status.get("model"));
+        assertEquals("2026-12-27", status.get("meteringSince"));
+        assertFalse(status.containsKey("apiKey"));
     }
 }

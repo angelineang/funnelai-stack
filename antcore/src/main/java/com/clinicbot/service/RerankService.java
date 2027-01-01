@@ -110,6 +110,11 @@ public class RerankService {
                 .build();
     }
 
+    /** Configured provider name (dashscope/cohere/jina), empty when not set. Never a key. */
+    public String providerName() {
+        return provider();
+    }
+
     public boolean enabled() {
         String p = provider();
         return ("dashscope".equals(p) && has(qwenProperties.getApiKey()))

@@ -27,10 +27,13 @@ public class TokenUsageService {
 
     private final ChatLogRepository chatLogRepository;
     private final AppProperties appProperties;
+    private final RerankService rerankService;
 
-    public TokenUsageService(ChatLogRepository chatLogRepository, AppProperties appProperties) {
+    public TokenUsageService(ChatLogRepository chatLogRepository, AppProperties appProperties,
+                             RerankService rerankService) {
         this.chatLogRepository = chatLogRepository;
         this.appProperties = appProperties;
+        this.rerankService = rerankService;
     }
 
     public Map<String, Object> usage(Tenant tenant, int days) {
@@ -43,7 +46,9 @@ public class TokenUsageService {
         List<ChatLog> rows = chatLogRepository
                 .findByTenantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtAsc(
                         tenant.getId(), start, end);
-        return summarize(rows, today, window, appProperties.getTokenUsage());
+        Map<String, Object> out = summarize(rows, today, window, appProperties.getTokenUsage());
+        out.put("rerankStatus", rerankStatusView(rerankService));
+        return out;
     }
 
     /** Pure aggregation, unit-tested. Rows outside [today-window+1, today] only feed the baseline. */
@@ -321,6 +326,21 @@ public class TokenUsageService {
         double rmPerToken = agg.tokens > 0 && agg.costRm > 0
                 ? agg.costRm / (double) agg.tokens : 0.01d / 1000.0d;
         return round4(savedTokens * rmPerToken);
+    }
+
+    /**
+     * Rerank observability for the portal: whether rerank is actually configured,
+     * so a 0-call window reads as "nothing triggered it" instead of "broken".
+     * Provider/model names only, never keys. Metering columns landed 2026-12-27;
+     * older reply rows carry 0.
+     */
+    static Map<String, Object> rerankStatusView(RerankService rerankService) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("enabled", rerankService != null && rerankService.enabled());
+        out.put("provider", rerankService == null ? "" : rerankService.providerName());
+        out.put("model", rerankService == null ? "" : rerankService.resolvedModel());
+        out.put("meteringSince", "2026-12-27");
+        return out;
     }
 
     private static Map<String, Object> rerankView(Agg agg) {
