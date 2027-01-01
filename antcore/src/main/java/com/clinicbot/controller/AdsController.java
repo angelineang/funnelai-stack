@@ -65,6 +65,14 @@ public class AdsController {
         return ads.createCampaign(requireOwnerAdmin(auth, tenantCode), body);
     }
 
+    @PostMapping("/create")
+    public Map<String, Object> createFull(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode,
+            @RequestBody(required = false) Map<String, Object> body) {
+        return ads.createFull(requireOwnerAdmin(auth, tenantCode), body);
+    }
+
     @PatchMapping("/campaigns/{id}")
     public Map<String, Object> updateCampaign(
             @RequestHeader(value = "Authorization", required = false) String auth,

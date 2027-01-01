@@ -98,6 +98,27 @@ class AdsManagementServiceTest {
     }
 
     @Test
+    void wizardTargetingAndGoalsArePlainAndSafe() {
+        java.util.Map<String, Object> body = new java.util.HashMap<String, Object>();
+        body.put("location", "Puchong");
+        body.put("ageMin", 25);
+        body.put("ageMax", 44);
+        body.put("gender", "female");
+        body.put("placements", "facebook,instagram");
+        String json = AdsManagementService.targetingJson(body, new com.fasterxml.jackson.databind.ObjectMapper());
+        assertTrue(json.contains("Puchong, Malaysia"));
+        assertTrue(json.contains("\"age_min\":25"));
+        assertTrue(json.contains("\"genders\":[2]"));
+        assertTrue(json.contains("instagram"));
+        assertEquals("CONVERSATIONS", AdsManagementService.optimizationGoal("OUTCOME_LEADS", "WHATSAPP"));
+        assertEquals("LINK_CLICKS", AdsManagementService.optimizationGoal("OUTCOME_TRAFFIC", "WEBSITE"));
+        assertEquals("WHATSAPP_MESSAGE", AdsManagementService.ctaType("whatsapp_message"));
+        assertEquals("LEARN_MORE", AdsManagementService.ctaType("hack"));
+        assertEquals(18, AdsManagementService.clampAge(3, 18));
+        assertEquals(65, AdsManagementService.clampAge(99, 65));
+    }
+
+    @Test
     void sampleCampaignsArePausedAndLabelled() {
         List<Map<String, Object>> rows = AdsManagementService.sampleCampaigns();
         assertFalse(rows.isEmpty());

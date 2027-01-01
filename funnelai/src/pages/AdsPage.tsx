@@ -61,9 +61,8 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [selected, setSelected] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "", dir: -1 });
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [budget, setBudget] = useState("30");
-  const [objective, setObjective] = useState("OUTCOME_LEADS");
+  const [wiz, setWiz] = useState<any>(null);
+  const openWiz = () => { setWiz({ mode: "new", step: 0, objective: "OUTCOME_LEADS", campaignName: "", budget: "30", campaignId: "", adsetId: "", adsetName: "", location: "Malaysia", ageMin: "18", ageMax: "65", gender: "all", fb: true, ig: true, startTime: "", endTime: "", adName: "", headline: "", adText: "", cta: "WHATSAPP_MESSAGE", link: "", whatsapp: "" }); setCreating(true); };
   const [confirm, setConfirm] = useState<any>(null);
   const [editing, setEditing] = useState<any>(null);
   const [bulkBudget, setBulkBudget] = useState<string | null>(null);
@@ -75,7 +74,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
     setBusy(true); setError("");
     try { await fn(); await load(); }
     catch (e: any) { setError(String(e.message || e)); }
-    finally { setBusy(false); setConfirm(null); setEditing(null); setCreating(false); setBulkBudget(null); }
+    finally { setBusy(false); setConfirm(null); setEditing(null); setCreating(false); setWiz(null); setBulkBudget(null); }
   };
   // Bulk actions run one by one through the same safe endpoints; partial
   // failures are reported, never hidden.
@@ -242,7 +241,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
           </p>
         </div>
         {connected
-          ? <button type="button" disabled={busy} onClick={() => setCreating(true)}
+          ? <button type="button" disabled={busy} onClick={openWiz}
               className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206] disabled:opacity-40">+ {t.adsCreateButton || "Create ads"}</button>
           : data && <button type="button" onClick={() => {
                 window.history.pushState({}, "", window.location.pathname + "?page=dashboard#platform-connections");
@@ -336,34 +335,174 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
           </table>
         </div>
       </>}
-      {creating && (
+      {creating && wiz && (() => {
+        const objectives = [
+          { id: "OUTCOME_AWARENESS", label: t.adsWizObjAwareness || "Awareness", desc: t.adsWizObjAwarenessDesc || "Show your ad to as many people as possible." },
+          { id: "OUTCOME_TRAFFIC", label: t.adsWizObjTraffic || "Traffic", desc: t.adsWizObjTrafficDesc || "Send people to your website or WhatsApp." },
+          { id: "OUTCOME_ENGAGEMENT", label: t.adsWizObjEngagement || "Engagement", desc: t.adsWizObjEngagementDesc || "Get more likes, comments, shares and messages." },
+          { id: "OUTCOME_LEADS", label: t.adsWizObjLeads || "Leads", desc: t.adsWizObjLeadsDesc || "Collect enquiries from people interested in your offer." },
+          { id: "OUTCOME_APP_PROMOTION", label: t.adsWizObjApp || "App promotion", desc: t.adsWizObjAppDesc || "Get more people to install or use your app." },
+          { id: "OUTCOME_SALES", label: t.adsWizObjSales || "Sales", desc: t.adsWizObjSalesDesc || "Find people likely to buy from you." },
+        ];
+        const stepLabels = [t.adsWizObjective || "Objective", t.adsWizStepCampaign || "Campaign", t.adsWizStepAdset || "Ad set", t.adsWizStepAd || "Ad", t.adsWizStepReview || "Review"];
+        const campaigns: any[] = data && Array.isArray(data.campaigns) ? data.campaigns.filter((c: any) => !c.sample) : [];
+        const adsets: any[] = data && Array.isArray(data.adsets) ? data.adsets.filter((a: any) => !a.sample && (!wiz.campaignId || String(a.campaignId || a.campaign_id) === String(wiz.campaignId))) : [];
+        const set = (patch: any) => setWiz({ ...wiz, ...patch });
+        const stepValid =
+          wiz.step === 0 ? (wiz.mode === "new" ? !!wiz.objective : !!wiz.campaignId) :
+          wiz.step === 1 ? (wiz.mode === "existing" || wiz.campaignName.trim().length > 0) :
+          wiz.step === 2 ? (wiz.adsetId || (wiz.location.trim() && Number(wiz.ageMin) >= 18 && Number(wiz.ageMax) >= Number(wiz.ageMin) && (wiz.fb || wiz.ig))) :
+          wiz.step === 3 ? (wiz.adText.trim().length > 0 && (wiz.cta === "WHATSAPP_MESSAGE" ? wiz.whatsapp.replace(/[^0-9]/g, "").length >= 9 : /^https?:\/\//.test(wiz.link.trim()))) :
+          true;
+        const submit = () => void act(async () => {
+          const selectedCampaign = campaigns.find((c: any) => String(c.id) === String(wiz.campaignId));
+          await api(base + "/create", { method: "POST", body: JSON.stringify({
+            objective: wiz.mode === "existing" && selectedCampaign && selectedCampaign.objective ? selectedCampaign.objective : wiz.objective,
+            campaignId: wiz.mode === "existing" ? wiz.campaignId : undefined,
+            adsetId: wiz.mode === "existing" && wiz.adsetId ? wiz.adsetId : undefined,
+            campaignName: wiz.campaignName.trim(), dailyBudget: Number(wiz.budget) || undefined,
+            adsetName: wiz.adsetName.trim(), location: wiz.location.trim(), ageMin: Number(wiz.ageMin), ageMax: Number(wiz.ageMax),
+            gender: wiz.gender, placements: [wiz.fb ? "facebook" : "", wiz.ig ? "instagram" : ""].filter(Boolean).join(","),
+            startTime: wiz.startTime || undefined, endTime: wiz.endTime || undefined,
+            adName: wiz.adName.trim(), headline: wiz.headline.trim(), adText: wiz.adText.trim(),
+            cta: wiz.cta, link: wiz.link.trim(), whatsapp: wiz.whatsapp.trim(),
+          }) });
+          setTab("ads");
+        });
+        const labelCls = "mt-3 block text-[11px] uppercase tracking-wider text-slate-400";
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-2xl bg-[#0f1a31] p-5">
-            <h3 className="text-base font-medium text-white">{t.adsCreateButton || "Create ads"}</h3>
-            <p className="mt-1 text-xs leading-5 text-slate-400">{t.adsCreateNote || "Your new campaign starts paused. Nothing spends until you confirm."}</p>
-            <label className="mt-4 block text-[11px] uppercase tracking-wider text-slate-400">{t.analyticsAdsObjective || "Goal"}</label>
-            <select value={objective} onChange={(e) => setObjective(e.target.value)} className={"mt-1 " + inputCls}>
-              <option value="OUTCOME_LEADS">Leads / WhatsApp</option>
-              <option value="OUTCOME_TRAFFIC">Traffic</option>
-              <option value="OUTCOME_ENGAGEMENT">Engagement</option>
-              <option value="OUTCOME_SALES">Sales</option>
-              <option value="OUTCOME_AWARENESS">Awareness</option>
-            </select>
-            <label className="mt-3 block text-[11px] uppercase tracking-wider text-slate-400">{t.analyticsAdsName || "Campaign name"}</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} className={"mt-1 " + inputCls} />
-            <label className="mt-3 block text-[11px] uppercase tracking-wider text-slate-400">{t.analyticsAdsDailyBudget || "Daily budget (RM)"}</label>
-            <input value={budget} onChange={(e) => setBudget(e.target.value)} inputMode="decimal" className={"mt-1 " + inputCls} />
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200" onClick={() => setCreating(false)}>{t.analyticsAdsCancel || "Cancel"}</button>
-              <button type="button" disabled={busy || !name.trim()} className="rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
-                onClick={() => void act(async () => {
-                  await api(base + "/campaigns", { method: "POST", body: JSON.stringify({ name: name.trim(), objective, dailyBudget: Number(budget) || undefined }) });
-                  setName(""); setTab("campaigns");
-                })}>{t.analyticsAdsCreate || "Create campaign (paused)"}</button>
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-[#0f1a31] p-5">
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-medium text-white">{t.adsCreateButton || "Create ads"}</h3>
+              <button type="button" aria-label="Close" className="text-slate-400" onClick={() => { setCreating(false); setWiz(null); }}>✕</button>
+            </div>
+            <div className="mt-3 flex gap-1" role="tablist">
+              {[{ id: "new", label: t.adsWizTabNew || "Create new campaign" }, { id: "existing", label: t.adsWizTabExisting || "New ad set or ad" }].map((x) => (
+                <button key={x.id} type="button" role="tab" aria-selected={wiz.mode === x.id}
+                  onClick={() => set({ mode: x.id, step: 0 })}
+                  className={"rounded-full px-4 py-1.5 text-xs font-medium " + (wiz.mode === x.id ? "bg-gold-grad font-semibold text-[#1a1206]" : "border border-slate-700 text-slate-300")}>{x.label}</button>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {stepLabels.map((label, i) => (
+                <span key={label} className={"rounded-full px-2.5 py-1 text-[11px] " + (wiz.step === i ? "bg-sky-500/20 text-sky-200" : wiz.step > i ? "bg-emerald-500/15 text-emerald-200" : "bg-white/[0.04] text-slate-500")}>{i + 1}. {label}</span>
+              ))}
+            </div>
+            {wiz.step === 0 && wiz.mode === "new" && <>
+              <p className={labelCls}>{t.adsWizBuyingType || "Buying type"}</p>
+              <label className="mt-1 flex cursor-pointer items-start gap-2 rounded-lg border border-sky-500/40 bg-sky-500/[0.06] px-3 py-2.5">
+                <input type="radio" checked readOnly className="mt-0.5" />
+                <span><span className="block text-sm text-white">{t.adsWizAuction || "Auction"}</span>
+                <span className="block text-xs text-slate-400">{t.adsWizAuctionDesc || "The usual way to buy ads. You set a budget and Meta finds the best audience."}</span></span>
+              </label>
+              <p className={labelCls}>{t.adsWizObjective || "Objective"}</p>
+              <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                {objectives.map((o) => (
+                  <label key={o.id} className={"flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2.5 " + (wiz.objective === o.id ? "border-sky-500/60 bg-sky-500/[0.08]" : "border-slate-700")}>
+                    <input type="radio" name="ads-objective" checked={wiz.objective === o.id} onChange={() => set({ objective: o.id })} className="mt-0.5" />
+                    <span><span className="block text-sm text-white">{o.label}</span>
+                    <span className="block text-xs leading-5 text-slate-400">{o.desc}</span></span>
+                  </label>
+                ))}
+              </div>
+            </>}
+            {wiz.step === 0 && wiz.mode === "existing" && <>
+              <label className={labelCls}>{t.adsWizChooseCampaign || "Choose campaign"}</label>
+              <select value={wiz.campaignId} onChange={(e) => set({ campaignId: e.target.value, adsetId: "" })} className={"mt-1 " + inputCls}>
+                <option value="">—</option>
+                {campaigns.map((c: any) => <option key={c.id} value={c.id}>{String(c.name || c.id)}</option>)}
+              </select>
+              <label className={labelCls}>{t.adsWizChooseAdset || "Choose ad set (optional)"}</label>
+              <select value={wiz.adsetId} onChange={(e) => set({ adsetId: e.target.value })} className={"mt-1 " + inputCls}>
+                <option value="">{t.adsWizNewAdset || "Create a new ad set"}</option>
+                {adsets.map((a: any) => <option key={a.id} value={a.id}>{String(a.name || a.id)}</option>)}
+              </select>
+            </>}
+            {wiz.step === 1 && <>
+              {wiz.mode === "new" && <>
+                <label className={labelCls}>{t.analyticsAdsName || "Campaign name"}</label>
+                <input value={wiz.campaignName} onChange={(e) => set({ campaignName: e.target.value })} className={"mt-1 " + inputCls} />
+              </>}
+              <label className={labelCls}>{t.analyticsAdsDailyBudget || "Daily budget (RM)"}</label>
+              <input value={wiz.budget} onChange={(e) => set({ budget: e.target.value })} inputMode="decimal" className={"mt-1 " + inputCls} />
+              <p className="mt-2 text-xs leading-5 text-slate-400">{t.adsCreateNote || "Your new campaign starts paused. Nothing spends until you confirm."}</p>
+            </>}
+            {wiz.step === 2 && (wiz.adsetId
+              ? <p className="mt-4 text-sm text-slate-300">{t.adsWizUsingAdset || "Using the ad set you chose. Audience and schedule stay as they are."}</p>
+              : <>
+              <label className={labelCls}>{t.adsWizAdsetName || "Ad set name"}</label>
+              <input value={wiz.adsetName} onChange={(e) => set({ adsetName: e.target.value })} className={"mt-1 " + inputCls} />
+              <label className={labelCls}>{t.adsWizLocation || "Location"}</label>
+              <input value={wiz.location} onChange={(e) => set({ location: e.target.value })} placeholder="Malaysia / Puchong / Kuala Lumpur" className={"mt-1 " + inputCls} />
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className={labelCls}>{t.adsWizAgeFrom || "Age from"}</label>
+                <input value={wiz.ageMin} onChange={(e) => set({ ageMin: e.target.value })} inputMode="numeric" className={"mt-1 " + inputCls} /></div>
+                <div><label className={labelCls}>{t.adsWizAgeTo || "Age to"}</label>
+                <input value={wiz.ageMax} onChange={(e) => set({ ageMax: e.target.value })} inputMode="numeric" className={"mt-1 " + inputCls} /></div>
+              </div>
+              <label className={labelCls}>{t.adsWizGender || "Gender"}</label>
+              <select value={wiz.gender} onChange={(e) => set({ gender: e.target.value })} className={"mt-1 " + inputCls}>
+                <option value="all">{t.adsWizGenderAll || "All"}</option>
+                <option value="female">{t.adsWizGenderFemale || "Women"}</option>
+                <option value="male">{t.adsWizGenderMale || "Men"}</option>
+              </select>
+              <p className={labelCls}>{t.adsWizPlacements || "Placements"}</p>
+              <div className="mt-1 flex gap-4 text-sm text-slate-200">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={wiz.fb} onChange={(e) => set({ fb: e.target.checked })} /> Facebook</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={wiz.ig} onChange={(e) => set({ ig: e.target.checked })} /> Instagram</label>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className={labelCls}>{t.analyticsAdsScheduleStart || "Start"}</label>
+                <input type="datetime-local" value={wiz.startTime} onChange={(e) => set({ startTime: e.target.value })} className={"mt-1 " + inputCls} /></div>
+                <div><label className={labelCls}>{t.analyticsAdsScheduleEnd || "End (auto-pause)"}</label>
+                <input type="datetime-local" value={wiz.endTime} onChange={(e) => set({ endTime: e.target.value })} className={"mt-1 " + inputCls} /></div>
+              </div>
+            </>)}
+            {wiz.step === 3 && <>
+              <label className={labelCls}>{t.adsWizAdName || "Ad name"}</label>
+              <input value={wiz.adName} onChange={(e) => set({ adName: e.target.value })} className={"mt-1 " + inputCls} />
+              <label className={labelCls}>{t.adsWizAdText || "Ad text"}</label>
+              <textarea value={wiz.adText} onChange={(e) => set({ adText: e.target.value })} rows={3} className={"mt-1 " + inputCls} />
+              <label className={labelCls}>{t.adsWizHeadline || "Headline"}</label>
+              <input value={wiz.headline} onChange={(e) => set({ headline: e.target.value })} className={"mt-1 " + inputCls} />
+              <label className={labelCls}>{t.adsWizCta || "Button"}</label>
+              <select value={wiz.cta} onChange={(e) => set({ cta: e.target.value })} className={"mt-1 " + inputCls}>
+                <option value="WHATSAPP_MESSAGE">WhatsApp</option>
+                <option value="LEARN_MORE">{t.adsWizCtaLearnMore || "Learn more"}</option>
+                <option value="SHOP_NOW">{t.adsWizCtaShopNow || "Shop now"}</option>
+                <option value="SIGN_UP">{t.adsWizCtaSignUp || "Sign up"}</option>
+                <option value="SEND_MESSAGE">{t.adsWizCtaSendMessage || "Send message"}</option>
+              </select>
+              {wiz.cta === "WHATSAPP_MESSAGE"
+                ? <><label className={labelCls}>{t.adsWizWhatsapp || "WhatsApp number"}</label>
+                  <input value={wiz.whatsapp} onChange={(e) => set({ whatsapp: e.target.value })} placeholder="+60 12-345 6789" inputMode="tel" className={"mt-1 " + inputCls} /></>
+                : <><label className={labelCls}>{t.adsWizLink || "Website link"}</label>
+                  <input value={wiz.link} onChange={(e) => set({ link: e.target.value })} placeholder="https://…" inputMode="url" className={"mt-1 " + inputCls} /></>}
+            </>}
+            {wiz.step === 4 && <>
+              <div className="mt-4 grid gap-1.5 rounded-lg border border-slate-700 bg-[#0b1020] px-4 py-3 text-sm text-slate-200">
+                <p>{stepLabels[1]}: {wiz.mode === "new" ? wiz.campaignName : (campaigns.find((c: any) => String(c.id) === String(wiz.campaignId)) || {}).name || wiz.campaignId}</p>
+                <p>{t.analyticsAdsDailyBudget || "Daily budget (RM)"}: RM{Number(wiz.budget || 0).toFixed(2)}</p>
+                {!wiz.adsetId && <p>{t.adsWizLocation || "Location"}: {wiz.location} · {wiz.ageMin}–{wiz.ageMax} · {[wiz.fb ? "Facebook" : "", wiz.ig ? "Instagram" : ""].filter(Boolean).join(" + ")}</p>}
+                <p>{t.adsWizHeadline || "Headline"}: {wiz.headline || "—"}</p>
+                <p className="text-slate-400">{wiz.adText}</p>
+              </div>
+              <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-100">{t.adsWizReviewNote || "Everything is created paused. Nothing spends until you turn it on and confirm."}</p>
+            </>}
+            <div className="mt-5 flex justify-between gap-2">
+              <button type="button" className="rounded-full border border-slate-700 px-4 py-1.5 text-xs text-slate-200"
+                onClick={() => wiz.step === 0 ? (setCreating(false), setWiz(null)) : set({ step: wiz.step - 1 })}>
+                {wiz.step === 0 ? (t.analyticsAdsCancel || "Cancel") : (t.adsWizBack || "Back")}</button>
+              {wiz.step < 4
+                ? <button type="button" disabled={!stepValid} className="rounded-full bg-gold-grad px-5 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
+                    onClick={() => set({ step: wiz.step + 1 })}>{t.adsWizContinue || "Continue"}</button>
+                : <button type="button" disabled={busy} className="rounded-full bg-gold-grad px-5 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40"
+                    onClick={submit}>{t.adsWizCreatePaused || "Create (paused)"}</button>}
             </div>
           </div>
-        </div>
-      )}
+        </div>);
+      })()}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-sm rounded-2xl bg-[#0f1a31] p-5">

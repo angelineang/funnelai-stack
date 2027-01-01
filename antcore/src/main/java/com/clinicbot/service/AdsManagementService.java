@@ -349,6 +349,193 @@ public class AdsManagementService {
         }
     }
 
+
+    static String optimizationGoal(String objective, String destination) {
+        if ("WHATSAPP".equals(destination)) return "CONVERSATIONS";
+        if ("OUTCOME_LEADS".equals(objective)) return "LEAD_GENERATION";
+        if ("OUTCOME_SALES".equals(objective)) return "OFFSITE_CONVERSIONS";
+        if ("OUTCOME_ENGAGEMENT".equals(objective)) return "POST_ENGAGEMENT";
+        if ("OUTCOME_AWARENESS".equals(objective)) return "REACH";
+        if ("OUTCOME_APP_PROMOTION".equals(objective)) return "APP_INSTALLS";
+        return "LINK_CLICKS";
+    }
+
+    static String ctaType(Object value) {
+        String raw = value == null ? "" : String.valueOf(value).trim().toUpperCase(Locale.ROOT);
+        if (Arrays.asList("WHATSAPP_MESSAGE", "LEARN_MORE", "SHOP_NOW", "SIGN_UP", "SEND_MESSAGE", "CALL_NOW").contains(raw)) return raw;
+        return "LEARN_MORE";
+    }
+
+    static int clampAge(Object value, int fallback) {
+        try {
+            int age = (int) Math.round(Double.parseDouble(String.valueOf(value)));
+            return Math.max(18, Math.min(65, age));
+        } catch (RuntimeException e) { return fallback; }
+    }
+
+    /** Targeting JSON for Meta: location, age, gender, placements. Plain inputs only. */
+    static String targetingJson(Map<String, Object> body, ObjectMapper mapper) {
+        Map<String, Object> targeting = new LinkedHashMap<String, Object>();
+        String location = body == null ? "" : String.valueOf(body.getOrDefault("location", "")).trim();
+        Map<String, Object> geo = new LinkedHashMap<String, Object>();
+        if (location.isEmpty() || "malaysia".equalsIgnoreCase(location) || "my".equalsIgnoreCase(location)) {
+            geo.put("countries", Arrays.asList("MY"));
+        } else if (location.matches("[A-Za-z]{2}")) {
+            geo.put("countries", Arrays.asList(location.toUpperCase(Locale.ROOT)));
+        } else {
+            Map<String, Object> custom = new LinkedHashMap<String, Object>();
+            custom.put("address_string", location + ", Malaysia");
+            custom.put("radius", Integer.valueOf(25));
+            custom.put("distance_unit", "kilometer");
+            geo.put("custom_locations", Arrays.asList(custom));
+            geo.put("location_types", Arrays.asList("home", "recent"));
+        }
+        targeting.put("geo_locations", geo);
+        int ageMin = clampAge(body == null ? null : body.get("ageMin"), 18);
+        int ageMax = clampAge(body == null ? null : body.get("ageMax"), 65);
+        if (ageMax < ageMin) ageMax = ageMin;
+        targeting.put("age_min", Integer.valueOf(ageMin));
+        targeting.put("age_max", Integer.valueOf(ageMax));
+        String gender = body == null ? "" : String.valueOf(body.getOrDefault("gender", "all")).trim().toLowerCase(Locale.ROOT);
+        if ("male".equals(gender) || "men".equals(gender)) targeting.put("genders", Arrays.asList(Integer.valueOf(1)));
+        else if ("female".equals(gender) || "women".equals(gender)) targeting.put("genders", Arrays.asList(Integer.valueOf(2)));
+        List<String> platforms = new ArrayList<String>();
+        Object placements = body == null ? null : body.get("placements");
+        String placementText = placements == null ? "facebook,instagram" : String.valueOf(placements).toLowerCase(Locale.ROOT);
+        if (placementText.contains("facebook")) platforms.add("facebook");
+        if (placementText.contains("instagram")) platforms.add("instagram");
+        if (platforms.isEmpty()) platforms.add("facebook");
+        targeting.put("publisher_platforms", platforms);
+        if (platforms.contains("facebook")) targeting.put("facebook_positions", Arrays.asList("feed"));
+        if (platforms.contains("instagram")) targeting.put("instagram_positions", Arrays.asList("stream", "reels"));
+        targeting.put("targeting_automation", new LinkedHashMap<String, Object>() {{ put("advantage_audience", Integer.valueOf(0)); }});
+        try { return mapper.writeValueAsString(targeting); }
+        catch (Exception e) { return "{\"geo_locations\":{\"countries\":[\"MY\"]}}"; }
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        return body == null || body.get(key) == null ? "" : String.valueOf(body.get(key)).trim();
+    }
+
+    /**
+     * Full Create ads wizard: campaign (new or existing) -> ad set (new or
+     * existing) -> creative -> ad. Every level is created PAUSED; nothing
+     * spends until the owner confirms activation later. Partial failures
+     * report what was already created (paused) so nothing is hidden.
+     */
+    public Map<String, Object> createFull(Tenant tenant, Map<String, Object> body) {
+        Map<String, Object> state = new LinkedHashMap<String, Object>();
+        String token = requireWritable(tenant, state);
+        CompanyChannel channel = facebook(tenant);
+        String pageId = channel == null ? "" : String.valueOf(channel.getPageId() == null ? "" : channel.getPageId()).trim();
+        if (pageId.isEmpty()) throw new IllegalStateException("Connect Facebook to manage ads here.");
+        String actId = adAccountId(token);
+        String objective = objective(body == null ? null : body.get("objective"));
+        String campaignId = text(body, "campaignId");
+        String adsetId = text(body, "adsetId");
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        try {
+            boolean newCampaign = campaignId.isEmpty();
+            if (newCampaign) {
+                String name = text(body, "campaignName");
+                if (name.isEmpty()) throw new IllegalArgumentException("Campaign name is required.");
+                MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+                form.add("name", name);
+                form.add("objective", objective);
+                form.add("status", "PAUSED");
+                form.add("special_ad_categories", "[]");
+                Long cents = budgetCents(body.get("dailyBudget"));
+                if (cents != null) form.add("daily_budget", String.valueOf(cents));
+                campaignId = graphPost(actId + "/campaigns", token, form).path("id").asText("");
+                if (campaignId.isEmpty()) throw new IllegalStateException("Campaign could not be created.");
+            }
+            out.put("campaignId", campaignId);
+            if (adsetId.isEmpty()) {
+                String cta = ctaType(body == null ? null : body.get("cta"));
+                String destination = "WHATSAPP_MESSAGE".equals(cta) ? "WHATSAPP" : "WEBSITE";
+                MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+                String adsetName = text(body, "adsetName");
+                form.add("name", adsetName.isEmpty() ? text(body, "campaignName") + " — ad set" : adsetName);
+                form.add("campaign_id", campaignId);
+                form.add("status", "PAUSED");
+                form.add("billing_event", "IMPRESSIONS");
+                form.add("optimization_goal", optimizationGoal(objective, destination));
+                form.add("bid_strategy", "LOWEST_COST_WITHOUT_CAP");
+                form.add("destination_type", destination);
+                form.add("targeting", targetingJson(body, mapper));
+                if ("WHATSAPP".equals(destination) || "OUTCOME_LEADS".equals(objective)) {
+                    form.add("promoted_object", "{\"page_id\":\"" + pageId + "\"}");
+                }
+                // Campaign budget (new campaign) already covers spend; ad-set
+                // budget only when joining an existing campaign.
+                if (!newCampaign) {
+                    Long cents = budgetCents(body.get("dailyBudget"));
+                    if (cents != null) form.add("daily_budget", String.valueOf(cents));
+                }
+                Long start = scheduleEpoch(body == null ? null : body.get("startTime"));
+                Long end = scheduleEpoch(body == null ? null : body.get("endTime"));
+                if ((start != null && start.longValue() < 0) || (end != null && end.longValue() < 0)) {
+                    throw new IllegalArgumentException("Schedule date/time is invalid.");
+                }
+                if (start != null && end != null && end.longValue() <= start.longValue()) {
+                    throw new IllegalArgumentException("Schedule end must be after start.");
+                }
+                if (start != null) form.add("start_time", String.valueOf(start));
+                if (end != null) form.add("end_time", String.valueOf(end));
+                adsetId = graphPost(actId + "/adsets", token, form).path("id").asText("");
+                if (adsetId.isEmpty()) throw new IllegalStateException("Ad set could not be created.");
+            }
+            out.put("adsetId", adsetId);
+            String message = text(body, "adText");
+            String headline = text(body, "headline");
+            String cta = ctaType(body == null ? null : body.get("cta"));
+            String link = text(body, "link");
+            if ("WHATSAPP_MESSAGE".equals(cta)) {
+                String number = text(body, "whatsapp").replaceAll("[^0-9]", "");
+                if (!number.isEmpty()) link = "https://wa.me/" + number;
+            }
+            if (message.isEmpty()) throw new IllegalArgumentException("Ad text is required.");
+            if (link.isEmpty()) throw new IllegalArgumentException("Add a website link or WhatsApp number.");
+            Map<String, Object> linkData = new LinkedHashMap<String, Object>();
+            linkData.put("message", message);
+            linkData.put("link", link);
+            if (!headline.isEmpty()) linkData.put("name", headline);
+            Map<String, Object> ctaValue = new LinkedHashMap<String, Object>();
+            ctaValue.put("link", link);
+            Map<String, Object> callToAction = new LinkedHashMap<String, Object>();
+            callToAction.put("type", cta);
+            callToAction.put("value", ctaValue);
+            linkData.put("call_to_action", callToAction);
+            Map<String, Object> story = new LinkedHashMap<String, Object>();
+            story.put("page_id", pageId);
+            story.put("link_data", linkData);
+            String adName = text(body, "adName");
+            if (adName.isEmpty()) adName = headline.isEmpty() ? text(body, "campaignName") : headline;
+            MultiValueMap<String, String> creativeForm = new LinkedMultiValueMap<String, String>();
+            creativeForm.add("name", adName);
+            creativeForm.add("object_story_spec", mapper.writeValueAsString(story));
+            String creativeId = graphPost(actId + "/adcreatives", token, creativeForm).path("id").asText("");
+            if (creativeId.isEmpty()) throw new IllegalStateException("Ad creative could not be created.");
+            out.put("creativeId", creativeId);
+            MultiValueMap<String, String> adForm = new LinkedMultiValueMap<String, String>();
+            adForm.add("name", adName);
+            adForm.add("adset_id", adsetId);
+            adForm.add("creative", "{\"creative_id\":\"" + creativeId + "\"}");
+            adForm.add("status", "PAUSED");
+            String adId = graphPost(actId + "/ads", token, adForm).path("id").asText("");
+            if (adId.isEmpty()) throw new IllegalStateException("Ad could not be created.");
+            out.put("adId", adId);
+            out.put("status", "PAUSED");
+            out.put("note", "Ad created paused. It will not spend until you confirm.");
+            return out;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            String created = out.isEmpty() ? "" : " Already created paused: " + out.keySet() + ".";
+            throw new IllegalStateException(describe(e) + created, e);
+        }
+    }
+
     /** Duplicate a campaign/ad set/ad as a paused copy. Never spends. */
     public Map<String, Object> duplicate(Tenant tenant, String kind, String id) {
         Map<String, Object> state = new LinkedHashMap<String, Object>();
