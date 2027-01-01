@@ -16,9 +16,9 @@ function tierRank(code: string) {
 }
 
 const COPY = {
-  en: { intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
-  ms: { intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
-  zh: { intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
+  en: { intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colSource: "Source / File", colAdded: "Added", colAction: "Action", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
+  ms: { intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colSource: "Sumber / Fail", colAdded: "Ditambah", colAction: "Tindakan", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
+  zh: { intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colSource: "来源 / 文件", colAdded: "添加日期", colAction: "操作", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
 };
 
 function cleanConflict(message: string) {
@@ -456,12 +456,6 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
         </div>
       )}
 
-      {conflicts.length > 0 && !advancedOpen && (
-        <p className="mt-3 text-sm text-amber-200">
-          {copy.conflictSummary.replace("{n}", String(conflicts.length))}{" "}
-          <button type="button" className="underline underline-offset-2" onClick={() => setAdvancedOpen(true)}>{copy.seeAdvanced}</button>
-        </p>
-      )}
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-200">{copy.knows}</h2>
@@ -496,69 +490,57 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
         {initialLoading && rows.length === 0 ? (
           <SkeletonRows count={4} className="mt-3" />
         ) : (
-        <ul className="mt-3 space-y-2 text-sm">
-          {rows.length === 0 && <li className="text-slate-500">{t.knowledgeEmpty}</li>}
+        <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className="w-10 px-2 py-2"><input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked || rows.length === 0} onChange={toggleAll} /></th>
+              <th className="px-2 py-2 font-semibold">{copy.colName}</th>
+              <th className="px-2 py-2 font-semibold">{copy.colSource}</th>
+              <th className="whitespace-nowrap px-2 py-2 font-semibold">{copy.colAdded}</th>
+              <th className="whitespace-nowrap px-2 py-2 text-right font-semibold">{copy.colAction}</th>
+            </tr>
+          </thead>
+          <tbody>
+          {rows.length === 0 && (
+            <tr><td colSpan={5} className="px-2 py-3 text-slate-500">{t.knowledgeEmpty}</td></tr>
+          )}
           {rows.map((row) => {
             const rowDeleting = deletingIds.includes(row.id);
             const file = isKnowledgeFile(row);
             const meta = knowledgeMeta(row, t);
             return (
-              <li key={row.id} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2">
-                <input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} />
-                <div className="flex min-w-0 flex-1 items-start gap-2">
-                  <span className="mt-0.5 shrink-0 rounded-full border border-slate-500 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200">
-                    {file ? t.knowledgeBadgeFile : t.knowledgeBadgeText}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button type="button" className="break-words text-left font-medium text-slate-100 underline-offset-2 hover:underline" onClick={() => setViewing(row)}>
-                        {row.title}
-                      </button>
-                      {row.status === "EXTRACTING" && (
-                        <span className="shrink-0 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
-                          {t.knowledgeExtracting}
-                        </span>
-                      )}
-                      {row.superseded && (
-                        <span className="shrink-0 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-200">
-                          {t.knowledgeSuperseded || "Superseded — bot uses newer version"}
-                        </span>
-                      )}
-                      {row.status === "FAILED" && (
-                        <span className="shrink-0 rounded-full border border-red-400/80 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-red-300">
-                          {t.knowledgeFailed}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 break-all text-xs text-slate-400">
-                      {meta.lead}
-                      {meta.added && (
-                        <>
-                          {meta.lead ? " · " : ""}
-                          <span title={meta.hover || undefined}>{meta.added}</span>
-                        </>
-                      )}
-                    </p>
-                    {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
+              <tr key={row.id} className="border-b border-slate-800/60 align-top hover:bg-slate-900/60">
+                <td className="px-2 py-2"><input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} /></td>
+                <td className="min-w-0 px-2 py-2">
+                  <span className="mr-2 rounded-full border border-slate-500 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200">{file ? t.knowledgeBadgeFile : t.knowledgeBadgeText}</span>
+                  <button type="button" className="break-words text-left font-medium text-slate-100 underline-offset-2 hover:underline" onClick={() => setViewing(row)}>{row.title}</button>
+                  {row.status === "EXTRACTING" && <span className="ml-2 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">{t.knowledgeExtracting}</span>}
+                  {row.superseded && <span className="ml-2 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">{t.knowledgeSuperseded || "Superseded — bot uses newer version"}</span>}
+                  {row.status === "FAILED" && <span className="ml-2 rounded-full border border-red-400/80 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-300">{t.knowledgeFailed}</span>}
+                  {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
+                </td>
+                <td className="break-all px-2 py-2 text-xs text-slate-400">{meta.lead || "—"}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-xs text-slate-400"><span title={meta.hover || undefined}>{meta.added || "—"}</span></td>
+                <td className="whitespace-nowrap px-2 py-2 text-right">
                   {row.storedFile && (
-                    <button type="button" className={"inline-flex items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked || downloadingId !== ""} onClick={() => downloadFile(row)}>
+                    <button type="button" className={"mr-2 inline-flex items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked || downloadingId !== ""} onClick={() => downloadFile(row)}>
                       {downloadingId === row.id && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
                       {t.knowledgeDownload || "Download"}
                     </button>
                   )}
-                  <button type="button" className={"inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => requestRemove([row])}>
+                  <button type="button" className={"inline-flex items-center gap-2 rounded-lg border border-slate-500 bg-transparent px-3 py-1 text-xs text-slate-100 disabled:opacity-70 " + hoverSlate} disabled={locked} onClick={() => requestRemove([row])}>
                     {rowDeleting && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-100 border-t-transparent" aria-hidden="true" />}
                     {rowDeleting ? t.knowledgeDeleting : t.knowledgeDelete}
                     {rowDeleting && <SavingDots />}
                   </button>
-                </div>
-              </li>
+                </td>
+              </tr>
             );
           })}
-        </ul>
+          </tbody>
+        </table>
+        </div>
         )}
       </div>
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
