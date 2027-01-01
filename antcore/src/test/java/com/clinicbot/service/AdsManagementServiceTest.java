@@ -68,7 +68,7 @@ class AdsManagementServiceTest {
         for (Map<String, Object> row : rows) {
             assertEquals("PAUSED", row.get("status"));
             assertEquals(Boolean.TRUE, row.get("sample"));
-            assertTrue(String.valueOf(row.get("name")).startsWith("Sample"));
+            assertFalse(String.valueOf(row.get("name")).startsWith("Sample"));
         }
     }
 }

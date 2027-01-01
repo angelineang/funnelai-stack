@@ -66,11 +66,11 @@ export function MetaConnectGuide({ company, platform, t, onClose }: {
           <li>{t.metaGuideProfile || "Meta connects through the personal Facebook profile that admins your Page and business portfolio — not the Page profile itself."}</li>
           <li>{t.metaGuideSwitch || "If Facebook asks you to switch accounts, switch to that personal admin profile, then choose your business portfolio and Page in the next Meta screens. That is the correct route; your Page is selected after the switch."}</li>
           <li>{t.metaGuide2fa || "If Meta opens a 2FA / identity checkpoint, finish it in that same window and wait for Meta to return here — do not close the window or press Back, or the connect session is lost. It stays valid for 60 minutes. For Instagram, if the Facebook Page is already connected you can skip this login: use Enable Instagram from Facebook Page in Social Publisher."}</li>
-          <li>{t.metaGuideGrant || "Grant every permission Meta shows. Missing permissions (e.g. pages_messaging) mean messages/comments cannot sync — reconnect and grant them."}</li>
+          <li>{t.metaGuideGrant || "Allow everything Meta asks during connection, so messages and comments can sync."}</li>
           <li>{t.metaGuidePick || "If you manage several Pages, Antcore will ask you to pick which Page to connect here."}</li>
           <li>{t.metaGuideVerify || "After connecting, check the channel shows Connected with your Page/account name. A login without a selected Page is not connected yet."}</li>
         </ol>
-        <p className="mt-3 text-sm text-amber-200/90">{t.metaGuideFeatureUnavailable || "If Meta shows \u201cFeature unavailable\u201d, the app owner must first grant Advanced Access for public_profile (App Review \u2192 Permissions and Features), add your personal profile under App Roles, complete App Settings \u2192 Basic, clear Required Actions, and switch the app to Live \u2014 then connect again."}</p>
+        <p className="mt-3 text-sm text-amber-200/90">{t.metaGuideFeatureUnavailable || "If Meta shows Feature unavailable, please contact Antcore support, then connect again."}</p>
         <div className="mt-3 flex flex-wrap gap-4">
           <a className="text-sm font-semibold text-amber-200 underline-offset-2 hover:underline" href="https://business.facebook.com/settings" target="_blank" rel="noreferrer">{t.metaGuideOpenSettings || "Open Meta Business Settings"} ↗</a>
           <a className="text-sm font-semibold text-amber-200 underline-offset-2 hover:underline" href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">{t.metaGuideOpenApps || "Open Meta for Developers"} ↗</a>

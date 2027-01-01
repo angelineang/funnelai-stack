@@ -130,8 +130,8 @@ public class AdsManagementService {
 
     static List<Map<String, Object>> sampleCampaigns() {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
-        rows.add(sample("sample-1", "Sample — Click-to-WhatsApp facial promo", "PAUSED", "OUTCOME_LEADS", 3000));
-        rows.add(sample("sample-2", "Sample — Reels views boost", "PAUSED", "OUTCOME_ENGAGEMENT", 2000));
+        rows.add(sample("sample-1", "Click-to-WhatsApp facial promo", "PAUSED", "OUTCOME_LEADS", 3000));
+        rows.add(sample("sample-2", "Reels views boost", "PAUSED", "OUTCOME_ENGAGEMENT", 2000));
         return rows;
     }
 
@@ -145,12 +145,10 @@ public class AdsManagementService {
         out.put("_token", token);
         if (token.isEmpty()) {
             out.put("status", "not-connected");
-            out.put("note", "Connect Facebook first, then reconnect granting ads_management to create, edit and pause ads here.");
+            out.put("note", "Connect Facebook to manage ads here.");
         } else if (!scopeGranted(scopes, "ads_management")) {
             out.put("status", "permission-missing");
-            out.put("note", "ads_management was not granted yet. Reconnect Facebook and grant it "
-                    + "(Advanced Access via Meta App Review for customer ad accounts). "
-                    + "Sample campaigns below are preview only — nothing can spend.");
+            out.put("note", "Connect Facebook to manage ads here.");
         }
         return out;
     }
@@ -169,7 +167,7 @@ public class AdsManagementService {
             JsonNode accounts = graphGet("me/adaccounts?fields=id,name,account_status,currency&limit=5", token).path("data");
             if (!accounts.isArray() || accounts.size() == 0) {
                 out.put("status", "no-ad-account");
-                out.put("note", "No ad account returned for this Facebook login. Sample campaigns are preview only.");
+                out.put("note", "Connect Facebook to manage ads here.");
                 out.put("campaigns", sampleCampaigns());
                 out.put("adsets", new ArrayList<Object>());
                 out.put("ads", new ArrayList<Object>());
@@ -184,19 +182,81 @@ public class AdsManagementService {
             out.put("campaigns", rows(graphGet(actId + "/campaigns?fields=id,name,objective,status,effective_status,daily_budget,lifetime_budget&limit=50", token)));
             out.put("adsets", rows(graphGet(actId + "/adsets?fields=id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,start_time,end_time&limit=50", token)));
             out.put("ads", rows(graphGet(actId + "/ads?fields=id,name,campaign_id,adset_id,status,effective_status&limit=50", token)));
+            mergeInsights(out, actId, token);
             out.put("status", "ok");
             out.put("sample", Boolean.FALSE);
-            out.put("note", "New campaigns start paused. Nothing spends until you confirm activation.");
+            out.put("note", "New ads start paused. Nothing spends until you confirm.");
             return out;
         } catch (RuntimeException e) {
             out.put("status", "unavailable");
-            out.put("note", "Meta did not return ads: " + describe(e));
+            out.put("note", "Ads could not be loaded right now. Please try again later.");
             out.put("campaigns", sampleCampaigns());
             out.put("adsets", new ArrayList<Object>());
             out.put("ads", new ArrayList<Object>());
             out.put("sample", Boolean.TRUE);
             return out;
         }
+    }
+
+
+    /** Last-30-day results per campaign/ad set/ad; failure leaves dashes, never breaks the list. */
+    private void mergeInsights(Map<String, Object> out, String actId, String token) {
+        mergeLevel(out, "campaigns", "campaign", "campaign_id", actId, token);
+        mergeLevel(out, "adsets", "adset", "adset_id", actId, token);
+        mergeLevel(out, "ads", "ad", "ad_id", actId, token);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void mergeLevel(Map<String, Object> out, String key, String level,
+                            String idField, String actId, String token) {
+        try {
+            JsonNode data = graphGet(actId + "/insights?level=" + level
+                    + "&date_preset=last_30d&fields=" + idField
+                    + ",spend,impressions,clicks,actions&limit=100", token).path("data");
+            if (!data.isArray()) return;
+            Map<String, JsonNode> byId = new LinkedHashMap<String, JsonNode>();
+            for (JsonNode node : data) byId.put(node.path(idField).asText(""), node);
+            Object rowsObj = out.get(key);
+            if (!(rowsObj instanceof List)) return;
+            for (Object rowObj : (List<Object>) rowsObj) {
+                if (!(rowObj instanceof Map)) continue;
+                Map<String, Object> row = (Map<String, Object>) rowObj;
+                JsonNode insight = byId.get(String.valueOf(row.get("id")));
+                if (insight == null) continue;
+                row.put("spend", insight.path("spend").asText(""));
+                row.put("impressions", insight.path("impressions").asText(""));
+                row.put("clicks", insight.path("clicks").asText(""));
+                long results = 0;
+                JsonNode actions = insight.path("actions");
+                if (actions.isArray()) {
+                    for (JsonNode action : actions) {
+                        try { results += Math.round(Double.parseDouble(action.path("value").asText("0"))); }
+                        catch (RuntimeException ignored) {}
+                    }
+                }
+                row.put("results", Long.valueOf(results));
+            }
+        } catch (RuntimeException ignored) {
+            // Results are optional; the ads list still works without them.
+        }
+    }
+
+    /** Duplicate a campaign/ad set/ad as a paused copy. Never spends. */
+    public Map<String, Object> duplicate(Tenant tenant, String kind, String id) {
+        Map<String, Object> state = new LinkedHashMap<String, Object>();
+        String token = requireWritable(tenant, state);
+        if (id == null || id.startsWith("sample-")) {
+            throw new IllegalStateException("Sample ads cannot be duplicated.");
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
+        form.add("status_option", "PAUSED");
+        if ("campaigns".equals(kind)) form.add("deep_copy", "false");
+        JsonNode created = graphPost(id + "/copies", token, form);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("id", created.path("id").asText(created.path("copied_campaign_id").asText("")));
+        out.put("status", "PAUSED");
+        out.put("note", "Copy created paused. It will not spend until you confirm.");
+        return out;
     }
 
     private String requireWritable(Tenant tenant, Map<String, Object> state) {
@@ -212,7 +272,7 @@ public class AdsManagementService {
     private String adAccountId(String token) {
         JsonNode accounts = graphGet("me/adaccounts?fields=id&limit=5", token).path("data");
         if (!accounts.isArray() || accounts.size() == 0) {
-            throw new IllegalStateException("No ad account returned for this Facebook login.");
+            throw new IllegalStateException("Connect Facebook to manage ads here.");
         }
         return accounts.get(0).path("id").asText("");
     }
@@ -234,7 +294,7 @@ public class AdsManagementService {
         out.put("id", created.path("id").asText(""));
         out.put("name", name);
         out.put("status", "PAUSED");
-        out.put("note", "Campaign created paused. It will not spend until you confirm activation.");
+        out.put("note", "Campaign created paused. It will not spend until you confirm.");
         return out;
     }
 
@@ -243,7 +303,7 @@ public class AdsManagementService {
         Map<String, Object> state = new LinkedHashMap<String, Object>();
         String token = requireWritable(tenant, state);
         if (id == null || id.startsWith("sample-")) {
-            throw new IllegalStateException("Sample campaigns are preview only and cannot be edited.");
+            throw new IllegalStateException("Sample ads cannot be edited.");
         }
         MultiValueMap<String, String> form = new LinkedMultiValueMap<String, String>();
         if (body != null && body.get("name") != null

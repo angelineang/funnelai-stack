@@ -87,6 +87,13 @@ public class AdsController {
         return ads.update(requireOwnerAdmin(auth, tenantCode), "ads", id, body);
     }
 
+    @PostMapping("/{kind}/{id}/duplicate")
+    public Map<String, Object> duplicate(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode, @PathVariable String kind, @PathVariable String id) {
+        return ads.duplicate(requireOwnerAdmin(auth, tenantCode), kind, id);
+    }
+
     @PostMapping("/{kind}/{id}/pause")
     public Map<String, Object> pause(
             @RequestHeader(value = "Authorization", required = false) String auth,

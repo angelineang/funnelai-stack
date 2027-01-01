@@ -1260,7 +1260,7 @@ function SocialContacts({ metrics, t }: { metrics: any; t: Record<string, string
           );
         })}
       </div>
-      <p className="mt-2 text-[11px] leading-4 text-slate-500">{t.analyticsSocialContactsNote || "Total contacts, conversations started, organic vs paid and returning contacts are only in Meta Business Suite — Graph API does not return them."}</p>
+      <p className="mt-2 text-[11px] leading-4 text-slate-500">{t.analyticsSocialContactsNote || "Some contact numbers are only available in Meta Business Suite."}</p>
     </div>
   );
 }
@@ -1299,7 +1299,7 @@ function SocialAds({ ads, suggestion, t }: { ads: any; suggestion: any; t: Recor
               .replace("{objective}", String(suggestion.objective || "messages"))}
             {suggestion.topPostCaption ? " " + (t.analyticsSocialAdTopPost || "Top post:") + " “" + String(suggestion.topPostCaption) + "”" : ""}
           </p>
-          <p className="mt-1 text-[11px] leading-4 text-slate-500">{t.analyticsSocialAdSuggestionNote || "Suggestion only — no ad is created and no money is spent without your approval. Creating ads needs ads_management + Meta App Review."}</p>
+          <p className="mt-1 text-[11px] leading-4 text-slate-500">{t.analyticsSocialAdSuggestionNote || "Suggestion only — no ad is created and no money is spent without your approval."}</p>
         </div>
       )}
     </div>
@@ -1341,7 +1341,7 @@ function SocialAudienceTrends({ data, metrics, t }: { data: any; metrics: any; t
           </div>
         ))}
       </div>
-      <p className="mt-2 text-[11px] leading-4 text-slate-500">{t.analyticsSocialAudienceTrendsNote || "Returning viewers and engaged followers are not returned by Graph API; see Meta Business Suite. Net follows = follows − unfollows."}</p>
+      <p className="mt-2 text-[11px] leading-4 text-slate-500">{t.analyticsSocialAudienceTrendsNote || "Some audience numbers are only available in Meta Business Suite. Net follows = follows − unfollows."}</p>
     </div>
   );
 }
@@ -1352,7 +1352,7 @@ function SocialAudience({ demographics, connected, t }: { demographics: any; con
     return (
       <div className="mt-4 border-t border-slate-800 pt-3">
         <h4 className="text-sm font-medium text-white">{t.analyticsSocialAudience || "Audience"}</h4>
-        <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics synced yet — click Refresh above. If it stays empty, reconnect Facebook granting the insights permission."}</p>
+        <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics synced yet — click Refresh above. If it stays empty, reconnect Facebook and allow everything Meta asks."}</p>
       </div>
     );
   }
@@ -1375,7 +1375,7 @@ function SocialAudience({ demographics, connected, t }: { demographics: any; con
       </div>
       {demographics.note && <p className="mt-2 text-xs leading-5 text-amber-300">{String(demographics.note)}</p>}
       {demographics.ageGenderNote && demographics.ageGenderNote !== demographics.note && <p className="mt-2 text-xs leading-5 text-slate-500">{String(demographics.ageGenderNote)}</p>}
-      {noData && !demographics.note && errors.length === 0 && <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics returned by Meta yet — click Refresh above. If it stays empty, reconnect Facebook granting the insights permission."}</p>}
+      {noData && !demographics.note && errors.length === 0 && <p className="mt-2 text-xs leading-5 text-slate-500">{t.analyticsSocialAudienceEmpty || "No audience demographics returned by Meta yet — click Refresh above. If it stays empty, reconnect Facebook and allow everything Meta asks."}</p>}
       {errors.map((message) => <p key={message} className="mt-2 break-words text-xs leading-5 text-amber-300">{message}</p>)}
       {(gender.length > 0 || age.length > 0 || ageGender.length > 0) && (
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -1514,7 +1514,7 @@ function SocialPlatformPanel({ data, company, t }: { data: any; company: string;
       </div>
       {data.connected === true && data.permission === "missing" && (
         <p className="mt-2 text-xs text-amber-300">
-          {(t.analyticsSocialPermissionMissing || "Insights permission missing — reconnect Facebook granting") + " " + String(data.permissionName || "") + "."}
+          {t.analyticsSocialPermissionMissing || "Some numbers are missing — reconnect Facebook and allow everything Meta asks."}
         </p>
       )}
       {data.error && (String(data.error).startsWith("Some metrics could not sync")
