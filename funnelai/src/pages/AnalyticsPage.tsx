@@ -1459,22 +1459,24 @@ function SocialTopPosts({ posts, summary, t }: { posts: any; summary: any; t: Re
           {rows.slice(0, 5).map((post: any, i: number) => {
             const metrics = post.metrics && typeof post.metrics === "object" ? post.metrics : {};
             const shown = Object.keys(metricLabels).filter((key) => finiteNumber(metrics[key]) != null);
-            return (
-              <li key={String(post.postId || post.externalPostId || i)} className="py-2.5">
+            const permalink = post.permalink && /^https?:\/\//i.test(String(post.permalink)) ? String(post.permalink) : "";
+            const row = (<>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-gold-200">{String(post.mediaType || post.source || "POST")}</span>
                   {post.postedAt && <span className="text-[11px] text-slate-500">{new Date(String(post.postedAt)).toLocaleDateString()}</span>}
                   {post.expired === true && <span className="text-[11px] text-amber-300">{t.analyticsSocialStoryExpired || "Story expired · captured insights"}</span>}
-                  {post.permalink && /^https?:\/\//i.test(String(post.permalink)) && (
-                    <a className="ml-auto text-[11px] font-medium text-teal-300 hover:text-teal-200" href={String(post.permalink)} target="_blank" rel="noreferrer">
-                      {t.analyticsSocialOpenPost || "Open post"}
-                    </a>
-                  )}
+                  {permalink && <span className="ml-auto text-[11px] font-medium text-teal-300 group-hover:text-teal-200">{t.analyticsSocialOpenPost || "Open post"} ↗</span>}
                 </div>
                 <p className="mt-1 line-clamp-2 break-words text-sm leading-5 text-slate-200">{String(post.caption || "—")}</p>
                 <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-slate-400">
                   {shown.map((key) => <span key={key}>{metricLabels[key]} <strong className="font-semibold text-slate-100">{(finiteNumber(metrics[key]) ?? 0).toLocaleString()}</strong></span>)}
                 </p>
+              </>);
+            return (
+              <li key={String(post.postId || post.externalPostId || i)}>
+                {permalink ? (
+                  <a className="group block rounded-lg px-2 py-2.5 -mx-2 transition hover:bg-slate-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400" href={permalink} target="_blank" rel="noreferrer" aria-label={(t.analyticsSocialOpenPost || "Open post") + ": " + String(post.caption || post.mediaType || "post")}>{row}</a>
+                ) : <div className="px-2 py-2.5 -mx-2">{row}</div>}
               </li>
             );
           })}
