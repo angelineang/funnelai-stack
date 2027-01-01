@@ -151,6 +151,23 @@ public class WabaSetupController {
         }
     }
 
+    @PostMapping("/{tenantCode}/setup/retry")
+    public ResponseEntity<?> retryIncomplete(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String tenantCode) {
+        Tenant tenant = requireCompanyAdmin(authorization, tenantCode);
+        try {
+            return ResponseEntity.ok(decorate(waba.retryIncomplete(tenant), authorization));
+        } catch (IllegalStateException ex) {
+            return error(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("WhatsApp setup retry failed tenant={}", tenantCode, ex);
+            return error(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp setup retry failed on the server (" + ex.getClass().getSimpleName()
+                    + "). Nothing was lost — try Connect again, or use Advanced manual setup.");
+        }
+    }
+
     @PostMapping("/{tenantCode}/setup/test-send")
     public ResponseEntity<?> testSend(
             @RequestHeader(value = "Authorization", required = false) String authorization,

@@ -5,6 +5,9 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
+import com.clinicbot.domain.WaTemplate;
+import com.clinicbot.repository.TenantRepository;
+import com.clinicbot.repository.WaTemplateRepository;
 import com.clinicbot.service.CustomerMessageService.ReplySender;
 import com.clinicbot.service.RagService.AskResult;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,6 +44,19 @@ public class WhatsAppInboundService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setFacebookMessengerService(FacebookMessengerService facebookMessengerService) {
         this.facebookMessengerService = facebookMessengerService;
+    }
+
+    private WaTemplateRepository waTemplateRepository;
+    private TenantRepository tenantRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWaTemplateRepository(WaTemplateRepository waTemplateRepository) {
+        this.waTemplateRepository = waTemplateRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTenantRepository(TenantRepository tenantRepository) {
+        this.tenantRepository = tenantRepository;
     }
 
     private ChatLogRepository chatLogRepository;
@@ -147,10 +163,15 @@ public class WhatsAppInboundService {
                         continue;
                     }
                     if ("account_update".equals(field)) {
-                        log.warn("WhatsApp account_update waba={} event={} phone={}",
-                                entry.path("id").asText(""),
-                                value.path("event").asText(""),
-                                value.path("phone_number").asText(""));
+                        handleAccountUpdate(entry.path("id").asText(null), value);
+                        continue;
+                    }
+                    if ("message_template_status_update".equals(field)) {
+                        handleTemplateStatusUpdate(entry.path("id").asText(null), value);
+                        continue;
+                    }
+                    if ("phone_number_quality_update".equals(field)) {
+                        handleQualityUpdate(entry.path("id").asText(null), phoneNumberId, value);
                         continue;
                     }
                     handleStatuses(phoneNumberId, value.path("statuses"));
@@ -599,6 +620,68 @@ public class WhatsAppInboundService {
             if (phone == null) continue;
             String name = contact.path("full_name").asText(null);
             ensureLead(tenant, phone, name);
+        }
+    }
+
+    private Tenant tenantByWabaOrNull(String wabaId) {
+        if (tenantRepository == null || wabaId == null || wabaId.trim().isEmpty()) return null;
+        try {
+            return tenantRepository.findByMetaWabaId(wabaId.trim()).orElse(null);
+        } catch (RuntimeException ex) {
+            log.warn("WhatsApp webhook tenant lookup by WABA failed: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /** account_update: surface restriction/ban plainly on WhatsApp setup; never reply. */
+    void handleAccountUpdate(String wabaId, JsonNode value) {
+        String event = value.path("event").asText("");
+        log.warn("WhatsApp account_update waba={} event={} phone={}", wabaId, event,
+                value.path("phone_number").asText(""));
+        String upper = event.toUpperCase();
+        if (upper.contains("BAN") || upper.contains("RESTRICT") || upper.contains("DISABLE")) {
+            Tenant tenant = tenantByWabaOrNull(wabaId);
+            if (tenant != null) {
+                tenant.setMetaLastError("Meta restricted this WhatsApp account (" + event
+                        + "). Check WhatsApp Manager / Business Support, then tap Retry setup.");
+                tenantService.save(tenant);
+            }
+        }
+    }
+
+    /** message_template_status_update: keep local template status in step with Meta. */
+    void handleTemplateStatusUpdate(String wabaId, JsonNode value) {
+        String event = value.path("event").asText("");
+        String name = value.path("message_template_name").asText("");
+        String language = value.path("message_template_language").asText("en");
+        log.info("WhatsApp template status waba={} name={} lang={} event={}",
+                wabaId, name, language, event);
+        Tenant tenant = tenantByWabaOrNull(wabaId);
+        if (tenant == null || waTemplateRepository == null || name.isEmpty() || event.isEmpty()) return;
+        WaTemplate row = waTemplateRepository
+                .findByTenantIdAndNameAndLanguage(tenant.getId(), name, language).orElse(null);
+        if (row != null && !event.equalsIgnoreCase(row.getStatus())) {
+            row.setStatus(event.toUpperCase());
+            row.setSyncedAt(java.time.Instant.now());
+            waTemplateRepository.save(row);
+        }
+    }
+
+    /** phone_number_quality_update: warn plainly when Meta flags/restricts quality. */
+    void handleQualityUpdate(String wabaId, String phoneNumberId, JsonNode value) {
+        String event = value.path("event").asText("");
+        log.warn("WhatsApp quality update waba={} event={} display={} limit={}", wabaId, event,
+                value.path("display_phone_number").asText(""),
+                value.path("current_limit").asText(""));
+        String upper = event.toUpperCase();
+        if (upper.contains("FLAGGED") || upper.contains("RESTRICT") || upper.contains("DOWNGRADE")) {
+            Tenant tenant = phoneNumberId != null ? tenantOrNull(phoneNumberId) : null;
+            if (tenant == null) tenant = tenantByWabaOrNull(wabaId);
+            if (tenant != null) {
+                tenant.setMetaLastError("Meta flagged this number's quality (" + event
+                        + "). Sending may be limited — check WhatsApp Manager quality rating.");
+                tenantService.save(tenant);
+            }
         }
     }
 

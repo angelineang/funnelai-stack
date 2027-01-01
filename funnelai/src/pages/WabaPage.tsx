@@ -34,6 +34,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
   const [busy, setBusy] = useState("");
   const [form, setForm] = useState({ wabaId: "", phoneNumberId: "", displayPhone: "", accessToken: "" });
   const [test, setTest] = useState({ to: "", templateName: "" });
+  const [mode, setMode] = useState<"existing" | "new">("existing");
 
   async function load() {
     try {
@@ -106,7 +107,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
     };
     window.addEventListener("message", listener);
     const launch = () => {
-      window.FB.init({ appId: embedded.appId, autoLogAppEvents: true, xfbml: true, version: "v21.0" });
+      window.FB.init({ appId: embedded.appId, autoLogAppEvents: true, xfbml: true, version: "v27.0" });
       window.FB.login(
         (response: any) => {
           window.removeEventListener("message", listener);
@@ -130,7 +131,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
           config_id: embedded.configId,
           response_type: "code",
           override_default_response_type: true,
-          extras: { setup: {}, featureType: coexistence ? "whatsapp_business_app_onboarding" : "", sessionInfoVersion: "3" },
+          extras: { setup: {}, featureType: coexistence ? "whatsapp_business_app_onboarding" : "", sessionInfoVersion: 3 },
         }
       );
     };
@@ -217,6 +218,17 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
         </section>
       )}
 
+      {!showSkeleton && status?.incomplete && (
+        <section className={cardCls + " border-amber-500/50 bg-amber-950/20"} role="alert">
+          <h3 className="font-semibold text-amber-100">{(s as any).incompleteTitle}</h3>
+          <p className="mt-1 text-sm text-amber-100/90">{(s as any).incompleteBody}</p>
+          <button type="button" className={goldBtn + " mt-3"} disabled={busy !== "" || !status?.wabaId}
+            onClick={() => void run("retry", "/setup/retry")}>
+            {busy === "retry" ? s.saving : (s as any).retrySetup}
+          </button>
+        </section>
+      )}
+
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-slate-100">{s.status}</h3>
@@ -241,6 +253,7 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
             ? when(status.whatsappLastSyncAt || status.templatesSyncedAt)
             : (s as any).lastSyncNever || "—"}</dd></div>
         </dl>
+        <p className="mt-2 text-xs text-slate-500">{(s as any).webhookGuide}</p>
         {status?.lastError && (
           <div className="mt-3 text-sm text-red-200">
             <p>{s.lastError}: {(s as any).plainError}</p>
@@ -274,18 +287,27 @@ export function WabaPage({ company, lang }: { company: string; lang: Lang }) {
             {((s as any).embeddedSteps || []).map((step: string) => <li key={step}>{step}</li>)}
           </ol>
         )}
-        <button type="button" className={goldBtn + " mt-4 inline-flex items-center gap-2 px-6 py-2.5 text-base"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={() => startEmbedded(false)}>
+        {embeddedReady && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={s.embedded}>
+            {([
+              { key: "existing", title: (s as any).choiceExisting, hint: (s as any).choiceExistingHint },
+              { key: "new", title: (s as any).choiceNew, hint: (s as any).choiceNewHint },
+            ] as const).map((option) => (
+              <button key={option.key} type="button" role="radio" aria-checked={mode === option.key}
+                disabled={busy !== ""} onClick={() => setMode(option.key)}
+                className={"rounded-2xl border p-3 text-left " + (mode === option.key
+                  ? "border-amber-400/70 bg-amber-950/30" : "border-slate-700 bg-[#0c1220]")}>
+                <span className="block text-sm font-semibold text-slate-100">{option.title}</span>
+                <span className="mt-1 block text-xs text-slate-400">{option.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <button type="button" className={goldBtn + " mt-4 inline-flex items-center gap-2 px-6 py-2.5 text-base"} disabled={!embeddedReady || busy !== ""} aria-busy={busy === "embedded"} onClick={() => startEmbedded(mode === "existing")}>
           {busy === "embedded" && <BusySpinner />}
           {busy === "embedded" ? s.connecting + "…" : s.embeddedStart}
         </button>
-        {embeddedReady && (
-          <>
-            <p className="mt-4 text-sm text-slate-400">{(s as any).coexistenceHint}</p>
-            <button type="button" className={slateBtn + " mt-2 px-5 py-2"} disabled={busy !== ""} onClick={() => startEmbedded(true)}>
-              {(s as any).coexistenceStart}
-            </button>
-          </>
-        )}
+        <p className="mt-3 text-xs text-amber-200/80">{(s as any).appReviewNote}</p>
         {status?.coexistence && <p className="mt-2 text-xs font-semibold text-emerald-300">{(s as any).coexistenceBadge}</p>}
         {busy === "embedded" && <BusyLine label={s.connecting} />}
         {busy === "embedded" && <p className="mt-2 text-xs text-slate-400">{s.connectingHint}</p>}

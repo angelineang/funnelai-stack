@@ -9,6 +9,7 @@ import java.util.Optional;
 public interface TenantRepository extends JpaRepository<Tenant, Long> {
     Optional<Tenant> findByWhatsappFrom(String whatsappFrom);
     Optional<Tenant> findByMetaPhoneNumberId(String metaPhoneNumberId);
+    Optional<Tenant> findByMetaWabaId(String metaWabaId);
     Optional<Tenant> findByCode(String code);
 
     Optional<Tenant> findByCodeIgnoreCase(String code);

@@ -38,6 +38,22 @@ public class WabaSetupService {
 
     private static final Logger log = LoggerFactory.getLogger(WabaSetupService.class);
 
+    /** AntcoreAI WhatsApp ES configuration (WhatsApp variation, system-user token, never expires). */
+    public static final String WHATSAPP_ES_CONFIG_ID = "1531097815793089";
+    /** Old General Login-for-Business configuration: shares no WABA; never use for WhatsApp. */
+    static final String LEGACY_GENERAL_CONFIG_ID = "4587906488092529";
+    static final String[] SUBSCRIBED_FIELDS = {"messages", "history", "smb_app_state_sync",
+            "smb_message_echoes", "account_update", "message_template_status_update",
+            "phone_number_quality_update"};
+
+    /** Blank or the legacy General id (e.g. stale ECS env) resolves to the WhatsApp ES config. */
+    static String resolveConfigId(String configured) {
+        if (!notBlank(configured) || LEGACY_GENERAL_CONFIG_ID.equals(configured.trim())) {
+            return WHATSAPP_ES_CONFIG_ID;
+        }
+        return configured.trim();
+    }
+
     private final TenantRepository tenants;
     private final WaTemplateRepository templateRepo;
     private final MetaWhatsAppService meta;
@@ -92,7 +108,8 @@ public class WabaSetupService {
                 && meta.tokenConfiguredFor(tenant)));
         out.put("whatsappLastSyncAt", text(tenant.getWhatsappLastSyncAt()));
         out.put("webhookSubscribedAt", text(tenant.getMetaWebhookSubscribedAt()));
-        out.put("webhookUrl", baseUrl() + "/webhooks/meta");
+        out.put("webhookUrl", baseUrl() + "/webhooks/meta/whatsapp");
+        out.put("webhookFields", java.util.Arrays.asList(SUBSCRIBED_FIELDS));
         out.put("templatesSyncedAt", text(tenant.getMetaTemplatesSyncedAt()));
         out.put("templatesCount", tenant.getMetaTemplatesCount());
         out.put("testSentAt", text(tenant.getMetaTestSentAt()));
@@ -103,20 +120,30 @@ public class WabaSetupService {
         out.put("mockMeta", Boolean.valueOf(meta.mockEnabled()));
         Map<String, Object> embedded = new LinkedHashMap<String, Object>();
         embedded.put("appId", channels.getFacebookAppId());
-        embedded.put("configId", channels.getWhatsappEmbeddedSignupConfigId());
+        embedded.put("configId", resolveConfigId(channels.getWhatsappEmbeddedSignupConfigId()));
+        embedded.put("allowedDomain", "https://antcore.ai/");
+        embedded.put("permissions", java.util.Arrays.asList("business_management",
+                "whatsapp_business_management", "whatsapp_business_messaging"));
+        // Honest external limit: until Meta Advanced Access is granted, real
+        // customer numbers outside app roles/testers may be limited.
+        embedded.put("appReviewStatus", "in_progress");
         embedded.put("ready", Boolean.valueOf(notBlank(channels.getFacebookAppId())
-                && notBlank(channels.getWhatsappEmbeddedSignupConfigId())
                 && notBlank(channels.getFacebookAppSecret())));
         // Env names are superuser-only setup detail; the controller strips
         // this list for company admins so customers never see server config.
         List<String> missing = new ArrayList<String>();
         if (!notBlank(channels.getFacebookAppId())) missing.add("META_APP_ID");
         if (!notBlank(channels.getFacebookAppSecret())) missing.add("META_APP_SECRET");
-        if (!notBlank(channels.getWhatsappEmbeddedSignupConfigId())) {
-            missing.add("META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID");
-        }
         embedded.put("missing", missing);
         out.put("embeddedSignup", embedded);
+        List<String> incompleteSteps = new ArrayList<String>();
+        if (!notBlank(tenant.getMetaWabaId())) incompleteSteps.add("waba");
+        if (!notBlank(tenant.getMetaPhoneNumberId())) incompleteSteps.add("phone");
+        if (tenant.getMetaWebhookSubscribedAt() == null) incompleteSteps.add("webhook");
+        boolean started = notBlank(tenant.getMetaWabaSource()) || idsSaved
+                || notBlank(tenant.getMetaAccessTokenEnc());
+        out.put("incomplete", Boolean.valueOf(started && !incompleteSteps.isEmpty()));
+        out.put("incompleteSteps", incompleteSteps);
         List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>();
         for (WaTemplate template : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
             Map<String, Object> row = new LinkedHashMap<String, Object>();
@@ -187,6 +214,8 @@ public class WabaSetupService {
         if (!notBlank(code)) {
             throw new IllegalArgumentException("Embedded Signup did not return a code. Try again.");
         }
+        if (notBlank(wabaId) && !wabaId.trim().matches("[0-9]{5,32}")) wabaId = null;
+        if (notBlank(phoneNumberId) && !phoneNumberId.trim().matches("[0-9]{5,32}")) phoneNumberId = null;
         if (!notBlank(channels.getFacebookAppId()) || !notBlank(channels.getFacebookAppSecret())) {
             throw new IllegalStateException(
                     "One-click WhatsApp connection is not available yet. Please contact support.");
@@ -235,7 +264,11 @@ public class WabaSetupService {
         tenant.setMetaAccessTokenEnc(crypto.encrypt(token.trim()));
         if (notBlank(phoneNumberId)) tenant.setWhatsappLastSyncAt(Instant.now());
         tenant.setMetaWabaSource("embedded_signup");
-        tenant.setMetaLastError(notBlank(wabaId) ? null : clip(
+        tenant.setMetaLastError(notBlank(wabaId) && notBlank(phoneNumberId) ? null
+                : notBlank(wabaId) ? clip(
+                "Almost there: Meta shared your WhatsApp account but no phone number yet. "
+                + "Tap Retry setup below, or connect again and finish picking/verifying the number.")
+                : clip(
                 "Facebook connected, but Meta did not share a WhatsApp Business Account with this app. "
                 + "Reconnect and pick the business portfolio that owns the WhatsApp number, "
                 + "or use Advanced manual setup."));
@@ -443,6 +476,42 @@ public class WabaSetupService {
         }
     }
 
+    /**
+     * Retry an incomplete Embedded Signup without redoing Facebook login:
+     * re-subscribe webhook fields, refresh profile, register (Cloud API) or
+     * request coexistence sync (Business app), then sync templates.
+     * Not @Transactional for the same reason as finishEmbeddedSignup.
+     */
+    public Map<String, Object> retryIncomplete(Tenant tenant) {
+        requireWaba(tenant);
+        if (!notBlank(tenant.getMetaPhoneNumberId())) {
+            throw new IllegalStateException(
+                    "Meta has not shared a phone number yet. Connect again and finish "
+                    + "picking/verifying the number in the Meta popup.");
+        }
+        subscribeWebhook(tenant);
+        refreshPhoneProfile(tenant);
+        if (Boolean.TRUE.equals(tenant.getMetaCoexistence())
+                || "embedded_signup_coexistence".equals(tenant.getMetaWabaSource())) {
+            tenant.setMetaCoexistence(Boolean.TRUE);
+            tenants.save(tenant);
+            requestSmbSync(tenant);
+        } else {
+            registerPhoneIfNeeded(tenant);
+        }
+        try {
+            int count = campaigns.syncTemplates(tenant);
+            tenant.setMetaTemplatesSyncedAt(Instant.now());
+            tenant.setMetaTemplatesCount(Integer.valueOf(count));
+            tenant.setWhatsappLastSyncAt(Instant.now());
+            if (tenant.getMetaWebhookSubscribedAt() != null) tenant.setMetaLastError(null);
+            tenants.save(tenant);
+        } catch (RuntimeException ex) {
+            log.warn("Template sync on retry failed tenant={}: {}", tenant.getCode(), ex.getMessage());
+        }
+        return status(tenant);
+    }
+
     /** POST /{waba}/subscribed_apps with this tenant's token. */
     @Transactional
     public Map<String, Object> subscribeWebhook(Tenant tenant) {
@@ -460,8 +529,12 @@ public class WabaSetupService {
             // Coexistence fields included for every WABA: harmless on a plain
             // Cloud API number, required when the number also lives in the
             // WhatsApp Business app (echoes/history/contacts/account_update).
-            String fieldsBody = "{\"subscribed_fields\":[\"messages\",\"smb_message_echoes\","
-                    + "\"history\",\"smb_app_state_sync\",\"account_update\"]}";
+            StringBuilder fields = new StringBuilder("{\"subscribed_fields\":[");
+            for (int i = 0; i < SUBSCRIBED_FIELDS.length; i++) {
+                if (i > 0) fields.append(',');
+                fields.append('"').append(SUBSCRIBED_FIELDS[i]).append('"');
+            }
+            String fieldsBody = fields.append("]}").toString();
             try {
                 restTemplate.exchange(url, HttpMethod.POST,
                         new HttpEntity<String>(fieldsBody, headers), String.class);
@@ -615,7 +688,7 @@ public class WabaSetupService {
 
     private String baseUrl() {
         String base = appProperties.getPublicBaseUrl();
-        if (!notBlank(base)) base = "https://antcore.ai";
+        if (!notBlank(base) || base.contains("localhost")) base = "https://antcore.ai";
         return base.trim().replaceAll("/+$", "");
     }
 
