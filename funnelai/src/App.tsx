@@ -3738,6 +3738,15 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" />
         </svg>
       );
+    case "ads":
+      return (
+        <svg {...common}>
+          <circle cx="11" cy="13" r="7" />
+          <circle cx="11" cy="13" r="3" />
+          <path d="M11 13 19 5" />
+          <path d="M15 5h4v4" />
+        </svg>
+      );
     case "market":
       return (
         <svg {...common}>
@@ -3845,6 +3854,13 @@ function NavGlyph({ id }: { id: Page }) {
           <path d="M4 19V5M4 19h16" />
           <path d="M8 15v-3M12 15V7M16 15v-5" />
           <path d="M19 4l1 2 2 .3-1.5 1.4.4 2.1L19 8.7l-1.9 1.1.4-2.1L16 6.3l2-.3z" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 8v.01M12 12v4" />
         </svg>
       );
   }
@@ -4520,7 +4536,7 @@ export default function App() {
   }
 
   const itemClass = (id: Page, collapsed: boolean, indent?: boolean) =>
-    `mb-1 rounded-xl text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : indent ? "ml-4 flex w-[calc(100%-1rem)] items-center gap-2.5 px-3 py-2.5 text-left" : "flex w-full items-center gap-2.5 px-3 py-2.5 text-left"} ${
+    `mb-1 rounded-xl text-sm ${collapsed ? "flex w-10 flex-col items-center justify-center py-2" : indent ? "ml-3 flex w-[calc(100%-0.75rem)] items-center gap-2 px-2.5 py-2.5 text-left" : "flex w-full items-center gap-2.5 px-3 py-2.5 text-left"} ${
       screen === id
         ? `bg-[linear-gradient(90deg,rgba(216,180,106,.22),rgba(216,180,106,.06))] font-semibold text-[#f1dba4] shadow-[inset_2px_0_0_#d8b46a] ${hoverActive}`
         : `text-slate-300 ${hoverSlate}`
@@ -4568,7 +4584,7 @@ export default function App() {
     const label = t[item.key];
     return (
       <button key={item.id} type="button" className={itemClass(item.id, false, indent)} title={t[item.key]} onClick={() => choosePage(item.id)}>
-        <span className="inline-flex shrink-0">
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
           <NavGlyph id={item.id} />
         </span>
         <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>
@@ -4651,7 +4667,7 @@ export default function App() {
       <aside
         className={
           navOpen
-            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-60 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:static md:z-auto md:pt-4 md:pb-4"
+            ? "fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:static md:z-auto md:pt-4 md:pb-4"
             : "sticky top-0 z-20 flex h-screen w-14 shrink-0 flex-col items-center self-start overflow-hidden border-r border-[rgba(216,180,106,.18)] bg-[linear-gradient(180deg,#0b1426_0%,#060b16_100%)] py-3"
         }
       >
