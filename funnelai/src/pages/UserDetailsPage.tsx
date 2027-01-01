@@ -74,6 +74,16 @@ export function UserDetails({ t, displayName, email, username, contactPhone, onC
   return (
     <section className="mx-auto max-w-lg">
       <h1 id="account-details-title" className="pr-10 text-2xl font-medium text-white">{t.accountTitle || "User details"}</h1>
+      <div className="mt-6">
+        {shown && !broken ? <img src={shown} alt="Company logo" className="mb-4 h-16 max-w-full object-contain object-left" onError={() => setBroken(true)} /> : null}
+        {canEdit ? <>
+          <button type="button" className={btnCls} disabled={busy} onClick={() => { if (input.current) input.current.click(); }}>{t.editPhoto || "Edit photo"}</button>
+          <input ref={input} className="hidden" type="file" accept={LOGO_ACCEPT} onChange={onFile} />
+          <p className="mt-2 text-xs text-slate-400">{t.editPhotoHint || "PNG, JPG, WEBP, or GIF. 3MB or smaller."}</p>
+          <p className="mt-1 text-xs text-slate-400">{t.editPhotoCompany || "This is the company photo. Every person in this company sees it."}</p>
+          {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
+        </> : null}
+      </div>
       {!displayName.trim() && !email.trim() && !username.trim() && !company.trim() ? <SkeletonRows count={6} className="mt-6" /> : (
         <>
           <dl className="mt-6 space-y-4 text-sm">
@@ -140,16 +150,6 @@ export function UserDetails({ t, displayName, email, username, contactPhone, onC
           </div>
         </>
       )}
-      <div className="mt-8">
-        {shown && !broken ? <img src={shown} alt="Company logo" className="mb-4 h-16 max-w-full object-contain object-left" onError={() => setBroken(true)} /> : null}
-        {canEdit ? <>
-          <button type="button" className={btnCls} disabled={busy} onClick={() => { if (input.current) input.current.click(); }}>{t.editPhoto || "Edit photo"}</button>
-          <input ref={input} className="hidden" type="file" accept={LOGO_ACCEPT} onChange={onFile} />
-          <p className="mt-2 text-xs text-slate-400">{t.editPhotoHint || "PNG, JPG, WEBP, or GIF. 3MB or smaller."}</p>
-          <p className="mt-1 text-xs text-slate-400">{t.editPhotoCompany || "This is the company photo. Every person in this company sees it."}</p>
-          {error ? <p className="mt-2 text-sm text-red-300" role="alert">{error}</p> : null}
-        </> : null}
-      </div>
     </section>
   );
 }
