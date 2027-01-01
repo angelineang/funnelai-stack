@@ -161,10 +161,11 @@ public class MarketplaceController {
                                       @RequestParam(required = false) String language,
                                       @RequestParam(required = false) Long maxHourlySen,
                                       @RequestParam(required = false) Boolean availableOnly,
-                                      @RequestParam(required = false) String sort) {
+                                      @RequestParam(required = false) String sort,
+                                      @RequestParam(required = false) String location) {
         portalAuthService.requireMarketplaceAdmin(authorization, tenantCode);
         return marketplaceService.browse(q, category, language, maxHourlySen,
-                Boolean.TRUE.equals(availableOnly), sort);
+                Boolean.TRUE.equals(availableOnly), sort, location);
     }
 
     @GetMapping("/{tenantCode}/experts/{id}")

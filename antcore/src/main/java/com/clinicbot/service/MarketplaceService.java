@@ -120,6 +120,19 @@ public class MarketplaceService {
         out.put("commissionPercent", Integer.valueOf(cfg[0]));
         out.put("depositPercent", Integer.valueOf(cfg[1]));
         out.put("categories", CATEGORIES);
+        // Distinct locations from all approved experts (unfiltered) so the
+        // location dropdown stays stable while other filters change.
+        java.util.TreeSet<String> locations = new java.util.TreeSet<String>(
+                String.CASE_INSENSITIVE_ORDER);
+        boolean hasRemote = false;
+        for (ExpertProfile e : approved) {
+            if (e.getLocation() != null && !e.getLocation().trim().isEmpty()) {
+                locations.add(e.getLocation().trim());
+            }
+            if (e.isRemote()) hasRemote = true;
+        }
+        out.put("locations", new ArrayList<String>(locations));
+        out.put("hasRemote", Boolean.valueOf(hasRemote));
         out.put("stripeConfigured", Boolean.valueOf(hasStripeSecret()));
         out.put("mockPayment", Boolean.valueOf(mockEnabled()));
         out.put("emailVerification", Boolean.valueOf(mailer.configured()));
@@ -447,11 +460,12 @@ public class MarketplaceService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> browse(String q, String category, String language,
-                                      Long maxHourlySen, boolean availableOnly, String sort) {
+                                      Long maxHourlySen, boolean availableOnly, String sort,
+                                      String location) {
         List<ExpertProfile> approved = experts
                 .findByStatusAndEmailVerifiedTrueOrderByCreatedAtAsc(ExpertProfile.APPROVED);
         List<ExpertProfile> filtered = filterExperts(approved, q, category, language,
-                maxHourlySen, availableOnly);
+                maxHourlySen, availableOnly, location);
         sortExperts(filtered, sort);
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (ExpertProfile e : filtered) {
@@ -461,6 +475,19 @@ public class MarketplaceService {
         out.put("experts", rows);
         out.put("total", Integer.valueOf(rows.size()));
         out.put("categories", CATEGORIES);
+        // Distinct locations from all approved experts (unfiltered) so the
+        // location dropdown stays stable while other filters change.
+        java.util.TreeSet<String> locations = new java.util.TreeSet<String>(
+                String.CASE_INSENSITIVE_ORDER);
+        boolean hasRemote = false;
+        for (ExpertProfile e : approved) {
+            if (e.getLocation() != null && !e.getLocation().trim().isEmpty()) {
+                locations.add(e.getLocation().trim());
+            }
+            if (e.isRemote()) hasRemote = true;
+        }
+        out.put("locations", new ArrayList<String>(locations));
+        out.put("hasRemote", Boolean.valueOf(hasRemote));
         int[] cfg = configPercents();
         out.put("commissionPercent", Integer.valueOf(cfg[0]));
         out.put("depositPercent", Integer.valueOf(cfg[1]));
@@ -468,7 +495,8 @@ public class MarketplaceService {
     }
 
     static List<ExpertProfile> filterExperts(List<ExpertProfile> all, String q, String category,
-                                             String language, Long maxHourlySen, boolean availableOnly) {
+                                             String language, Long maxHourlySen, boolean availableOnly,
+                                             String location) {
         List<ExpertProfile> out = new ArrayList<ExpertProfile>();
         String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         for (ExpertProfile e : all) {
@@ -482,6 +510,15 @@ public class MarketplaceService {
                     if (lang.equalsIgnoreCase(language.trim())) match = true;
                 }
                 if (!match) continue;
+            }
+            if (location != null && !location.trim().isEmpty()) {
+                String want = location.trim();
+                if ("__remote".equals(want)) {
+                    if (!e.isRemote()) continue;
+                } else if (e.getLocation() == null
+                        || !e.getLocation().trim().equalsIgnoreCase(want)) {
+                    continue;
+                }
             }
             if (maxHourlySen != null && e.getHourlyRateSen() != null
                     && e.getHourlyRateSen().longValue() > maxHourlySen.longValue()) continue;

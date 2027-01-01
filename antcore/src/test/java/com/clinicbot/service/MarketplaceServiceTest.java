@@ -51,7 +51,7 @@ class MarketplaceServiceTest {
         ExpertProfile suspended = expert(4L, ExpertProfile.SUSPENDED, true);
         List<ExpertProfile> listed = MarketplaceService.filterExperts(
                 Arrays.asList(approved, pending, unverified, suspended),
-                null, null, null, null, false);
+                null, null, null, null, false, null);
         assertEquals(1, listed.size());
         assertEquals(Long.valueOf(1L), listed.get(0).getId());
     }
@@ -71,15 +71,22 @@ class MarketplaceServiceTest {
         b.setLanguages("en,zh");
         b.setHourlyRateSen(Long.valueOf(8000L));
         b.setAvailability(ExpertProfile.BUSY);
+        a.setLocation("Kuala Lumpur");
+        a.setRemote(true);
+        b.setLocation("Penang");
         List<ExpertProfile> all = Arrays.asList(a, b);
 
-        assertEquals(1, MarketplaceService.filterExperts(all, "facebook", null, null, null, false).size());
-        assertEquals(1, MarketplaceService.filterExperts(all, null, "design", null, null, false).size());
-        assertEquals(1, MarketplaceService.filterExperts(all, null, null, "ms", null, false).size());
+        assertEquals(1, MarketplaceService.filterExperts(all, "facebook", null, null, null, false, null).size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, "design", null, null, false, null).size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, "ms", null, false, null).size());
         assertEquals(1, MarketplaceService.filterExperts(all, null, null, null,
-                Long.valueOf(10000L), false).size());
-        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, true).size());
-        assertEquals(0, MarketplaceService.filterExperts(all, "no-such-skill", null, null, null, false).size());
+                Long.valueOf(10000L), false, null).size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, true, null).size());
+        assertEquals(0, MarketplaceService.filterExperts(all, "no-such-skill", null, null, null, false, null).size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "kuala lumpur").size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "Penang").size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "__remote").size());
+        assertEquals(0, MarketplaceService.filterExperts(all, null, null, null, null, false, "Johor Bahru").size());
     }
 
     @Test

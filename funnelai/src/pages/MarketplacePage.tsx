@@ -85,6 +85,16 @@ export function Marketplace({ company, lang }:
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [language, setLanguage] = useState("");
+  const [location, setLocation] = useState("");
+  const [view, setView] = useState<"cards" | "table">(() => {
+    try {
+      return window.localStorage.getItem("antcore-market-view") === "table" ? "table" : "cards";
+    } catch { return "cards"; }
+  });
+  function changeView(next: "cards" | "table") {
+    setView(next);
+    try { window.localStorage.setItem("antcore-market-view", next); } catch { /* ignore */ }
+  }
   const [availableOnly, setAvailableOnly] = useState(false);
   const [sort, setSort] = useState("rating");
   const [detail, setDetail] = useState<any>(null);
@@ -108,6 +118,7 @@ export function Marketplace({ company, lang }:
     if (q.trim()) params.set("q", q.trim());
     if (category) params.set("category", category);
     if (language) params.set("language", language);
+    if (location) params.set("location", location);
     if (availableOnly) params.set("availableOnly", "true");
     params.set("sort", sort);
     setBrowseLoading(true);
@@ -168,7 +179,7 @@ export function Marketplace({ company, lang }:
     }, 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, category, language, availableOnly, sort]);
+  }, [q, category, language, location, availableOnly, sort]);
 
   async function post(path: string, body: any) {
     return api(path, {
@@ -237,7 +248,7 @@ export function Marketplace({ company, lang }:
 
       {tab === "browse" && (
         <>
-          <div className="mt-4 grid gap-2 md:grid-cols-5">
+          <div className="mt-4 grid gap-2 md:grid-cols-6">
             <input className={inputCls + " md:col-span-2"} placeholder={copy.search}
               value={q} onChange={(e) => setQ(e.target.value)} />
             <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -248,6 +259,13 @@ export function Marketplace({ company, lang }:
               <option value="">{copy.allLanguages}</option>
               {MARKET_LANGUAGES.map((l) => <option key={l} value={l}>{languageLabel(copy, l)}</option>)}
             </select>
+            <select className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)}>
+              <option value="">{copy.allLocations}</option>
+              {((data && data.locations) || []).map((loc: string) => (
+                <option key={loc} value={loc}>{loc}</option>
+              ))}
+              {data && data.hasRemote && <option value="__remote">{copy.remote}</option>}
+            </select>
             <select className={inputCls} value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="rating">{copy.sortRating}</option>
               <option value="rate-low">{copy.sortRateLow}</option>
@@ -255,11 +273,23 @@ export function Marketplace({ company, lang }:
               <option value="newest">{copy.sortNewest}</option>
             </select>
           </div>
-          <label className="mt-2 flex items-center gap-2 text-sm text-slate-300">
-            <input type="checkbox" checked={availableOnly}
-              onChange={(e) => setAvailableOnly(e.target.checked)} />
-            {copy.availableOnly}
-          </label>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={availableOnly}
+                onChange={(e) => setAvailableOnly(e.target.checked)} />
+              {copy.availableOnly}
+            </label>
+            <div className="flex gap-1">
+              {(["cards", "table"] as const).map((id) => (
+                <button key={id} type="button" onClick={() => changeView(id)}
+                  className={"rounded-full px-3 py-1.5 text-xs font-semibold " + (view === id
+                    ? "bg-gold-grad text-[#1a1206] shadow-gold"
+                    : "border border-slate-600 text-slate-200 " + hoverSlate)}>
+                  {id === "cards" ? copy.viewCards : copy.viewTable}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {(initialLoading || browseLoading) && experts.length === 0 && (
             <SkeletonCards count={6} gridClassName="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3" />
@@ -267,6 +297,66 @@ export function Marketplace({ company, lang }:
           {data && !browseLoading && experts.length === 0 && (
             <div className={cardCls + " mt-4 text-sm text-slate-300"}>{copy.noExperts}</div>
           )}
+          {view === "table" && experts.length > 0 && (
+            <div className="mt-4 overflow-x-auto rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad shadow-lift">
+              <table className="w-full min-w-[820px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wide text-[#f1dba4]">
+                    <th className="px-4 py-3">{copy.colExpert}</th>
+                    <th className="px-4 py-3">{copy.colCategorySkills}</th>
+                    <th className="px-4 py-3">{copy.colLocation}</th>
+                    <th className="px-4 py-3">{copy.languages}</th>
+                    <th className="px-4 py-3">{copy.colRate}</th>
+                    <th className="px-4 py-3">{copy.colRatingJobs}</th>
+                    <th className="px-4 py-3">{copy.colAction}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {experts.map((expert: any) => (
+                    <tr key={expert.id} className="border-b border-slate-800/60 align-top last:border-0">
+                      <td className="px-4 py-3">
+                        <div className="text-[#f4eee2]">{expert.name}</div>
+                        <div className="text-xs text-slate-400">{expert.headline}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <Chip>{availabilityLabel(copy, expert.availability)}</Chip>
+                          {expert.isSample && <Chip>{copy.sample}</Chip>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        <div>{(expert.categories || []).map((c: string) => categoryLabel(copy, c)).join(" · ")}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {(expert.skills || []).slice(0, 4).map((sk: string) => <Chip key={sk}>{sk}</Chip>)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {expert.location || "—"}{expert.remote ? " · " + copy.remote : ""}
+                      </td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {(expert.languages || []).map((l: string) => languageLabel(copy, l)).join(" · ")}
+                      </td>
+                      <td className="px-4 py-3 text-slate-200">{rateText(copy, expert)}</td>
+                      <td className="px-4 py-3 text-slate-300">
+                        {expert.ratingCount > 0
+                          ? copy.rating + " " + expert.rating + " (" + expert.ratingCount + ") · "
+                            + expert.completedJobs + " " + copy.jobsDone
+                          : copy.newExpert}
+                      </td>
+                      <td className="px-4 py-3">
+                        <button type="button" className={goldBtn}
+                          disabled={busy !== ""} onClick={() => openExpert(expert)}>
+                          {copy.viewProfile}{expert.isSample ? "" : " · " + copy.hire}
+                        </button>
+                        {expert.isSample && (
+                          <div className="mt-1 text-[11px] text-slate-500">{copy.sampleNote}</div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {view === "cards" && (
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {experts.map((expert: any) => (
               <article key={expert.id} className={cardCls}>
@@ -309,6 +399,7 @@ export function Marketplace({ company, lang }:
               </article>
             ))}
           </div>
+          )}
         </>
       )}
 
