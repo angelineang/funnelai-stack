@@ -11,12 +11,13 @@ const GOOGLE_FEATURES = [
 ] as const;
 
 /**
- * Dashboard is the only Google connection control point. The compact card
- * gives owner/admin a direct Reconnect (no Disconnect first); the popup
- * holds the full unified controls: tick Calendar / Search Console /
- * Business Profile, per-feature status + Disable, Connect/Reconnect and a
- * separate secondary Disconnect. Staff see status only. Existing tokens
- * and backend APIs are unchanged — this only moves the UI.
+ * Dashboard is the only Google connection control point. Owner/admin
+ * actions live in the card's top-right menu: direct Reconnect first (no
+ * Disconnect first), Manage connection, then secondary Disconnect. The
+ * popup holds the full unified controls: tick Calendar / Search Console /
+ * Business Profile, per-feature status + Disable, Connect/Reconnect and
+ * Disconnect. Staff see status only. Existing tokens and backend APIs
+ * are unchanged — this only moves the UI.
  */
 export function GoogleConnectionCard({
   company,
@@ -318,19 +319,11 @@ export function GoogleConnectionCard({
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {allowConnect && connected ? (
-          <button
-            type="button"
-            aria-busy={connecting}
-            disabled={connecting || showSkeleton || chosen.length === 0 || !configured}
-            onClick={() => void handleConnect()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-gold-grad px-3 py-1 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"
-          >
-            {connecting && <BusySpinner />}
-            {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.reconnect || "Reconnect")}
-          </button>
-        ) : allowConnect ? (
+      {/* Connected owner/admin actions are in the top-right menu only.
+          Keep a clear Connect CTA when not connected, and View status for
+          staff who do not get the menu. */}
+      {allowConnect && !connected ? (
+        <div className="mt-3">
           <button
             type="button"
             disabled={showSkeleton}
@@ -339,15 +332,18 @@ export function GoogleConnectionCard({
           >
             {t.connect || "Connect"}
           </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => setPanelOpen(true)}
-          className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 transition hover:border-gold-400"
-        >
-          {allowConnect ? (t.manageConnection || "Manage connection") : (t.googleViewStatus || "View status")}
-        </button>
-      </div>
+        </div>
+      ) : !allowConnect ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setPanelOpen(true)}
+            className="rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200 transition hover:border-gold-400"
+          >
+            {t.googleViewStatus || "View status"}
+          </button>
+        </div>
+      ) : null}
       {connecting && !panelOpen && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
       {connectError && !panelOpen && (
         <p role="alert" className="mt-2 text-[11px] leading-4 text-rose-300">{connectError}</p>
