@@ -17,5 +17,10 @@ public class IntegrationSyncLog {
     @Column(name="record_count") private Integer recordCount;
     /** Retry payload (event JSON / sync params). Never contains secrets. */
     @Column(name="payload_json",columnDefinition="text") private String payloadJson;
+    /** P2 retry queue/audit. Null on old rows = attempt 1, no auto-retry scheduled. */
+    @Column(name="attempt_count") private Integer attemptCount;
+    @Column(name="next_retry_at") private Instant nextRetryAt;
+    /** Stable id for one event across retries (receiver/Meta/TikTok dedupe). */
+    @Column(name="event_id",length=128) private String eventId;
     @Column(name="created_at",nullable=false) private Instant createdAt=Instant.now();
 }

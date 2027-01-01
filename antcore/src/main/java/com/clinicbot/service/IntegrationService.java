@@ -6,10 +6,12 @@ import com.clinicbot.domain.IntegrationConnection;
 import com.clinicbot.domain.IntegrationRecord;
 import com.clinicbot.domain.IntegrationSyncLog;
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.CustomerPayment;
 import com.clinicbot.domain.LeadStatus;
 import com.clinicbot.domain.PublicApiKey;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.CustomerPaymentRepository;
 import com.clinicbot.repository.IntegrationConnectionRepository;
 import com.clinicbot.repository.IntegrationRecordRepository;
 import com.clinicbot.repository.IntegrationSyncLogRepository;
@@ -18,7 +20,9 @@ import com.clinicbot.repository.PublicApiKeyRepository;
 import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -62,9 +66,26 @@ public class IntegrationService {
     public static final List<String> PROVIDERS = Arrays.asList(
             IntegrationConnection.GOOGLE_SHEETS, IntegrationConnection.SHOPIFY,
             IntegrationConnection.WOOCOMMERCE, IntegrationConnection.HUBSPOT,
-            IntegrationConnection.ZAPIER, IntegrationConnection.WEBHOOK);
+            IntegrationConnection.ZAPIER, IntegrationConnection.MAKE, IntegrationConnection.WEBHOOK,
+            IntegrationConnection.META_CAPI, IntegrationConnection.TIKTOK_EVENTS);
     public static final List<String> EVENTS = Arrays.asList(
-            "lead.created", "booking.created", "booking.confirmed", "test.ping");
+            "lead.created", "booking.created", "booking.confirmed",
+            "payment.paid", "handover.created", "handover.resolved", "test.ping");
+    /** Webhook-style providers: signed outbound POST + signed inbound lead POST. */
+    public static final List<String> WEBHOOK_PROVIDERS = Arrays.asList(
+            IntegrationConnection.ZAPIER, IntegrationConnection.MAKE, IntegrationConnection.WEBHOOK);
+    /** Conversion providers: server events for ad attribution. */
+    public static final List<String> CONVERSION_PROVIDERS = Arrays.asList(
+            IntegrationConnection.META_CAPI, IntegrationConnection.TIKTOK_EVENTS);
+    public static final int MAX_ATTEMPTS = 5;
+    static final long[] RETRY_BACKOFF_MINUTES = {1L, 5L, 30L, 120L, 720L};
+
+    static boolean isWebhookProvider(String provider) {
+        return WEBHOOK_PROVIDERS.contains(provider);
+    }
+    static boolean isConversionProvider(String provider) {
+        return CONVERSION_PROVIDERS.contains(provider);
+    }
     public static final List<String> SCOPES = Arrays.asList(
             "leads:read", "leads:write", "bookings:read", "bookings:write");
 
@@ -82,6 +103,10 @@ public class IntegrationService {
     private final SecureRandom random = new SecureRandom();
     /** keyId -> [windowMinute, count] for public API rate limiting. */
     private final ConcurrentHashMap<Long, long[]> rateWindows = new ConcurrentHashMap<Long, long[]>();
+    private CustomerPaymentRepository payments;
+
+    @Autowired(required = false)
+    public void setPayments(CustomerPaymentRepository payments) { this.payments = payments; }
 
     public IntegrationService(IntegrationConnectionRepository connections,
                               IntegrationSyncLogRepository logs,
@@ -128,7 +153,15 @@ public class IntegrationService {
         env.put("googleSheetsSpreadsheet", Boolean.valueOf(notBlank(props.getGoogleSheetsSpreadsheetId())));
         env.put("googleOAuthClient", Boolean.valueOf(notBlank(props.getGoogleClientId())));
         env.put("encryptionReady", Boolean.valueOf(crypto.canEncrypt()));
+        env.put("metaCapiDataset", Boolean.valueOf(notBlank(props.getMetaCapiDatasetId())));
+        env.put("metaCapiToken", Boolean.valueOf(notBlank(props.getMetaCapiAccessToken())));
+        env.put("tiktokPixel", Boolean.valueOf(notBlank(props.getTiktokPixelCode())));
+        env.put("tiktokToken", Boolean.valueOf(notBlank(props.getTiktokAccessToken())));
         out.put("env", env);
+        out.put("recipes", recipes());
+        out.put("attribution", attributionSummary(tenant));
+        out.put("retryQueue", Long.valueOf(logs.countByTenantIdAndStatusAndNextRetryAtIsNotNull(
+                tenant.getId(), IntegrationSyncLog.FAILED)));
         return out;
     }
 
@@ -137,7 +170,7 @@ public class IntegrationService {
         out.add(meta(IntegrationConnection.GOOGLE_SHEETS, "Google Sheets",
                 Arrays.asList("spreadsheetId", "leadsSheet", "bookingsSheet"),
                 Arrays.asList("serviceAccountJson", "accessToken"),
-                Arrays.asList("export_leads", "export_bookings", "import_leads")));
+                Arrays.asList("export_leads", "export_bookings", "import_leads", "sync_all")));
         out.add(meta(IntegrationConnection.SHOPIFY, "Shopify",
                 Arrays.asList("shopDomain"), Arrays.asList("accessToken"),
                 Arrays.asList("sync_orders", "sync_products", "sync_customers", "sync_all")));
@@ -150,8 +183,17 @@ public class IntegrationService {
         out.add(meta(IntegrationConnection.ZAPIER, "Zapier",
                 Arrays.asList("webhookUrl", "events"), Collections.<String>emptyList(),
                 Arrays.asList("send_test")));
+        out.add(meta(IntegrationConnection.MAKE, "Make",
+                Arrays.asList("webhookUrl", "events"), Collections.<String>emptyList(),
+                Arrays.asList("send_test")));
         out.add(meta(IntegrationConnection.WEBHOOK, "Webhooks",
                 Arrays.asList("webhookUrl", "events"), Collections.<String>emptyList(),
+                Arrays.asList("send_test")));
+        out.add(meta(IntegrationConnection.META_CAPI, "Meta Conversions API",
+                Arrays.asList("datasetId", "testEventCode", "events"), Arrays.asList("accessToken"),
+                Arrays.asList("send_test")));
+        out.add(meta(IntegrationConnection.TIKTOK_EVENTS, "TikTok Events API",
+                Arrays.asList("pixelCode", "testEventCode", "events"), Arrays.asList("accessToken"),
                 Arrays.asList("send_test")));
         return out;
     }
@@ -217,8 +259,18 @@ public class IntegrationService {
             if (!notBlank(secretValue(c, "consumerSecret"))) missing.add("consumerSecret");
         } else if (IntegrationConnection.HUBSPOT.equals(p)) {
             if (!notBlank(secretValue(c, "accessToken"))) missing.add("accessToken");
-        } else if (IntegrationConnection.ZAPIER.equals(p) || IntegrationConnection.WEBHOOK.equals(p)) {
+        } else if (isWebhookProvider(p)) {
             if (!notBlank(str(cfg, "webhookUrl"))) missing.add("webhookUrl");
+        } else if (IntegrationConnection.META_CAPI.equals(p)) {
+            if (!notBlank(str(cfg, "datasetId")) && !notBlank(props.getMetaCapiDatasetId()))
+                missing.add("datasetId");
+            if (!notBlank(secretValue(c, "accessToken")) && !notBlank(props.getMetaCapiAccessToken()))
+                missing.add("accessToken");
+        } else if (IntegrationConnection.TIKTOK_EVENTS.equals(p)) {
+            if (!notBlank(str(cfg, "pixelCode")) && !notBlank(props.getTiktokPixelCode()))
+                missing.add("pixelCode");
+            if (!notBlank(secretValue(c, "accessToken")) && !notBlank(props.getTiktokAccessToken()))
+                missing.add("accessToken");
         }
         return missing;
     }
@@ -269,8 +321,7 @@ public class IntegrationService {
             c.setSecretEncrypted(crypto.encrypt(writeJson(secrets)));
         }
         String newWebhookSecret = null;
-        boolean isWebhook = IntegrationConnection.ZAPIER.equals(c.getProvider())
-                || IntegrationConnection.WEBHOOK.equals(c.getProvider());
+        boolean isWebhook = isWebhookProvider(c.getProvider());
         if (isWebhook && !notBlank(c.getWebhookSecretEncrypted())) {
             newWebhookSecret = "whsec_" + randomToken(24);
             c.setWebhookSecretEncrypted(crypto.encrypt(newWebhookSecret));
@@ -297,9 +348,23 @@ public class IntegrationService {
         if (IntegrationConnection.WOOCOMMERCE.equals(provider) && notBlank(str(cfg, "siteUrl"))) {
             cfg.put("siteUrl", requirePublicHttps(str(cfg, "siteUrl"), "WooCommerce site URL"));
         }
-        if ((IntegrationConnection.ZAPIER.equals(provider) || IntegrationConnection.WEBHOOK.equals(provider))
-                && notBlank(str(cfg, "webhookUrl"))) {
+        if (isWebhookProvider(provider) && notBlank(str(cfg, "webhookUrl"))) {
             cfg.put("webhookUrl", requirePublicHttps(str(cfg, "webhookUrl"), "Webhook URL"));
+        }
+        if (IntegrationConnection.META_CAPI.equals(provider) && notBlank(str(cfg, "datasetId"))
+                && !str(cfg, "datasetId").trim().matches("[0-9]{5,30}")) {
+            throw new IllegalArgumentException("Meta dataset ID must be the numeric ID from Events Manager");
+        }
+        if (IntegrationConnection.TIKTOK_EVENTS.equals(provider) && notBlank(str(cfg, "pixelCode"))
+                && !str(cfg, "pixelCode").trim().matches("[A-Za-z0-9_-]{5,64}")) {
+            throw new IllegalArgumentException("TikTok pixel code looks invalid — copy it from TikTok Events Manager");
+        }
+        if (notBlank(str(cfg, "events"))) {
+            for (String e : str(cfg, "events").split("\\s*,\\s*")) {
+                if (!e.isEmpty() && !"*".equals(e) && !EVENTS.contains(e)) {
+                    throw new IllegalArgumentException("Unknown event: " + e + " (use: " + String.join(", ", EVENTS) + ")");
+                }
+            }
         }
     }
 
@@ -366,14 +431,76 @@ public class IntegrationService {
     public Map<String, Object> retryLog(Tenant tenant, Long logId) {
         IntegrationSyncLog log = logs.findByIdAndTenantId(logId, tenant.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Log not found"));
+        if (IntegrationSyncLog.SUCCESS.equals(log.getStatus())) {
+            // Already delivered: retrying would duplicate the event at the receiver.
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("ok", Boolean.TRUE);
+            out.put("message", "Already delivered — not sent again (no duplicate).");
+            return out;
+        }
         if (log.getConnectionId() == null) throw new IllegalArgumentException("This log has no connection to retry");
         IntegrationConnection c = require(tenant, log.getConnectionId());
+        // Manual retry supersedes the scheduled one for this row.
+        log.setNextRetryAt(null);
+        logs.save(log);
+        int attempt = (log.getAttemptCount() == null ? 1 : log.getAttemptCount().intValue()) + 1;
         if (log.getAction() != null && log.getAction().startsWith("event:")) {
             Map<String, Object> payload = parseMap(log.getPayloadJson());
             String event = log.getAction().substring("event:".length());
-            return deliverEvent(tenant, c, event, payload);
+            if (isConversionProvider(c.getProvider())) {
+                Map<String, Object> data = payload.get("data") instanceof Map
+                        ? castMap(payload.get("data")) : payload;
+                return deliverConversion(tenant, c, event, data, attempt);
+            }
+            return deliverEvent(tenant, c, event, payload, attempt);
         }
         return runAction(tenant, c, log.getAction() == null ? "test" : log.getAction(), log.getPayloadJson());
+    }
+
+    /** Auto-retry queue: due failed event deliveries, backoff 1m/5m/30m/2h/12h, max 5 attempts. */
+    @Scheduled(fixedDelay = 60000L, initialDelay = 90000L)
+    public void processRetryQueue() {
+        List<IntegrationSyncLog> due;
+        try {
+            due = logs.findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+                    IntegrationSyncLog.FAILED, Instant.now(), PageRequest.of(0, 20));
+        } catch (Exception e) {
+            return;
+        }
+        for (IntegrationSyncLog log : due) {
+            try {
+                if (log.getConnectionId() == null || log.getAction() == null
+                        || !log.getAction().startsWith("event:")) {
+                    log.setNextRetryAt(null);
+                    logs.save(log);
+                    continue;
+                }
+                Tenant tenant = tenants.findById(log.getTenantId()).orElse(null);
+                IntegrationConnection c = connections.findByIdAndTenantId(
+                        log.getConnectionId(), log.getTenantId()).orElse(null);
+                log.setNextRetryAt(null);
+                logs.save(log);
+                if (tenant == null || c == null || !c.isEnabled()) continue;
+                int attempt = (log.getAttemptCount() == null ? 1 : log.getAttemptCount().intValue()) + 1;
+                String event = log.getAction().substring("event:".length());
+                Map<String, Object> payload = parseMap(log.getPayloadJson());
+                if (isConversionProvider(c.getProvider())) {
+                    Map<String, Object> data = payload.get("data") instanceof Map
+                            ? castMap(payload.get("data")) : payload;
+                    deliverConversion(tenant, c, event, data, attempt);
+                } else {
+                    deliverEvent(tenant, c, event, payload, attempt);
+                }
+            } catch (Exception ignored) {
+                // One bad row must not block the queue; its failure is logged by deliver*.
+            }
+        }
+    }
+
+    static Instant nextRetryFor(int attempt) {
+        if (attempt >= MAX_ATTEMPTS) return null;
+        long minutes = RETRY_BACKOFF_MINUTES[Math.min(attempt - 1, RETRY_BACKOFF_MINUTES.length - 1)];
+        return Instant.now().plusSeconds(minutes * 60L);
     }
 
     private Map<String, Object> runAction(Tenant tenant, IntegrationConnection c, String action, String payloadJson) {
@@ -430,6 +557,7 @@ public class IntegrationService {
             if ("export_leads".equals(action)) return sheetsExport(tenant, c, true);
             if ("export_bookings".equals(action)) return sheetsExport(tenant, c, false);
             if ("import_leads".equals(action)) return sheetsImportLeads(tenant, c);
+            if ("sync_all".equals(action)) return sheetsExport(tenant, c, true) + sheetsExport(tenant, c, false);
         } else if (IntegrationConnection.SHOPIFY.equals(p)) {
             if ("test".equals(action)) { shopifyGet(c, "shop.json"); return 0; }
             int n = 0;
@@ -453,11 +581,20 @@ public class IntegrationService {
             if ("sync_deals".equals(action) || "sync_all".equals(action)) n += hubspotSync(tenant, c, "deal", "deals?limit=50&properties=dealname,amount,dealstage,pipeline");
             if (!action.startsWith("sync_")) throw unknown(action);
             return n;
-        } else if (IntegrationConnection.ZAPIER.equals(p) || IntegrationConnection.WEBHOOK.equals(p)) {
+        } else if (isWebhookProvider(p)) {
             if ("test".equals(action) || "send_test".equals(action)) {
                 Map<String, Object> payload = eventPayload(tenant, "test.ping",
                         Collections.<String, Object>singletonMap("message", "AntcoreAI test ping"));
                 Map<String, Object> r = deliverEvent(tenant, c, "test.ping", payload);
+                if (!Boolean.TRUE.equals(r.get("ok"))) throw new IllegalStateException(String.valueOf(r.get("message")));
+                return 1;
+            }
+        } else if (isConversionProvider(p)) {
+            if ("test".equals(action) || "send_test".equals(action)) {
+                Map<String, Object> data = new LinkedHashMap<String, Object>();
+                data.put("test", Boolean.TRUE);
+                data.put("message", "AntcoreAI test conversion");
+                Map<String, Object> r = deliverConversion(tenant, c, "lead.created", data, 1);
                 if (!Boolean.TRUE.equals(r.get("ok"))) throw new IllegalStateException(String.valueOf(r.get("message")));
                 return 1;
             }
@@ -562,11 +699,14 @@ public class IntegrationService {
         ensureSheetTab(c, tab);
         List<List<Object>> rows = new ArrayList<List<Object>>();
         if (leadsExport) {
-            rows.add(row("id", "name", "phone", "status", "interest", "channel", "preferred_day", "preferred_time", "created_at"));
+            rows.add(row("id", "name", "phone", "status", "interest", "channel", "preferred_day", "preferred_time", "created_at",
+                    "ad_platform", "ad_id", "ad_campaign", "utm_source", "utm_medium", "utm_campaign", "referral_source"));
             for (Lead l : leads.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
                 rows.add(row(l.getId(), l.getName(), l.getPhone(), l.getStatus() == null ? "" : l.getStatus().name(),
                         l.getInterestTreatment(), l.getChannel(), l.getPreferredDay(), l.getPreferredTime(),
-                        l.getCreatedAt() == null ? "" : l.getCreatedAt().toString()));
+                        l.getCreatedAt() == null ? "" : l.getCreatedAt().toString(),
+                        l.getAdPlatform(), l.getAdId(), l.getAdCampaign(), l.getUtmSource(), l.getUtmMedium(),
+                        l.getUtmCampaign(), l.getReferralSource()));
                 if (rows.size() > 1000) break;
             }
         } else {
@@ -623,8 +763,14 @@ public class IntegrationService {
             String phone = cell(r, col, "phone");
             String email = cell(r, col, "email");
             if (!notBlank(phone) && !notBlank(email)) continue;
+            Map<String, Object> attr = new LinkedHashMap<String, Object>();
+            attr.put("utm_source", cell(r, col, "utm_source"));
+            attr.put("utm_medium", cell(r, col, "utm_medium"));
+            attr.put("utm_campaign", cell(r, col, "utm_campaign"));
+            attr.put("ad_id", cell(r, col, "ad_id"));
+            attr.put("ad_campaign", cell(r, col, "ad_campaign"));
             if (upsertLead(tenant, "google_sheets", name, phone, email,
-                    cell(r, col, "interest"))) created++;
+                    cell(r, col, "interest"), attr)) created++;
         }
         return created;
     }
@@ -750,14 +896,79 @@ public class IntegrationService {
         return out;
     }
 
+    /** First-touch ad attribution: only fills blanks, never overwrites an earlier touch. */
+    public static boolean applyAttribution(Lead lead, Map<String, Object> data) {
+        if (lead == null || data == null) return false;
+        boolean changed = false;
+        changed |= fillAttr(lead, "adPlatform", firstNonBlankStatic(data, "ad_platform", "adPlatform", "platform"));
+        changed |= fillAttr(lead, "adId", firstNonBlankStatic(data, "ad_id", "adId", "source_id"));
+        changed |= fillAttr(lead, "adCampaign", firstNonBlankStatic(data, "ad_campaign", "adCampaign", "campaign_name", "headline"));
+        changed |= fillAttr(lead, "clickId", firstNonBlankStatic(data, "ctwa_clid", "click_id", "clickId", "fbclid", "ttclid", "gclid"));
+        changed |= fillAttr(lead, "utmSource", firstNonBlankStatic(data, "utm_source", "utmSource"));
+        changed |= fillAttr(lead, "utmMedium", firstNonBlankStatic(data, "utm_medium", "utmMedium"));
+        changed |= fillAttr(lead, "utmCampaign", firstNonBlankStatic(data, "utm_campaign", "utmCampaign"));
+        if (changed && lead.getAttributionAt() == null) lead.setAttributionAt(Instant.now());
+        return changed;
+    }
+
+    private static boolean fillAttr(Lead lead, String field, String value) {
+        if (!notBlank(value)) return false;
+        String v = value.trim();
+        if ("adPlatform".equals(field) && !notBlank(lead.getAdPlatform())) { lead.setAdPlatform(clip(v, 32)); return true; }
+        if ("adId".equals(field) && !notBlank(lead.getAdId())) { lead.setAdId(clip(v, 128)); return true; }
+        if ("adCampaign".equals(field) && !notBlank(lead.getAdCampaign())) { lead.setAdCampaign(clip(v, 255)); return true; }
+        if ("clickId".equals(field) && !notBlank(lead.getClickId())) { lead.setClickId(clip(v, 512)); return true; }
+        if ("utmSource".equals(field) && !notBlank(lead.getUtmSource())) { lead.setUtmSource(clip(v, 128)); return true; }
+        if ("utmMedium".equals(field) && !notBlank(lead.getUtmMedium())) { lead.setUtmMedium(clip(v, 128)); return true; }
+        if ("utmCampaign".equals(field) && !notBlank(lead.getUtmCampaign())) { lead.setUtmCampaign(clip(v, 255)); return true; }
+        return false;
+    }
+
+    static String clip(String v, int max) { return v == null ? null : (v.length() > max ? v.substring(0, max) : v); }
+
+    static String firstNonBlankStatic(Map<?, ?> m, String... keys) {
+        for (String k : keys) if (notBlank(str(m, k))) return str(m, k).trim();
+        return "";
+    }
+
+    public static Map<String, Object> attributionOf(Lead lead) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        if (lead == null) return m;
+        if (notBlank(lead.getAdPlatform())) m.put("ad_platform", lead.getAdPlatform());
+        if (notBlank(lead.getAdId())) m.put("ad_id", lead.getAdId());
+        if (notBlank(lead.getAdCampaign())) m.put("ad_campaign", lead.getAdCampaign());
+        if (notBlank(lead.getClickId())) m.put("click_id", lead.getClickId());
+        if (notBlank(lead.getUtmSource())) m.put("utm_source", lead.getUtmSource());
+        if (notBlank(lead.getUtmMedium())) m.put("utm_medium", lead.getUtmMedium());
+        if (notBlank(lead.getUtmCampaign())) m.put("utm_campaign", lead.getUtmCampaign());
+        if (notBlank(lead.getReferralSource())) m.put("referral_source", lead.getReferralSource());
+        if (notBlank(lead.getCampaign())) m.put("campaign", lead.getCampaign());
+        return m;
+    }
+
+    static boolean isAttributed(Lead lead) {
+        return lead != null && (notBlank(lead.getAdId()) || notBlank(lead.getClickId())
+                || notBlank(lead.getUtmSource()) || notBlank(lead.getUtmCampaign())
+                || notBlank(lead.getAdCampaign()));
+    }
+
     /** Create a CRM lead if this phone/email is new for the tenant. Returns true when created. */
     public boolean upsertLead(Tenant tenant, String source, String name, String phone,
                               String email, String interest) {
+        return upsertLead(tenant, source, name, phone, email, interest, null);
+    }
+
+    public boolean upsertLead(Tenant tenant, String source, String name, String phone,
+                              String email, String interest, Map<String, Object> attribution) {
         String key = notBlank(phone) ? phone.replaceAll("[^0-9+]", "") : trim(email).toLowerCase();
         if (!notBlank(key)) return false;
         String waUser = "int:" + source + ":" + key;
         if (waUser.length() > 64) waUser = waUser.substring(0, 64);
-        if (leads.findByTenantIdAndWaUser(tenant.getId(), waUser).isPresent()) return false;
+        java.util.Optional<Lead> existing = leads.findByTenantIdAndWaUser(tenant.getId(), waUser);
+        if (existing.isPresent()) {
+            if (applyAttribution(existing.get(), attribution)) leads.save(existing.get());
+            return false;
+        }
         Lead lead = new Lead();
         lead.setTenantId(tenant.getId());
         lead.setWaUser(waUser);
@@ -767,50 +978,114 @@ public class IntegrationService {
         lead.setInterestTreatment(trim(interest));
         lead.setChannel(source.length() > 16 ? source.substring(0, 16) : source);
         lead.setReferralSource(source);
+        if (notBlank(email)) lead.setEmail(trim(email));
+        applyAttribution(lead, attribution);
         lead.setLastMessageAt(Instant.now());
         leads.save(lead);
         return true;
     }
 
-    // ------------------------------------------------------------------ outbound webhooks / Zapier
+    // ------------------------------------------------------------------ outbound webhooks / Zapier / Make + conversions
     public Map<String, Object> eventPayload(Tenant tenant, String event, Map<String, Object> data) {
         Map<String, Object> p = new LinkedHashMap<String, Object>();
         p.put("event", event);
+        p.put("eventId", eventIdFor(event, data));
         p.put("company", tenant.getCode());
         p.put("sentAt", Instant.now().toString());
         p.put("data", data == null ? Collections.emptyMap() : data);
         return p;
     }
 
-    /** Fan an event out to every enabled Zapier/webhook connection subscribed to it. */
+    /** Deterministic per entity+event so retries/replays dedupe at the receiver. */
+    static String eventIdFor(String event, Map<String, Object> data) {
+        if (data != null) {
+            if (notBlank(str(data, "eventKey"))) return "antcore-" + event + "-" + str(data, "eventKey").trim();
+            for (String k : Arrays.asList("paymentId", "bookingId", "leadId", "id")) {
+                Object v = data.get(k);
+                if (v != null && notBlank(String.valueOf(v))) {
+                    return "antcore-" + event + "-" + String.valueOf(v).trim();
+                }
+            }
+            if (Boolean.TRUE.equals(data.get("test"))) return "antcore-test-" + System.currentTimeMillis();
+        }
+        return "antcore-" + event + "-" + java.util.UUID.randomUUID().toString();
+    }
+
+    private boolean subscribed(IntegrationConnection c, String event) {
+        String events = str(parseMap(c.getConfigJson()), "events");
+        return !notBlank(events) || "*".equals(events.trim())
+                || Arrays.asList(events.split("\\s*,\\s*")).contains(event);
+    }
+
+    /** Fan an event out to enabled Zapier/Make/webhook + Meta/TikTok conversion connections. */
     @Transactional
     public int emitEvent(Tenant tenant, String event, Map<String, Object> data) {
+        return emitEvent(tenant, event, data, null);
+    }
+
+    @Transactional
+    public int emitEvent(Tenant tenant, String event, Map<String, Object> data, Long excludeConnectionId) {
         int delivered = 0;
+        List<String> providers = new ArrayList<String>(WEBHOOK_PROVIDERS);
+        providers.addAll(CONVERSION_PROVIDERS);
         List<IntegrationConnection> targets = connections.findByTenantIdAndProviderInAndEnabledTrue(
-                tenant.getId(), Arrays.asList(IntegrationConnection.ZAPIER, IntegrationConnection.WEBHOOK));
+                tenant.getId(), providers);
         for (IntegrationConnection c : targets) {
-            String events = str(parseMap(c.getConfigJson()), "events");
-            if (notBlank(events) && !"*".equals(events.trim())
-                    && !Arrays.asList(events.split("\\s*,\\s*")).contains(event)) continue;
-            if (!notBlank(str(parseMap(c.getConfigJson()), "webhookUrl"))) continue;
-            Map<String, Object> r = deliverEvent(tenant, c, event, eventPayload(tenant, event, data));
+            if (excludeConnectionId != null && excludeConnectionId.equals(c.getId())) continue;
+            if (!subscribed(c, event)) continue;
+            if (!missingConfig(c).isEmpty()) continue; // not configured: honest skip, no fake log success
+            Map<String, Object> r = isConversionProvider(c.getProvider())
+                    ? deliverConversion(tenant, c, event, data, 1)
+                    : deliverEvent(tenant, c, event, eventPayload(tenant, event, data), 1);
             if (Boolean.TRUE.equals(r.get("ok"))) delivered++;
         }
         return delivered;
     }
 
-    /** Signed POST: X-Antcore-Signature: sha256=<hmac hex of raw body>. */
-    @Transactional
+    /** Async so a slow/hanging receiver (60s HTTP timeout) never stalls booking/payment/handover. */
+    private final java.util.concurrent.ExecutorService emitExecutor =
+            java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+                Thread th = new Thread(r, "integration-emit");
+                th.setDaemon(true);
+                return th;
+            });
+
+    /** Best-effort emit for hot paths (booking/payment/handover): never breaks the main flow. */
+    public void emitQuietly(final Tenant tenant, final String event, final Map<String, Object> data) {
+        if (tenant == null) return;
+        try {
+            emitExecutor.execute(() -> {
+                try {
+                    emitEvent(tenant, event, data);
+                } catch (Exception ignored) {
+                    // Delivery failures are already in the sync log + retry queue.
+                }
+            });
+        } catch (Exception ignored) {
+            // Queue full/shutdown: main flow still wins.
+        }
+    }
+
     public Map<String, Object> deliverEvent(Tenant tenant, IntegrationConnection c,
                                             String event, Map<String, Object> payload) {
+        return deliverEvent(tenant, c, event, payload, 1);
+    }
+
+    /** Signed POST: X-Antcore-Signature: sha256=<hmac hex of raw body>. Failed = retry queue. */
+    @Transactional
+    public Map<String, Object> deliverEvent(Tenant tenant, IntegrationConnection c,
+                                            String event, Map<String, Object> payload, int attempt) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         String url = str(parseMap(c.getConfigJson()), "webhookUrl");
         String body = writeJson(payload);
+        String eventId = payload == null ? null : str(payload, "eventId");
         try {
             if (!notBlank(url)) throw new IllegalStateException("Webhook URL is not configured");
             HttpHeaders h = new HttpHeaders();
             h.setContentType(MediaType.APPLICATION_JSON);
             h.set("X-Antcore-Event", event);
+            if (notBlank(eventId)) h.set("X-Antcore-Event-Id", eventId);
+            h.set("X-Antcore-Attempt", String.valueOf(attempt));
             String secret = decryptOrEmpty(c.getWebhookSecretEncrypted());
             if (notBlank(secret)) h.set("X-Antcore-Signature", "sha256=" + hmacHex(secret, body));
             ResponseEntity<String> resp = http.exchange(url, HttpMethod.POST,
@@ -821,7 +1096,8 @@ public class IntegrationService {
             c.setUpdatedAt(Instant.now());
             connections.save(c);
             addLog(tenant.getId(), c, "outbound", "event:" + event, IntegrationSyncLog.SUCCESS,
-                    "Delivered to " + hostOf(url) + " (HTTP " + resp.getStatusCodeValue() + ")", 1, body);
+                    "Delivered to " + hostOf(url) + " (HTTP " + resp.getStatusCodeValue()
+                            + ", attempt " + attempt + ")", 1, body, attempt, null, eventId);
             out.put("ok", Boolean.TRUE);
             out.put("message", "Delivered (HTTP " + resp.getStatusCodeValue() + ")");
         } catch (Exception e) {
@@ -830,12 +1106,289 @@ public class IntegrationService {
             c.setLastError(msg);
             c.setUpdatedAt(Instant.now());
             connections.save(c);
-            addLog(tenant.getId(), c, "outbound", "event:" + event, IntegrationSyncLog.FAILED, msg, 0, body);
+            Instant retryAt = "test.ping".equals(event) ? null : nextRetryFor(attempt);
+            addLog(tenant.getId(), c, "outbound", "event:" + event, IntegrationSyncLog.FAILED,
+                    msg + (retryAt == null ? " (no more auto-retries)" : " (auto-retry queued)"),
+                    0, body, attempt, retryAt, eventId);
             out.put("ok", Boolean.FALSE);
             out.put("message", msg);
+            out.put("nextRetryAt", retryAt == null ? null : retryAt.toString());
         }
         out.put("connection", connectionView(c));
         return out;
+    }
+
+    // ------------------------------------------------------------------ Meta CAPI / TikTok Events
+    static String metaEventName(String event) {
+        if ("lead.created".equals(event)) return "Lead";
+        if ("booking.created".equals(event) || "booking.confirmed".equals(event)) return "Schedule";
+        if ("payment.paid".equals(event)) return "Purchase";
+        if ("handover.created".equals(event)) return "Contact";
+        return "Lead";
+    }
+
+    static String tiktokEventName(String event) {
+        if ("lead.created".equals(event)) return "SubmitForm";
+        if ("booking.created".equals(event) || "booking.confirmed".equals(event)) return "Schedule";
+        if ("payment.paid".equals(event)) return "CompletePayment";
+        if ("handover.created".equals(event)) return "Contact";
+        return "SubmitForm";
+    }
+
+    private String conversionToken(IntegrationConnection c) {
+        String token = secretValue(c, "accessToken");
+        if (notBlank(token)) return token.trim();
+        return IntegrationConnection.META_CAPI.equals(c.getProvider())
+                ? trim(props.getMetaCapiAccessToken()) : trim(props.getTiktokAccessToken());
+    }
+
+    /** Hashed user_data only (SHA-256) + click id; raw phone/email never leave in conversion payloads. */
+    Map<String, Object> metaUserData(Map<String, Object> data) {
+        Map<String, Object> user = new LinkedHashMap<String, Object>();
+        String phone = firstNonBlankStatic(data, "phone");
+        String digits = phone.replaceAll("[^0-9]", "");
+        if (digits.startsWith("0")) digits = "60" + digits.substring(1);
+        if (!digits.isEmpty()) user.put("ph", Collections.singletonList(sha256Hex(digits)));
+        String email = firstNonBlankStatic(data, "email").toLowerCase();
+        if (!email.isEmpty()) user.put("em", Collections.singletonList(sha256Hex(email)));
+        String leadId = firstNonBlankStatic(data, "leadId", "id");
+        if (!leadId.isEmpty()) user.put("external_id", Collections.singletonList(sha256Hex("lead:" + leadId)));
+        String clickId = firstNonBlankStatic(data, "click_id", "ctwa_clid");
+        if (!clickId.isEmpty()) user.put("ctwa_clid", clickId);
+        return user;
+    }
+
+    Map<String, Object> metaPayload(IntegrationConnection c, String event, Map<String, Object> data) {
+        Map<String, Object> ev = new LinkedHashMap<String, Object>();
+        ev.put("event_name", metaEventName(event));
+        ev.put("event_time", Long.valueOf(Instant.now().getEpochSecond()));
+        ev.put("event_id", eventIdFor(event, data));
+        String clickId = firstNonBlankStatic(data, "click_id", "ctwa_clid");
+        String channel = firstNonBlankStatic(data, "channel");
+        if (!clickId.isEmpty() && ("whatsapp".equalsIgnoreCase(channel) || channel.isEmpty())) {
+            ev.put("action_source", "business_messaging");
+            ev.put("messaging_channel", "whatsapp");
+        } else {
+            ev.put("action_source", "system_generated");
+        }
+        ev.put("user_data", metaUserData(data));
+        Map<String, Object> custom = new LinkedHashMap<String, Object>();
+        custom.put("lead_event_source", "AntcoreAI");
+        custom.put("event_source", "crm");
+        if (data.get("value") instanceof Number) custom.put("value", data.get("value"));
+        if (notBlank(str(data, "currency"))) custom.put("currency", str(data, "currency"));
+        if (notBlank(str(data, "treatment"))) custom.put("content_name", str(data, "treatment"));
+        if (Boolean.TRUE.equals(data.get("test"))) custom.put("test", Boolean.TRUE);
+        ev.put("custom_data", custom);
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("data", Collections.singletonList(ev));
+        String testCode = str(parseMap(c.getConfigJson()), "testEventCode");
+        if (notBlank(testCode)) body.put("test_event_code", testCode.trim());
+        return body;
+    }
+
+    Map<String, Object> tiktokPayload(IntegrationConnection c, String event, Map<String, Object> data) {
+        Map<String, Object> user = new LinkedHashMap<String, Object>();
+        String digits = firstNonBlankStatic(data, "phone").replaceAll("[^0-9]", "");
+        if (digits.startsWith("0")) digits = "60" + digits.substring(1);
+        if (!digits.isEmpty()) user.put("phone", sha256Hex("+" + digits));
+        String email = firstNonBlankStatic(data, "email").toLowerCase();
+        if (!email.isEmpty()) user.put("email", sha256Hex(email));
+        String leadId = firstNonBlankStatic(data, "leadId", "id");
+        if (!leadId.isEmpty()) user.put("external_id", sha256Hex("lead:" + leadId));
+        String ttclid = firstNonBlankStatic(data, "click_id", "ttclid");
+        if (!ttclid.isEmpty()) user.put("ttclid", ttclid);
+        Map<String, Object> propsMap = new LinkedHashMap<String, Object>();
+        if (data.get("value") instanceof Number) propsMap.put("value", data.get("value"));
+        if (notBlank(str(data, "currency"))) propsMap.put("currency", str(data, "currency"));
+        if (notBlank(str(data, "treatment"))) propsMap.put("content_name", str(data, "treatment"));
+        Map<String, Object> ev = new LinkedHashMap<String, Object>();
+        ev.put("event", tiktokEventName(event));
+        ev.put("event_time", Long.valueOf(Instant.now().getEpochSecond()));
+        ev.put("event_id", eventIdFor(event, data));
+        ev.put("user", user);
+        ev.put("properties", propsMap);
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("event_source", "crm");
+        String pixel = str(parseMap(c.getConfigJson()), "pixelCode");
+        body.put("event_source_id", notBlank(pixel) ? pixel.trim() : trim(props.getTiktokPixelCode()));
+        body.put("data", Collections.singletonList(ev));
+        String testCode = str(parseMap(c.getConfigJson()), "testEventCode");
+        if (notBlank(testCode)) body.put("test_event_code", testCode.trim());
+        return body;
+    }
+
+    /** Send one server conversion event. Stored retry payload is the internal event, never the token. */
+    @Transactional
+    public Map<String, Object> deliverConversion(Tenant tenant, IntegrationConnection c,
+                                                 String event, Map<String, Object> data, int attempt) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        Map<String, Object> safeData = data == null ? Collections.<String, Object>emptyMap() : data;
+        String eventId = eventIdFor(event, safeData);
+        String storedPayload = writeJson(eventPayload(tenant, event, safeData));
+        try {
+            List<String> missing = missingConfig(c);
+            if (!missing.isEmpty()) {
+                throw new IllegalStateException("Not configured yet — missing: " + String.join(", ", missing));
+            }
+            String token = conversionToken(c);
+            int status;
+            if (IntegrationConnection.META_CAPI.equals(c.getProvider())) {
+                String dataset = str(parseMap(c.getConfigJson()), "datasetId");
+                if (!notBlank(dataset)) dataset = trim(props.getMetaCapiDatasetId());
+                Map<String, Object> body = metaPayload(c, event, safeData);
+                body.put("access_token", token);
+                HttpHeaders h = new HttpHeaders();
+                h.setContentType(MediaType.APPLICATION_JSON);
+                ResponseEntity<String> resp = http.exchange(
+                        "https://graph.facebook.com/v21.0/" + dataset.trim() + "/events",
+                        HttpMethod.POST, new HttpEntity<String>(writeJson(body), h), String.class);
+                status = resp.getStatusCodeValue();
+            } else {
+                HttpHeaders h = new HttpHeaders();
+                h.setContentType(MediaType.APPLICATION_JSON);
+                h.set("Access-Token", token);
+                ResponseEntity<String> resp = http.exchange(
+                        "https://business-api.tiktok.com/open_api/v1.3/event/track/",
+                        HttpMethod.POST, new HttpEntity<String>(writeJson(tiktokPayload(c, event, safeData)), h),
+                        String.class);
+                status = resp.getStatusCodeValue();
+                String respBody = resp.getBody() == null ? "" : resp.getBody();
+                if (respBody.contains("\"code\"") && !respBody.contains("\"code\":0")
+                        && !respBody.contains("\"code\": 0")) {
+                    throw new IllegalStateException("TikTok rejected the event: "
+                            + (respBody.length() > 300 ? respBody.substring(0, 300) : respBody));
+                }
+            }
+            c.setStatus(IntegrationConnection.CONNECTED);
+            c.setLastError(null);
+            c.setLastSyncAt(Instant.now());
+            c.setUpdatedAt(Instant.now());
+            connections.save(c);
+            addLog(tenant.getId(), c, "outbound", "event:" + event, IntegrationSyncLog.SUCCESS,
+                    metaOrTiktokName(c, event) + " sent (HTTP " + status + ", attempt " + attempt + ")",
+                    1, storedPayload, attempt, null, eventId);
+            out.put("ok", Boolean.TRUE);
+            out.put("message", metaOrTiktokName(c, event) + " sent (HTTP " + status + ")");
+        } catch (Exception e) {
+            String msg = friendlyError(e);
+            c.setStatus(IntegrationConnection.ERROR);
+            c.setLastError(msg);
+            c.setUpdatedAt(Instant.now());
+            connections.save(c);
+            Instant retryAt = Boolean.TRUE.equals(safeData.get("test")) ? null : nextRetryFor(attempt);
+            addLog(tenant.getId(), c, "outbound", "event:" + event, IntegrationSyncLog.FAILED,
+                    msg + (retryAt == null ? " (no more auto-retries)" : " (auto-retry queued)"),
+                    0, storedPayload, attempt, retryAt, eventId);
+            out.put("ok", Boolean.FALSE);
+            out.put("message", msg);
+            out.put("nextRetryAt", retryAt == null ? null : retryAt.toString());
+        }
+        out.put("connection", connectionView(c));
+        return out;
+    }
+
+    private String metaOrTiktokName(IntegrationConnection c, String event) {
+        return IntegrationConnection.META_CAPI.equals(c.getProvider())
+                ? "Meta " + metaEventName(event) : "TikTok " + tiktokEventName(event);
+    }
+
+    // ------------------------------------------------------------------ recipes + attribution summary
+    /** Zapier/Make starter recipes (ids only — the portal renders EN/MS/ZH steps). */
+    public List<Map<String, Object>> recipes() {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        out.add(recipe("lead_to_sheet", "lead.created"));
+        out.add(recipe("booking_to_calendar", "booking.confirmed"));
+        out.add(recipe("payment_to_invoice", "payment.paid"));
+        out.add(recipe("handover_to_slack", "handover.created"));
+        out.add(recipe("lead_to_crm", "lead.created"));
+        return out;
+    }
+
+    private Map<String, Object> recipe(String id, String event) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("id", id);
+        m.put("event", event);
+        return m;
+    }
+
+    /** Honest funnel from stored rows only: attributed leads -> their bookings -> paid deposits. */
+    public Map<String, Object> attributionSummary(Tenant tenant) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        List<Lead> attributed = new ArrayList<Lead>();
+        for (Lead l : leads.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
+            if (isAttributed(l)) attributed.add(l);
+            if (attributed.size() >= 1000) break;
+        }
+        java.util.Set<Long> leadIds = new java.util.HashSet<Long>();
+        java.util.Set<String> waUsers = new java.util.HashSet<String>();
+        Map<String, Integer> byPlatform = new LinkedHashMap<String, Integer>();
+        for (Lead l : attributed) {
+            if (l.getId() != null) leadIds.add(l.getId());
+            if (notBlank(l.getWaUser())) waUsers.add(l.getWaUser());
+            String platform = notBlank(l.getAdPlatform()) ? l.getAdPlatform()
+                    : (notBlank(l.getUtmSource()) ? l.getUtmSource() : "ad");
+            Integer n = byPlatform.get(platform);
+            byPlatform.put(platform, Integer.valueOf(n == null ? 1 : n.intValue() + 1));
+        }
+        int bookingCount = 0;
+        if (!attributed.isEmpty()) {
+            for (BookingRequest b : bookings.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+                if ((b.getLeadId() != null && leadIds.contains(b.getLeadId()))
+                        || waUsers.contains(b.getWaUser())) bookingCount++;
+                if (bookingCount >= 1000) break;
+            }
+        }
+        int depositCount = 0;
+        long depositSen = 0L;
+        if (payments != null && !attributed.isEmpty()) {
+            for (CustomerPayment pay : payments.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+                boolean mine = (pay.getLeadId() != null && leadIds.contains(pay.getLeadId()))
+                        || (pay.getWaUser() != null && waUsers.contains(pay.getWaUser()));
+                if (mine && CustomerPayment.PAID.equals(pay.getStatus())
+                        && CustomerPayment.DEPOSIT.equals(pay.getKind())) {
+                    depositCount++;
+                    depositSen += pay.netSen();
+                }
+            }
+        }
+        out.put("attributedLeads", Integer.valueOf(attributed.size()));
+        out.put("bookings", Integer.valueOf(bookingCount));
+        out.put("paidDeposits", Integer.valueOf(depositCount));
+        out.put("paidDepositSen", Long.valueOf(depositSen));
+        out.put("byPlatform", byPlatform);
+        out.put("note", "Counts only leads with a captured ad/click/UTM touch. No touch captured = not counted, never guessed.");
+        return out;
+    }
+
+    // ------------------------------------------------------------------ event data helpers (shared by hot paths)
+    public static Map<String, Object> leadData(Lead lead) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        if (lead == null) return m;
+        m.put("leadId", lead.getId());
+        m.put("name", lead.getName());
+        m.put("phone", lead.getPhone());
+        m.put("email", lead.getEmail());
+        m.put("channel", lead.getChannel());
+        m.put("interest", lead.getInterestTreatment());
+        m.putAll(attributionOf(lead));
+        return m;
+    }
+
+    public static Map<String, Object> bookingData(BookingRequest booking, Lead lead) {
+        Map<String, Object> m = leadData(lead);
+        if (booking != null) {
+            m.put("bookingId", booking.getId());
+            if (m.get("leadId") == null) m.put("leadId", booking.getLeadId());
+            m.put("name", booking.getName());
+            m.put("phone", booking.getPhone());
+            m.put("treatment", booking.getTreatment());
+            m.put("status", booking.getStatus());
+            m.put("preferredDate", booking.getPreferredDate());
+            m.put("preferredTime", booking.getPreferredTime());
+            m.put("slotStart", booking.getSlotStart() == null ? null : booking.getSlotStart().toString());
+        }
+        return m;
     }
 
     // ------------------------------------------------------------------ inbound webhook
@@ -873,10 +1426,15 @@ public class IntegrationService {
                 firstNonBlank(data, "name", "full_name", "firstname"),
                 firstNonBlank(data, "phone", "mobile", "whatsapp"),
                 str(data, "email"),
-                firstNonBlank(data, "interest", "treatment", "message"));
+                firstNonBlank(data, "interest", "treatment", "message"), data);
         addLog(tenant.getId(), c, "inbound", "event:inbound", IntegrationSyncLog.SUCCESS,
                 created ? "Lead created from inbound webhook" : "Inbound received (lead already existed)",
                 created ? 1 : 0, null);
+        if (created) {
+            Map<String, Object> outData = new LinkedHashMap<String, Object>(data);
+            outData.put("source", c.getProvider());
+            emitEvent(tenant, "lead.created", outData, c.getId());
+        }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("ok", Boolean.TRUE);
         out.put("leadCreated", Boolean.valueOf(created));
@@ -978,6 +1536,7 @@ public class IntegrationService {
             m.put("id", l.getId()); m.put("name", l.getName()); m.put("phone", l.getPhone());
             m.put("status", l.getStatus() == null ? null : l.getStatus().name());
             m.put("interest", l.getInterestTreatment()); m.put("channel", l.getChannel());
+            m.put("attribution", attributionOf(l));
             m.put("createdAt", l.getCreatedAt() == null ? null : l.getCreatedAt().toString());
             out.add(m);
             if (out.size() >= Math.max(1, Math.min(200, limit))) break;
@@ -993,11 +1552,12 @@ public class IntegrationService {
         if (!notBlank(phone) && !notBlank(email)) {
             throw new IllegalArgumentException("phone or email is required");
         }
-        boolean created = upsertLead(tenant, "api", name, phone, email, str(body, "interest"));
+        boolean created = upsertLead(tenant, "api", name, phone, email, str(body, "interest"), body);
         if (created) {
             Map<String, Object> data = new LinkedHashMap<String, Object>();
             data.put("name", name); data.put("phone", phone); data.put("email", email);
             data.put("source", "public_api");
+            data.putAll(attributionFrom(body));
             emitEvent(tenant, "lead.created", data);
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
@@ -1021,6 +1581,67 @@ public class IntegrationService {
         return out;
     }
 
+    static Map<String, Object> attributionFrom(Map<String, Object> body) {
+        Lead probe = new Lead();
+        applyAttribution(probe, body);
+        return attributionOf(probe);
+    }
+
+    /**
+     * Public API booking request. Team-confirm-first: always SENT_TO_RECEPTIONIST,
+     * never auto-confirmed, no slot promised. Duplicate open request returns as-is.
+     */
+    @Transactional
+    public Map<String, Object> publicCreateBooking(Tenant tenant, Map<String, Object> body) {
+        String name = trim(str(body, "name"));
+        String phone = trim(str(body, "phone"));
+        if (!notBlank(phone)) throw new IllegalArgumentException("phone is required");
+        String treatment = trim(firstNonBlank(body, "treatment", "service", "interest"));
+        String preferredDate = trim(firstNonBlank(body, "preferredDate", "preferred_date", "date"));
+        String preferredTime = trim(firstNonBlank(body, "preferredTime", "preferred_time", "time"));
+        for (BookingRequest b : bookings.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            boolean open = BookingRequest.SENT_TO_RECEPTIONIST.equals(b.getStatus())
+                    || BookingRequest.COLLECTING.equals(b.getStatus());
+            if (open && phone.equals(trim(b.getPhone()))
+                    && preferredDate.equals(trim(b.getPreferredDate()))
+                    && preferredTime.equals(trim(b.getPreferredTime()))) {
+                Map<String, Object> dup = new LinkedHashMap<String, Object>();
+                dup.put("ok", Boolean.TRUE);
+                dup.put("created", Boolean.FALSE);
+                dup.put("bookingId", b.getId());
+                dup.put("status", b.getStatus());
+                dup.put("message", "Same open booking request already exists — not duplicated.");
+                return dup;
+            }
+        }
+        // Lead first (dedupe + attribution), then the booking request.
+        upsertLead(tenant, "api", name, phone, trim(str(body, "email")), treatment, body);
+        BookingRequest booking = new BookingRequest();
+        booking.setTenantId(tenant.getId());
+        booking.setWaUser(phone);
+        booking.setName(name);
+        booking.setPhone(phone);
+        booking.setTreatment(treatment);
+        booking.setPreferredDate(preferredDate);
+        booking.setPreferredTime(preferredTime);
+        booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+        booking.setNotifiedVia("dashboard");
+        booking.setSentAt(Instant.now());
+        booking = bookings.save(booking);
+        Map<String, Object> data = bookingData(booking, null);
+        data.put("email", trim(str(body, "email")));
+        data.put("source", "public_api");
+        data.putAll(attributionFrom(body));
+        emitEvent(tenant, "booking.created", data);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("ok", Boolean.TRUE);
+        out.put("created", Boolean.TRUE);
+        out.put("bookingId", booking.getId());
+        out.put("status", booking.getStatus());
+        out.put("message", "Booking request received. The team will confirm — no slot is promised yet.");
+        return out;
+    }
+
     public Map<String, Object> apiDocs() {
         Map<String, Object> d = new LinkedHashMap<String, Object>();
         d.put("basePath", "/api/public/v1");
@@ -1031,6 +1652,8 @@ public class IntegrationService {
         endpoints.add(endpoint("POST", "/api/public/v1/leads", "leads:write",
                 "Create a lead {name, phone, email, interest} — deduped by phone/email"));
         endpoints.add(endpoint("GET", "/api/public/v1/bookings?limit=50", "bookings:read", "List recent bookings"));
+        endpoints.add(endpoint("POST", "/api/public/v1/bookings", "bookings:write",
+                "Create a booking request {name, phone, treatment, preferredDate, preferredTime, utm_source, utm_campaign, ad_id} — team confirms, never auto-confirmed"));
         endpoints.add(endpoint("GET", "/api/public/v1/docs", null, "This document"));
         d.put("endpoints", endpoints);
         d.put("webhooks", "Outbound events are POSTed as {event, company, sentAt, data} with "
@@ -1038,6 +1661,15 @@ public class IntegrationService {
                 + "Inbound: POST /api/integrations/inbound/{connectionId} with the same signature "
                 + "(or X-Antcore-Token: <signing secret>) and {name, phone, email, interest}.");
         d.put("events", EVENTS);
+        d.put("scopes", SCOPES);
+        d.put("recipes", recipes());
+        d.put("conversions", "Meta Conversions API (Lead/Schedule/Purchase/Contact) and TikTok Events API "
+                + "(SubmitForm/Schedule/CompletePayment/Contact) send server events from the same "
+                + "lead/booking/payment/handover events when the owner connects a dataset/pixel + token "
+                + "in Integrations. Phone/email are SHA-256 hashed; ad click ids (ctwa_clid/ttclid) are "
+                + "captured first-touch on the lead. Nothing is sent until a real test succeeds.");
+        d.put("retry", "Failed webhook/conversion deliveries retry automatically (1m, 5m, 30m, 2h, 12h; "
+                + "max 5 attempts) with the same eventId. Receivers should dedupe by X-Antcore-Event-Id.");
         return d;
     }
 
@@ -1062,6 +1694,9 @@ public class IntegrationService {
             m.put("recordCount", l.getRecordCount());
             m.put("retryable", Boolean.valueOf(IntegrationSyncLog.FAILED.equals(l.getStatus())
                     && l.getConnectionId() != null));
+            m.put("attemptCount", Integer.valueOf(l.getAttemptCount() == null ? 1 : l.getAttemptCount().intValue()));
+            m.put("nextRetryAt", l.getNextRetryAt() == null ? null : l.getNextRetryAt().toString());
+            m.put("eventId", l.getEventId());
             m.put("createdAt", l.getCreatedAt() == null ? null : l.getCreatedAt().toString());
             out.add(m);
         }
@@ -1096,6 +1731,12 @@ public class IntegrationService {
 
     private void addLog(Long tenantId, IntegrationConnection c, String direction, String action,
                         String status, String message, int count, String payloadJson) {
+        addLog(tenantId, c, direction, action, status, message, count, payloadJson, 1, null, null);
+    }
+
+    private void addLog(Long tenantId, IntegrationConnection c, String direction, String action,
+                        String status, String message, int count, String payloadJson,
+                        int attempt, Instant nextRetryAt, String eventId) {
         IntegrationSyncLog l = new IntegrationSyncLog();
         l.setTenantId(tenantId);
         l.setConnectionId(c == null ? null : c.getId());
@@ -1106,6 +1747,9 @@ public class IntegrationService {
         l.setMessage(message == null ? "" : (message.length() > 1000 ? message.substring(0, 1000) : message));
         l.setRecordCount(Integer.valueOf(count));
         l.setPayloadJson(payloadJson);
+        l.setAttemptCount(Integer.valueOf(attempt));
+        l.setNextRetryAt(nextRetryAt);
+        l.setEventId(eventId);
         logs.save(l);
     }
 

@@ -82,6 +82,17 @@ public class ConversationService {
         this.bookingExpiryService = bookingExpiryService;
     }
 
+    private IntegrationService integrationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setIntegrationService(IntegrationService integrationService) {
+        this.integrationService = integrationService;
+    }
+
+    private void emitIntegration(Tenant tenant, String event, java.util.Map<String, Object> data) {
+        if (integrationService != null) integrationService.emitQuietly(tenant, event, data);
+    }
+
     public ConversationService(LeadRepository leadRepository,
                                BookingRequestRepository bookingRequestRepository,
                                PromotionRepository promotionRepository,
@@ -564,6 +575,7 @@ public class ConversationService {
 
     @Transactional
     public Lead markHandover(Tenant tenant, Lead lead, String reason) {
+        boolean wasHandover = lead.isHandover();
         lead.setHandover(true);
         lead.setHandoverReason(reason);
         lead.setHandoverAt(Instant.now());
@@ -571,7 +583,15 @@ public class ConversationService {
             lead.setLeadType(LeadType.URGENT);
         }
         lead.setLastMessageAt(Instant.now());
-        return leadRepository.save(lead);
+        Lead saved = leadRepository.save(lead);
+        if (!wasHandover) {
+            java.util.Map<String, Object> data = IntegrationService.leadData(saved);
+            data.put("reason", reason);
+            data.put("eventKey", saved.getId() + "-" + (saved.getHandoverAt() == null
+                    ? System.currentTimeMillis() : saved.getHandoverAt().toEpochMilli()));
+            emitIntegration(tenant, "handover.created", data);
+        }
+        return saved;
     }
 
     @Transactional
@@ -589,7 +609,11 @@ public class ConversationService {
         lead.setHandoverReason(null);
         lead.setHandoverAt(null);
         lead.setLastMessageAt(Instant.now());
-        return leadRepository.save(lead);
+        Lead saved = leadRepository.save(lead);
+        java.util.Map<String, Object> data = IntegrationService.leadData(saved);
+        data.put("eventKey", saved.getId() + "-" + System.currentTimeMillis());
+        emitIntegration(tenant, "handover.resolved", data);
+        return saved;
     }
 
     /** Empty bot-thinking answers become [held] so handover chats stay visually unanswered. */
@@ -1262,6 +1286,7 @@ public class ConversationService {
         if (BookingRequest.SUPERSEDED.equals(booking.getStatus())) {
             throw new IllegalArgumentException("This duplicate request was merged into the kept request.");
         }
+        boolean wasConfirmed = BookingRequest.CONFIRMED.equals(booking.getStatus());
         // Repair a slot that contradicts the customer's explicit requested
         // date/time (2026-12-23 bug: "Wed 2026-12-27 2pm" was held/confirmed
         // as today Wed 12pm). Explicit reschedule updates the preferred
@@ -1320,6 +1345,10 @@ public class ConversationService {
                 googleCalendarService.pushEvent(tenant, booking);
                 booking = bookingRequestRepository.save(booking);
             }
+        }
+        if (!wasConfirmed && BookingRequest.CONFIRMED.equals(booking.getStatus())) {
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), booking.getWaUser()).orElse(null);
+            emitIntegration(tenant, "booking.confirmed", IntegrationService.bookingData(booking, lead));
         }
         return booking;
     }
@@ -1536,8 +1565,15 @@ public class ConversationService {
             } else {
                 booking.setNotifiedVia("dashboard");
             }
+            boolean firstSend = booking.getSentAt() == null;
             booking.setSentAt(Instant.now());
             booking = bookingRequestRepository.save(booking);
+            if (firstSend) {
+                emitIntegration(tenant, "booking.created", IntegrationService.bookingData(booking, lead));
+                if (confirmed) {
+                    emitIntegration(tenant, "booking.confirmed", IntegrationService.bookingData(booking, lead));
+                }
+            }
             if (confirmed && googleCalendarService != null) {
                 googleCalendarService.pushEvent(tenant, booking);
                 booking = bookingRequestRepository.save(booking);

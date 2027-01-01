@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.config.IntegrationProperties;
+import com.clinicbot.domain.BookingRequest;
 import com.clinicbot.domain.IntegrationConnection;
 import com.clinicbot.domain.IntegrationSyncLog;
 import com.clinicbot.domain.Lead;
@@ -48,6 +49,7 @@ class IntegrationServiceTest {
     private final List<IntegrationSyncLog> logStore = new ArrayList<IntegrationSyncLog>();
     private final List<PublicApiKey> keys = new ArrayList<PublicApiKey>();
     private final List<Lead> leadStore = new ArrayList<Lead>();
+    private final List<BookingRequest> bookingStore = new ArrayList<BookingRequest>();
     private final AtomicLong ids = new AtomicLong(1L);
     private Tenant tenant;
     private IntegrationService service;
@@ -74,6 +76,16 @@ class IntegrationServiceTest {
         when(connRepo.findByTenantIdAndProviderInAndEnabledTrue(eq(7L), any())).thenAnswer(inv -> new ArrayList<IntegrationConnection>(conns));
 
         IntegrationSyncLogRepository logRepo = mock(IntegrationSyncLogRepository.class);
+        when(logRepo.findByIdAndTenantId(anyLong(), eq(7L))).thenAnswer(inv ->
+                logStore.stream().filter(l -> l.getId().equals(inv.getArgument(0))).findFirst());
+        when(logRepo.findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(anyString(), any(), any()))
+                .thenAnswer(inv -> logStore.stream()
+                        .filter(l -> "FAILED".equals(l.getStatus()) && l.getNextRetryAt() != null
+                                && !l.getNextRetryAt().isAfter((java.time.Instant) inv.getArgument(1)))
+                        .collect(java.util.stream.Collectors.toList()));
+        when(logRepo.countByTenantIdAndStatusAndNextRetryAtIsNotNull(eq(7L), anyString()))
+                .thenAnswer(inv -> logStore.stream()
+                        .filter(l -> l.getNextRetryAt() != null).count());
         when(logRepo.save(any(IntegrationSyncLog.class))).thenAnswer(inv -> {
             IntegrationSyncLog l = inv.getArgument(0);
             if (l.getId() == null) { l.setId(ids.getAndIncrement()); logStore.add(l); }
@@ -97,13 +109,24 @@ class IntegrationServiceTest {
         });
         when(leadRepo.findByTenantIdAndWaUser(eq(7L), anyString())).thenAnswer(inv ->
                 leadStore.stream().filter(l -> l.getWaUser().equals(inv.getArgument(1))).findFirst());
+        when(leadRepo.findByTenantIdOrderByLastMessageAtDesc(7L))
+                .thenAnswer(inv -> new ArrayList<Lead>(leadStore));
+
+        BookingRequestRepository bookingRepo = mock(BookingRequestRepository.class);
+        when(bookingRepo.save(any(BookingRequest.class))).thenAnswer(inv -> {
+            BookingRequest b = inv.getArgument(0);
+            if (b.getId() == null) { b.setId(ids.getAndIncrement()); bookingStore.add(b); }
+            return b;
+        });
+        when(bookingRepo.findByTenantIdOrderByCreatedAtDesc(7L))
+                .thenAnswer(inv -> new ArrayList<BookingRequest>(bookingStore));
 
         TenantRepository tenantRepo = mock(TenantRepository.class);
         when(tenantRepo.findById(7L)).thenReturn(Optional.of(tenant));
 
         http = mock(RestTemplate.class);
         service = new IntegrationService(connRepo, logRepo, mock(IntegrationRecordRepository.class),
-                keyRepo, leadRepo, mock(BookingRequestRepository.class), tenantRepo,
+                keyRepo, leadRepo, bookingRepo, tenantRepo,
                 new ModelKeyCrypto("test-encryption-secret-123456", ""),
                 new IntegrationProperties(), http);
     }
@@ -195,6 +218,178 @@ class IntegrationServiceTest {
         assertThrows(IntegrationService.RateLimitException.class,
                 () -> service.authenticate(raw, "leads:read"));
         assertThrows(SecurityException.class, () -> service.authenticate("ak_live_wrong", "leads:read"));
+    }
+
+    @Test
+    void makeWebhookSignedAndUnknownEventRejected() {
+        assertThrows(IllegalArgumentException.class, () -> service.saveConnection(tenant, null, body(
+                "provider", "make",
+                "config", body("webhookUrl", "https://hook.eu1.make.com/abc", "events", "nope.event"))));
+        when(http.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("Accepted"));
+        Map<String, Object> out = service.saveConnection(tenant, null, body(
+                "provider", "make",
+                "config", body("webhookUrl", "https://hook.eu1.make.com/abc",
+                        "events", "lead.created,payment.paid,handover.created")));
+        assertTrue(String.valueOf(out.get("webhookSecretOnce")).startsWith("whsec_"));
+        Map<String, Object> test = service.testConnection(tenant, (Long) out.get("id"));
+        assertEquals(Boolean.TRUE, test.get("ok"));
+        assertEquals("CONNECTED", conns.get(0).getStatus());
+    }
+
+    @Test
+    void failedDeliveryQueuesRetryThenQueueRedeliversWithoutDuplicate() {
+        Map<String, Object> out = service.saveConnection(tenant, null, body(
+                "provider", "webhook", "config", body("webhookUrl", "https://example.com/hook")));
+        when(http.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
+                .thenThrow(new org.springframework.web.client.ResourceAccessException("down"))
+                .thenReturn(ResponseEntity.ok("ok"));
+        Map<String, Object> data = body("leadId", 42L, "name", "Aisha", "phone", "+60123456789");
+        int delivered = service.emitEvent(tenant, "lead.created", data);
+        assertEquals(0, delivered);
+        IntegrationSyncLog failed = logStore.get(logStore.size() - 1);
+        assertEquals("FAILED", failed.getStatus());
+        assertEquals(Integer.valueOf(1), failed.getAttemptCount());
+        assertTrue(failed.getNextRetryAt() != null);
+        assertEquals("antcore-lead.created-42", failed.getEventId());
+        // Make it due and run the queue: same eventId redelivered, attempt 2.
+        failed.setNextRetryAt(java.time.Instant.now().minusSeconds(5));
+        service.processRetryQueue();
+        IntegrationSyncLog ok = logStore.get(logStore.size() - 1);
+        assertEquals("SUCCESS", ok.getStatus());
+        assertEquals(Integer.valueOf(2), ok.getAttemptCount());
+        assertEquals("antcore-lead.created-42", ok.getEventId());
+        // Retrying a delivered log must not send again.
+        int before = logStore.size();
+        Map<String, Object> again = service.retryLog(tenant, ok.getId());
+        assertEquals(Boolean.TRUE, again.get("ok"));
+        assertEquals(before, logStore.size());
+    }
+
+    @Test
+    void metaCapiHonestConfigHashedUserDataAndTokenNotLogged() {
+        Map<String, Object> out = service.saveConnection(tenant, null, body("provider", "meta_capi"));
+        Map<String, Object> test = service.testConnection(tenant, (Long) out.get("id"));
+        assertEquals(Boolean.FALSE, test.get("ok"));
+        assertTrue(String.valueOf(test.get("message")).contains("datasetId"));
+        assertNotEquals("CONNECTED", conns.get(0).getStatus());
+
+        service.saveConnection(tenant, (Long) out.get("id"), body(
+                "config", body("datasetId", "123456789012345", "testEventCode", "TEST123"),
+                "secrets", body("accessToken", "EAAB-secret-token")));
+        assertFalse(conns.get(0).getSecretEncrypted().contains("EAAB-secret-token"));
+        final List<String> bodies = new ArrayList<String>();
+        final List<String> urls = new ArrayList<String>();
+        when(http.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
+                .thenAnswer(inv -> {
+                    urls.add(inv.getArgument(0));
+                    bodies.add(String.valueOf(((HttpEntity<?>) inv.getArgument(2)).getBody()));
+                    return ResponseEntity.ok("{\"events_received\":1}");
+                });
+        Map<String, Object> data = body("leadId", 9L, "phone", "0123456789",
+                "email", "Aisha@Example.com", "channel", "whatsapp",
+                "click_id", "ctwa-click-1", "value", 50.0, "currency", "MYR");
+        int delivered = service.emitEvent(tenant, "payment.paid", data);
+        assertEquals(1, delivered);
+        assertTrue(urls.get(0).contains("graph.facebook.com/v21.0/123456789012345/events"));
+        String sent = bodies.get(0);
+        assertTrue(sent.contains("\"event_name\":\"Purchase\""));
+        assertTrue(sent.contains("\"action_source\":\"business_messaging\""));
+        assertTrue(sent.contains("ctwa-click-1"));
+        assertTrue(sent.contains(IntegrationService.sha256Hex("60123456789")));
+        assertFalse(sent.contains("0123456789"));
+        assertFalse(sent.contains("Aisha@Example.com"));
+        IntegrationSyncLog log = logStore.get(logStore.size() - 1);
+        assertEquals("SUCCESS", log.getStatus());
+        assertFalse(String.valueOf(log.getPayloadJson()).contains("EAAB-secret-token"));
+    }
+
+    @Test
+    void tiktokEventsPayloadAndRejectionIsHonest() {
+        Map<String, Object> out = service.saveConnection(tenant, null, body(
+                "provider", "tiktok_events",
+                "config", body("pixelCode", "CABC1234567890"),
+                "secrets", body("accessToken", "tt-secret")));
+        when(http.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("{\"code\":40002,\"message\":\"bad pixel\"}"));
+        Map<String, Object> test = service.testConnection(tenant, (Long) out.get("id"));
+        assertEquals(Boolean.FALSE, test.get("ok"));
+        assertTrue(String.valueOf(test.get("message")).contains("TikTok rejected"));
+        assertNotEquals("CONNECTED", conns.get(0).getStatus());
+        // Payload shape: hashed phone with +, CompletePayment for payment.paid.
+        Map<String, Object> payload = service.tiktokPayload(conns.get(0), "payment.paid",
+                body("leadId", 3L, "phone", "0123456789", "value", 50.0, "currency", "MYR"));
+        String json = service.writeJson(payload);
+        assertTrue(json.contains("CompletePayment"));
+        assertTrue(json.contains(IntegrationService.sha256Hex("+60123456789")));
+        assertFalse(json.contains("0123456789"));
+    }
+
+    @Test
+    void attributionFirstTouchAndSummaryCountsOnlyCaptured() {
+        Lead lead = new Lead();
+        lead.setId(11L);
+        lead.setTenantId(7L);
+        lead.setWaUser("60123456789");
+        assertTrue(IntegrationService.applyAttribution(lead,
+                body("ad_platform", "meta", "ad_id", "12001", "ctwa_clid", "click-1",
+                        "utm_source", "facebook", "utm_campaign", "facial-jan")));
+        // Second touch must not overwrite the first.
+        IntegrationService.applyAttribution(lead, body("ad_id", "99999", "utm_campaign", "other"));
+        assertEquals("12001", lead.getAdId());
+        assertEquals("facial-jan", lead.getUtmCampaign());
+        leadStore.add(lead);
+        Lead plain = new Lead();
+        plain.setId(12L);
+        plain.setTenantId(7L);
+        plain.setWaUser("60199999999");
+        leadStore.add(plain);
+        BookingRequest b = new BookingRequest();
+        b.setId(21L);
+        b.setTenantId(7L);
+        b.setWaUser("60123456789");
+        b.setLeadId(11L);
+        bookingStore.add(b);
+        Map<String, Object> summary = service.attributionSummary(tenant);
+        assertEquals(Integer.valueOf(1), summary.get("attributedLeads"));
+        assertEquals(Integer.valueOf(1), summary.get("bookings"));
+        assertEquals(Integer.valueOf(0), summary.get("paidDeposits"));
+    }
+
+    @Test
+    void publicBookingTeamConfirmFirstAndDeduped() {
+        Map<String, Object> body = body("name", "Aisha", "phone", "+60123456789",
+                "treatment", "Facial", "preferredDate", "2027-01-10", "preferredTime", "14:00",
+                "utm_source", "facebook", "utm_campaign", "facial-jan", "ad_id", "12001");
+        Map<String, Object> first = service.publicCreateBooking(tenant, body);
+        assertEquals(Boolean.TRUE, first.get("created"));
+        assertEquals("SENT_TO_RECEPTIONIST", first.get("status"));
+        Map<String, Object> again = service.publicCreateBooking(tenant, body);
+        assertEquals(Boolean.FALSE, again.get("created"));
+        assertEquals(1, bookingStore.size());
+        assertEquals(1, leadStore.size());
+        assertEquals("12001", leadStore.get(0).getAdId());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.publicCreateBooking(tenant, body("name", "No Phone")));
+    }
+
+    @Test
+    void oldRowsWithNullRetryAndAttributionAreSafe() {
+        IntegrationSyncLog old = new IntegrationSyncLog();
+        old.setId(99L);
+        old.setTenantId(7L);
+        old.setStatus("FAILED");
+        old.setAction("event:lead.created");
+        // attemptCount/nextRetryAt/eventId all null, as on pre-P2 rows.
+        logStore.add(old);
+        assertEquals(null, IntegrationService.nextRetryFor(IntegrationService.MAX_ATTEMPTS));
+        assertTrue(IntegrationService.nextRetryFor(1) != null);
+        Map<String, Object> summary = service.attributionSummary(tenant);
+        assertEquals(Integer.valueOf(0), summary.get("attributedLeads"));
+        assertEquals(7, IntegrationService.EVENTS.size());
+        assertTrue(IntegrationService.EVENTS.contains("payment.paid"));
+        assertTrue(IntegrationService.EVENTS.contains("handover.created"));
+        assertEquals(5, service.recipes().size());
     }
 
     @Test

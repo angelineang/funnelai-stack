@@ -108,6 +108,13 @@ public class CustomerPaymentService {
         this.googleCalendar = googleCalendar;
     }
 
+    private IntegrationService integrationService;
+
+    @Autowired(required = false)
+    public void setIntegrationService(IntegrationService integrationService) {
+        this.integrationService = integrationService;
+    }
+
     public boolean mockEnabled() {
         return appProperties.getMockPayment().isEnabled();
     }
@@ -1344,6 +1351,7 @@ public class CustomerPaymentService {
 
     /** Fetch invoice/receipt/method from Stripe (best effort), then mark PAID. */
     private void enrichAndMarkPaid(Tenant tenant, CustomerPayment payment, Session session) {
+        boolean wasPaid = CustomerPayment.PAID.equals(payment.getStatus());
         String methodType = null;
         String receiptUrl = null;
         String invoiceId = session.getInvoice();
@@ -1377,6 +1385,24 @@ public class CustomerPaymentService {
         }
         markPaid(payment, session.getPaymentIntent(), methodType, invoiceId, invoiceUrl, invoicePdf, receiptUrl);
         payments.save(payment);
+        if (!wasPaid && integrationService != null) {
+            // Real Stripe-paid only (mock completions never emit). Duplicate webhooks: wasPaid guard.
+            java.util.Map<String, Object> data = new LinkedHashMap<String, Object>();
+            Lead lead = payment.getLeadId() == null ? null : leads.findById(payment.getLeadId()).orElse(null);
+            if (lead != null && tenant.getId().equals(lead.getTenantId())) {
+                data.putAll(IntegrationService.leadData(lead));
+            }
+            data.put("paymentId", payment.getId());
+            data.put("leadId", payment.getLeadId());
+            data.put("bookingId", payment.getBookingId());
+            data.put("name", payment.getCustomerName());
+            data.put("kind", payment.getKind());
+            data.put("purpose", payment.getPurpose());
+            data.put("value", Double.valueOf(payment.getAmountSen() / 100.0));
+            data.put("currency", payment.getCurrency());
+            data.put("paidAt", payment.getPaidAt() == null ? null : payment.getPaidAt().toString());
+            integrationService.emitQuietly(tenant, "payment.paid", data);
+        }
     }
 
     private void markPaid(CustomerPayment payment, String paymentIntentId, String methodType,

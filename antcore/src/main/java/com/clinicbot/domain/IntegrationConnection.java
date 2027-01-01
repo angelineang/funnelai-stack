@@ -6,7 +6,7 @@ import javax.persistence.*; import java.time.Instant;
 @Getter @Setter
 public class IntegrationConnection {
     public static final String NOT_CONNECTED="NOT_CONNECTED", CONNECTED="CONNECTED", ERROR="ERROR", DISABLED="DISABLED";
-    public static final String GOOGLE_SHEETS="google_sheets", SHOPIFY="shopify", WOOCOMMERCE="woocommerce", HUBSPOT="hubspot", ZAPIER="zapier", WEBHOOK="webhook";
+    public static final String GOOGLE_SHEETS="google_sheets", SHOPIFY="shopify", WOOCOMMERCE="woocommerce", HUBSPOT="hubspot", ZAPIER="zapier", MAKE="make", WEBHOOK="webhook", META_CAPI="meta_capi", TIKTOK_EVENTS="tiktok_events";
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
     @Column(name="tenant_id",nullable=false) private Long tenantId;
     @Column(nullable=false,length=32) private String provider;

@@ -190,6 +190,7 @@ public class WhatsAppInboundService {
                             continue;
                         }
                         try {
+                            JsonNode referral = message.path("referral");
                             if ("text".equals(type)) {
                                 processIncoming(phoneNumberId, identity,
                                         message.path("text").path("body").asText(""));
@@ -221,6 +222,9 @@ public class WhatsAppInboundService {
                                         }
                                     }
                                 }
+                            }
+                            if (referral != null && referral.isObject()) {
+                                captureReferral(phoneNumberId, identity, referral);
                             }
                         } catch (RuntimeException ex) {
                             // Reply may already be in Conversation UI (openTurn/closeTurn commit first).
@@ -362,6 +366,33 @@ public class WhatsAppInboundService {
             }
         }
         return identity.phone != null ? identity.phone : identity.bsuid;
+    }
+
+    /**
+     * Click-to-WhatsApp ad referral (first-touch): source_id is the ad id,
+     * ctwa_clid is the click id Meta CAPI needs. Only fills blanks.
+     */
+    void captureReferral(String phoneNumberId, Identity identity, JsonNode referral) {
+        if (leadRepository == null || referral == null || !referral.isObject()) return;
+        try {
+            Tenant tenant = tenantService.requireByWhatsappTo(phoneNumberId);
+            String sessionKey = resolveSessionKey(tenant, identity);
+            Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), sessionKey).orElse(null);
+            if (lead == null) return;
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<String, Object>();
+            data.put("ad_platform", "meta");
+            data.put("ad_id", referral.path("source_id").asText(""));
+            data.put("ad_campaign", referral.path("headline").asText(""));
+            data.put("ctwa_clid", referral.path("ctwa_clid").asText(""));
+            if (IntegrationService.applyAttribution(lead, data)) {
+                if (lead.getReferralSource() == null || lead.getReferralSource().trim().isEmpty()) {
+                    lead.setReferralSource("Click-to-WhatsApp ad");
+                }
+                leadRepository.save(lead);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("WhatsApp referral capture failed: {}", ex.getMessage());
+        }
     }
 
     private void linkIdentity(Tenant tenant, String sessionKey, Identity identity) {

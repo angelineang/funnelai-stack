@@ -7,6 +7,9 @@ public interface IntegrationSyncLogRepository extends JpaRepository<IntegrationS
     List<IntegrationSyncLog> findByTenantIdOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
     Optional<IntegrationSyncLog> findByIdAndTenantId(Long id, Long tenantId);
     long countByTenantIdAndStatusAndCreatedAtGreaterThanEqual(Long tenantId, String status, java.time.Instant since);
+    java.util.List<IntegrationSyncLog> findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+            String status, java.time.Instant due, Pageable pageable);
+    long countByTenantIdAndStatusAndNextRetryAtIsNotNull(Long tenantId, String status);
     long countByTenantIdAndStatusAndConnectionIdIsNotNullAndCreatedAtGreaterThanEqual(
             Long tenantId, String status, java.time.Instant since);
 }

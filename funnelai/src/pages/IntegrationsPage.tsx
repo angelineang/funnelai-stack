@@ -155,7 +155,7 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
                     onChange={(e) => setDraft({ secrets: { ...draft.secrets, [f]: e.target.value } })} />}</label>
           ))}
         </div>
-        {(conn.provider === "zapier" || conn.provider === "webhook") && (
+        {(conn.provider === "zapier" || conn.provider === "make" || conn.provider === "webhook") && (
           <p className="mt-3 break-all text-xs text-slate-400">{s.inbound}: {window.location.origin}{conn.inboundPath}</p>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
@@ -165,7 +165,7 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
               method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft)
             }), s.saved)}>{busy === "save-" + key ? "…" : s.save}</button>
           <button type="button" className={ghostBtn} disabled={!!busy || dirty}
-            onClick={() => act("test-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id + "/test", { method: "POST" }))}>
+            onClick={() => { if (window.confirm(s.testConfirm)) act("test-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id + "/test", { method: "POST" })); }}>
             {busy === "test-" + key ? s.testing : s.test}</button>
           {(meta?.actions || []).filter((a: string) => a !== "send_test").map((a: string) => (
             <button key={a} type="button" className={ghostBtn} disabled={!!busy || dirty}
@@ -173,13 +173,13 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
                 method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: a })
               }))}>{busy === a + "-" + key ? "…" : (s.actions[a] || a)}</button>
           ))}
-          {(conn.provider === "zapier" || conn.provider === "webhook") && (
+          {(conn.provider === "zapier" || conn.provider === "make" || conn.provider === "webhook") && (
             <button type="button" className={ghostBtn} disabled={!!busy}
               onClick={() => act("rotate-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id + "/rotate-secret", { method: "POST" }))}>
               {s.rotate}</button>
           )}
           <button type="button" className="text-xs font-semibold text-rose-300 disabled:opacity-50" disabled={!!busy}
-            onClick={() => act("del-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id, { method: "DELETE" }))}>
+            onClick={() => { if (window.confirm(s.removeConfirm)) act("del-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id, { method: "DELETE" })); }}>
             {s.remove}</button>
         </div>
       </div>
@@ -203,8 +203,10 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
         <h1 className="font-display text-3xl text-ivory">{s.title}</h1>
         <p className="mt-1 text-sm text-slate-400">{s.subtitle}</p>
         <p className="mt-1 text-xs text-slate-500">
-          {s.envNote}: service account {data.env?.googleSheetsServiceAccount ? s.configured : s.notConfigured}
-          {" · "}spreadsheet {data.env?.googleSheetsSpreadsheet ? s.configured : s.notConfigured}
+          {s.envNote}: Google Sheets {data.env?.googleSheetsServiceAccount ? s.configured : s.notConfigured}
+          {" · "}Meta CAPI {data.env?.metaCapiDataset && data.env?.metaCapiToken ? s.configured : s.notConfigured}
+          {" · "}TikTok {data.env?.tiktokPixel && data.env?.tiktokToken ? s.configured : s.notConfigured}
+          {" · "}{s.retryQueue}: {data.retryQueue ?? 0}
         </p>
       </div>
       {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}</div>}
@@ -317,6 +319,30 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div className={cardCls}>
+          <h3 className="font-display text-lg text-ivory">{s.attribution}</h3>
+          <div className="mt-3 flex flex-wrap gap-4 text-sm text-slate-200">
+            <span><b className="text-ivory">{data.attribution?.attributedLeads ?? 0}</b> {s.attrLeads}</span>
+            <span>→ <b className="text-ivory">{data.attribution?.bookings ?? 0}</b> {s.attrBookings}</span>
+            <span>→ <b className="text-ivory">{data.attribution?.paidDeposits ?? 0}</b> {s.attrDeposits}
+              {data.attribution?.paidDepositSen ? " (RM" + (data.attribution.paidDepositSen / 100).toFixed(2) + ")" : ""}</span>
+          </div>
+          {Object.keys(data.attribution?.byPlatform || {}).length > 0 && (
+            <p className="mt-2 text-xs text-amber-200">
+              {Object.keys(data.attribution.byPlatform).map((k) => k + ": " + data.attribution.byPlatform[k]).join(" · ")}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-slate-400">{s.attrNote}</p>
+          <p className="mt-3 text-xs text-slate-400">{s.eventsTitle}: {(data.events || []).join(", ")}</p>
+          <h4 className="mt-5 font-semibold text-amber-100">{s.recipes}</h4>
+          <p className="mt-1 text-xs text-slate-400">{s.recipesHint}</p>
+          {(data.recipes || []).map((r: any) => (
+            <div key={r.id} className="mt-2 text-sm text-slate-200">
+              <b>{s.recipeNames[r.id] || r.id}</b> <span className="font-mono text-xs text-slate-400">{r.event}</span>
+              <span className="block text-xs text-slate-400">{s.recipeSteps[r.id] || ""}</span>
+            </div>
+          ))}
+        </div>
+        <div className={cardCls}>
           <h3 className="font-display text-lg text-ivory">{s.apiKeys}</h3>
           {(data.apiKeys || []).map((k: any) => (
             <div key={k.id} className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-200">
@@ -371,6 +397,8 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
               <p key={i} className="font-mono">{e.method} {e.path}{e.scope ? "  [" + e.scope + "]" : ""} — {e.description}</p>
             ))}
             <p className="break-words">{data.docs?.webhooks}</p>
+            {data.docs?.conversions && <p className="break-words">{data.docs.conversions}</p>}
+            {data.docs?.retry && <p className="break-words">{data.docs.retry}</p>}
           </div>
         </div>
 
@@ -397,7 +425,10 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
                 <span className={"mr-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold "
                   + (l.status === "SUCCESS" ? statusTone("CONNECTED") : statusTone("ERROR"))}>{l.status}</span>
                 <span className="text-xs text-slate-400">{l.provider} · {l.direction} · {l.action} · {fmt(l.createdAt, s.never)}</span>
-                <span className="block break-words text-xs text-slate-300">{l.message}</span>
+                <span className="block break-words text-xs text-slate-300">{l.message}
+                  {l.attemptCount > 1 ? " · " + s.attempt + " " + l.attemptCount : ""}
+                  {l.nextRetryAt ? " · " + s.nextRetry + " " + fmt(l.nextRetryAt, s.never) : ""}
+                  {l.eventId ? " · " + l.eventId : ""}</span>
                 {l.retryable && (
                   <button type="button" className={ghostBtn + " mt-1"} disabled={!!busy}
                     onClick={() => act("retry-" + l.id, () => api("/api/integrations/" + company + "/logs/" + l.id + "/retry", { method: "POST" }))}>

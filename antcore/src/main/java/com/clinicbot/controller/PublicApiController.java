@@ -82,6 +82,24 @@ public class PublicApiController {
         }
     }
 
+    @PostMapping("/bookings")
+    public ResponseEntity<Map<String, Object>> createBooking(
+            @RequestHeader(value = "X-Api-Key", required = false) String apiKey,
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody Map<String, Object> body) {
+        try {
+            Tenant tenant = tenant(apiKey, auth, "bookings:write");
+            return ResponseEntity.ok(integrations.publicCreateBooking(tenant,
+                    body == null ? new LinkedHashMap<String, Object>() : body));
+        } catch (SecurityException e) {
+            return error(HttpStatus.UNAUTHORIZED, e);
+        } catch (IntegrationService.RateLimitException e) {
+            return error(HttpStatus.TOO_MANY_REQUESTS, e);
+        } catch (IllegalArgumentException e) {
+            return error(HttpStatus.BAD_REQUEST, e);
+        }
+    }
+
     private Tenant tenant(String apiKey, String auth, String scope) {
         String raw = apiKey;
         if ((raw == null || raw.trim().isEmpty()) && auth != null

@@ -196,6 +196,25 @@ public class Lead {
     @Column(name = "first_staff_response_at")
     private Instant firstStaffResponseAt;
 
+    /** P2 ad attribution, first-touch only. All nullable: old leads have none. */
+    @Column(name = "ad_platform", length = 32)
+    private String adPlatform;
+    @Column(name = "ad_id", length = 128)
+    private String adId;
+    @Column(name = "ad_campaign", length = 255)
+    private String adCampaign;
+    /** ctwa_clid / fbclid / ttclid, whichever the ad click carried. */
+    @Column(name = "click_id", length = 512)
+    private String clickId;
+    @Column(name = "utm_source", length = 128)
+    private String utmSource;
+    @Column(name = "utm_medium", length = 128)
+    private String utmMedium;
+    @Column(name = "utm_campaign", length = 255)
+    private String utmCampaign;
+    @Column(name = "attribution_at")
+    private Instant attributionAt;
+
     @Column(name = "last_message_at")
     private Instant lastMessageAt = Instant.now();
 
