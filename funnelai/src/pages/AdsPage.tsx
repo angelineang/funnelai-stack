@@ -62,7 +62,10 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [columns, setColumns] = useState<ColumnId[]>(loadColumns);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "", dir: -1 });
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>(() => {
+    try { const s = JSON.parse(localStorage.getItem("antcore:adsSort") || "null"); if (s && s.key) return s; } catch { /* default */ }
+    return { key: "", dir: -1 };
+  });
   const [creating, setCreating] = useState(false);
   const [wiz, setWiz] = useState<any>(null);
   const openWiz = () => {
@@ -122,12 +125,18 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = q ? allItems.filter((i: any) => String(i.name || "").toLowerCase().includes(q) || String(i.id || "").includes(q)) : [...allItems];
+    const activeRank = (i: any) => String(i.effectiveStatus || i.status || "") === "ACTIVE" ? 0 : 1;
     if (sort.key) {
       filtered.sort((a: any, b: any) => {
         const av = sort.key === "name" ? String(a.name || "") : Number(a[sort.key] ?? -1);
         const bv = sort.key === "name" ? String(b.name || "") : Number(b[sort.key] ?? -1);
         return (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
       });
+    } else {
+      // Meta Ads Manager default: Active delivery first, then results, then spend.
+      filtered.sort((a: any, b: any) => activeRank(a) - activeRank(b)
+        || (Number(b.results) || 0) - (Number(a.results) || 0)
+        || (Number(b.amountSpent ?? b.spend) || 0) - (Number(a.amountSpent ?? a.spend) || 0));
     }
     return filtered;
   }, [allItems, search, sort]);
@@ -193,7 +202,19 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       return next;
     });
   };
-  const sortBy = (key: string) => setSort((s) => ({ key, dir: s.key === key && s.dir === -1 ? 1 : -1 }));
+  const sortBy = (key: string) => setSort((s) => {
+    const next = { key, dir: (s.key === key && s.dir === -1 ? 1 : -1) as 1 | -1 };
+    try { localStorage.setItem("antcore:adsSort", JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
+  const exactRange = (() => {
+    if (data?.dateStart && data?.dateStop) return data.dateStart + " – " + data.dateStop;
+    const kl = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kuala_Lumpur" }));
+    const fmtD = (d: Date) => d.toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric" });
+    const days = range === "last_7d" ? 7 : range === "last_30d" ? 30 : range === "last_90d" ? 90 : 0;
+    if (days) { const end = new Date(kl); end.setDate(end.getDate() - 1); const start = new Date(end); start.setDate(start.getDate() - days + 1); return fmtD(start) + " – " + fmtD(end); }
+    return rangeLabel[range];
+  })();
   const tabs = [
     { id: "campaigns" as const, label: t.analyticsAdsCampaigns || "Campaigns" },
     { id: "adsets" as const, label: t.analyticsAdsAdsets || "Ad sets" },
@@ -311,6 +332,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             className="rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white">
             {RANGES.map((r) => <option key={r} value={r}>{rangeLabel[r]}</option>)}
           </select>
+          <span className="text-xs text-slate-400">{exactRange}{data.attribution ? " · " + data.attribution : ""}</span>
           <div className="relative ml-auto">
             <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen}
               className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200">{t.adsColumns || "Columns"} ▾</button>
@@ -357,7 +379,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                 {columns.map((c) => (
                   <th key={c} className={"whitespace-nowrap px-3 py-2.5 font-medium " + (numericCols.includes(c) || c === "actions" ? "text-right" : "")}>
                     {sortKey[c]
-                      ? <button type="button" onClick={() => sortBy(sortKey[c]!)} className="uppercase tracking-wider hover:text-white">{columnLabel[c]}{sort.key === sortKey[c] ? (sort.dir === -1 ? " ↓" : " ↑") : ""}</button>
+                      ? <button type="button" onClick={() => sortBy(sortKey[c]!)} className="uppercase tracking-wider hover:text-white">{columnLabel[c]}{sort.key === sortKey[c] ? (sort.dir === -1 ? " ↓" : " ↑") : (!sort.key && c === "results" ? " ↓" : " ↕")}</button>
                       : columnLabel[c]}
                   </th>
                 ))}

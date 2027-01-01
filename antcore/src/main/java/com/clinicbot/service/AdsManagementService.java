@@ -413,9 +413,14 @@ public class AdsManagementService {
                             String idField, String actId, String token, String preset) {
         try {
             JsonNode data = graphGet(actId + "/insights?level=" + level
-                    + "&date_preset=" + preset + "&fields=" + idField
+                    + "&date_preset=" + preset + "&action_attribution_windows=[%227d_click%22,%221d_view%22]&fields=date_start,date_stop," + idField
                     + ",spend,impressions,reach,frequency,cpm,clicks,cpc,ctr,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,outbound_clicks,actions,video_play_actions,video_avg_time_watched_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p95_watched_actions,video_p100_watched_actions,video_thruplay_watched_actions&limit=200", token).path("data");
             if (!data.isArray()) return;
+            if (data.size() > 0) {
+                out.put("dateStart", data.get(0).path("date_start").asText(""));
+                out.put("dateStop", data.get(0).path("date_stop").asText(""));
+                out.put("attribution", "7-day click, 1-day view");
+            }
             Map<String, JsonNode> byId = new LinkedHashMap<String, JsonNode>();
             for (JsonNode node : data) byId.put(node.path(idField).asText(""), node);
             Object rowsObj = out.get(key);
