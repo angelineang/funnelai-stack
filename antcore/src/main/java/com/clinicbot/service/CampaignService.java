@@ -797,7 +797,22 @@ public class CampaignService {
             "Hi {{1}}, your stamp card at {{2}} is full — your reward is ready to redeem on your next visit. Reply here to book with our team.",
             "Hai {{1}}, kad setem anda di {{2}} sudah penuh — ganjaran anda sedia ditebus pada kunjungan seterusnya. Balas di sini untuk menempah dengan pasukan kami.",
             "您好 {{1}}，您在 {{2}} 的集章卡已集满 — 下次光临时即可兑换奖励。回复这里向团队预约。",
-            new String[]{"Book now"}, new String[]{"Tempah sekarang"}, new String[]{"立即预约"})
+            new String[]{"Book now"}, new String[]{"Tempah sekarang"}, new String[]{"立即预约"}),
+        new StarterDef("no_show_recovery", "UTILITY",
+            "Hi {{1}}, we noticed you could not make your appointment at {{2}} ({{3}}). No worries — reply here and our team will help you rebook. Reply STOP to opt out.",
+            "Hai {{1}}, kami perasan anda tidak dapat hadir ke temujanji di {{2}} ({{3}}). Tiada masalah — balas di sini dan pasukan kami akan bantu anda tempah masa baharu. Balas STOP untuk berhenti.",
+            "您好 {{1}}，我们留意到您未能出席在 {{2}} 的预约（{{3}}）。没关系 — 直接回复这里，我们的团队会帮您重新安排时间。回复 STOP 退订。",
+            new String[]{"Rebook"}, new String[]{"Tempah semula"}, new String[]{"重新预约"}),
+        new StarterDef("abandoned_enquiry", "MARKETING",
+            "Hi {{1}}, thanks for enquiring at {{2}} about {{3}}. Still interested? Reply here and our team will help you book. Reply STOP to opt out.",
+            "Hai {{1}}, terima kasih kerana bertanya di {{2}} tentang {{3}}. Masih berminat? Balas di sini dan pasukan kami akan bantu anda membuat tempahan. Balas STOP untuk berhenti.",
+            "您好 {{1}}，感谢您咨询 {{2}} 的 {{3}}。还感兴趣吗？回复这里，我们的团队会帮您预约。回复 STOP 退订。",
+            new String[]{"Book now"}, new String[]{"Tempah sekarang"}, new String[]{"立即预约"}),
+        new StarterDef("review_request", "UTILITY",
+            "Hi {{1}}, thank you for visiting {{2}}. If you were happy with your visit, we would really appreciate a review: {{3}}. Reply STOP to opt out.",
+            "Hai {{1}}, terima kasih kerana melawat {{2}}. Jika anda berpuas hati, kami amat menghargai ulasan anda: {{3}}. Balas STOP untuk berhenti.",
+            "您好 {{1}}，感谢您光临 {{2}}。如果您满意我们的服务，欢迎留下评价：{{3}}。回复 STOP 退订。",
+            new String[]{"Leave a review"}, new String[]{"Tulis ulasan"}, new String[]{"留下评价"})
     );
 
     public static final String BIRTHDAY_TEMPLATE_NAME = "birthday_treat";

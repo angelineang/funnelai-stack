@@ -645,6 +645,26 @@ public class Tenant {
     @Column(name = "birthday_last_error")
     private String birthdayLastError;
 
+    /** Recovery automations (P1e, WhatsApp Campaigns): owner-enabled per kind.
+     *  All nullable: null = disabled / defaults, so old rows load unchanged. */
+    @Column(name = "recovery_no_show_enabled") private Boolean recoveryNoShowEnabled;
+    @Column(name = "recovery_no_show_delay_hours") private Integer recoveryNoShowDelayHours;
+    @Column(name = "recovery_no_show_daily_cap") private Integer recoveryNoShowDailyCap;
+    @Column(name = "recovery_no_show_template_name", length = 128) private String recoveryNoShowTemplateName;
+    @Column(name = "recovery_abandoned_enabled") private Boolean recoveryAbandonedEnabled;
+    @Column(name = "recovery_abandoned_delay_hours") private Integer recoveryAbandonedDelayHours;
+    @Column(name = "recovery_abandoned_daily_cap") private Integer recoveryAbandonedDailyCap;
+    @Column(name = "recovery_abandoned_template_name", length = 128) private String recoveryAbandonedTemplateName;
+    @Column(name = "recovery_review_enabled") private Boolean recoveryReviewEnabled;
+    @Column(name = "recovery_review_delay_hours") private Integer recoveryReviewDelayHours;
+    @Column(name = "recovery_review_daily_cap") private Integer recoveryReviewDailyCap;
+    @Column(name = "recovery_review_template_name", length = 128) private String recoveryReviewTemplateName;
+    /** Optional public review link filled into the review request. */
+    @Column(name = "recovery_review_url", length = 500) private String recoveryReviewUrl;
+    @Column(name = "recovery_last_run_at") private Instant recoveryLastRunAt;
+    @Type(type = "text")
+    @Column(name = "recovery_last_error") private String recoveryLastError;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 

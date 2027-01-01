@@ -11,6 +11,7 @@ import com.clinicbot.repository.WaTemplateRepository;
 import com.clinicbot.service.CampaignService;
 import com.clinicbot.service.MetaWhatsAppService;
 import com.clinicbot.service.PortalAuthService;
+import com.clinicbot.service.RecoveryAutomationService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -45,11 +46,12 @@ public class CampaignController {
     private final WaTemplateRepository templateRepo;
     private final PromotionRepository promotionRepo;
     private final TenantRepository tenantRepo;
+    private final RecoveryAutomationService recovery;
 
     public CampaignController(PortalAuthService portalAuthService, CampaignService campaigns,
                               MetaWhatsAppService meta, WaCampaignRepository campaignRepo,
                               WaTemplateRepository templateRepo, PromotionRepository promotionRepo,
-                              TenantRepository tenantRepo) {
+                              TenantRepository tenantRepo, RecoveryAutomationService recovery) {
         this.portalAuthService = portalAuthService;
         this.campaigns = campaigns;
         this.meta = meta;
@@ -57,6 +59,7 @@ public class CampaignController {
         this.templateRepo = templateRepo;
         this.promotionRepo = promotionRepo;
         this.tenantRepo = tenantRepo;
+        this.recovery = recovery;
     }
 
     @GetMapping("/{tenantCode}")
@@ -75,6 +78,7 @@ public class CampaignController {
         out.put("ratesRm", rates);
         out.put("presets", campaigns.presetCounts(tenant));
         out.put("birthday", campaigns.birthdayView(tenant));
+        out.put("recovery", recovery.view(tenant));
 
         List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>();
         for (WaTemplate template : templateRepo.findByTenantIdOrderByNameAsc(tenant.getId())) {
@@ -281,6 +285,27 @@ public class CampaignController {
         Tenant tenant = portalAuthService.requireCampaignSender(auth, tenantCode);
         return campaigns.runBirthdayAutomation(tenant,
                 LocalDate.now(ZoneId.of("Asia/Kuala_Lumpur")));
+    }
+
+    // ---------- recovery automations (P1e, one home: WhatsApp Campaigns) ----------
+
+    /** Owner/admin only: enable/disable each recovery kind, delay, cap, template. */
+    @PatchMapping("/{tenantCode}/recovery")
+    public Map<String, Object> recoverySettings(@RequestHeader(value = "Authorization", required = false) String auth,
+                                                @PathVariable String tenantCode,
+                                                @RequestBody Map<String, Object> body) {
+        Tenant tenant = portalAuthService.requireCampaignSender(auth, tenantCode);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("recovery", recovery.updateSettings(tenant, body));
+        return out;
+    }
+
+    /** Run due recovery sends now (same rules as the 15-minute scheduler). */
+    @PostMapping("/{tenantCode}/recovery/run")
+    public Map<String, Object> recoveryRun(@RequestHeader(value = "Authorization", required = false) String auth,
+                                           @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireCampaignSender(auth, tenantCode);
+        return recovery.run(tenant, Instant.now());
     }
 
     @PatchMapping("/{tenantCode}/audience/{leadId}/birthday")

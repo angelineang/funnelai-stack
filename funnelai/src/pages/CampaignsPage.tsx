@@ -56,7 +56,7 @@ const STR: Record<string, Record<string, string>> = {
     wabaMissing: "No WhatsApp Business Account ID yet — template sync/create needs it (below, Templates tab).",
     yourBusiness: "Your Business", online: "online · WhatsApp Business", previewPlaceholder: "Pick a template to preview the message.",
     duplicateWarn: "Possible duplicate", notApproved: "This template is not approved by Meta yet, so it cannot be broadcast.",
-    starters: "Create starter templates", startersSub: "One click creates promo_offer, birthday_treat, winback and stamp_reward_ready in English, Bahasa Malaysia and Chinese, and submits them to Meta for approval. appointment_reminder is created automatically by booking reminders.",
+    starters: "Create starter templates", startersSub: "One click creates promo_offer, birthday_treat, winback, stamp_reward_ready, no_show_recovery, abandoned_enquiry and review_request in English, Bahasa Malaysia and Chinese, and submits them to Meta for approval. appointment_reminder is created automatically by booking reminders.",
     startersGuide: "How templates work: 1) Create starter templates (or sync existing ones). 2) Meta reviews them — usually minutes to a day. 3) Click Sync from Meta to refresh APPROVED / PENDING / REJECTED status. 4) Only APPROVED templates can broadcast. Rejected templates show Meta's reason and must be fixed in Meta Business Suite.",
     startersDone: "Starter templates submitted — sync later to check Meta approval.",
     birthdayTitle: "Birthday automation", birthdaySub: "Every day at 9am, opted-in contacts with a birthday get the birthday_treat template. One per person per year; STOP/opt-out always honoured.",
@@ -66,6 +66,17 @@ const STR: Record<string, Record<string, string>> = {
     birthdayLast: "Last run", birthdaySent: "sent", birthdayRunNow: "Run now", birthdaySaved: "Birthday settings saved.",
     birthdayNotApproved: "Birthday template is not approved by Meta yet — create starter templates, wait for approval, then sync.",
     birthdayCol: "Birthday", birthdaySave: "Save",
+    recoveryTitle: "Recovery automations", recoverySub: "Owner-enabled follow-ups in one place: no-show, abandoned enquiry (including abandoned carts from Catalog) and review request. Only opted-in contacts; a reply, new booking, completed visit or STOP stops the follow-up. Inside 24h a free-text message sends; outside 24h only an approved template sends.",
+    recNoShow: "No-show recovery", recNoShowSub: "After a missed appointment, invite the customer to rebook.",
+    recAbandoned: "Abandoned enquiry", recAbandonedSub: "Enquired then went silent without booking — also covers abandoned carts via the Catalog recovery hook (no duplicate setup).",
+    recReview: "Review request", recReviewSub: "After a completed visit, ask for a review.",
+    recEnable: "Enable", recDelay: "Delay (hours)", recCap: "Daily cap", recTemplate: "Template (outside 24h)",
+    recReviewUrl: "Review link (optional, fills the review message)", recSaved: "Recovery settings saved.",
+    recRunNow: "Run recovery now", recNotApproved: "Template not approved by Meta yet — create starter templates, wait for approval, then sync. Outside-24h sends stay blocked until then.",
+    recHistory: "Recovery history", recNoHistory: "No recovery messages yet. Enable one above; history and results appear here.",
+    recResults: "Results", recSent: "sent", recReplied: "replied", recBooked: "booked", recCompleted: "completed",
+    recStopped: "stopped", recFailed: "failed", recCustomer: "Customer", recKind: "Type", recStatus: "Status",
+    recWhen: "When", recResult: "Result", recLastRun: "Last run",
     lastInteraction: "Last interaction", within24h: "Within 24 hours", within7d: "Within 7 days",
     within30d: "Within 30 days", over30d: "Over 30 days ago", never: "Never messaged",
     bookingStatus: "Latest booking", bookingNone: "No booking yet", bookingPending: "Waiting for team confirm",
@@ -123,7 +134,7 @@ const STR: Record<string, Record<string, string>> = {
     wabaMissing: "Belum ada ID Akaun Perniagaan WhatsApp — segerak/cipta templat memerlukannya (tab Templat di bawah).",
     yourBusiness: "Perniagaan Anda", online: "dalam talian · WhatsApp Business", previewPlaceholder: "Pilih templat untuk pratonton mesej.",
     duplicateWarn: "Mungkin pendua", notApproved: "Templat ini belum diluluskan Meta, jadi tidak boleh disiarkan.",
-    starters: "Cipta templat permulaan", startersSub: "Satu klik mencipta promo_offer, birthday_treat, winback dan stamp_reward_ready dalam Bahasa Inggeris, Bahasa Malaysia dan Cina, dan menghantarnya ke Meta untuk kelulusan. appointment_reminder dicipta automatik oleh peringatan tempahan.",
+    starters: "Cipta templat permulaan", startersSub: "Satu klik mencipta promo_offer, birthday_treat, winback, stamp_reward_ready, no_show_recovery, abandoned_enquiry dan review_request dalam Bahasa Inggeris, Bahasa Malaysia dan Cina, dan menghantarnya ke Meta untuk kelulusan. appointment_reminder dicipta automatik oleh peringatan tempahan.",
     startersGuide: "Cara templat berfungsi: 1) Cipta templat permulaan (atau segerak yang sedia ada). 2) Meta menyemaknya — biasanya beberapa minit hingga sehari. 3) Klik Segerak dari Meta untuk status APPROVED / PENDING / REJECTED. 4) Hanya templat APPROVED boleh disiarkan. Templat ditolak menunjukkan sebab Meta dan mesti dibaiki dalam Meta Business Suite.",
     startersDone: "Templat permulaan dihantar — segerak kemudian untuk semak kelulusan Meta.",
     birthdayTitle: "Automasi hari lahir", birthdaySub: "Setiap hari 9 pagi, kontak opt-in yang menyambut hari lahir menerima templat birthday_treat. Sekali seorang setahun; STOP/opt-out sentiasa dihormati.",
@@ -133,6 +144,17 @@ const STR: Record<string, Record<string, string>> = {
     birthdayLast: "Larian terakhir", birthdaySent: "dihantar", birthdayRunNow: "Jalankan sekarang", birthdaySaved: "Tetapan hari lahir disimpan.",
     birthdayNotApproved: "Templat hari lahir belum diluluskan Meta — cipta templat permulaan, tunggu kelulusan, kemudian segerak.",
     birthdayCol: "Hari lahir", birthdaySave: "Simpan",
+    recoveryTitle: "Automasi pemulihan", recoverySub: "Susulan yang diaktifkan pemilik di satu tempat: tidak hadir, pertanyaan terbengkalai (termasuk troli terbengkalai dari Katalog) dan permintaan ulasan. Hanya kontak opt-in; balasan, tempahan baharu, kunjungan selesai atau STOP menghentikan susulan. Dalam 24 jam mesej teks bebas dihantar; luar 24 jam hanya templat diluluskan dihantar.",
+    recNoShow: "Pemulihan tidak hadir", recNoShowSub: "Selepas temujanji terlepas, jemput pelanggan tempah semula.",
+    recAbandoned: "Pertanyaan terbengkalai", recAbandonedSub: "Bertanya kemudian senyap tanpa tempahan — juga meliputi troli terbengkalai melalui hook pemulihan Katalog (tiada tetapan pendua).",
+    recReview: "Permintaan ulasan", recReviewSub: "Selepas kunjungan selesai, minta ulasan.",
+    recEnable: "Aktifkan", recDelay: "Lengah (jam)", recCap: "Had harian", recTemplate: "Templat (luar 24 jam)",
+    recReviewUrl: "Pautan ulasan (pilihan, mengisi mesej ulasan)", recSaved: "Tetapan pemulihan disimpan.",
+    recRunNow: "Jalankan pemulihan sekarang", recNotApproved: "Templat belum diluluskan Meta — cipta templat permulaan, tunggu kelulusan, kemudian segerak. Hantaran luar 24 jam kekal disekat sehingga itu.",
+    recHistory: "Sejarah pemulihan", recNoHistory: "Belum ada mesej pemulihan. Aktifkan satu di atas; sejarah dan hasil akan muncul di sini.",
+    recResults: "Hasil", recSent: "dihantar", recReplied: "dibalas", recBooked: "ditempah", recCompleted: "selesai",
+    recStopped: "dihentikan", recFailed: "gagal", recCustomer: "Pelanggan", recKind: "Jenis", recStatus: "Status",
+    recWhen: "Bila", recResult: "Hasil", recLastRun: "Larian terakhir",
     lastInteraction: "Interaksi terakhir", within24h: "Dalam 24 jam", within7d: "Dalam 7 hari",
     within30d: "Dalam 30 hari", over30d: "Lebih 30 hari lalu", never: "Belum pernah mesej",
     bookingStatus: "Tempahan terkini", bookingNone: "Belum ada tempahan", bookingPending: "Menunggu pengesahan pasukan",
@@ -190,7 +212,7 @@ const STR: Record<string, Record<string, string>> = {
     wabaMissing: "还没有 WhatsApp 商业账户 ID — 模板同步/创建需要它（见下方模板页）。",
     yourBusiness: "你的商家", online: "在线 · WhatsApp Business", previewPlaceholder: "选择模板预览消息。",
     duplicateWarn: "可能重复", notApproved: "此模板尚未获 Meta 批准，不能广播。",
-    starters: "创建入门模板包", startersSub: "一键创建 promo_offer、birthday_treat、winback、stamp_reward_ready（英文、马来文、中文），并提交 Meta 批准。appointment_reminder 由预约提醒自动创建。",
+    starters: "创建入门模板包", startersSub: "一键创建 promo_offer、birthday_treat、winback、stamp_reward_ready、no_show_recovery、abandoned_enquiry、review_request（英文、马来文、中文），并提交 Meta 批准。appointment_reminder 由预约提醒自动创建。",
     startersGuide: "模板流程：1）创建入门模板（或同步已有模板）。2）Meta 审核 — 通常几分钟到一天。3）点「从 Meta 同步」刷新 APPROVED / PENDING / REJECTED 状态。4）只有 APPROVED 模板可广播。被拒模板会显示 Meta 原因，需在 Meta Business Suite 修正。",
     startersDone: "入门模板已提交 — 稍后同步查看 Meta 批准状态。",
     birthdayTitle: "生日自动化", birthdaySub: "每天早上 9 点，已订阅且当天生日的联系人会收到 birthday_treat 模板。每人每年一次；STOP/退订永远尊重。",
@@ -200,6 +222,17 @@ const STR: Record<string, Record<string, string>> = {
     birthdayLast: "上次运行", birthdaySent: "已发送", birthdayRunNow: "立即运行", birthdaySaved: "生日设置已保存。",
     birthdayNotApproved: "生日模板尚未获 Meta 批准 — 先创建入门模板，等批准后同步。",
     birthdayCol: "生日", birthdaySave: "保存",
+    recoveryTitle: "挽回自动化", recoverySub: "店主启用的跟进都在这里：未到店、咨询后沉默（包括 Catalog 的弃购购物车）、请求评价。只发给已订阅联系人；回复、新预约、已完成到店或 STOP 都会停止跟进。24 小时内发自由文本；24 小时外只发已批准模板。",
+    recNoShow: "未到店挽回", recNoShowSub: "错过预约后，邀请客户重新预约。",
+    recAbandoned: "咨询沉默挽回", recAbandonedSub: "咨询后沉默且未预约 — 也涵盖 Catalog 弃购钩子的购物车（不重复设置）。",
+    recReview: "请求评价", recReviewSub: "到店完成后，请客户留下评价。",
+    recEnable: "启用", recDelay: "延迟（小时）", recCap: "每日上限", recTemplate: "模板（24 小时外）",
+    recReviewUrl: "评价链接（可选，填入评价消息）", recSaved: "挽回设置已保存。",
+    recRunNow: "立即运行挽回", recNotApproved: "模板尚未获 Meta 批准 — 先创建入门模板，等批准后同步。在此之前 24 小时外发送会被阻止。",
+    recHistory: "挽回记录", recNoHistory: "还没有挽回消息。在上方启用一个；记录和结果会显示在这里。",
+    recResults: "结果", recSent: "已发送", recReplied: "已回复", recBooked: "已预约", recCompleted: "已完成",
+    recStopped: "已停止", recFailed: "失败", recCustomer: "客户", recKind: "类型", recStatus: "状态",
+    recWhen: "时间", recResult: "结果", recLastRun: "上次运行",
     lastInteraction: "最后互动", within24h: "24 小时内", within7d: "7 天内",
     within30d: "30 天内", over30d: "30 天前", never: "从未发消息",
     bookingStatus: "最近预约", bookingNone: "尚无预约", bookingPending: "等待团队确认",
@@ -261,6 +294,11 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [wabaSaved, setWabaSaved] = useState("");
   const [bday, setBday] = useState<any>({ enabled: false, treat: "", daysBefore: 0, templateName: "birthday_treat" });
   const [bdaySaved, setBdaySaved] = useState<any>(null);
+  const recDefault = { no_show: { enabled: false, delayHours: 2, dailyCap: 50, templateName: "no_show_recovery" },
+    abandoned: { enabled: false, delayHours: 24, dailyCap: 50, templateName: "abandoned_enquiry" },
+    review: { enabled: false, delayHours: 24, dailyCap: 50, templateName: "review_request" }, reviewUrl: "" };
+  const [rec, setRec] = useState<any>(recDefault);
+  const [recSavedState, setRecSavedState] = useState<any>(null);
   const [starterResult, setStarterResult] = useState<any>(null);
   const [dripSteps, setDripSteps] = useState<any[]>([]);
   const [ownerTick, setOwnerTick] = useState(false);
@@ -282,6 +320,17 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
       const form = { enabled: !!overview.birthday.enabled, treat: overview.birthday.treat || "",
         daysBefore: overview.birthday.daysBefore ?? 0, templateName: overview.birthday.templateName || "birthday_treat" };
       setBday(form); setBdaySaved(form);
+    }
+    if (overview.recovery) {
+      const pick = (k: string, d: any) => ({ enabled: !!overview.recovery[k]?.enabled,
+        delayHours: overview.recovery[k]?.delayHours ?? d.delayHours,
+        dailyCap: overview.recovery[k]?.dailyCap ?? d.dailyCap,
+        templateName: overview.recovery[k]?.templateName || d.templateName });
+      const form = { no_show: pick("no_show", recDefault.no_show),
+        abandoned: pick("abandoned", recDefault.abandoned),
+        review: pick("review", recDefault.review),
+        reviewUrl: overview.recovery.reviewUrl || "" };
+      setRec(form); setRecSavedState(form);
     }
     return overview;
   }
@@ -526,6 +575,96 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
                   if (result) setNote(s.birthdaySent + ": " + (result.sent ?? 0) + (result.error ? " · " + result.error : ""));
                 }}>{s.birthdayRunNow}</button>
             </div>
+          </div>
+
+          <div className={card}>
+            <h2 className="text-lg font-bold text-ivory">{s.recoveryTitle}</h2>
+            <p className="mt-1 text-sm text-slate-400">{s.recoverySub}</p>
+            <div className="mt-3 grid gap-3 lg:grid-cols-3">
+              {([["no_show", s.recNoShow, s.recNoShowSub], ["abandoned", s.recAbandoned, s.recAbandonedSub],
+                 ["review", s.recReview, s.recReviewSub]] as const).map(([kind, title, sub]) => (
+                <div key={kind} className="rounded-xl border border-slate-800 bg-[#0d1424] p-3">
+                  <b className="text-sm text-ivory">{title}</b>
+                  <p className="mt-1 text-xs text-slate-400">{sub}</p>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-slate-200">
+                    <input type="checkbox" checked={!!rec[kind].enabled}
+                      onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], enabled: e.target.checked } })} /> {s.recEnable}
+                  </label>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div><span className={label}>{s.recDelay}</span>
+                      <input className={input} type="number" min={0} max={720} value={rec[kind].delayHours}
+                        onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], delayHours: Number(e.target.value) } })} /></div>
+                    <div><span className={label}>{s.recCap}</span>
+                      <input className={input} type="number" min={1} max={500} value={rec[kind].dailyCap}
+                        onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], dailyCap: Number(e.target.value) } })} /></div>
+                  </div>
+                  <div className="mt-2"><span className={label}>{s.recTemplate}</span>
+                    <select className={input} value={rec[kind].templateName}
+                      onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], templateName: e.target.value } })}>
+                      <option value={recDefault[kind].templateName}>{recDefault[kind].templateName}</option>
+                      {templates.filter((t: any) => t.name !== recDefault[kind].templateName).map((t: any) => (
+                        <option key={t.id} value={t.name}>{t.name} · {t.language} · {t.status}</option>
+                      ))}
+                    </select></div>
+                  {data.recovery?.[kind] && !data.recovery[kind].templateApproved && (
+                    <p className="mt-2 text-xs text-amber-200">{s.recNotApproved}
+                      {data.recovery[kind].templateStatus ? " (" + data.recovery[kind].templateStatus + ")" : ""}</p>
+                  )}
+                  <p className="mt-2 text-xs text-slate-400">{s.recResults}: {data.recovery?.results?.[kind]?.sent ?? 0} {s.recSent}
+                    {" · "}{data.recovery?.results?.[kind]?.replied ?? 0} {s.recReplied}
+                    {" · "}{data.recovery?.results?.[kind]?.booked ?? 0} {s.recBooked}
+                    {" · "}{data.recovery?.results?.[kind]?.completed ?? 0} {s.recCompleted}
+                    {" · "}{data.recovery?.results?.[kind]?.stopped ?? 0} {s.recStopped}
+                    {" · "}{data.recovery?.results?.[kind]?.failed ?? 0} {s.recFailed}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3"><span className={label}>{s.recReviewUrl}</span>
+              <input className={input} value={rec.reviewUrl} placeholder="https://g.page/r/…/review"
+                onChange={(e) => setRec({ ...rec, reviewUrl: e.target.value })} /></div>
+            {data.recovery?.lastRunAt && (
+              <p className="mt-2 text-xs text-slate-400">{s.recLastRun}: {fmtDate(data.recovery.lastRunAt)}</p>
+            )}
+            {data.recovery?.lastError && <p className="mt-1 text-sm text-rose-300">{data.recovery.lastError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty(recSavedState, rec), valid: true })}
+                onClick={() => run(() => api("/api/campaigns/" + company + "/recovery", {
+                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec)
+                }), s.recSaved)}>{s.save}</button>
+              <button className={ghostBtn} disabled={busy}
+                onClick={async () => {
+                  const result = await run(() => api("/api/campaigns/" + company + "/recovery/run", { method: "POST" }), s.recoveryTitle);
+                  if (result) setNote(s.recSent + ": " + (result.sent ?? 0)
+                    + " · " + s.recStopped + ": " + (result.stopped ?? 0)
+                    + (result.error ? " · " + result.error : ""));
+                }}>{s.recRunNow}</button>
+            </div>
+            <h3 className="mt-4 text-sm font-bold text-ivory">{s.recHistory}</h3>
+            {(!data.recovery?.history || data.recovery.history.length === 0) ? (
+              <p className="mt-1 text-sm text-slate-400">{s.recNoHistory}</p>
+            ) : (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-300">
+                  <thead><tr className="text-xs uppercase tracking-wide text-amber-200/80">
+                    <th className="px-3 py-2">{s.recCustomer}</th><th className="px-3 py-2">{s.recKind}</th>
+                    <th className="px-3 py-2">{s.recStatus}</th><th className="px-3 py-2">{s.recResult}</th>
+                    <th className="px-3 py-2">{s.recWhen}</th>
+                  </tr></thead>
+                  <tbody>
+                    {data.recovery.history.map((h: any) => (
+                      <tr key={h.id} className="border-t border-slate-800">
+                        <td className="px-3 py-2">{h.customerName || "—"}</td>
+                        <td className="px-3 py-2">{h.kind === "no_show" ? s.recNoShow : h.kind === "abandoned" ? s.recAbandoned : s.recReview}</td>
+                        <td className="px-3 py-2"><span className={statusPill(h.status)}>{h.status}</span>
+                          {h.error ? <span className="block text-xs text-rose-300">{h.error}</span> : null}</td>
+                        <td className="px-3 py-2">{h.result || "—"}</td>
+                        <td className="px-3 py-2">{fmtDate(h.sentAt || h.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
