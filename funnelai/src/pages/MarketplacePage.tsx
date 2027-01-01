@@ -216,10 +216,31 @@ export function Marketplace({ company, lang }:
     } else if (!w.__antcoreGooglePlacesLoading) {
       w.__antcoreGooglePlacesLoading = true;
       const script = document.createElement("script");
+      // No loading=async: that mode requires google.maps.importLibrary("places")
+      // and leaves google.maps.places undefined on script onload, so attach()
+      // silently no-opped. Classic load populates google.maps.places directly.
       script.src = "https://maps.googleapis.com/maps/api/js?key="
-        + encodeURIComponent(googleMapsApiKey) + "&libraries=places&loading=async";
+        + encodeURIComponent(googleMapsApiKey) + "&libraries=places";
       script.async = true;
-      script.onload = attach;
+      script.onload = () => {
+        attach();
+        if (!autocomplete) {
+          // Places may still be initialising / key or referrer rejected:
+          // poll briefly, then surface it in console instead of failing silent.
+          let tries = 0;
+          const timer = window.setInterval(() => {
+            tries += 1;
+            attach();
+            if (autocomplete || tries >= 20) {
+              window.clearInterval(timer);
+              if (!autocomplete) {
+                w.__antcoreGooglePlacesLoading = false;
+                console.warn("[AntcoreAI] Google Places Autocomplete did not initialise. Check GOOGLE_MAPS_API_KEY, Places API enabled, and HTTP referrer restriction for this domain.");
+              }
+            }
+          }, 300);
+        }
+      };
       script.onerror = () => { w.__antcoreGooglePlacesLoading = false; };
       document.head.appendChild(script);
     } else {
