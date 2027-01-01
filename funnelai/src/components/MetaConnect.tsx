@@ -114,11 +114,21 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
       .catch((err) => {
         if (!live) return;
         setPages([]);
-        setError(err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again."));
+        setError(/gateway|504|502|timeout|timed out/i.test(err instanceof Error ? err.message : "")
+          ? (t.metaPickTimeout || "This is taking longer than usual. Your Page may already be connected — close this, refresh Dashboard to check, or click Connect again.")
+          : (err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again.")));
       });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, platform, selection]);
+
+  function plainError(err: unknown) {
+    const raw = err instanceof Error ? err.message : "";
+    if (/gateway|504|502|timeout|timed out/i.test(raw)) {
+      return t.metaPickTimeout || "This is taking longer than usual. Your Page may already be connected — close this, refresh Dashboard to check, or click Connect again.";
+    }
+    return raw || (t.metaPickFailed || "Page selection expired. Click Connect again.");
+  }
 
   async function pick(pageId: string) {
     if (busy) return;
@@ -133,7 +143,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
       onConnected();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : (t.metaPickFailed || "Page selection expired. Click Connect again."));
+      setError(plainError(err));
     } finally {
       setBusy("");
     }
@@ -173,7 +183,7 @@ export function MetaPagePicker({ company, platform, selection, t, onClose, onCon
                 >
                   <span className="block text-sm text-slate-100">{page.name || page.id}</span>
                   {page.detail && <span className="block text-xs text-slate-400">{page.detail}</span>}
-                  {busy === String(page.id) && <span className="mt-1 flex items-center gap-2 text-xs text-[#f1dba4]"><BusySpinner onDark />{(t.metaConnecting || "Connecting to Meta") + "…"}</span>}
+                  {busy === String(page.id) && <span className="mt-1 flex items-center gap-2 text-xs text-[#f1dba4]"><BusySpinner onDark />{(t.metaSaving || "Saving connection — sync continues in the background") + "…"}</span>}
                 </button>
               </li>
             ))}

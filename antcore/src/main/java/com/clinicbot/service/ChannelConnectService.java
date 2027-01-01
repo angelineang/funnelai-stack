@@ -18,6 +18,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
@@ -32,7 +34,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Each company signs in to its own business account.
@@ -77,7 +82,17 @@ public class ChannelConnectService {
     private final RestTemplate http;
     private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
     /** Multi-Page Meta logins waiting for the owner to pick a Page. Tokens stay server-side, 10 min TTL. */
-    private final ConcurrentHashMap<String, Selection> selections = new ConcurrentHashMap<String, Selection>();
+    final ConcurrentHashMap<String, Selection> selections = new ConcurrentHashMap<String, Selection>();
+    /** Post-connect Meta sync (subscribe/scopes/insights/leads) runs here,
+     *  never inside the select-page HTTP request: the full pull is dozens
+     *  of sequential Graph calls and blew the 60s proxy timeout (504)
+     *  even though the Page choice itself is one DB save. */
+    ExecutorService connectSyncExecutor = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "channel-connect-sync");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Set<String> connectSyncing = ConcurrentHashMap.newKeySet();
 
     public ChannelConnectService(ChannelProperties properties,
                                  CompanyChannelRepository channels,
@@ -98,8 +113,8 @@ public class ChannelConnectService {
         this.objectMapper = objectMapper;
         this.telegramInboundService = telegramInboundService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(8000);
-        factory.setReadTimeout(12000);
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(8000);
         this.http = new RestTemplate(factory);
     }
 
@@ -228,13 +243,13 @@ public class ChannelConnectService {
                 log.warn("Channel connect incomplete platform={} tenant={}", kind, tenant.getCode());
                 return portalRedirect(kind, "failed", "no Page or ad account returned");
             }
-            saved.setInsightsStatus(null);
+            saved.setInsightsStatus("syncing");
             saved.setInsightsError(null);
-            if ("facebook".equals(kind) || "instagram".equals(kind)) {
-                saved.setGrantedScopes(grantedScopes(saved.getAccessToken()));
-            }
-            pull(saved);
+            saved.setGrantedScopes(null);
+            saved.setSyncedAt(Instant.now());
             channels.save(saved);
+            scheduleConnectSync(tenant.getId(), kind, saved.getAccountId(),
+                    saved.getAccessToken(), saved.getPageId(), saved.getPageAccessToken(), false);
             return portalRedirect(kind, "connected");
         } catch (RuntimeException ex) {
             log.warn("Channel connect failed platform={} tenant={}: {}", kind, tenant.getCode(), sanitize(ex.getMessage()));
@@ -819,6 +834,12 @@ public class ChannelConnectService {
         return raw.length() > 350 ? raw.substring(0, 350) + "…" : raw;
     }
 
+    /**
+     * Save the chosen Page fast (DB only) and return. Everything that talks
+     * to Meta — Page subscription, granted-scope check, insights/posts pull,
+     * lead/DM sync — runs in the background after commit
+     * (scheduleConnectSync), so select-page can never 504 on a slow Graph.
+     */
     private CompanyChannel saveMetaPage(Tenant tenant, String platform, String userToken, PageChoice page) {
         CompanyChannel saved = channels.findByTenantIdAndPlatform(tenant.getId(), platform).orElse(new CompanyChannel());
         saved.setTenantId(tenant.getId());
@@ -836,41 +857,32 @@ public class ChannelConnectService {
         saved.setPageId(page.id);
         if (!page.pageToken.isEmpty()) {
             saved.setPageAccessToken(page.pageToken);
-            if ("facebook".equals(platform) || "instagram".equals(platform)) {
-                // Page subscription also delivers Instagram DM webhooks for the linked IG account.
-                subscribeMessenger(page.id, page.pageToken);
-            }
         }
-        // Reconnect clears the previous insights error and re-checks what Meta
-        // actually granted, then pulls immediately — never show a stale error.
-        saved.setInsightsStatus(null);
+        // Reconnect clears the previous insights error; background sync
+        // re-checks granted scopes and pulls fresh numbers. syncedAt=now
+        // stops Dashboard fresh() from blocking on a sync pull meanwhile.
+        saved.setInsightsStatus("syncing");
         saved.setInsightsError(null);
         saved.setConnectionNote(null);
-        saved.setGrantedScopes(grantedScopes(userToken));
-        pull(saved);
+        saved.setGrantedScopes(null);
+        saved.setSyncedAt(Instant.now());
         channels.save(saved);
-        if ("facebook".equals(platform) && facebookLeadSyncService != null) {
-            // Existing Messenger conversations/comments become CRM leads without waiting for a manual sync.
-            facebookLeadSyncService.syncAsync(tenant.getId());
-        }
+        boolean checkInstagramNote = false;
         if ("facebook".equals(platform)) {
             // Facebook and Instagram connect together (Angeline 2026-12-30):
             // no separate Enable click. A linked IG account replaces any
-            // previous IG connection (same or different account, standalone
-            // or not) with this Page's IG + this login's fresh token/scopes
-            // — an older token without instagram_manage_messages left DM
-            // sync at 0 forever. No linked IG / permission declined: FB
-            // still connects, any stale IG login clears (historical data
-            // kept) and the exact reason is stored for the UI, never silent.
-            // Never fail the Facebook connect over Instagram.
+            // previous IG connection with this Page's IG + fresh token.
+            // No linked IG: stale IG login clears now (historical data
+            // kept); the exact reason is filled in by background sync once
+            // granted scopes are known. Never fail Facebook over Instagram.
             try {
                 if (!page.igId.isEmpty()) {
                     saveMetaPage(tenant, "instagram", userToken, page);
                 } else {
+                    checkInstagramNote = true;
                     CompanyChannel existingIg = channels
                             .findByTenantIdAndPlatform(tenant.getId(), "instagram").orElse(null);
-                    String note = instagramNotConnectedNote(saved.getAccountName(),
-                            saved.getGrantedScopes(), !blank(configIdFor("facebook")));
+                    String note = "Facebook connected. Checking the linked Instagram account in the background.";
                     if (existingIg != null && existingIg.hasLogin()) {
                         clearLogin(existingIg, note);
                         channels.save(existingIg);
@@ -887,11 +899,91 @@ public class ChannelConnectService {
                 channels.save(saved);
             }
         }
-        if ("instagram".equals(platform) && instagramSyncService != null) {
-            // Existing IG comments/DMs become CRM leads without waiting for a manual sync.
-            instagramSyncService.syncAsync(tenant.getId());
-        }
+        scheduleConnectSync(tenant.getId(), platform, saved.getAccountId(),
+                userToken, page.id, page.pageToken, checkInstagramNote);
         return saved;
+    }
+
+    /** Queue post-connect sync after the DB transaction commits (background
+     *  thread must read the new token, not the pre-reconnect row). Deduped
+     *  per tenant+platform so double-clicks/reconnects cannot stack pulls. */
+    private void scheduleConnectSync(final Long tenantId, final String platform,
+                                     final String accountId, final String userToken,
+                                     final String pageId, final String pageToken,
+                                     final boolean checkInstagramNote) {
+        if (tenantId == null || platform == null) {
+            return;
+        }
+        final String key = tenantId + ":" + platform;
+        if (!connectSyncing.add(key)) {
+            return;
+        }
+        final Runnable task = new Runnable() {
+            public void run() {
+                try {
+                    syncAfterConnect(tenantId, platform, accountId, userToken,
+                            pageId, pageToken, checkInstagramNote);
+                } catch (RuntimeException ex) {
+                    log.warn("Post-connect sync failed platform={} tenant={}: {}",
+                            platform, tenantId, sanitize(ex.getMessage()));
+                } finally {
+                    connectSyncing.remove(key);
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                public void afterCommit() {
+                    connectSyncExecutor.submit(task);
+                }
+
+                public void afterCompletion(int status) {
+                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                        connectSyncing.remove(key);
+                    }
+                }
+            });
+        } else {
+            connectSyncExecutor.submit(task);
+        }
+    }
+
+    /** Background only: subscribe, scope check, insights/posts pull, leads. */
+    private void syncAfterConnect(Long tenantId, String platform, String accountId,
+                                  String userToken, String pageId, String pageToken,
+                                  boolean checkInstagramNote) {
+        if (("facebook".equals(platform) || "instagram".equals(platform))
+                && pageId != null && !pageId.trim().isEmpty()
+                && pageToken != null && !pageToken.trim().isEmpty()) {
+            // Page subscription also delivers Instagram DM webhooks for the linked IG account.
+            subscribeMessenger(pageId.trim(), pageToken.trim());
+        }
+        CompanyChannel row = channels.findByTenantIdAndPlatform(tenantId, platform).orElse(null);
+        if (row == null || !row.hasLogin()) {
+            return;
+        }
+        if (accountId != null && !accountId.isEmpty()
+                && !accountId.equals(row.getAccountId())) {
+            return; // a newer reconnect/disconnect replaced this connection
+        }
+        if ("facebook".equals(platform) || "instagram".equals(platform)) {
+            String scopes = grantedScopes(userToken);
+            if (!scopes.isEmpty()) {
+                row.setGrantedScopes(scopes);
+            }
+        }
+        if (checkInstagramNote) {
+            row.setConnectionNote(instagramNotConnectedNote(row.getAccountName(),
+                    row.getGrantedScopes(), !blank(configIdFor("facebook"))));
+        }
+        pull(row);
+        channels.save(row);
+        if ("facebook".equals(platform) && facebookLeadSyncService != null) {
+            facebookLeadSyncService.syncAsync(tenantId);
+        }
+        if ("instagram".equals(platform) && instagramSyncService != null) {
+            instagramSyncService.syncAsync(tenantId);
+        }
     }
 
     private void fillAccount(CompanyChannel row, String code, String verifier) {
@@ -1197,9 +1289,7 @@ public class ChannelConnectService {
         if (!pageToken.isEmpty()) {
             row.setPageAccessToken(pageToken);
         }
-        if (!id.isEmpty() && !pageToken.isEmpty()) {
-            subscribeMessenger(id, pageToken);
-        }
+        // Subscription happens in background syncAfterConnect, not here.
     }
 
     private void subscribeMessenger(String pageId, String pageToken) {
@@ -1882,6 +1972,8 @@ public class ChannelConnectService {
         out.put("connected", Boolean.TRUE);
         out.put("accountName", row.getAccountName());
         out.put("connectionNote", row.getConnectionNote());
+        out.put("syncStarted", Boolean.TRUE);
+        out.put("message", "Connected. Posts, comments and leads are syncing in the background.");
         if ("facebook".equals(row.getPlatform())) {
             CompanyChannel ig = channels.findByTenantIdAndPlatform(row.getTenantId(), "instagram").orElse(null);
             boolean igConnected = ig != null && ig.hasLogin();
@@ -2014,14 +2106,14 @@ public class ChannelConnectService {
         }
     }
 
-    private static final class PageChoice {
+    static final class PageChoice {
         private final String id;
         private final String name;
         private final String pageToken;
         private final String igId;
         private final String igName;
 
-        private PageChoice(String id, String name, String pageToken, String igId, String igName) {
+        PageChoice(String id, String name, String pageToken, String igId, String igName) {
             this.id = id;
             this.name = name == null ? "" : name;
             this.pageToken = pageToken == null ? "" : pageToken;
@@ -2030,14 +2122,14 @@ public class ChannelConnectService {
         }
     }
 
-    private static final class Selection {
+    static final class Selection {
         private final String tenantCode;
         private final String platform;
         private final String userToken;
         private final List<PageChoice> pages;
         private final long created;
 
-        private Selection(String tenantCode, String platform, String userToken, List<PageChoice> pages, long created) {
+        Selection(String tenantCode, String platform, String userToken, List<PageChoice> pages, long created) {
             this.tenantCode = tenantCode;
             this.platform = platform;
             this.userToken = userToken;

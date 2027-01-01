@@ -8,6 +8,9 @@ import com.clinicbot.repository.TenantRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -391,6 +394,34 @@ class ChannelConnectTest {
         assertTrue(ex.getMessage().contains("expired"));
         assertThrows(IllegalArgumentException.class,
                 () -> service.selectPage(tenant(1L, "acme"), "facebook", "missing-selection", "123"));
+    }
+
+    @Test
+    void selectPageSavesFastAndSyncsInBackground() {
+        CompanyChannelRepository channels = mock(CompanyChannelRepository.class);
+        when(channels.findByTenantIdAndPlatform(any(), any())).thenReturn(Optional.empty());
+        ChannelConnectService service = new ChannelConnectService(configured(), channels,
+                mock(TenantRepository.class), new ObjectMapper());
+        List<Runnable> queued = new ArrayList<Runnable>();
+        service.connectSyncExecutor = new java.util.concurrent.AbstractExecutorService() {
+            public void execute(Runnable command) { queued.add(command); }
+            public void shutdown() { }
+            public List<Runnable> shutdownNow() { return Collections.emptyList(); }
+            public boolean isShutdown() { return false; }
+            public boolean isTerminated() { return false; }
+            public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit) { return true; }
+        };
+        service.selections.put("sel-1", new ChannelConnectService.Selection("acme", "facebook", "user-token",
+                Collections.singletonList(new ChannelConnectService.PageChoice(
+                        "123", "Nuvo Clinic", "page-token", "456", "nuvo_clinic")),
+                System.currentTimeMillis()));
+        Map<String, Object> out = service.selectPage(tenant(1L, "acme"), "facebook", "sel-1", "123");
+        assertEquals(Boolean.TRUE, out.get("connected"));
+        assertEquals(Boolean.TRUE, out.get("syncStarted"));
+        assertEquals(Boolean.TRUE, out.get("instagramConnected"));
+        // FB + IG background sync queued, none ran inside the request.
+        assertEquals(2, queued.size());
+        verify(channels, org.mockito.Mockito.atLeast(2)).save(any(CompanyChannel.class));
     }
 
     private static String message(ChannelConnectService service, Tenant tenant, String platform) {
