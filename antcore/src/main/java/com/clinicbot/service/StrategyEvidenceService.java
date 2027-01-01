@@ -702,7 +702,8 @@ public class StrategyEvidenceService {
          .append(", CPM ").append(str(r.get("cpm")).isEmpty() ? "—" : money(currency, dbl(r.get("cpm"))))
          .append(", CPC ").append(str(r.get("cpcLink")).isEmpty() ? "—" : money(currency, dbl(r.get("cpcLink"))))
          .append(", CTR ").append(str(r.get("ctrLink")).isEmpty() ? "—" : fmt2(dbl(r.get("ctrLink"))) + "%")
-         .append(", link clicks ").append(fmt(dbl(r.get("linkClicks"))));
+         .append(", link clicks ").append(fmt(dbl(r.get("linkClicks"))))
+         .append(dbl(r.get("videoPlays")) > 0 ? ", video plays " + fmt(dbl(r.get("videoPlays"))) + ", avg watch " + fmt2(dbl(r.get("videoAvgSeconds"))) + "s, hook rate " + fmt2(dbl(r.get("hookRate"))) + "%, hold rate " + fmt2(dbl(r.get("holdRate"))) + "%, time watched " + fmt(dbl(r.get("videoWatchSeconds"))) + "s" : "");
         return s.toString();
     }
 

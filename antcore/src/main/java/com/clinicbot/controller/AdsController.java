@@ -59,6 +59,14 @@ public class AdsController {
         return ads.view(portalAuthService.requireTenant(auth, tenantCode), range, accountId);
     }
 
+    @GetMapping("/{kind}/{id}/detail")
+    public Map<String, Object> detail(@RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String tenantCode, @PathVariable String kind, @PathVariable String id,
+            @RequestParam(value = "range", required = false) String range,
+            @RequestParam(value = "accountId", required = false) String accountId) {
+        return ads.detail(portalAuthService.requireTenant(auth, tenantCode), kind, id, range, accountId);
+    }
+
     @GetMapping("/targeting/search")
     public Map<String, Object> targetingSearch(
             @RequestHeader(value = "Authorization", required = false) String auth,

@@ -414,7 +414,7 @@ public class AdsManagementService {
         try {
             JsonNode data = graphGet(actId + "/insights?level=" + level
                     + "&date_preset=" + preset + "&fields=" + idField
-                    + ",spend,impressions,reach,frequency,cpm,clicks,cpc,ctr,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,outbound_clicks,actions&limit=200", token).path("data");
+                    + ",spend,impressions,reach,frequency,cpm,clicks,cpc,ctr,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,outbound_clicks,actions,video_play_actions,video_avg_time_watched_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p95_watched_actions,video_p100_watched_actions,video_thruplay_watched_actions&limit=200", token).path("data");
             if (!data.isArray()) return;
             Map<String, JsonNode> byId = new LinkedHashMap<String, JsonNode>();
             for (JsonNode node : data) byId.put(node.path(idField).asText(""), node);
@@ -445,6 +445,7 @@ public class AdsManagementService {
                 if (shop != null) row.put("shopClicks", shop);
                 Long landing = actionValue(insight.path("actions"), "landing_page_view");
                 if (landing != null) row.put("landingPageViews", landing);
+                putVideo(row, insight);
                 Object[] result = primaryResult(insight.path("actions"));
                 if (result != null) {
                     long results = ((Long) result[0]).longValue();
@@ -459,6 +460,85 @@ public class AdsManagementService {
         }
     }
 
+
+
+    static void putVideo(Map<String, Object> row, JsonNode insight) {
+        Long plays = actionValue(insight.path("video_play_actions"), "video_view");
+        if (plays == null) plays = actionValue(insight.path("actions"), "video_view");
+        Long thru = actionValue(insight.path("video_thruplay_watched_actions"), "video_view");
+        Long p50 = actionValue(insight.path("video_p50_watched_actions"), "video_view");
+        Long p100 = actionValue(insight.path("video_p100_watched_actions"), "video_view");
+        Double avg = actionDouble(insight.path("video_avg_time_watched_actions"));
+        if (plays != null) row.put("videoPlays", plays);
+        if (thru != null) row.put("videoThruplays", thru);
+        if (p50 != null) row.put("videoP50", p50);
+        if (p100 != null) row.put("videoP100", p100);
+        if (avg != null) row.put("videoAvgSeconds", avg);
+        double impressions = parseDouble(insight.path("impressions").asText(""));
+        if (plays != null && impressions > 0) row.put("hookRate", plays * 100.0 / impressions);
+        if (plays != null && plays > 0 && thru != null) row.put("holdRate", thru * 100.0 / plays);
+        if (plays != null && avg != null) row.put("videoWatchSeconds", plays * avg);
+    }
+    static Double actionDouble(JsonNode actions) {
+        if (!actions.isArray()) return null;
+        for (JsonNode a : actions) {
+            double v = parseDouble(a.path("value").asText(""));
+            if (v > 0) return Double.valueOf(v);
+        }
+        return null;
+    }
+    static double parseDouble(String v) {
+        try { return v == null || v.isEmpty() ? 0 : Double.parseDouble(v); }
+        catch (RuntimeException e) { return 0; }
+    }
+
+    /** Row detail: daily performance, video metrics, activity history. */
+    public Map<String, Object> detail(Tenant tenant, String kind, String id, String range, String accountId) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        Map<String, Object> view = view(tenant, range, accountId);
+        out.put("status", view.get("status")); out.put("accountName", view.get("accountName"));
+        out.put("currency", view.get("currency")); out.put("datePreset", view.get("datePreset"));
+        String key = "adsets".equals(kind) ? "adsets" : "ads".equals(kind) ? "ads" : "campaigns";
+        Map<String, Object> item = null;
+        Object rowsObj = view.get(key);
+        if (rowsObj instanceof List) for (Object o : (List<Object>) rowsObj)
+            if (o instanceof Map && id.equals(String.valueOf(((Map<String,Object>)o).get("id")))) item = (Map<String,Object>) o;
+        out.put("item", item);
+        out.put("daily", new ArrayList<Object>()); out.put("activity", new ArrayList<Object>());
+        if (item == null || !"ok".equals(String.valueOf(view.get("status")))) return out;
+        String token = "";
+        CompanyChannel row = facebook(tenant);
+        if (row != null && row.getAccessToken() != null) token = row.getAccessToken().trim();
+        try {
+            JsonNode data = graphGet(id + "/insights?date_preset=" + datePreset(range)
+                + "&time_increment=1&fields=date_start,spend,impressions,reach,frequency,cpm,clicks,cpc,ctr,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,actions,video_play_actions,video_avg_time_watched_actions,video_thruplay_watched_actions&limit=200", token).path("data");
+            List<Object> daily = new ArrayList<Object>();
+            if (data.isArray()) for (JsonNode n : data) {
+                Map<String,Object> d = new LinkedHashMap<String,Object>();
+                d.put("date", n.path("date_start").asText("")); d.put("spend", n.path("spend").asText(""));
+                d.put("impressions", n.path("impressions").asText("")); d.put("reach", n.path("reach").asText(""));
+                d.put("clicks", n.path("inline_link_clicks").asText("")); d.put("cpm", n.path("cpm").asText(""));
+                d.put("cpc", n.path("cost_per_inline_link_click").asText("")); d.put("ctr", n.path("inline_link_click_ctr").asText(""));
+                Object[] r = primaryResult(n.path("actions"));
+                if (r != null) { d.put("results", r[0]); d.put("resultType", r[1]); }
+                putVideo(d, n); daily.add(d);
+            }
+            out.put("daily", daily);
+        } catch (RuntimeException ignored) { }
+        try {
+            JsonNode acts = graphGet(id + "/activities?fields=event_time,event_type,extra_data,actor_name&limit=30", token).path("data");
+            List<Object> activity = new ArrayList<Object>();
+            if (acts.isArray()) for (JsonNode n : acts) {
+                Map<String,Object> a = new LinkedHashMap<String,Object>();
+                a.put("time", n.path("event_time").asText("")); a.put("type", n.path("event_type").asText(""));
+                a.put("actor", n.path("actor_name").asText("")); activity.add(a);
+            }
+            out.put("activity", activity);
+        } catch (RuntimeException ignored) {
+            out.put("activityNote", "Activity history is not available from Meta for this item.");
+        }
+        return out;
+    }
 
     static String optimizationGoal(String objective, String destination) {
         if ("WHATSAPP".equals(destination)) return "CONVERSATIONS";

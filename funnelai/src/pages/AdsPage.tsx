@@ -80,6 +80,15 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const [interestSuggestions, setInterestSuggestions] = useState<any[]>([]);
   const [interestQuery, setInterestQuery] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [detail, setDetail] = useState<any>(null);
+  const [detailRange, setDetailRange] = useState<string>("last_30d");
+  const openDetail = (item: any, r: string = detailRange) => {
+    if (item.sample) return;
+    setDetail({ item, loading: true });
+    api(base + "/" + tab + "/" + item.id + "/detail?range=" + r + (accountId ? "&accountId=" + encodeURIComponent(accountId) : ""))
+      .then((res: any) => setDetail({ item: res.item || item, daily: res.daily || [], activity: res.activity || [], activityNote: res.activityNote || "", loading: false }))
+      .catch((e: any) => setDetail({ item, daily: [], activity: [], error: String(e.message || e), loading: false }));
+  };
   const base = "/api/analytics/" + company + "/ads";
   const load = () => api(base + "?range=" + range + (accountId ? "&accountId=" + encodeURIComponent(accountId) : ""))
     .then((r: any) => {
@@ -356,8 +365,8 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             </thead>
             <tbody>
               {items.map((item: any) => (
-                <tr key={tab + item.id} className={"border-t border-slate-800/80 hover:bg-white/[0.02] " + (selected.includes(String(item.id)) ? "bg-amber-500/[0.06]" : "")}>
-                  <td className="px-3 py-3">
+                <tr key={tab + item.id} onClick={() => openDetail(item)} className={"cursor-pointer border-t border-slate-800/80 hover:bg-white/[0.02] " + (selected.includes(String(item.id)) ? "bg-amber-500/[0.06]" : "")}>
+                  <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={String(item.name || item.id)} disabled={item.sample}
                       checked={selected.includes(String(item.id))}
                       onChange={(e) => setSelected(e.target.checked ? [...selected, String(item.id)] : selected.filter((x) => x !== String(item.id)))} />
@@ -704,6 +713,61 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
           </div>
         </div>
       )}
+
+      {detail && (() => {
+        const item = detail.item || {}; const daily: any[] = detail.daily || [];
+        const maxSpend = Math.max(1, ...daily.map((d: any) => Number(d.spend) || 0));
+        const points = daily.map((d: any, i: number) => (daily.length < 2 ? 0 : i * 560 / (daily.length - 1)) + "," + (110 - (Number(d.spend) || 0) / maxSpend * 100)).join(" ");
+        const metric = (label: string, value: any) => (<div className="rounded-lg bg-[#0b1020] p-3"><p className="text-[11px] uppercase tracking-wider text-slate-500">{label}</p><p className="mt-1 text-sm font-medium text-white">{value}</p></div>);
+        return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" onClick={() => setDetail(null)}>
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-[#0f1a31] p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div><h3 className="text-base font-medium text-white">{String(item.name || "")}</h3>
+              <p className="mt-1 text-xs text-slate-400">{t.adsDetailOverview || "Performance overview"} · {deliveryLabel(item)}{item.objective ? " · " + item.objective : ""}</p></div>
+              <button type="button" aria-label="Close" className="text-slate-400" onClick={() => setDetail(null)}>✕</button>
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <select value={detailRange} aria-label={t.adsDetailRange || "Date range"} className="rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white"
+                onChange={(e) => { setDetailRange(e.target.value); openDetail(item, e.target.value); }}>
+                {RANGES.map((r) => <option key={r} value={r}>{rangeLabel[r]}</option>)}
+              </select>
+              {detail.loading && <span className="text-xs text-slate-400">{t.adsDetailLoading || "Loading…"}</span>}
+              {detail.error && <span className="text-xs text-rose-300">{detail.error}</span>}
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {metric(t.adsColAmountSpent || "Amount spent", money(item.amountSpent ?? item.spend))}
+              {metric(t.adsColResults || "Results", num(item.results) + (resultTypeLabel(item) ? " " + resultTypeLabel(item) : ""))}
+              {metric(t.adsColCostPerResult || "Cost per result", money(item.costPerResult))}
+              {metric(t.adsColReach || "Reach", num(item.reach))}
+              {metric(t.adsColImpressions || "Impressions", num(item.impressions))}
+              {metric(t.adsColLinkClicks || "Link clicks", num(item.linkClicks))}
+              {metric(t.adsColCpm || "CPM", money(item.cpm))}
+              {metric(t.adsColCpcLink || "CPC", money(item.cpcLink))}
+              {metric(t.adsColCtrLink || "CTR", item.ctrLink == null ? "—" : dec(item.ctrLink) + "%")}
+              {metric(t.adsColFrequency || "Frequency", dec(item.frequency))}
+              {metric(t.adsDetailVideoPlays || "Video plays", num(item.videoPlays))}
+              {metric(t.adsDetailAvgPlay || "Avg play time", item.videoAvgSeconds == null ? "—" : dec(item.videoAvgSeconds) + "s")}
+              {metric(t.adsDetailHook || "Hook rate", item.hookRate == null ? "—" : dec(item.hookRate) + "%")}
+              {metric(t.adsDetailHold || "Hold rate", item.holdRate == null ? "—" : dec(item.holdRate) + "%")}
+              {metric(t.adsDetailWatch || "Time watched", item.videoWatchSeconds == null ? "—" : num(Math.round(Number(item.videoWatchSeconds))) + "s")}
+              {metric(t.adsColBudget || "Budget", budgetCell(item))}
+            </div>
+            <h4 className="mt-5 text-sm font-medium text-white">{t.adsDetailDailySpend || "Amount spent by day"}</h4>
+            {daily.length ? (<>
+              <svg viewBox="0 0 560 120" className="mt-2 w-full rounded-lg bg-[#0b1020] p-2" role="img" aria-label={t.adsDetailDailySpend || "Amount spent by day"}>
+                <polyline fill="none" stroke="#d8b46a" strokeWidth="2" points={points} />
+                {daily.map((d: any, i: number) => <circle key={i} cx={daily.length < 2 ? 0 : i * 560 / (daily.length - 1)} cy={110 - (Number(d.spend) || 0) / maxSpend * 100} r="2.5" fill="#d8b46a"><title>{d.date}: {money(d.spend)}</title></circle>)}
+              </svg>
+              <div className="mt-2 max-h-40 overflow-y-auto text-xs text-slate-300">
+                {daily.map((d: any, i: number) => <div key={i} className="flex justify-between border-t border-slate-800 py-1.5"><span>{d.date}</span><span>{money(d.spend)} · {num(d.results)} {t.adsColResults || "Results"} · {num(d.impressions)} {t.adsColImpressions || "Impressions"} · {num(d.clicks)} {t.adsColLinkClicks || "Link clicks"}</span></div>)}
+              </div></>) : !detail.loading && <p className="mt-2 text-xs text-slate-500">{t.adsDetailNoDaily || "No daily data for this date range."}</p>}
+            <h4 className="mt-5 text-sm font-medium text-white">{t.adsDetailActivity || "Activity history"}</h4>
+            {(detail.activity || []).length ? detail.activity.map((a: any, i: number) => (
+              <div key={i} className="flex justify-between border-t border-slate-800 py-1.5 text-xs text-slate-300"><span>{String(a.type || "")}{a.actor ? " · " + a.actor : ""}</span><span>{fmtSchedule(a.time)}</span></div>
+            )) : <p className="mt-2 text-xs text-slate-500">{detail.activityNote || t.adsDetailNoActivity || "No activity history available from Meta for this item."}</p>}
+          </div>
+        </div>); })()}
       {confirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-sm rounded-2xl bg-[#0f1a31] p-5">
