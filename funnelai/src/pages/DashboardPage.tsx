@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
 import { platformLabel } from "../lib/platforms";
 import { MetaConnectGuide, MetaPagePicker, isMetaPlatform } from "../components/MetaConnect";
+import { GoogleConnectionCard } from "../components/GoogleConnection";
 import { completionPercent, isSetupComplete, resumeStep, setupBannerDismissKey, showSetupBanner, showSetupCompleteBanner } from "../lib/onboarding";
 import { MaskedIc, isSensitiveLabel } from "../components/SensitiveId";
 import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
@@ -306,6 +307,28 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
     } finally {
       setChannelBusy("");
     }
+  }
+
+  // Direct Reconnect for connected platforms: rerun the same connect flow
+  // to refresh the login/token — no Disconnect first. OAuth platforms
+  // (Facebook, Instagram, Facebook Groups, TikTok, XHS, LinkedIn, X,
+  // YouTube Shorts) reopen their provider login; WhatsApp reopens its
+  // phone-number-ID form prefilled; Telegram reopens its bot-token form
+  // (token must be entered again — it is never shown back).
+  function reconnectPlatform(row: any) {
+    if (channelBusy) return;
+    setOpenMenu("");
+    if (row.id === "whatsapp") {
+      setConnectValue(String(row.accountName || ""));
+      setConnectForm("whatsapp");
+      return;
+    }
+    if (row.id === "telegram") {
+      setConnectValue("");
+      setConnectForm("telegram");
+      return;
+    }
+    void connectPlatform(row.id);
   }
 
   async function submitChannelForm(event: FormEvent) {
@@ -784,9 +807,11 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       <h2 id="platform-connections" className="mt-6 scroll-mt-24 text-lg">{t.platformOverview}</h2>
       {channelError && connectForm === "" && <p className="mt-2 text-sm text-red-300">{channelError}</p>}
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {platforms.map((row: any) => (
+        {platforms.map((row: any) => row.id === "google-business" ? (
+          <GoogleConnectionCard key={row.id} company={company} t={t} allowConnect={allowConnect} posts={row.value} />
+        ) : (
           <li key={row.id} className={"relative min-w-0 break-words rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-3" + (openMenu === row.id ? " z-20" : "")}>
-            {row.id !== "google-business" && (<div className="absolute right-2 top-2" data-channel-menu>
+            <div className="absolute right-2 top-2" data-channel-menu>
               <button
                 type="button"
                 className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
@@ -799,7 +824,20 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                 ⋮
               </button>
               {openMenu === row.id && (
-                <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[9rem] rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl">
+                <div role="menu" className="absolute right-0 z-20 mt-1 min-w-[11rem] rounded-lg border border-slate-700 bg-[#0b1426] py-1 shadow-xl">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={"block w-full px-3 py-1.5 text-left text-xs font-semibold disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-60 " + (row.connectable && allowConnect ? "text-gold-200 hover:bg-slate-800" : "")}
+                    disabled={!row.connectable || !allowConnect || channelBusy !== ""}
+                    onClick={() => {
+                      if (!row.connectable || !allowConnect) return;
+                      if (row.connected) reconnectPlatform(row);
+                      else { setOpenMenu(""); void connectPlatform(row.id); }
+                    }}
+                  >
+                    {channelBusy === row.id ? t.actionWorking : row.connected ? (t.reconnect || "Reconnect") : t.connect}
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -815,7 +853,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                   </button>
                 </div>
               )}
-            </div>)}
+            </div>
             <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
             <div className={"text-lg" + (!row.connected && Number(row.value) > 0 ? " text-slate-500" : "")}>{row.value}</div>
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}{!row.connected && Number(row.value) > 0 ? " · " + (t.historicalLastSynced || "historical") + (row.lastSyncedAt ? " · " + (t.lastSynced || "last synced") + " " + new Date(row.lastSyncedAt).toLocaleString() : "") : ""}</div>
@@ -866,10 +904,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             ) : (
               <p className="mt-1 text-xs text-slate-400">{t.notConnected}{row.accountName ? " · " + row.accountName : ""}</p>
             )}
-            {row.id === "google-business" && onNavigate && (
-              <button type="button" className="mt-2 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200" onClick={() => onNavigate("billing")}>{t.googleManageInSettings || "Manage in Settings"} →</button>
-            )}
-            {row.id !== "google-business" && row.connectable && !row.connected && allowConnect && (
+            {row.connectable && !row.connected && allowConnect && (
               <button
                 type="button"
                 className={"mt-2 rounded-full bg-gold-grad px-3 py-1 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}

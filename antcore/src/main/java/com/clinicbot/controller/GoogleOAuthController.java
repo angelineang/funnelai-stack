@@ -72,7 +72,7 @@ public class GoogleOAuthController {
         return new RedirectView(url);
     }
 
-    /** Unified Google hub status (Settings & Billing). Company session. */
+    /** Unified Google hub status (Dashboard Google card). Company session. */
     @GetMapping("/hub")
     public Map<String, Object> hub(@RequestHeader(value = "Authorization", required = false) String auth,
                                    @RequestParam(value = "company", required = false) String company) {
@@ -164,7 +164,7 @@ public class GoogleOAuthController {
         }
         if (state != null && state.startsWith(GoogleSearchConsoleService.STATE_PREFIX)) {
             if (error != null || code == null) {
-                response.sendRedirect("/login?google_search_console=denied");
+                response.sendRedirect("/?page=dashboard#google-connection");
                 return;
             }
             try {
@@ -180,7 +180,7 @@ public class GoogleOAuthController {
         }
         if (state != null && state.startsWith(GoogleBusinessProfileService.STATE_PREFIX)) {
             if (error != null || code == null) {
-                response.sendRedirect("/login?google_business_profile=denied");
+                response.sendRedirect("/?page=dashboard#google-connection");
                 return;
             }
             try {
@@ -196,7 +196,7 @@ public class GoogleOAuthController {
         }
         if (state != null && state.startsWith(GoogleCalendarService.STATE_PREFIX)) {
             if (error != null || code == null) {
-                response.sendRedirect("/login?google_calendar=denied");
+                response.sendRedirect("/?page=dashboard#google-connection");
                 return;
             }
             try {
@@ -279,8 +279,9 @@ public class GoogleOAuthController {
                 + "h2{color:#16a34a}p{color:#555}</style></head>"
                 + "<body><div class='card'><h2>&#10003; Google Connected</h2>"
                 + "<p><strong>" + escapeHtml(companyName) + "</strong> is now connected to Google.</p>"
-                + "<p>This window will close.</p></div>"
-                + "<script>setTimeout(function(){window.close();},900);</script>"
+                + "<p>This window will close.</p>"
+                + "<p><a href='/?page=dashboard#google-connection'>Manage Google in Dashboard</a></p></div>"
+                + "<script>setTimeout(function(){if(window.opener&&!window.opener.closed){window.close();}else{window.location.replace('/?page=dashboard#google-connection');}},900);</script>"
                 + "</body></html>";
     }
 
@@ -291,7 +292,8 @@ public class GoogleOAuthController {
                 + "h2{color:#dc2626}p{color:#555}</style></head>"
                 + "<body><div class='card'><h2>&#10007; Connection Failed</h2>"
                 + "<p>" + escapeHtml(message) + "</p>"
-                + "<p>Please try again or contact support.</p></div></body></html>";
+                + "<p>Please try again or contact support.</p>"
+                + "<p><a href='/?page=dashboard#google-connection'>Manage Google in Dashboard</a></p></div></body></html>";
     }
 
     private static String escapeHtml(String s) {

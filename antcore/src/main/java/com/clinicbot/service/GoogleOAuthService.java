@@ -29,7 +29,7 @@ import java.util.Set;
  * Unified Google connection (Angeline 2026-12-31: "why need connect google
  * acc in so many place, can just use one login?").
  *
- * One OAuth consent (feature checkboxes in Settings & Billing hub) requests
+ * One OAuth consent (feature checkboxes in the Dashboard Google card) requests
  * the selected feature scopes + identity in a single login. The granted
  * token is stored AES-256-GCM encrypted as the unified connection AND
  * written into each selected feature's existing token fields, so Calendar /
@@ -121,7 +121,7 @@ public class GoogleOAuthService {
         }
     }
 
-    /** Legacy entry point (Billing/Analytics old buttons): now one unified login for all features. */
+    /** Legacy entry point: now one unified login for all features. */
     public String buildAuthUrl(Long tenantId) {
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new RuntimeException("Tenant not found: " + tenantId));

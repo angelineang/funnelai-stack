@@ -3,7 +3,6 @@ import { useRememberedTab } from "../lib/tabMemory";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import { api } from "../lib/api";
 import { SkeletonCards } from "../components/Skeleton";
-import { BusyLine, BusySpinner } from "../components/Busy";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const card = "rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad p-5 shadow-card";
@@ -31,8 +30,6 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [googleConnecting, setGoogleConnecting] = useState(false);
-  const [googleConnectError, setGoogleConnectError] = useState("");
   const [selected, setSelected] = useState<any>(null);
   const [rescheduleAt, setRescheduleAt] = useState("");
   const [svcForm, setSvcForm] = useState({ name: "", durationMinutes: 60, bufferMinutes: 0, priceRm: "" });
@@ -119,36 +116,6 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
     } finally {
       busyRef.current = false;
       setBusy(false);
-    }
-  }
-
-  async function connectGoogle() {
-    if (googleConnecting) return;
-    setGoogleConnecting(true);
-    setGoogleConnectError("");
-    try {
-      const r = await api("/api/oauth/google/connect-url?company=" + company + "&features=calendar,gsc,gbp");
-      if (!r.url) {
-        setGoogleConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
-        setGoogleConnecting(false);
-        return;
-      }
-      const popup = window.open(r.url, "google_calendar_oauth", "width=600,height=700,left=200,top=100");
-      if (!popup) {
-        setGoogleConnectError(t.connectPopupBlocked || "Popup blocked — allow popups for antcore.ai, then try again.");
-        setGoogleConnecting(false);
-        return;
-      }
-      const timer = setInterval(() => {
-        if (popup.closed) {
-          clearInterval(timer);
-          setGoogleConnecting(false);
-          void load();
-        }
-      }, 1000);
-    } catch (e: any) {
-      setGoogleConnectError(e.message || "Cannot open the Google login.");
-      setGoogleConnecting(false);
     }
   }
 
@@ -296,7 +263,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
         <div className={card}>
           <h2 className="font-display text-xl text-ivory">Google Calendar</h2>
           {!google.configured && <p className="mt-2 text-sm text-amber-200">{google.note}</p>}
-          {google.configured && !google.connected && <p className="mt-2 text-sm text-slate-300">Not connected. Connect in Settings & Billing → Google Integration to push confirmed bookings to Google and block slots when you're busy there.</p>}
+          {google.configured && !google.connected && <p className="mt-2 text-sm text-slate-300">Not connected. Connect Google on Dashboard to push confirmed bookings to Google and block slots when you're busy there.</p>}
           {google.connected && google.needsReconnect && (
             <div role="alert" className="mt-2 rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
               <p className="font-semibold">{t.googleCalendarExpired || "Google Calendar connection expired \u2014 reconnect Google Calendar to resume sync."}</p>
@@ -318,11 +285,8 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
                 : google.syncError}
             </p>
           )}
-          {googleConnecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
-          {googleConnecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
-          {googleConnectError && <p role="alert" className="mt-2 text-sm text-rose-300">{googleConnectError}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <a href="?page=billing" className={ghostBtn + " inline-flex items-center"}>{t.googleManageInSettings || "Manage in Settings"} →</a>
+            <a href="?page=dashboard#google-connection" className={ghostBtn + " inline-flex items-center"}>{t.googleManageInDashboard || "Manage in Dashboard"} →</a>
             {google.connected && <>
               {!google.needsReconnect && (
                 <button className={goldBtn} disabled={busy} onClick={() => run(() => api("/api/calendar/" + company + "/google/sync", { method: "POST" }), "Google busy times synced")}>Sync now</button>
