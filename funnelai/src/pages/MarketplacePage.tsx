@@ -86,6 +86,7 @@ export function Marketplace({ company, lang }:
   const [category, setCategory] = useState("");
   const [language, setLanguage] = useState("");
   const [location, setLocation] = useState("");
+  const locationInputRef = useRef<HTMLInputElement | null>(null);
   const [view, setView] = useState<"cards" | "table">(() => {
     try {
       return window.localStorage.getItem("antcore-market-view") === "table" ? "table" : "cards";
@@ -181,6 +182,64 @@ export function Marketplace({ company, lang }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, category, language, location, availableOnly, sort]);
 
+  // Google Places Autocomplete for the location filter when a browser key
+  // is configured (browse response googleMapsApiKey). No key / load failure
+  // keeps the typeable datalist of expert locations below.
+  const googleMapsApiKey = (data && data.googleMapsApiKey) || "";
+  useEffect(() => {
+    if (!googleMapsApiKey || !locationInputRef.current) return;
+    let cancelled = false;
+    let autocomplete: any = null;
+    const attach = () => {
+      const g = (window as any).google;
+      if (cancelled || !g || !g.maps || !g.maps.places || !locationInputRef.current) return;
+      autocomplete = new g.maps.places.Autocomplete(locationInputRef.current, {
+        types: ["(cities)"],
+        componentRestrictions: { country: ["my", "sg"] },
+        fields: ["name", "formatted_address", "address_components"]
+      });
+      autocomplete.addListener("place_changed", () => {
+        const place = autocomplete.getPlace() || {};
+        const comps = place.address_components || [];
+        const pick = (type: string) => {
+          const c = comps.find((x: any) => (x.types || []).indexOf(type) >= 0);
+          return c ? c.long_name : "";
+        };
+        const city = pick("locality") || pick("administrative_area_level_2")
+          || pick("administrative_area_level_1") || place.name || "";
+        if (city) setLocation(city);
+      });
+    };
+    const w = window as any;
+    if (w.google && w.google.maps && w.google.maps.places) {
+      attach();
+    } else if (!w.__antcoreGooglePlacesLoading) {
+      w.__antcoreGooglePlacesLoading = true;
+      const script = document.createElement("script");
+      script.src = "https://maps.googleapis.com/maps/api/js?key="
+        + encodeURIComponent(googleMapsApiKey) + "&libraries=places&loading=async";
+      script.async = true;
+      script.onload = attach;
+      script.onerror = () => { w.__antcoreGooglePlacesLoading = false; };
+      document.head.appendChild(script);
+    } else {
+      const timer = window.setInterval(() => {
+        if (w.google && w.google.maps && w.google.maps.places) {
+          window.clearInterval(timer);
+          attach();
+        }
+      }, 300);
+      window.setTimeout(() => window.clearInterval(timer), 10000);
+    }
+    return () => {
+      cancelled = true;
+      const g = (window as any).google;
+      if (autocomplete && g && g.maps && g.maps.event) {
+        g.maps.event.clearInstanceListeners(autocomplete);
+      }
+    };
+  }, [googleMapsApiKey, tab]);
+
   async function post(path: string, body: any) {
     return api(path, {
       method: "POST",
@@ -259,13 +318,25 @@ export function Marketplace({ company, lang }:
               <option value="">{copy.allLanguages}</option>
               {MARKET_LANGUAGES.map((l) => <option key={l} value={l}>{languageLabel(copy, l)}</option>)}
             </select>
-            <select className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)}>
-              <option value="">{copy.allLocations}</option>
-              {((data && data.locations) || []).map((loc: string) => (
-                <option key={loc} value={loc}>{loc}</option>
-              ))}
-              {data && data.hasRemote && <option value="__remote">{copy.remote}</option>}
-            </select>
+            <div className="relative">
+              <input ref={locationInputRef} className={inputCls + " pr-8"}
+                placeholder={copy.locationPlaceholder} aria-label={copy.allLocations}
+                list={googleMapsApiKey ? undefined : "market-locations"}
+                autoComplete="off"
+                value={location === "__remote" ? copy.remote : location}
+                onChange={(e) => setLocation(e.target.value)} />
+              {location && (
+                <button type="button" aria-label={copy.clearLocation} title={copy.clearLocation}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100"
+                  onClick={() => setLocation("")}>×</button>
+              )}
+              <datalist id="market-locations">
+                {((data && data.locations) || []).map((loc: string) => (
+                  <option key={loc} value={loc} />
+                ))}
+                {data && data.hasRemote && <option value={copy.remote} />}
+              </datalist>
+            </div>
             <select className={inputCls} value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="rating">{copy.sortRating}</option>
               <option value="rate-low">{copy.sortRateLow}</option>

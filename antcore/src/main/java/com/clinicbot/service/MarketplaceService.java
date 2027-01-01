@@ -84,6 +84,13 @@ public class MarketplaceService {
     private final PaymentProperties paymentProperties;
     private final AppProperties appProperties;
     private final MarketplaceMailer mailer;
+
+    // Optional browser key for Google Places Autocomplete on the Marketplace
+    // location filter. Browser keys are public by design; restrict it by HTTP
+    // referrer (antcore.ai) + Places API in Google Cloud. Empty = frontend
+    // falls back to a typeable datalist of expert locations.
+    @org.springframework.beans.factory.annotation.Value("${GOOGLE_MAPS_API_KEY:}")
+    private String googleMapsApiKey;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final SecureRandom random = new SecureRandom();
 
@@ -475,6 +482,7 @@ public class MarketplaceService {
         }
         out.put("locations", new ArrayList<String>(locations));
         out.put("hasRemote", Boolean.valueOf(hasRemote));
+        out.put("googleMapsApiKey", googleMapsApiKey == null ? "" : googleMapsApiKey.trim());
         int[] cfg = configPercents();
         out.put("commissionPercent", Integer.valueOf(cfg[0]));
         out.put("depositPercent", Integer.valueOf(cfg[1]));
@@ -499,12 +507,19 @@ public class MarketplaceService {
                 if (!match) continue;
             }
             if (location != null && !location.trim().isEmpty()) {
-                String want = location.trim();
-                if ("__remote".equals(want)) {
+                String want = location.trim().toLowerCase(Locale.ROOT);
+                if ("__remote".equals(want) || "remote".equals(want)
+                        || "jarak jauh".equals(want) || "\u8fdc\u7a0b".equals(want)) {
                     if (!e.isRemote()) continue;
-                } else if (e.getLocation() == null
-                        || !e.getLocation().trim().equalsIgnoreCase(want)) {
-                    continue;
+                } else {
+                    // Free-text / Google Places value: substring match either
+                    // way, so "kuala" and "Kuala Lumpur, Malaysia" both match
+                    // an expert located in "Kuala Lumpur".
+                    String loc = e.getLocation() == null ? ""
+                            : e.getLocation().trim().toLowerCase(Locale.ROOT);
+                    if (loc.isEmpty() || (!loc.contains(want) && !want.contains(loc))) {
+                        continue;
+                    }
                 }
             }
             if (maxHourlySen != null && e.getHourlyRateSen() != null

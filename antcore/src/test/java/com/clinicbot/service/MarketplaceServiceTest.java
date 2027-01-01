@@ -87,6 +87,10 @@ class MarketplaceServiceTest {
         assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "Penang").size());
         assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "__remote").size());
         assertEquals(0, MarketplaceService.filterExperts(all, null, null, null, null, false, "Johor Bahru").size());
+        // Typeable location: partial text, Google-style formatted value, Remote word.
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "kuala").size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "Kuala Lumpur, Malaysia").size());
+        assertEquals(1, MarketplaceService.filterExperts(all, null, null, null, null, false, "Remote").size());
     }
 
     @Test
