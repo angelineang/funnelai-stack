@@ -81,6 +81,23 @@ class AdsManagementServiceTest {
     }
 
     @Test
+    void shopClicksLandingViewsAndOutboundDeriveFromInsights() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode actions = mapper.readTree(
+                "[{\"action_type\":\"link_click\",\"value\":\"246\"},{\"action_type\":\"landing_page_view\",\"value\":\"180\"}]");
+        com.fasterxml.jackson.databind.JsonNode outbound = mapper.readTree(
+                "[{\"action_type\":\"outbound_click\",\"value\":\"200\"}]");
+        assertEquals(Long.valueOf(180), AdsManagementService.actionValue(actions, "landing_page_view"));
+        assertEquals(Long.valueOf(200), AdsManagementService.outboundClicks(outbound));
+        // Shop clicks = link clicks staying inside Meta = 246 - 200 outbound.
+        assertEquals(Long.valueOf(46), AdsManagementService.shopClicks(actions, "246", outbound));
+        // Never negative, and unknown when outbound data is missing.
+        assertEquals(Long.valueOf(0), AdsManagementService.shopClicks(actions, "100", outbound));
+        assertNull(AdsManagementService.shopClicks(actions, "246", null));
+        assertNull(AdsManagementService.actionValue(actions, "purchase"));
+    }
+
+    @Test
     void sampleCampaignsArePausedAndLabelled() {
         List<Map<String, Object>> rows = AdsManagementService.sampleCampaigns();
         assertFalse(rows.isEmpty());

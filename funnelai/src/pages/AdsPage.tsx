@@ -28,17 +28,22 @@ const num = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : Numb
 const dec = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : Number(v).toFixed(2);
 const money = (v: any) => v == null || v === "" || isNaN(Number(v)) ? "—" : "RM" + Number(v).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const ALL_COLUMNS = ["onoff", "name", "delivery", "results", "reach", "frequency", "costPerResult", "budget", "amountSpent", "ends", "impressions", "cpm", "linkClicks", "schedule", "actions"] as const;
+const ALL_COLUMNS = ["onoff", "name", "delivery", "results", "reach", "frequency", "costPerResult", "budget", "amountSpent", "ends", "schedule", "impressions", "cpm", "linkClicks", "shopClicks", "cpcLink", "ctrLink", "clicksAll", "costPerClick", "landingPageViews", "actions"] as const;
 type ColumnId = typeof ALL_COLUMNS[number];
-const DEFAULT_COLUMNS: ColumnId[] = ["onoff", "name", "delivery", "results", "reach", "frequency", "costPerResult", "budget", "amountSpent", "ends", "impressions", "cpm", "linkClicks", "actions"];
+const DEFAULT_COLUMNS: ColumnId[] = ["onoff", "name", "delivery", "results", "reach", "frequency", "costPerResult", "budget", "amountSpent", "ends", "schedule", "impressions", "cpm", "linkClicks", "shopClicks", "cpcLink", "ctrLink", "clicksAll", "costPerClick", "landingPageViews", "actions"];
 const RANGES = ["today", "yesterday", "last_7d", "last_30d", "last_90d", "this_month", "last_month"] as const;
 
 function loadColumns(): ColumnId[] {
   try {
-    const raw = localStorage.getItem("antcore:adsColumns");
+    const raw = localStorage.getItem("antcore:adsColumns:v2");
     if (raw) {
       const parsed = JSON.parse(raw).filter((c: string) => (ALL_COLUMNS as readonly string[]).includes(c));
       if (parsed.length) return parsed;
+    }
+    const legacy = localStorage.getItem("antcore:adsColumns");
+    if (legacy) {
+      const parsed = JSON.parse(legacy).filter((c: string) => (ALL_COLUMNS as readonly string[]).includes(c));
+      if (parsed.length) return ALL_COLUMNS.filter((c) => parsed.includes(c) || DEFAULT_COLUMNS.includes(c));
     }
   } catch { /* default below */ }
   return DEFAULT_COLUMNS;
@@ -132,6 +137,12 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
     impressions: t.adsColImpressions || "Impressions",
     cpm: t.adsColCpm || "CPM",
     linkClicks: t.adsColLinkClicks || "Link clicks",
+    shopClicks: t.adsColShopClicks || "Shop clicks",
+    cpcLink: t.adsColCpcLink || "CPC (cost per link click)",
+    ctrLink: t.adsColCtrLink || "CTR (link click-through rate)",
+    clicksAll: t.adsColClicksAll || "Clicks (all)",
+    costPerClick: t.adsColCostPerClick || "Cost per click",
+    landingPageViews: t.adsColLandingPageViews || "Landing page views",
     schedule: t.adsColSchedule || "Schedule",
     actions: t.adsColActions || "Actions",
   };
@@ -147,7 +158,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const toggleColumn = (c: ColumnId) => {
     setColumns((prev) => {
       const next = prev.includes(c) ? prev.filter((x) => x !== c) : ALL_COLUMNS.filter((x) => prev.includes(x) || x === c);
-      try { localStorage.setItem("antcore:adsColumns", JSON.stringify(next)); } catch { /* ignore */ }
+      try { localStorage.setItem("antcore:adsColumns:v2", JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
   };
@@ -195,8 +206,14 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       case "ends": return item.endTime ? fmtDate(item.endTime) : (t.adsOngoing || "Ongoing");
       case "impressions": return num(item.impressions);
       case "cpm": return money(item.cpm);
-      case "linkClicks": return num(item.linkClicks ?? item.clicks);
-      case "schedule": return <span className="whitespace-nowrap">{(item.startTime || item.endTime) ? fmtSchedule(item.startTime) + (item.endTime ? " → " + fmtSchedule(item.endTime) : "") : "—"}</span>;
+      case "linkClicks": return num(item.linkClicks);
+      case "shopClicks": return num(item.shopClicks);
+      case "cpcLink": return money(item.cpcLink);
+      case "ctrLink": return item.ctrLink == null || item.ctrLink === "" || isNaN(Number(item.ctrLink)) ? "—" : Number(item.ctrLink).toFixed(2) + "%";
+      case "clicksAll": return num(item.clicksAll ?? item.clicks);
+      case "costPerClick": return money(item.costPerClick);
+      case "landingPageViews": return num(item.landingPageViews);
+      case "schedule": return <span className="whitespace-nowrap" title={(item.startTime || item.endTime) ? fmtSchedule(item.startTime) + (item.endTime ? " → " + fmtSchedule(item.endTime) : "") : ""}>{item.startTime ? fmtDate(item.startTime) + "–" + (item.endTime ? fmtDate(item.endTime) : (t.adsOngoing || "Ongoing")) : item.endTime ? "–" + fmtDate(item.endTime) : "—"}</span>;
       case "actions": return !item.sample && (
         <span className="inline-flex gap-1.5">
           <button type="button" disabled={busy} className={btnCls}
@@ -211,8 +228,8 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
         </span>);
     }
   };
-  const numericCols: ColumnId[] = ["results", "reach", "frequency", "costPerResult", "amountSpent", "impressions", "cpm", "linkClicks"];
-  const sortKey: Partial<Record<ColumnId, string>> = { name: "name", results: "results", reach: "reach", frequency: "frequency", costPerResult: "costPerResult", amountSpent: "amountSpent", impressions: "impressions", cpm: "cpm", linkClicks: "linkClicks" };
+  const numericCols: ColumnId[] = ["results", "reach", "frequency", "costPerResult", "amountSpent", "impressions", "cpm", "linkClicks", "shopClicks", "cpcLink", "ctrLink", "clicksAll", "costPerClick", "landingPageViews"];
+  const sortKey: Partial<Record<ColumnId, string>> = { name: "name", results: "results", reach: "reach", frequency: "frequency", costPerResult: "costPerResult", amountSpent: "amountSpent", impressions: "impressions", cpm: "cpm", linkClicks: "linkClicks", shopClicks: "shopClicks", cpcLink: "cpcLink", ctrLink: "ctrLink", clicksAll: "clicksAll", costPerClick: "costPerClick", landingPageViews: "landingPageViews" };
   return (
     <div className="rounded-xl bg-[#0f1a31] px-4 py-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -281,7 +298,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
           </div>
         )}
         <div className="mt-3 overflow-x-auto rounded-lg border border-slate-800">
-          <table className="w-full min-w-[1180px] text-left text-xs">
+          <table className="w-full min-w-[1680px] text-left text-xs">
             <thead className="bg-[#0b1020] text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
                 <th className="w-9 px-3 py-2.5">

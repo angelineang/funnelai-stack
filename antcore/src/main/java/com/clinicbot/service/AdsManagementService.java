@@ -125,6 +125,48 @@ public class AdsManagementService {
         return bestType == null ? null : new Object[]{Long.valueOf(Math.round(best)), bestType};
     }
 
+    /** Value of one action_type in an insights actions array, or null. */
+    static Long actionValue(JsonNode actions, String... types) {
+        if (actions == null || !actions.isArray()) return null;
+        for (JsonNode action : actions) {
+            String type = action.path("action_type").asText("");
+            for (String wanted : types) {
+                if (wanted.equals(type)) {
+                    try { return Long.valueOf(Math.round(Double.parseDouble(action.path("value").asText("0")))); }
+                    catch (RuntimeException e) { return null; }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** outbound_clicks is an action array; sum its values, or null when absent. */
+    static Long outboundClicks(JsonNode outbound) {
+        if (outbound == null || !outbound.isArray() || outbound.size() == 0) return null;
+        long total = 0;
+        for (JsonNode node : outbound) {
+            try { total += Math.round(Double.parseDouble(node.path("value").asText("0"))); }
+            catch (RuntimeException ignored) {}
+        }
+        return Long.valueOf(total);
+    }
+
+    /**
+     * Shop clicks as Ads Manager shows them: link clicks that stayed inside
+     * Meta (Shop) instead of going outbound to the website. Explicit shop
+     * action wins; otherwise link clicks minus outbound clicks, never below 0.
+     */
+    static Long shopClicks(JsonNode actions, String inlineLinkClicks, JsonNode outbound) {
+        Long explicit = actionValue(actions, "onsite_conversion.shop_click", "shop_click", "shop_clicks");
+        if (explicit != null) return explicit;
+        Long out = outboundClicks(outbound);
+        if (out == null || inlineLinkClicks == null || inlineLinkClicks.trim().isEmpty()) return null;
+        try {
+            long link = Math.round(Double.parseDouble(inlineLinkClicks.trim()));
+            return Long.valueOf(Math.max(0L, link - out.longValue()));
+        } catch (RuntimeException e) { return null; }
+    }
+
     static Double costPerResult(String spend, long results) {
         if (results <= 0 || spend == null) return null;
         try { return Double.valueOf(Double.parseDouble(spend) / results); }
@@ -262,7 +304,7 @@ public class AdsManagementService {
         try {
             JsonNode data = graphGet(actId + "/insights?level=" + level
                     + "&date_preset=" + preset + "&fields=" + idField
-                    + ",spend,impressions,reach,frequency,cpm,clicks,inline_link_clicks,actions&limit=200", token).path("data");
+                    + ",spend,impressions,reach,frequency,cpm,clicks,cpc,ctr,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,outbound_clicks,actions&limit=200", token).path("data");
             if (!data.isArray()) return;
             Map<String, JsonNode> byId = new LinkedHashMap<String, JsonNode>();
             for (JsonNode node : data) byId.put(node.path(idField).asText(""), node);
@@ -281,7 +323,18 @@ public class AdsManagementService {
                 row.put("cpm", insight.path("cpm").asText(""));
                 row.put("clicks", insight.path("clicks").asText(""));
                 String linkClicks = insight.path("inline_link_clicks").asText("");
-                row.put("linkClicks", linkClicks.isEmpty() ? insight.path("clicks").asText("") : linkClicks);
+                row.put("linkClicks", linkClicks);
+                row.put("clicksAll", insight.path("clicks").asText(""));
+                row.put("cpcLink", insight.path("cost_per_inline_link_click").asText(""));
+                row.put("ctrLink", insight.path("inline_link_click_ctr").asText(""));
+                row.put("costPerClick", insight.path("cpc").asText(""));
+                row.put("ctrAll", insight.path("ctr").asText(""));
+                Long outbound = outboundClicks(insight.path("outbound_clicks"));
+                if (outbound != null) row.put("outboundClicks", outbound);
+                Long shop = shopClicks(insight.path("actions"), linkClicks, insight.path("outbound_clicks"));
+                if (shop != null) row.put("shopClicks", shop);
+                Long landing = actionValue(insight.path("actions"), "landing_page_view");
+                if (landing != null) row.put("landingPageViews", landing);
                 Object[] result = primaryResult(insight.path("actions"));
                 if (result != null) {
                     long results = ((Long) result[0]).longValue();
