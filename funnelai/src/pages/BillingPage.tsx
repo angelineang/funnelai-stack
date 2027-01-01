@@ -141,7 +141,7 @@ function GoogleIntegration({ company, t }: { company: string; t: Record<string, 
               {fs?.needsReconnect ? (
                 <span className="rounded-full border border-amber-400/50 bg-amber-400/10 px-2.5 py-0.5 text-xs font-medium text-amber-200">{t.googleNeedsReconnect || "Needs reconnect"}</span>
               ) : fs?.connected ? (
-                <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-0.5 text-xs font-medium text-emerald-200">{(t.analyticsGoogleConnected || "Connected") + (fs.source === "legacy" ? " · " + (t.googleLegacySource || "old connection") : "")}</span>
+                <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-0.5 text-xs font-medium text-emerald-200">{t.analyticsGoogleConnected || "Connected"}</span>
               ) : fs?.disabled ? (
                 <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-400">{t.googleFeatureDisabled || "Disabled"}</span>
               ) : (

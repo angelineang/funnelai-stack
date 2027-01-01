@@ -69,7 +69,7 @@ const copy: Record<Lang, Record<string, string>> = {
     missingScopes: "Missing permissions", synced: "Last synced",
     billingStatus: "Billing", stripeReady: "Stripe ready", stripeMock: "Mock payment (test mode)",
     googleConnectedLabel: "Google Calendar connected", googleNotConnected: "Google Calendar not connected",
-    googleExpiredLabel: "Google Calendar connection expired — reconnect in Booking calendar (Reconnect Google Calendar) to resume sync. While Google verification is pending (Testing mode), Google expires connections after about 7 days.",
+    googleExpiredLabel: "Google Calendar connection expired — reconnect in Settings & Billing → Google Integration to resume sync. While Google verification is pending (Testing mode), Google expires connections after about 7 days.",
     templateOnlyNote: "Starter template does not count as your real knowledge.",
     metaStepsTitle: "Connect step by step",
     metaStep1: "1. Click Connect and log in with the personal Facebook profile that admins your Page/business — not the Page profile.",

@@ -291,7 +291,7 @@ function ConnectedAccountLine({ email, name, t }: { email: unknown; name: unknow
   if (!mail) {
     return (
       <p className="text-[11px] text-amber-300">
-        {(t && t.analyticsAccountUnknown) || "Connected — account unknown. Reconnect to show which Google account this is."}
+        {(t && t.analyticsAccountUnknown) || "Connected"}
       </p>
     );
   }
@@ -513,13 +513,8 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
       )}
       {seo && seo.configured !== false && seo.connected !== true && (
         <div className="rounded-xl bg-[#0b1020] px-4 py-4">
-          <p className="text-sm text-slate-400">{t.analyticsSeoOff || "Connect Google Search Console to see clicks, impressions, CTR, position and top keywords."}</p>
-          <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
-            className="mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
-            {connecting ? <BusySpinner /> : <GoogleIcon />} {connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsConnectSearchConsole || "Connect Google Search Console")}
-          </button>
-          {connecting && <BusyLine label={t.connectingGoogle || "Connecting to Google"} />}
-          {connecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
+          <p className="text-sm text-slate-400">{t.analyticsSeoOff || "Not connected. Connect in Settings & Billing → Google Integration to see clicks, impressions, CTR, position and top keywords."}</p>
+          <div className="mt-3"><a href="?page=billing" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInSettings) || "Manage in Settings"} →</a></div>
         </div>
       )}
       {seo && seo.connected === true && (
@@ -536,14 +531,7 @@ function SeoCard({ company, t }: { company: string; t: Record<string, string> })
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
                 {busy && <BusySpinner onDark />}{busy ? (t.actionWorking || "Working…") : "Refresh"}
               </button>
-              <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
-                {connecting && <BusySpinner onDark />}{connecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsReconnectGoogle || "Reconnect")}
-              </button>
-              <button type="button" onClick={() => act("/disconnect")} disabled={busy}
-                className="rounded-lg border border-rose-800 px-2 py-1 text-[11px] text-rose-400 hover:border-rose-600 disabled:opacity-50">
-                {t.analyticsDisconnectGoogle || "Disconnect"}
-              </button>
+              <a href="?page=billing" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInSettings) || "Manage in Settings"} →</a>
             </span>
           </div>
           {seo.syncError && <p className="mt-1.5 text-xs text-amber-300">{String(seo.syncError)}</p>}
@@ -710,14 +698,9 @@ function GbpCard({ company }: { company: string }) {
       )}
       {gbp && gbp.configured !== false && gbp.connected !== true && (
         <div className="rounded-xl bg-[#0b1020] px-4 py-4">
-          <p className="text-sm text-slate-400">Connect Google Business Profile to see your rating, reviews, search views, calls and top search keywords.</p>
+          <p className="text-sm text-slate-400">Not connected. Connect in Settings & Billing → Google Integration to see your rating, reviews, search views, calls and top search keywords.</p>
           {gbp.scopeNote && <p className="mt-2 text-xs text-slate-500">{String(gbp.scopeNote)}</p>}
-          <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
-            className="mt-3 inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50">
-            {connecting ? <BusySpinner /> : <GoogleIcon />} {connecting ? "Connecting to Google…" : "Connect Google Business Profile"}
-          </button>
-          {connecting && <BusyLine label="Connecting to Google" />}
-          {connecting && <p className="mt-2 text-xs text-slate-400">Finish sign-in in the Google popup — this updates automatically when it closes.</p>}
+          <div className="mt-3"><a href="?page=billing" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">Manage in Settings →</a></div>
         </div>
       )}
       {gbp && gbp.connected === true && (
@@ -734,14 +717,7 @@ function GbpCard({ company }: { company: string }) {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
                 {busy && <BusySpinner onDark />}{busy ? "Working…" : "Refresh"}
               </button>
-              <button type="button" onClick={connect} disabled={busy} aria-busy={connecting}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-400 disabled:opacity-50">
-                {connecting && <BusySpinner onDark />}{connecting ? "Connecting to Google…" : "Reconnect"}
-              </button>
-              <button type="button" onClick={() => act("/disconnect")} disabled={busy}
-                className="rounded-lg border border-rose-800 px-2 py-1 text-[11px] text-rose-400 hover:border-rose-600 disabled:opacity-50">
-                Disconnect
-              </button>
+              <a href="?page=billing" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">Manage in Settings →</a>
             </span>
           </div>
           {gbp.needsApproval === true ? (
@@ -1959,40 +1935,8 @@ export function Analytics({ company, t, lang = "en" }: { company: string; t: Rec
                   {t.analyticsGoogleOff || "Google not connected"}
                 </span>
               )}
-              {googleConnected === false && (
-                <button
-                  type="button"
-                  onClick={handleConnectGoogle}
-                  disabled={googleConnecting}
-                  aria-busy={googleConnecting}
-                  className="inline-flex items-center gap-2 rounded-full bg-gold-grad px-3 py-1.5 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-50"
-                >
-                  {googleConnecting ? <BusySpinner /> : <GoogleIcon />}
-                  {googleConnecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsConnectGoogle || "Connect Google")}
-                </button>
-              )}
-              {googleConnected === true && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleConnectGoogle}
-                    disabled={googleConnecting}
-                    aria-busy={googleConnecting}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-400 disabled:opacity-50"
-                  >
-                    {googleConnecting ? <BusySpinner onDark /> : <GoogleIcon />}
-                    {googleConnecting ? (t.connectingGoogle || "Connecting to Google") + "…" : (t.analyticsReconnectGoogle || "Reconnect")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDisconnectGoogle}
-                    disabled={googleBusy}
-                    className="inline-flex items-center gap-2 rounded-lg border border-rose-800 px-3 py-1.5 text-xs text-rose-400 hover:border-rose-600 disabled:opacity-50"
-                  >
-                    {googleBusy ? (t.actionWorking || "Working…") : (t.analyticsDisconnectGoogle || "Disconnect")}
-                  </button>
-                </>
-              )}
+              {googleConnected === false && (<a href="?page=billing" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInSettings) || "Manage in Settings"} →</a>)}
+              {googleConnected === true && (<a href="?page=billing" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2 py-1 text-[11px] text-gold-200 hover:border-gold-400">{(t && t.googleManageInSettings) || "Manage in Settings"} →</a>)}
             </div>
           {googleConnected === true && !googleAccount.email && (
             <ConnectedAccountLine email="" name="" t={t} />

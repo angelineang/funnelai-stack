@@ -778,7 +778,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {platforms.map((row: any) => (
           <li key={row.id} className={"relative min-w-0 break-words rounded-[20px] border border-[rgba(216,180,106,.18)] bg-card-grad shadow-card p-3" + (openMenu === row.id ? " z-20" : "")}>
-            <div className="absolute right-2 top-2" data-channel-menu>
+            {row.id !== "google-business" && (<div className="absolute right-2 top-2" data-channel-menu>
               <button
                 type="button"
                 className={"rounded px-1.5 py-0.5 text-base leading-none text-slate-300 " + hoverSlate}
@@ -807,7 +807,7 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
                   </button>
                 </div>
               )}
-            </div>
+            </div>)}
             <div className="pr-6 text-sm text-slate-300">{platformLabel[row.id] || row.id}</div>
             <div className={"text-lg" + (!row.connected && Number(row.value) > 0 ? " text-slate-500" : "")}>{row.value}</div>
             <div className="text-xs text-slate-500">{row.metric === "messages" ? t.metricMessages : row.metric === "posts" ? t.posts : row.metric}{!row.connected && Number(row.value) > 0 ? " · " + (t.historicalLastSynced || "historical") + (row.lastSyncedAt ? " · " + (t.lastSynced || "last synced") + " " + new Date(row.lastSyncedAt).toLocaleString() : "") : ""}</div>
@@ -858,7 +858,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
             ) : (
               <p className="mt-1 text-xs text-slate-400">{t.notConnected}{row.accountName ? " · " + row.accountName : ""}</p>
             )}
-            {row.connectable && !row.connected && allowConnect && (
+            {row.id === "google-business" && onNavigate && (
+              <button type="button" className="mt-2 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1 text-xs font-medium text-gold-200" onClick={() => onNavigate("billing")}>{t.googleManageInSettings || "Manage in Settings"} →</button>
+            )}
+            {row.id !== "google-business" && row.connectable && !row.connected && allowConnect && (
               <button
                 type="button"
                 className={"mt-2 rounded-full bg-gold-grad px-3 py-1 text-xs font-semibold text-[#1a1206] shadow-gold transition hover:brightness-105 disabled:opacity-60"}

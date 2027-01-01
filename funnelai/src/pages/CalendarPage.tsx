@@ -295,7 +295,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
         <div className={card}>
           <h2 className="font-display text-xl text-ivory">Google Calendar</h2>
           {!google.configured && <p className="mt-2 text-sm text-amber-200">{google.note}</p>}
-          {google.configured && !google.connected && <p className="mt-2 text-sm text-slate-300">Connect to push confirmed bookings to Google and block slots when you're busy there.</p>}
+          {google.configured && !google.connected && <p className="mt-2 text-sm text-slate-300">Not connected. Connect in Settings & Billing → Google Integration to push confirmed bookings to Google and block slots when you're busy there.</p>}
           {google.connected && google.needsReconnect && (
             <div role="alert" className="mt-2 rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
               <p className="font-semibold">{t.googleCalendarExpired || "Google Calendar connection expired \u2014 reconnect Google Calendar to resume sync."}</p>
@@ -321,21 +321,12 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
           {googleConnecting && <p className="mt-2 text-xs text-slate-400">{t.googleConnectingHint || "Finish sign-in in the Google popup — this updates automatically when it closes."}</p>}
           {googleConnectError && <p role="alert" className="mt-2 text-sm text-rose-300">{googleConnectError}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            {google.configured && (!google.connected || google.needsReconnect) && (
-              <button className={goldBtn + " inline-flex items-center gap-2"} disabled={busy || googleConnecting} aria-busy={googleConnecting} onClick={connectGoogle}>
-                {googleConnecting && <BusySpinner />}
-                {googleConnecting
-                  ? (t.connectingGoogle || "Connecting to Google") + "\u2026"
-                  : google.needsReconnect
-                    ? (t.reconnectGoogleCalendar || "Reconnect Google Calendar")
-                    : "Connect Google Calendar"}
-              </button>
-            )}
+            <a href="?page=billing" className={ghostBtn + " inline-flex items-center"}>{t.googleManageInSettings || "Manage in Settings"} →</a>
             {google.connected && <>
               {!google.needsReconnect && (
                 <button className={goldBtn} disabled={busy} onClick={() => run(() => api("/api/calendar/" + company + "/google/sync", { method: "POST" }), "Google busy times synced")}>Sync now</button>
               )}
-              <button className={ghostBtn} disabled={busy} onClick={() => run(() => api("/api/calendar/" + company + "/google/disconnect", { method: "POST" }), "Google Calendar disconnected")}>Disconnect</button>
+              
             </>}
           </div>
 
