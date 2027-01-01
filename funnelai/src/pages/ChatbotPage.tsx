@@ -105,17 +105,52 @@ function Avatar({ label, tone, small }: { label: string; tone: "customer" | "bot
   );
 }
 
+// Channel brand colours for filter pills + session badges (Angeline
+// 2027-01-01): selected = brand fill + white text, unselected = subtle
+// brand tint/dot/border on dark navy. All = gold, Website = neutral.
+const CHANNEL_BRAND: Record<string, { selected: string; unselected: string; badge: string; dot: string }> = {
+  All: {
+    selected: "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold",
+    unselected: "border-[rgba(216,180,106,.35)] bg-[rgba(216,180,106,.06)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.14)]",
+    badge: "border-[rgba(216,180,106,.4)] bg-[rgba(216,180,106,.1)] text-[#f1dba4]",
+    dot: "bg-[#d8b46a]"
+  },
+  Facebook: {
+    selected: "border-white/70 bg-[linear-gradient(90deg,#00b2ff,#006aff_55%,#a033ff)] text-white shadow-[0_2px_10px_rgba(0,106,255,.45)]",
+    unselected: "border-sky-400/40 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20",
+    badge: "border-sky-400/40 bg-[linear-gradient(90deg,rgba(0,178,255,.16),rgba(160,51,255,.16))] text-sky-200",
+    dot: "bg-[#00b2ff]"
+  },
+  Instagram: {
+    selected: "border-white/70 bg-[linear-gradient(90deg,#fa7e1e,#d62976_45%,#962fbf_75%,#4f5bd5)] text-white shadow-[0_2px_10px_rgba(214,41,118,.45)]",
+    unselected: "border-pink-400/40 bg-pink-500/10 text-pink-200 hover:bg-pink-500/20",
+    badge: "border-pink-400/40 bg-[linear-gradient(90deg,rgba(250,126,30,.16),rgba(214,41,118,.16),rgba(79,91,213,.16))] text-pink-200",
+    dot: "bg-[#d62976]"
+  },
+  WhatsApp: {
+    selected: "border-white/70 bg-[linear-gradient(90deg,#25d366,#128c7e)] text-white shadow-[0_2px_10px_rgba(37,211,102,.4)]",
+    unselected: "border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20",
+    badge: "border-emerald-400/40 bg-emerald-500/10 text-emerald-300",
+    dot: "bg-[#25d366]"
+  },
+  Website: {
+    selected: "border-white/70 bg-[linear-gradient(90deg,#64748b,#475569)] text-white shadow-[0_2px_10px_rgba(100,116,139,.45)]",
+    unselected: "border-slate-500/40 bg-slate-500/10 text-slate-200 hover:bg-slate-500/20",
+    badge: "border-slate-500/40 bg-slate-500/10 text-slate-300",
+    dot: "bg-slate-400"
+  }
+};
+
+function channelBrand(channel: string) {
+  return CHANNEL_BRAND[channel] || CHANNEL_BRAND.Website;
+}
+
 function ChannelBadge({ channel }: { channel: string }) {
-  const tone = channel === "WhatsApp"
-    ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-300"
-    : channel === "Instagram"
-      ? "border-pink-400/40 bg-pink-500/10 text-pink-300"
-      : "border-sky-400/40 bg-sky-500/10 text-sky-300";
-  const dot = channel === "WhatsApp" ? "bg-emerald-400" : channel === "Instagram" ? "bg-pink-400" : channel === "Website" ? "bg-[#d8b46a]" : "bg-sky-400";
+  const brand = channelBrand(channel);
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
-      {channel}
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${brand.badge}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${brand.dot}`} aria-hidden="true" />
+      {channel === "Facebook" ? "Messenger" : channel}
     </span>
   );
 }
@@ -1706,8 +1741,9 @@ export function Child({
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {channelChips.map((chip) => (
-                <button key={chip.id} type="button" onClick={() => setChannelFilter(chip.id as typeof channelFilter)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${channelFilter === chip.id ? "border-[#d8b46a] bg-gold-grad text-[#1a1206] shadow-gold" : "border-[rgba(216,180,106,.3)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"}`}>
+                <button key={chip.id} type="button" aria-pressed={channelFilter === chip.id} onClick={() => setChannelFilter(chip.id as typeof channelFilter)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0b1220] ${channelFilter === chip.id ? channelBrand(chip.id).selected : channelBrand(chip.id).unselected}`}>
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${channelFilter === chip.id ? "bg-white" : channelBrand(chip.id).dot}`} aria-hidden="true" />
                   {chip.label}{initialLoading ? "" : " " + chip.count}
                   {chip.pending > 0 && (
                     <span className="rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">
