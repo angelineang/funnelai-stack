@@ -23,7 +23,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
   const [initialLoading, setInitialLoading] = useState(true);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
-  const blank = { id: null as number | null, name: "", area: "", openingHours: "", whatsapp: "", inheritKnowledgePricing: true };
+  const blank = { id: null as number | null, name: "", area: "", openingHours: "", whatsapp: "", inheritKnowledgePricing: true, staffIds: [] as number[] };
   const [form, setForm] = useState(blank);
   const [formSaved, setFormSaved] = useState(blank);
   const [formOpen, setFormOpen] = useState(false);
@@ -145,13 +145,14 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
                   <div className="truncate font-medium text-slate-100">{b.name}</div>
                   <div className="truncate text-xs text-slate-400">{[b.area, b.openingHours].filter(Boolean).join(" · ") || "—"}</div>
                   <div className="truncate text-xs text-slate-400">{b.whatsapp ? "WhatsApp " + b.whatsapp : "No branch WhatsApp yet"}</div>
+                  <div className="truncate text-xs text-slate-400">Staff: {(data?.staff || []).filter((s: any) => s.userId && (s.branchIds || []).indexOf(b.id) >= 0).map((s: any) => s.name).join(", ") || "none assigned — click Edit"}</div>
                 </div>
                 <span className={"shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold " + (b.defaultBranch ? "bg-[rgba(216,180,106,.2)] text-[#f4e4b8]" : b.active ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-700 text-slate-300")}>
                   {b.defaultBranch ? "HQ" : b.active ? "ACTIVE" : "INACTIVE"}
                 </span>
                 {canManage && (
                   <button type="button" className={ghostBtn} onClick={() => {
-                    const next = { id: b.id, name: b.name || "", area: b.area || "", openingHours: b.openingHours || "", whatsapp: b.whatsapp || "", inheritKnowledgePricing: b.inheritKnowledgePricing !== false };
+                    const next = { id: b.id, name: b.name || "", area: b.area || "", openingHours: b.openingHours || "", whatsapp: b.whatsapp || "", inheritKnowledgePricing: b.inheritKnowledgePricing !== false, staffIds: (data?.staff || []).filter((s: any) => s.userId && (s.branchIds || []).indexOf(b.id) >= 0).map((s: any) => s.userId) };
                     setForm(next); setFormSaved(next); setFormOpen(true);
                   }}>Edit</button>
                 )}
@@ -183,6 +184,23 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
               <input className={inputCls + " mt-1"} placeholder="+60 1X-XXX XXXX" disabled={!canManage} value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
             </label>
           </div>
+          <div className="mt-4">
+            <div className="text-sm text-slate-300">Assign staff to this branch</div>
+            <p className="mt-1 text-xs text-slate-400">Tick staff who work at this branch. Staff can be assigned to more than one branch.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(data?.staff || []).filter((s: any) => s.userId).length === 0 && <span className="text-sm text-slate-400">No staff accounts yet.</span>}
+              {(data?.staff || []).filter((s: any) => s.userId).map((s: any) => {
+                const on = form.staffIds.indexOf(s.userId) >= 0;
+                return (
+                  <label key={s.userId} className={"flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm " + (on ? "border-[rgba(216,180,106,.8)] bg-[rgba(216,180,106,.18)] text-[#f4e4b8]" : "border-slate-700 text-slate-300")}>
+                    <input type="checkbox" className="accent-[#d8b46a]" disabled={!canManage} checked={on}
+                      onChange={(e) => setForm({ ...form, staffIds: e.target.checked ? [...form.staffIds, s.userId] : form.staffIds.filter((id) => id !== s.userId) })} />
+                    {s.name}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
           <label className="mt-4 flex items-center gap-2 text-sm text-slate-200">
             <input type="checkbox" className="accent-[#d8b46a]" disabled={!canManage} checked={form.inheritKnowledgePricing}
               onChange={(e) => setForm({ ...form, inheritKnowledgePricing: e.target.checked })} />
@@ -193,10 +211,25 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
               <button type="button" className={goldBtn}
                 disabled={submitDisabled({ busy, dirty: isDirty(formSaved, form), valid: !!form.name.trim() })}
                 onClick={() => run("save", async () => {
-                  const out = await api("/api/branches/" + company, {
-                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form)
+                  const { staffIds, ...branchForm } = form;
+                  let out = await api("/api/branches/" + company, {
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(branchForm)
                   });
-                  setSelected(out.selectedBranchId || null);
+                  const branchId = out.selectedBranchId || form.id;
+                  if (branchId) {
+                    for (const s of (data?.staff || []).filter((x: any) => x.userId)) {
+                      const current: number[] = s.branchIds || [];
+                      const want = staffIds.indexOf(s.userId) >= 0;
+                      const has = current.indexOf(branchId) >= 0;
+                      if (want !== has) {
+                        out = await api("/api/branches/" + company + "/staff", {
+                          method: "POST", headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ userId: s.userId, branchIds: want ? [...current, branchId] : current.filter((id: number) => id !== branchId) })
+                        });
+                      }
+                    }
+                  }
+                  setSelected(out.selectedBranchId || branchId || null);
                   setForm(blank); setFormSaved(blank); setFormOpen(false);
                   return out;
                 }, "Branch saved")}>Save branch</button>
@@ -210,8 +243,8 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={card}>
-          <h2 className="text-lg text-slate-100">Staff assigned — {selectedName}</h2>
-          <p className="mt-1 text-xs text-slate-400">Staff can belong to one branch or float across several.</p>
+          <h2 className="text-lg text-slate-100">Assign staff to branch</h2>
+          <p className="mt-1 text-xs text-slate-400">Click a branch name under each staff member to assign or unassign. Or use Branches → Edit → Assign staff to this branch. Staff can belong to one branch or float across several.</p>
           <div className="mt-3 space-y-2">
             {(data?.staff || []).length === 0 && <p className="text-sm text-slate-400">No staff yet. Assign staff after saving.</p>}
             {(data?.staff || []).map((s: any, i: number) => (
@@ -219,11 +252,11 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
                 <div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-slate-100">{s.name}</div>
-                    <div className="truncate text-xs text-slate-400">{s.branchesLabel}</div>
+                    <div className="truncate text-xs text-slate-400">Branch: {s.branchesLabel || "not assigned"}</div>
                   </div>
                   <span className="rounded-full bg-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-300">{s.userId ? "STAFF" : "RESOURCE"}</span>
                 </div>
-                {canManage && s.userId && branches.length > 1 && (
+                {canManage && s.userId && branches.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {branches.map((b) => {
                       const on = (s.branchIds || []).indexOf(b.id) >= 0;
