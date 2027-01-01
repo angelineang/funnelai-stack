@@ -41,7 +41,7 @@ function metricChip(label: string, value: any, threshold: any, t: Record<string,
   );
 }
 
-export function BotEvalPanel({ company, t }: { company: string; t: Record<string, string> }) {
+export function BotEvalPanel({ company, t, plainTitle }: { company: string; t: Record<string, string>; plainTitle?: string }) {
   const [report, setReport] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [running, setRunning] = useState(false);
@@ -94,14 +94,14 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
     <div className="mt-4 rounded-xl border border-[rgba(216,180,106,.3)] bg-slate-950 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-slate-100">{t.evalTitle || "Bot evaluation"}</h2>
+          <h2 className="text-sm font-semibold text-slate-100">{plainTitle || t.evalTitle || "Check bot answers"}</h2>
           <p className="mt-1 max-w-3xl text-xs text-slate-400">
-            {t.evalLead || "Checks retrieval (Recall@k, nDCG) and groundedness (answer numbers vs evidence) against golden cases. Each case drafts one answer, so a run uses model tokens."}
+            {"Asks the bot sample questions and checks its answers against your documents. Each check uses some model tokens."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 text-xs text-slate-400">
-            {t.evalCases || "Cases"}
+            {"Questions"}
             <select
               className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100"
               value={maxCases}
@@ -120,7 +120,7 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
             onClick={() => { void runEval(); }}
           >
             {running && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent" aria-hidden="true" />}
-            {running ? (t.evalRunning || "Running") : (t.evalRun || "Run evaluation")}
+            {running ? (t.evalRunning || "Checking…") : "Check now"}
             {running && <SavingDots />}
           </button>
         </div>
@@ -133,13 +133,10 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
           <p className="flex flex-wrap items-center gap-2 text-sm text-slate-200">
             <span className={"rounded-full px-2.5 py-0.5 text-xs font-bold " + (report.gatePassed
               ? "bg-emerald-900 text-emerald-200" : "bg-rose-900 text-rose-200")}>
-              {report.gatePassed ? (t.evalGatePass || "Gate passed") : (t.evalGateFail || "Gate not passed")}
+              {report.gatePassed ? "Looks good" : "Needs attention"}
             </span>
             <span>
-              {(t.evalSummary || "{passed}/{total} cases passed · {scored} retrieval-scored")
-                .replace("{passed}", String(report.passed ?? 0))
-                .replace("{total}", String(report.total ?? 0))
-                .replace("{scored}", String(report.retrievalScoredCases ?? 0))}
+              {String(report.passed ?? 0) + " of " + String(report.total ?? 0) + " sample answers were correct."}
             </span>
             {report.judgeEnabled === true && report.judgeScore != null && (
               <span className="text-slate-400">
@@ -150,7 +147,8 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
               <span className="text-amber-300">{t.evalHistoryNotSaved || "Run finished but history could not be saved."}</span>
             )}
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Technical details</p>
+          <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {metricChip("Recall@3", report.recallAt3, null, t)}
             {metricChip("Recall@10", report.recallAt10, null, t)}
             {metricChip("Recall@20", report.recallAt20, thresholds.recallAt20, t)}
@@ -175,10 +173,7 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
                     {row.passed ? (t.evalPass || "Pass") : (t.evalFail || "Fail")}
                   </span>
                   <span className="min-w-0 flex-1 break-words text-slate-100">{String(row.question || "")}</span>
-                  <span className="text-xs text-slate-400">
-                    R@20 {pct(row.recallAt20)} · nDCG {pct(row.ndcgAt10)}
-                    {row.grounded === false ? " · " + (t.evalUngrounded || "unsupported number") : ""}
-                  </span>
+                  {row.grounded === false && <span className="text-xs text-rose-200">{"number not in your documents"}</span>}
                 </button>
                 {openCase === index && (
                   <div className="mt-2 space-y-2 text-xs text-slate-300">
@@ -229,12 +224,12 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
 
       <div className="mt-4 border-t border-slate-800 pt-3">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-          {t.evalHistory || "Past runs"}
+          {"Past checks"}
         </h3>
         {historyLoading ? (
           <SkeletonRows count={2} className="mt-2" />
         ) : history.length === 0 ? (
-          <p className="mt-1 text-xs text-slate-500">{t.evalNoHistory || "No evaluation runs yet."}</p>
+          <p className="mt-1 text-xs text-slate-500">{"No checks yet."}</p>
         ) : (
           <ul className="mt-2 space-y-1 text-xs text-slate-300">
             {history.map((run: any) => (
@@ -244,10 +239,8 @@ export function BotEvalPanel({ company, t }: { company: string; t: Record<string
                   {run.gatePassed ? (t.evalPass || "Pass") : (t.evalFail || "Fail")}
                 </span>
                 <span>{run.createdAt ? new Date(String(run.createdAt)).toLocaleString() : ""}</span>
-                <span className="text-slate-400">
-                  {String(run.passed ?? 0)}/{String(run.total ?? 0)} · Recall@20 {pct(run.recallAt20)}
-                  {" · "}{t.evalCitation || "Citation"} {pct(run.citationPrecision)}
-                  {" · "}{t.evalGrounded || "Grounded"} {pct(run.groundedRate)}
+                <span className="text-slate-400" title={"Recall@20 " + pct(run.recallAt20) + " · Citation " + pct(run.citationPrecision) + " · Grounded " + pct(run.groundedRate)}>
+                  {String(run.passed ?? 0)}/{String(run.total ?? 0)} correct
                 </span>
               </li>
             ))}

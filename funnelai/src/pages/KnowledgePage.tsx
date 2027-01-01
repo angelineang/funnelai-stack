@@ -16,6 +16,22 @@ function tierRank(code: string) {
   return 0;
 }
 
+const COPY = {
+  en: { intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
+  ms: { intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
+  zh: { intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
+};
+
+function cleanConflict(message: string) {
+  const raw = String(message || "");
+  const m = raw.match(/(price|number) changed from (.+?) to (.+?)\./i);
+  let title = raw.split(":")[0].replace(/\.(docx|pdf|txt|md)$/i, "").replace(/_/g, " ").trim();
+  if (title.length > 48) title = title.slice(0, 47) + "…";
+  if (m) return (title ? title + ": " : "") + m[1].toLowerCase() + " changed from " + m[2].replace(/\([^)]*\)/g, "").trim() + " to " + m[3].replace(/\([^)]*\)/g, "").trim() + ".";
+  const cleaned = raw.replace(/\([^)]*\.(docx|pdf|txt|md)[^)]*\)/gi, "").replace(/\s+/g, " ").trim();
+  return cleaned.length > 180 ? cleaned.slice(0, 179) + "…" : cleaned;
+}
+
 function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>) {
   const addedDate = formatKnowledgeDate(row.createdAt);
   const added = addedDate ? labels.knowledgeAdded.replace("{date}", addedDate) : "";
@@ -60,6 +76,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [selected, setSelected] = useState<string[]>([]);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const [viewing, setViewing] = useState<KnowledgeRecord | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [tab, setTab] = useState<"knowledge" | "memory">("knowledge");
   const [downloadingId, setDownloadingId] = useState("");
   const knowledgeLock = useRef("");
@@ -73,6 +90,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const selectionDeleting = deleting && selected.length > 0 && deletingIds.length === selected.length && deletingIds.every((id) => selected.includes(id));
   const locked = saving !== "" || deleting || downloadingId !== "" || upgrade.busy !== "";
   const allSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
+  const copy = t.knowledgeSave === "Simpan teks" ? COPY.ms : t.knowledgeSave === "保存文字" ? COPY.zh : COPY.en;
   const atLimit = quota != null && !quota.unlimited && quota.included != null && quota.used >= quota.included;
 
   function openComposer(kind: "text" | "file") {
@@ -318,14 +336,14 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-4xl leading-none text-[#f4eee2]">{t.knowledge}</h1>
-          <p className="mt-1 max-w-3xl text-sm text-slate-400">{t.knowledgeIntro}</p>
+          <p className="mt-1 max-w-3xl text-sm text-slate-400">{copy.intro}</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => openComposer("text")}>
-            {t.knowledgeSave}
+            {copy.addNote}
           </button>
           <button type="button" className={"rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100 " + hoverSlate} onClick={() => openComposer("file")}>
-            {t.knowledgeUpload}
+            {copy.addFile}
           </button>
           <button type="button" className={"rounded-full bg-gold-grad shadow-gold hover:brightness-105 px-3 py-2 text-sm font-medium font-bold text-[#1a1206] "} onClick={() => setPlansOpen(true)}>
             {t.knowledgeSubscribe}
@@ -360,9 +378,10 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
       {initialLoading && !quota && <SkeletonBlock className="mt-2 h-4 w-48" />}
       {quota && (
         <p className="mt-2 text-sm text-slate-300">
-          {quota.unlimited
+          {copy.knowsCount.replace("{n}", String(rows.length))}
+          <span className="text-slate-500">{" · "}{quota.unlimited
             ? t.knowledgeCountPaid.replace("{n}", String(quota.used))
-            : t.knowledgeCount.replace("{n}", String(quota.used)).replace("{max}", String(quota.included))}
+            : t.knowledgeCount.replace("{n}", String(quota.used)).replace("{max}", String(quota.included))}</span>
         </p>
       )}
       {plansOpen && (
@@ -463,41 +482,15 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
         </div>
       )}
 
-      <BotEvalPanel company={company} t={t} />
-      {conflicts.length > 0 && (
-        <div className="mt-4 rounded-xl border border-amber-400/40 bg-amber-950/30 p-4" role="status">
-          <h2 className="text-sm font-semibold text-amber-200">
-            {t.knowledgeConflictsTitle || "Knowledge conflicts — newest version wins"}
-          </h2>
-          <p className="mt-1 text-xs text-amber-100/80">
-            {t.knowledgeConflictsLead || "The bot already answers with the newer value. Delete or re-upload the older document if it should not stay on record."}
-          </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-100">
-            {conflicts.slice(0, 10).map((conflict: any, index: number) => (
-              <li key={index} className="break-words">{String(conflict.message || "")}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {tombstones.length > 0 && (
-        <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
-          <h2 className="text-sm text-slate-300">{t.knowledgeTombstonesTitle || "Recently deleted / replaced (audit)"}</h2>
-          <ul className="mt-2 space-y-1 text-xs text-slate-400">
-            {tombstones.slice(0, 10).map((stone: any, index: number) => (
-              <li key={index} className="break-words">
-                {String(stone.reason || "")} · {String(stone.title || stone.source || "Knowledge")}
-                {stone.version ? " · v" + String(stone.version) : ""}
-                {stone.chunksRemoved ? " · " + String(stone.chunksRemoved) + " sections" : ""}
-                {stone.deletedAt ? " · " + formatKnowledgeDate(String(stone.deletedAt)) : ""}
-                {stone.actor ? " · " + String(stone.actor) : ""}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {conflicts.length > 0 && !advancedOpen && (
+        <p className="mt-3 text-sm text-amber-200">
+          {copy.conflictSummary.replace("{n}", String(conflicts.length))}{" "}
+          <button type="button" className="underline underline-offset-2" onClick={() => setAdvancedOpen(true)}>{copy.seeAdvanced}</button>
+        </p>
       )}
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm text-slate-300">{t.knowledgeStored}</h2>
+          <h2 className="text-sm font-semibold text-slate-200">{copy.knows}</h2>
           {rows.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-xs text-slate-400">
@@ -593,6 +586,42 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           })}
         </ul>
         )}
+      </div>
+      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <button type="button" aria-expanded={advancedOpen} className="flex w-full flex-wrap items-center justify-between gap-2 text-left" onClick={() => setAdvancedOpen(!advancedOpen)}>
+          <span className="text-sm font-semibold text-slate-200">{copy.advanced}</span>
+          <span className="text-xs text-slate-400">{advancedOpen ? "▾" : "▸"}</span>
+        </button>
+        {!advancedOpen && <p className="mt-1 text-xs text-slate-500">{copy.advancedHint}</p>}
+        {advancedOpen && (<>
+          <BotEvalPanel company={company} t={t} plainTitle={copy.checkAnswers} />
+          {conflicts.length > 0 && (
+            <div className="mt-4 rounded-xl border border-amber-400/40 bg-amber-950/30 p-4" role="status">
+              <h2 className="text-sm font-semibold text-amber-200">{copy.conflicts} ({conflicts.length})</h2>
+              <p className="mt-1 text-xs text-amber-100/80">{copy.conflictsLead}</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-100">
+                {conflicts.slice(0, 10).map((conflict: any, index: number) => (
+                  <li key={index} className="break-words">{cleanConflict(String(conflict.message || ""))}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {tombstones.length > 0 && (
+            <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+              <h2 className="text-sm text-slate-300">{copy.deleted}</h2>
+              <p className="mt-1 text-xs text-slate-500">{copy.deletedHint}</p>
+              <ul className="mt-2 space-y-1 text-xs text-slate-400">
+                {tombstones.slice(0, 10).map((stone: any, index: number) => (
+                  <li key={index} className="break-words">
+                    {String(stone.title || stone.source || "Knowledge")}
+                    {stone.chunksRemoved ? " · " + String(stone.chunksRemoved) + " sections" : ""}
+                    {stone.deletedAt ? " · " + formatKnowledgeDate(String(stone.deletedAt)) : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>)}
       </div>
       </>)}
       {viewing && (
