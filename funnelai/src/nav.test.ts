@@ -20,7 +20,7 @@ assert(
   MARKETING_PAGE_IDS.join(",") === "promoSchedule,campaigns,social",
   "marketing group members and order"
 );
-assert(isMarketingPage("social") && isMarketingPage("campaigns") && isMarketingPage("promoSchedule"), "group pages");
+assert(isMarketingPage("ads") && isMarketingPage("social") && isMarketingPage("campaigns") && isMarketingPage("promoSchedule"), "group pages");
 assert(!isMarketingPage("dashboard") && !isMarketingPage("crm"), "non-group pages");
 
 // Full nav folds to one group entry; every route still present exactly once.

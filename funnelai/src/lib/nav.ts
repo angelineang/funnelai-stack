@@ -14,6 +14,7 @@ export const nav: NavItem[] = [
   { id: "knowledge", key: "knowledge", r1: true },
   { id: "promoSchedule", key: "promoSchedule", r1: true, group: "marketing" },
   { id: "campaigns", key: "campaigns", r1: true, group: "marketing" },
+  { id: "ads", key: "ads", r1: true, group: "marketing" },
   { id: "social", key: "social", r1: true, soon: true, group: "marketing" },
   { id: "calendar", key: "calendar", r1: true },
   { id: "branches", key: "branches", r1: true },
@@ -61,7 +62,7 @@ export function isSuperuserPage(id: Page): boolean {
 }
 
 /** Pages inside the collapsible Marketing sidebar group, in display order. */
-export const MARKETING_PAGE_IDS: Page[] = ["promoSchedule", "campaigns", "social"];
+export const MARKETING_PAGE_IDS: Page[] = ["promoSchedule", "campaigns", "ads", "social"];
 
 export const MARKETING_OPEN_STORAGE_KEY = "antcore:sidebar:marketing-open";
 

@@ -42,6 +42,7 @@ import { PromoSchedulePage } from "./pages/PromoPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { BranchesPage } from "./pages/BranchesPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
+import { AdsPage } from "./pages/AdsPage";
 import { Social } from "./pages/SocialPage";
 import { LlmModels } from "./pages/LlmModelsPage";
 import { ModelRoute } from "./pages/ModelRoutePage";
@@ -579,6 +580,10 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsDragHint: "Drag the handle to change tag order.",
     promoSchedule: "Promo event",
     campaigns: "WhatsApp Campaigns",
+    ads: "Manage ads",
+    adsPageTitle: "Manage ads",
+    adsPageIntro: "Create, edit, pause and resume Meta ads. New campaigns start paused — nothing spends until you confirm activation. Results and numbers stay in Analytics.",
+    analyticsAdsManageInMarketing: "Manage ads in Marketing",
     campaignsShort: "Campaigns",
     createCampaign: "Create campaign",
     calendar: "Booking calendar",
@@ -1754,6 +1759,10 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsDragHint: "Seret pemegang untuk tukar susunan tag.",
     promoSchedule: "Acara promosi",
     campaigns: "Kempen WhatsApp",
+    ads: "Urus iklan",
+    adsPageTitle: "Urus iklan",
+    adsPageIntro: "Cipta, edit, jeda dan sambung iklan Meta. Kempen baharu bermula dijeda — tiada perbelanjaan sehingga anda sahkan pengaktifan. Keputusan dan nombor kekal dalam Analitis.",
+    analyticsAdsManageInMarketing: "Urus iklan dalam Pemasaran",
     campaignsShort: "Kempen",
     createCampaign: "Cipta kempen",
     calendar: "Kalendar tempahan",
@@ -2941,6 +2950,10 @@ const copy: Record<Lang, Record<string, string>> = {
     crmTagsDragHint: "拖动手柄可调整标签顺序。",
     promoSchedule: "促销活动",
     campaigns: "WhatsApp 活动",
+    ads: "管理广告",
+    adsPageTitle: "管理广告",
+    adsPageIntro: "创建、编辑、暂停和恢复 Meta 广告。新活动默认暂停 — 您确认启用前不会花费。结果和数字保留在分析中。",
+    analyticsAdsManageInMarketing: "在营销中管理广告",
     campaignsShort: "活动",
     createCampaign: "创建活动",
     calendar: "预约日历",
@@ -4748,6 +4761,7 @@ export default function App() {
         {screen === "knowledge" && <Knowledge company={company} t={t} />}
         {screen === "promoSchedule" && <PromoSchedulePage company={company} t={t} lang={lang} onCreateCampaign={(promoId) => { sessionStorage.setItem("campaignPromoId", String(promoId)); setPage("campaigns"); }} />}
         {screen === "campaigns" && <CampaignsPage company={company} lang={lang} />}
+        {screen === "ads" && <AdsPage company={company} t={t} />}
         {screen === "calendar" && <CalendarPage company={company} t={t} />}
         {screen === "branches" && <BranchesPage company={company} lang={lang} onNavigate={(target) => setPage(target as Page)} />}
         {(screen === "market" && companyAdmin && !siteSuperuser) && <Marketplace company={company} lang={lang} />}

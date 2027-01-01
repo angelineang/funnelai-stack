@@ -11,6 +11,7 @@ export type Page =
   | "knowledge"
   | "promoSchedule"
   | "campaigns"
+  | "ads"
   | "calendar"
   | "branches"
   | "market"
