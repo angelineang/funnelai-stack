@@ -359,6 +359,18 @@ export function isKnowledgeFile(row: KnowledgeRecord) {
   return row.fileName.trim() !== "";
 }
 
+export type KnowledgeKind = "file" | "note" | "starter";
+
+/** Plain category for the table Type column and filter: uploaded file, typed text note, or starter content. */
+export function knowledgeKind(row: KnowledgeRecord): KnowledgeKind {
+  const source = row.source.trim().toLowerCase();
+  const key = row.documentKey.trim().toLowerCase();
+  if (source === "onboarding-template" || source.indexOf("starter") >= 0 || key.indexOf("onboarding-template") === 0) return "starter";
+  if (row.fileName.trim() !== "" || row.storedFile) return "file";
+  if (source === "" || source === "manual") return "note";
+  return "file";
+}
+
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

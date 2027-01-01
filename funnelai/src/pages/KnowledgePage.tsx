@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, knowledgeFileName, knowledgeSourceLabel, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, knowledgeFileName, knowledgeKind, type KnowledgeKind, sortKnowledgeByDate, type KnowledgeRecord } from "../groupKnowledge";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { BotEvalPanel } from "../components/BotEvalPanel";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
@@ -16,9 +16,9 @@ function tierRank(code: string) {
 }
 
 const COPY = {
-  en: { fileName: "File name", source: "Source", added: "Added", sectionsLabel: "Sections", version: "Version", noFile: "No file — typed note / starter content", manualSource: "Typed note", counts: "{docs} knowledge items · {plan} plan", intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colSource: "Source / File", colAdded: "Added", colAction: "Action", uploadNewer: "Upload newer version", sections: "{n} section(s)", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
-  ms: { fileName: "Nama fail", source: "Sumber", added: "Ditambah", sectionsLabel: "Bahagian", version: "Versi", noFile: "Tiada fail — nota ditaip / kandungan permulaan", manualSource: "Nota ditaip", counts: "{docs} item pengetahuan · pelan {plan}", intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colSource: "Sumber / Fail", colAdded: "Ditambah", colAction: "Tindakan", uploadNewer: "Muat naik versi baharu", sections: "{n} bahagian", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
-  zh: { fileName: "文件名", source: "来源", added: "添加日期", sectionsLabel: "部分", version: "版本", noFile: "无文件 — 手写笔记 / 入门内容", manualSource: "手写笔记", counts: "{docs} 项知识 · {plan} 配套", intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colSource: "来源 / 文件", colAdded: "添加日期", colAction: "操作", uploadNewer: "上传新版本", sections: "{n} 个部分", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
+  en: { fileName: "File name", source: "Source", added: "Added", sectionsLabel: "Sections", version: "Version", noFile: "No file — typed note / starter content", manualSource: "Typed note", counts: "{docs} knowledge items · {plan} plan", intro: "Add a file or a note. The bot answers customers using what you add here.", addNote: "Add note", addFile: "Add file", knows: "What the bot knows", colName: "Name", colFileName: "File name", colType: "Type", colSize: "Size", colVersion: "Version", filterAll: "All", typeFile: "File", typeNote: "Text note", typeStarter: "Starter", noMatch: "No items match this filter.", colAdded: "Added", colAction: "Action", uploadNewer: "Upload newer version", sections: "{n} section(s)", knowsCount: "The bot knows {n} item(s).", advanced: "Advanced", advancedHint: "Check bot answers, conflicting info and deleted items. Most people never need this.", checkAnswers: "Check bot answers", conflicts: "Conflicting info — newest is used", conflictsLead: "Some documents disagree. The bot already uses the newest value. Delete the older document if it should not stay.", conflictSummary: "{n} conflicting info — the newest is used.", seeAdvanced: "See Advanced", deleted: "Deleted items", deletedHint: "Items removed or replaced, kept for reference." },
+  ms: { fileName: "Nama fail", source: "Sumber", added: "Ditambah", sectionsLabel: "Bahagian", version: "Versi", noFile: "Tiada fail — nota ditaip / kandungan permulaan", manualSource: "Nota ditaip", counts: "{docs} item pengetahuan · pelan {plan}", intro: "Tambah fail atau nota. Bot menjawab pelanggan menggunakan apa yang anda tambah di sini.", addNote: "Tambah nota", addFile: "Tambah fail", knows: "Apa yang bot tahu", colName: "Nama", colFileName: "Nama fail", colType: "Jenis", colSize: "Saiz", colVersion: "Versi", filterAll: "Semua", typeFile: "Fail", typeNote: "Nota teks", typeStarter: "Permulaan", noMatch: "Tiada item sepadan dengan penapis ini.", colAdded: "Ditambah", colAction: "Tindakan", uploadNewer: "Muat naik versi baharu", sections: "{n} bahagian", knowsCount: "Bot tahu {n} item.", advanced: "Lanjutan", advancedHint: "Semak jawapan bot, info bercanggah dan item dipadam. Kebanyakan orang tidak memerlukannya.", checkAnswers: "Semak jawapan bot", conflicts: "Info bercanggah — yang terbaru digunakan", conflictsLead: "Sesetengah dokumen tidak sependapat. Bot sudah menggunakan nilai terbaru. Padam dokumen lama jika tidak patut kekal.", conflictSummary: "{n} info bercanggah — yang terbaru digunakan.", seeAdvanced: "Lihat Lanjutan", deleted: "Item dipadam", deletedHint: "Item yang dibuang atau diganti, disimpan untuk rujukan." },
+  zh: { fileName: "文件名", source: "来源", added: "添加日期", sectionsLabel: "部分", version: "版本", noFile: "无文件 — 手写笔记 / 入门内容", manualSource: "手写笔记", counts: "{docs} 项知识 · {plan} 配套", intro: "添加文件或笔记。机器人会用你在这里添加的内容回答客户。", addNote: "添加笔记", addFile: "添加文件", knows: "机器人知道什么", colName: "名称", colFileName: "文件名", colType: "类型", colSize: "大小", colVersion: "版本", filterAll: "全部", typeFile: "文件", typeNote: "文字笔记", typeStarter: "入门内容", noMatch: "没有符合此筛选的项目。", colAdded: "添加日期", colAction: "操作", uploadNewer: "上传新版本", sections: "{n} 个部分", knowsCount: "机器人知道 {n} 项。", advanced: "高级", advancedHint: "检查机器人回答、冲突信息和已删除项目。大多数人不需要用到。", checkAnswers: "检查机器人回答", conflicts: "冲突信息 — 使用最新版本", conflictsLead: "有些文件内容不一致。机器人已经使用最新值。如旧文件不应保留，请删除它。", conflictSummary: "{n} 项冲突信息 — 使用最新版本。", seeAdvanced: "查看高级", deleted: "已删除项目", deletedHint: "已移除或替换的项目，保留作参考。" }
 };
 
 function cleanConflict(message: string) {
@@ -31,23 +31,18 @@ function cleanConflict(message: string) {
   return cleaned.length > 180 ? cleaned.slice(0, 179) + "…" : cleaned;
 }
 
-function knowledgeMeta(row: KnowledgeRecord, labels: Record<string, string>, manualSource = "Typed note") {
-  const addedDate = formatKnowledgeDate(row.createdAt);
-  const added = addedDate ? labels.knowledgeAdded.replace("{date}", addedDate) : "";
-  const hover = formatKnowledgeHover(row.createdAt);
-  const bits: string[] = [];
-  const sourceName = knowledgeSourceLabel(row);
-  bits.push(sourceName === "manual" ? manualSource : sourceName || manualSource);
-  const size = formatKnowledgeSize(row.fileSize);
-  if (size) bits.push(size);
-  if (row.version != null && row.version > 0) {
-    bits.push((labels.knowledgeVersion || "Version {n}").replace("{n}", String(row.version)));
-  }
-  const effective = formatKnowledgeDate(row.effectiveAt);
-  if (effective) {
-    bits.push((labels.knowledgeEffective || "Effective {date}").replace("{date}", effective));
-  }
-  return { lead: bits.join(" · "), added, hover };
+function knowledgeAdded(row: KnowledgeRecord) {
+  return { added: formatKnowledgeDate(row.createdAt), hover: formatKnowledgeHover(row.createdAt) };
+}
+
+function knowledgeTypeLabel(row: KnowledgeRecord, copy: typeof COPY.en) {
+  const kind = knowledgeKind(row);
+  if (kind === "note") return copy.typeNote;
+  if (kind === "starter") return copy.typeStarter;
+  const name = knowledgeFileName(row);
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1).trim().toUpperCase() : "";
+  return ext ? copy.typeFile + " · " + ext : copy.typeFile;
 }
 
 export function Knowledge({ company, t }: { company: string; t: Record<string, string> }) {
@@ -69,6 +64,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
   const [viewing, setViewing] = useState<KnowledgeRecord | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [kindFilter, setKindFilter] = useState<"all" | KnowledgeKind>("all");
   const [downloadingId, setDownloadingId] = useState("");
   const knowledgeLock = useRef("");
   const listToken = useRef(0);
@@ -80,9 +76,11 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   const deleting = deletingIds.length > 0;
   const selectionDeleting = deleting && selected.length > 0 && deletingIds.length === selected.length && deletingIds.every((id) => selected.includes(id));
   const locked = saving !== "" || deleting || downloadingId !== "" || upgrade.busy !== "";
-  const allSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
   const copy = t.knowledgeSave === "Simpan teks" ? COPY.ms : t.knowledgeSave === "保存文字" ? COPY.zh : COPY.en;
   const atLimit = quota != null && !quota.unlimited && quota.included != null && quota.used >= quota.included;
+  const visibleRows = kindFilter === "all" ? rows : rows.filter((row) => knowledgeKind(row) === kindFilter);
+  const kindCounts = { all: rows.length, file: rows.filter((row) => knowledgeKind(row) === "file").length, note: rows.filter((row) => knowledgeKind(row) === "note").length, starter: rows.filter((row) => knowledgeKind(row) === "starter").length };
+  const allSelected = visibleRows.length > 0 && visibleRows.every((row) => selected.includes(row.id));
 
   function openComposer(kind: "text" | "file") {
     if (atLimit) {
@@ -244,7 +242,7 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
   }
 
   function toggleAll() {
-    setSelected(allSelected ? [] : rows.map((row) => row.id));
+    setSelected((prev) => allSelected ? prev.filter((id) => !visibleRows.some((row) => row.id === id)) : Array.from(new Set(prev.concat(visibleRows.map((row) => row.id)))));
   }
 
   function requestRemove(targets: KnowledgeRecord[]) {
@@ -493,6 +491,16 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
             </div>
           )}
         </div>
+        {rows.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={copy.colType}>
+            {([["all", copy.filterAll, kindCounts.all], ["file", copy.typeFile, kindCounts.file], ["note", copy.typeNote, kindCounts.note], ["starter", copy.typeStarter, kindCounts.starter]] as Array<["all" | KnowledgeKind, string, number]>).map(([value, label, count]) => (
+              <button key={value} type="button" aria-pressed={kindFilter === value} onClick={() => setKindFilter(value)}
+                className={"rounded-full border px-3 py-1 text-xs font-semibold " + (kindFilter === value ? "border-[rgba(216,180,106,.7)] bg-[rgba(216,180,106,.16)] text-amber-100" : "border-slate-700 bg-slate-900 text-slate-300 " + hoverSlate)}>
+                {label} ({count})
+              </button>
+            ))}
+          </div>
+        )}
         {saving !== "" && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-teal-800 bg-teal-950 px-3 py-2 text-sm text-teal-100" role="status">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-transparent" aria-hidden="true" />
@@ -509,36 +517,40 @@ export function Knowledge({ company, t }: { company: string; t: Record<string, s
           <SkeletonRows count={4} className="mt-3" />
         ) : (
         <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+        <table className="w-full min-w-[860px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-400">
-              <th className="w-10 px-2 py-2"><input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked || rows.length === 0} onChange={toggleAll} /></th>
+              <th className="w-10 px-2 py-2"><input type="checkbox" checked={allSelected} aria-label={t.knowledgeSelectAll} disabled={locked || visibleRows.length === 0} onChange={toggleAll} /></th>
               <th className="px-2 py-2 font-semibold">{copy.colName}</th>
-              <th className="px-2 py-2 font-semibold">{copy.colSource}</th>
+              <th className="px-2 py-2 font-semibold">{copy.colFileName}</th>
+              <th className="whitespace-nowrap px-2 py-2 font-semibold">{copy.colType}</th>
+              <th className="whitespace-nowrap px-2 py-2 font-semibold">{copy.colSize}</th>
+              <th className="whitespace-nowrap px-2 py-2 font-semibold">{copy.colVersion}</th>
               <th className="whitespace-nowrap px-2 py-2 font-semibold">{copy.colAdded}</th>
               <th className="whitespace-nowrap px-2 py-2 text-right font-semibold">{copy.colAction}</th>
             </tr>
           </thead>
           <tbody>
-          {rows.length === 0 && (
-            <tr><td colSpan={5} className="px-2 py-3 text-slate-500">{t.knowledgeEmpty}</td></tr>
+          {visibleRows.length === 0 && (
+            <tr><td colSpan={8} className="px-2 py-3 text-slate-500">{rows.length === 0 ? t.knowledgeEmpty : copy.noMatch}</td></tr>
           )}
-          {rows.map((row) => {
+          {visibleRows.map((row) => {
             const rowDeleting = deletingIds.includes(row.id);
-            const file = isKnowledgeFile(row);
-            const meta = knowledgeMeta(row, t, copy.manualSource);
+            const meta = knowledgeAdded(row);
             return (
               <tr key={row.id} className="cursor-pointer border-b border-slate-800/60 align-top hover:bg-slate-900/60" onClick={() => setViewing(row)}>
                 <td className="px-2 py-2" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selected.includes(row.id)} aria-label={t.deleteSelected} disabled={locked} onChange={() => toggleSelected(row.id)} /></td>
                 <td className="min-w-0 px-2 py-2">
-                  <span className="mr-2 rounded-full border border-slate-500 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200">{file ? t.knowledgeBadgeFile : t.knowledgeBadgeText}</span>
                   <button type="button" className="break-words text-left font-medium text-slate-100 underline-offset-2 hover:underline" onClick={() => setViewing(row)}>{row.title}</button>
                   {row.status === "EXTRACTING" && <span className="ml-2 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">{t.knowledgeExtracting}</span>}
                   {row.superseded && <span className="ml-2 rounded-full border border-amber-300/80 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">{t.knowledgeSuperseded || "Superseded — bot uses newer version"}</span>}
                   {row.status === "FAILED" && <span className="ml-2 rounded-full border border-red-400/80 bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-300">{t.knowledgeFailed}</span>}
                   {row.status === "FAILED" && row.error && <p className="mt-1 text-xs text-red-300">{row.error}</p>}
                 </td>
-                <td className="break-all px-2 py-2 text-xs text-slate-400">{meta.lead || "—"}</td>
+                <td className="break-all px-2 py-2 text-xs text-slate-400">{knowledgeFileName(row) || "—"}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-xs text-slate-300">{knowledgeTypeLabel(row, copy)}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-xs text-slate-400">{formatKnowledgeSize(row.fileSize) || "—"}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-xs text-slate-400">{row.version != null && row.version > 0 ? "v" + String(row.version) : "—"}</td>
                 <td className="whitespace-nowrap px-2 py-2 text-xs text-slate-400"><span title={meta.hover || undefined}>{meta.added || "—"}</span></td>
                 <td className="whitespace-nowrap px-2 py-2 text-right" onClick={(event) => event.stopPropagation()}>
                   {row.storedFile && (

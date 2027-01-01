@@ -1,4 +1,4 @@
-import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, knowledgeFileName, knowledgeSourceLabel, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
+import { formatKnowledgeDate, formatKnowledgeHover, formatKnowledgeSize, groupKnowledge, isKnowledgeFile, knowledgeFileName, knowledgeKind, knowledgeSourceLabel, previewKnowledge, sortKnowledgeByDate } from "./groupKnowledge";
 
 function assert(cond: boolean, message: string) {
   if (!cond) throw new Error(message);
@@ -157,10 +157,21 @@ assert(oldest[0].id === "k1" && oldest[1].id === "k2", "oldest first restores da
 assert(combined[0].id === "k2", "date sort does not reorder the grouped list");
 
 const starter = groupKnowledge([{ id: 1, title: "Getting started", documentKey: "tpl", documentTitle: "Getting started", source: "onboarding-template", content: "Starter" }]);
+assert(knowledgeKind(starter[0]) === "starter", "starter content filters as starter, not file");
 assert(knowledgeFileName(starter[0]) === "" && knowledgeSourceLabel(starter[0]) === "onboarding-template", "starter content shows its source, no invented filename");
 const uploaded = groupKnowledge([{ id: 1, title: "Prices", documentKey: "up", documentTitle: "Prices", source: "upload", fileName: "price list.pdf", content: "RM100" }]);
 assert(knowledgeFileName(uploaded[0]) === "price list.pdf" && knowledgeSourceLabel(uploaded[0]) === "price list.pdf", "uploaded file shows actual filename in source column");
 const typed = groupKnowledge([{ id: 1, title: "Note", documentKey: "nt", documentTitle: "Note", source: "manual", content: "Typed" }]);
 assert(knowledgeSourceLabel(typed[0]) === "manual", "typed note source is not blank");
+
+
+const kindRows = groupKnowledge([
+  { id: 1, title: "Prices", documentKey: "kf", source: "ant core.pdf", fileName: "ant core.pdf", fileSize: 278300, version: 1, content: "x" },
+  { id: 2, title: "Hours", documentKey: "kn", source: "manual", content: "y" }
+]);
+const kf = kindRows.find((r) => r.id === "kf");
+const kn = kindRows.find((r) => r.id === "kn");
+assert(kf != null && knowledgeKind(kf) === "file", "uploaded pdf filters as file");
+assert(kn != null && knowledgeKind(kn) === "note", "typed note filters as text note");
 
 console.log("groupKnowledge tests passed");
