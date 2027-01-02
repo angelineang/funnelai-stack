@@ -83,18 +83,30 @@ public class GeoController {
         return geoReportService.report(tenant);
     }
 
-    /** Run auto checks now (once a day; owner/admin may force with cost confirm in UI). */
+    /**
+     * Start auto checks in the background and return at once — a full run is
+     * ~20 AI calls and outlives the gateway timeout if done in-request.
+     * Poll GET /run/status until completed/failed, then reload the report.
+     */
     @PostMapping("/run")
     public Map<String, Object> run(@RequestHeader(value = "Authorization", required = false) String authorization,
                                    @PathVariable String tenantCode,
                                    @RequestBody(required = false) Map<String, Object> body) {
         Tenant tenant = requireManager(authorization, tenantCode);
         Object force = body == null ? null : body.get("force");
-        Map<String, Object> result = geoAutoCheckService.runNow(tenant,
+        Map<String, Object> state = geoAutoCheckService.startRunNow(tenant,
                 Boolean.TRUE.equals(force) || "true".equalsIgnoreCase(String.valueOf(force)));
         Map<String, Object> out = geoReportService.report(tenant);
-        out.put("runResult", result);
+        out.put("run", state);
         return out;
+    }
+
+    /** Poll background run progress (plain status, no internal detail). */
+    @GetMapping("/run/status")
+    public Map<String, Object> runStatus(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                         @PathVariable String tenantCode) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        return geoAutoCheckService.runStatus(tenant);
     }
 
     /** Weekly auto-check opt-in toggle. */

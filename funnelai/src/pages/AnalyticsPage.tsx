@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { hoverActive, hoverSlate } from "../lib/hover";
@@ -788,12 +788,67 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   const [busyAction, setBusyAction] = useState("");
   const [queriesText, setQueriesText] = useState("");
   const [runMsg, setRunMsg] = useState("");
-  const load = () => api("/api/analytics/" + company + "/geo").then((data: any) => {
+  const pollToken = useRef(0);
+  // Plain owner wording only — never surface raw gateway/provider text.
+  const plainGeoError = (err: any) => {
+    const raw = String(err?.message || err || "");
+    if (/already ran today/i.test(raw)) return raw;
+    if (/owner\/admin/i.test(raw)) return raw;
+    return "Something went wrong loading GEO checks. Please tap Retry.";
+  };
+  const applyGeo = (data: any) => {
     setGeo(data);
     if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
-  }).catch((err: any) => setGeoError(String(err.message || err)))
+  };
+  const load = () => api("/api/analytics/" + company + "/geo").then((data: any) => {
+    applyGeo(data);
+    // A run started earlier (or in another tab) is still going: resume
+    // watching it instead of showing stale results with no progress.
+    if (data?.auto?.run?.status === "running") void pollRun();
+  }).catch((err: any) => setGeoError(plainGeoError(err)))
     .finally(() => setInitialLoading(false));
-  useEffect(() => { setGeo(null); setGeoError(""); setInitialLoading(true); load(); }, [company]);
+  useEffect(() => {
+    pollToken.current += 1;
+    setGeo(null); setGeoError(""); setRunMsg(""); setBusy(false); setBusyAction("");
+    setInitialLoading(true); load();
+    return () => { pollToken.current += 1; };
+  }, [company]);
+  const finishRun = async (state: any) => {
+    setBusy(false); setBusyAction("");
+    if (state?.status === "completed") {
+      const r = state.result || {};
+      setRunMsg("Checks finished. Recorded " + (r.recorded ?? 0) + " checks · " + (r.mentioned ?? 0)
+        + " mentioned · " + (r.cited ?? 0) + " cited"
+        + (r.cached ? " · " + r.cached + " from weekly cache" : "") + ".");
+      try { applyGeo(await api("/api/analytics/" + company + "/geo")); }
+      catch { setGeoError("Checks finished, but the latest results could not load. Please tap Retry."); }
+    } else {
+      setGeoError(state?.message || "The checks could not finish. Your previous results are unchanged — please try again.");
+    }
+  };
+  // Poll the background run until it finishes, then refresh results in place.
+  const pollRun = async () => {
+    const token = ++pollToken.current;
+    setBusy(true); setBusyAction("run");
+    const deadline = Date.now() + 15 * 60 * 1000;
+    let misses = 0;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      if (pollToken.current !== token) return;
+      try {
+        const state = await api("/api/analytics/" + company + "/geo/run/status");
+        misses = 0;
+        if (state?.status === "completed" || state?.status === "failed") { await finishRun(state); return; }
+        if (state?.status === "idle") break;
+      } catch {
+        misses += 1;
+        if (misses >= 5) break;
+      }
+    }
+    if (pollToken.current !== token) return;
+    setBusy(false); setBusyAction("");
+    setGeoError("We could not confirm whether the checks finished. Your previous results are still shown — tap Retry to refresh, or run the checks again.");
+  };
   const postGeo = async (path: string, body?: any, action = "") => {
     if (busy) return;
     setBusy(true); setBusyAction(action); setGeoError(""); setRunMsg("");
@@ -802,14 +857,8 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body || {})
       });
-      setGeo(data);
-      if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
-      if (data?.runResult) {
-        const r = data.runResult;
-        // Counts only — the failure banner below shows r.error once.
-        setRunMsg("Recorded " + r.recorded + " checks · " + r.mentioned + " mentioned · " + r.cited + " cited" + (r.cached ? " · " + r.cached + " from weekly cache" : ""));
-      }
-    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); setBusyAction(""); }
+      applyGeo(data);
+    } catch (err: any) { setGeoError(plainGeoError(err)); } finally { setBusy(false); setBusyAction(""); }
   };
   const runChecks = () => {
     if (busy) return;
@@ -821,7 +870,24 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       const msg = (t.analyticsGeoRerunConfirm || "GEO checks already ran today. Run again now?") + cost;
       if (!window.confirm(msg)) return;
     }
-    postGeo("/run", { force: recent }, "run");
+    void startRun(recent);
+  };
+  const startRun = async (force: boolean) => {
+    if (busy) return;
+    setBusy(true); setBusyAction("run"); setGeoError(""); setRunMsg("");
+    try {
+      const data = await api("/api/analytics/" + company + "/geo/run", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force })
+      });
+      applyGeo(data);
+      if (data?.run?.alreadyRunning) setRunMsg("Checks are already running — showing progress for that run.");
+      if (data?.run?.status === "running") { void pollRun(); return; }
+      await finishRun(data?.run);
+    } catch (err: any) {
+      setBusy(false); setBusyAction("");
+      setGeoError(plainGeoError(err));
+    }
   };
   const saveCheck = async () => {
     if (!query.trim() || busy) return;
@@ -833,7 +899,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       });
       setQuery(""); setMentioned(false); setCited(false);
       await load();
-    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
+    } catch (err: any) { setGeoError(plainGeoError(err)); } finally { setBusy(false); }
   };
   const importCsv = async () => {
     if (!csv.trim() || busy) return;
@@ -845,7 +911,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       });
       setCsv("");
       await load();
-    } catch (err: any) { setGeoError(String(err.message || err)); } finally { setBusy(false); }
+    } catch (err: any) { setGeoError(plainGeoError(err)); } finally { setBusy(false); }
   };
   const engineLabel = (value: string) => value === "CHATGPT" ? "ChatGPT" : value === "GEMINI" ? "Gemini" : value === "PERPLEXITY" ? "Perplexity" : value === "YOUCOM" ? "You.com" : "Other";
   const inputCls = "min-w-0 rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500";
@@ -958,7 +1024,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
               {busyAction === "run" && (
                 <BusyLine label={(t.analyticsGeoRunning || "Running checks…") + " "
                   + (geo.auto.estimate ? geo.auto.estimate.calls + " " : "")
-                  + (t.analyticsGeoRunningHint || "AI calls — may take a minute, please wait")} />
+                  + (t.analyticsGeoRunningHint || "checking AI engines in the background — results refresh here automatically, you can keep using other pages")} />
               )}
               {runMsg && <p className="mt-2 text-sm text-gold-200">{runMsg}</p>}
               {geo.auto.lastAutoError && <p className="mt-2 text-sm text-amber-300">{String(geo.auto.lastAutoError)}</p>}

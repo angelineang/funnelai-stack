@@ -17,6 +17,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -152,6 +155,48 @@ public class GeoAutoCheckServiceTest {
         t.setGeoLastAutoRunAt(Instant.now().minus(2, ChronoUnit.HOURS));
         Map<String, Object> result = service().runNow(t, true);
         assertEquals(0, result.get("recorded"));
+    }
+
+    @Test
+    void backgroundRunReturnsAtOnceDedupesAndCompletes() throws Exception {
+        openAi.setApiKey("test-openai");
+        gemini.setApiKey("");
+        perplexity.setApiKey("");
+        Tenant t = tenant();
+        t.setGeoQueries("best aesthetic clinic in Kuala Lumpur");
+        when(tenantRepo.findById(7L)).thenReturn(Optional.of(t));
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(llm.chat(eq(t), anyString(), anyString(), eq("openai"))).thenAnswer(invocation -> {
+            entered.countDown();
+            release.await(10, TimeUnit.SECONDS);
+            return new OpenAiClientService.LlmResult("1. Nuvo Clinic - https://nuvoclinic.com.my/", 120);
+        });
+        GeoAutoCheckService svc = service();
+        assertEquals("idle", svc.runStatus(t).get("status"));
+
+        long started = System.nanoTime();
+        Map<String, Object> first = svc.startRunNow(t, true);
+        long elapsedMs = (System.nanoTime() - started) / 1000000L;
+        assertEquals("running", first.get("status"));
+        assertTrue(elapsedMs < 5000, "start must not wait for AI calls: " + elapsedMs + "ms");
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+
+        Map<String, Object> duplicate = svc.startRunNow(t, true);
+        assertEquals("running", duplicate.get("status"));
+        assertEquals(Boolean.TRUE, duplicate.get("alreadyRunning"));
+
+        release.countDown();
+        Map<String, Object> done = null;
+        for (int i = 0; i < 50; i++) {
+            done = svc.runStatus(t);
+            if ("completed".equals(done.get("status"))) break;
+            Thread.sleep(100);
+        }
+        assertEquals("completed", done.get("status"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) done.get("result");
+        assertEquals(1, result.get("recorded"));
     }
 
     @Test

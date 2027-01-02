@@ -276,6 +276,7 @@ public class GeoReportService {
         auto.put("autoEnabled", Boolean.TRUE.equals(tenant.getGeoAutoEnabled()));
         auto.put("lastAutoRunAt", tenant.getGeoLastAutoRunAt() == null ? null : tenant.getGeoLastAutoRunAt().toString());
         auto.put("lastAutoError", tenant.getGeoLastAutoError());
+        auto.put("run", geoAutoCheckService.runStatus(tenant));
         return auto;
     }
 

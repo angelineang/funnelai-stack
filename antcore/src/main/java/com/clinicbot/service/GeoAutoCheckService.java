@@ -38,6 +38,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -91,6 +94,26 @@ public class GeoAutoCheckService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private AppProperties appProperties;
     private YouComProperties youComProperties = new YouComProperties();
+
+    // Background manual runs: a full GEO run is ~20 AI calls and can take
+    // minutes, far past the gateway timeout, so Run now must never block the
+    // HTTP request (2027-01-02 Gateway Time-out while backend completed).
+    // In-memory per-tenant state is enough: results/history live in GeoCheck
+    // rows + tenant last-run fields, so a restart loses only the spinner.
+    private final ExecutorService runExecutor = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "geo-run");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ConcurrentHashMap<Long, RunState> runStates = new ConcurrentHashMap<Long, RunState>();
+
+    static class RunState {
+        volatile String status = "running"; // running | completed | failed
+        volatile Instant startedAt = Instant.now();
+        volatile Instant finishedAt;
+        volatile Map<String, Object> result;
+        volatile String message;
+    }
 
     public GeoAutoCheckService(GeoCheckRepository geoCheckRepository,
                                TenantRepository tenantRepository,
@@ -306,6 +329,11 @@ public class GeoAutoCheckService {
      * fixing an engine key.
      */
     public Map<String, Object> runNow(Tenant tenant, boolean force) {
+        checkManualRateLimit(tenant, force);
+        return run(tenant, force);
+    }
+
+    private void checkManualRateLimit(Tenant tenant, boolean force) {
         Instant last = tenant.getGeoLastAutoRunAt();
         if (!force && last != null
                 && Duration.between(last, Instant.now()).compareTo(MANUAL_MIN_INTERVAL) < 0) {
@@ -316,7 +344,87 @@ public class GeoAutoCheckService {
                     + " MYT, or press Run checks now again and confirm to re-run now. "
                     + "Weekly auto run continues.");
         }
-        return run(tenant, force);
+    }
+
+    /**
+     * Start a manual run in the background and return immediately. A second
+     * click while one is running returns the same running state instead of
+     * starting (and paying for) a duplicate run.
+     */
+    public Map<String, Object> startRunNow(Tenant tenant, boolean force) {
+        RunState existing = runStates.get(tenant.getId());
+        if (existing != null && "running".equals(existing.status) && !isStale(existing)) {
+            return runStateMap(existing, true);
+        }
+        checkManualRateLimit(tenant, force);
+        RunState state = new RunState();
+        RunState raced = runStates.putIfAbsent(tenant.getId(), state);
+        if (raced != null && raced != state) {
+            if ("running".equals(raced.status) && !isStale(raced)) {
+                return runStateMap(raced, true);
+            }
+            if (!runStates.replace(tenant.getId(), raced, state)) {
+                return runStateMap(runStates.get(tenant.getId()), true);
+            }
+        }
+        final Long tenantId = tenant.getId();
+        runExecutor.submit(() -> {
+            try {
+                Tenant fresh = tenantRepository.findById(tenantId).orElse(tenant);
+                state.result = run(fresh, force);
+                state.status = "completed";
+            } catch (Exception e) {
+                log.warn("GEO background run failed for tenant {}: {}", tenant.getCode(),
+                        e.getClass().getSimpleName());
+                state.message = "The checks could not finish. Your previous results are unchanged — please try again.";
+                state.status = "failed";
+            } finally {
+                state.finishedAt = Instant.now();
+            }
+        });
+        return runStateMap(state, false);
+    }
+
+    /** Current/last background run state for polling. Idle when never run here. */
+    public Map<String, Object> runStatus(Tenant tenant) {
+        RunState state = tenant == null || tenant.getId() == null ? null : runStates.get(tenant.getId());
+        if (state == null) {
+            Map<String, Object> idle = new LinkedHashMap<String, Object>();
+            idle.put("status", "idle");
+            idle.put("alreadyRunning", false);
+            return idle;
+        }
+        if ("running".equals(state.status) && isStale(state)) {
+            state.message = "The checks took too long and were stopped. Your previous results are unchanged — please try again.";
+            state.status = "failed";
+            state.finishedAt = Instant.now();
+        }
+        return runStateMap(state, false);
+    }
+
+    public boolean isRunActive(Tenant tenant) {
+        RunState state = tenant == null || tenant.getId() == null ? null : runStates.get(tenant.getId());
+        return state != null && "running".equals(state.status) && !isStale(state);
+    }
+
+    private boolean isStale(RunState state) {
+        return state.startedAt != null
+                && Duration.between(state.startedAt, Instant.now()).compareTo(Duration.ofMinutes(30)) > 0;
+    }
+
+    private Map<String, Object> runStateMap(RunState state, boolean alreadyRunning) {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("status", state.status);
+        out.put("alreadyRunning", alreadyRunning);
+        out.put("startedAt", state.startedAt == null ? null : state.startedAt.toString());
+        out.put("finishedAt", state.finishedAt == null ? null : state.finishedAt.toString());
+        if (state.result != null) {
+            out.put("result", state.result);
+        }
+        if (state.message != null) {
+            out.put("message", state.message);
+        }
+        return out;
     }
 
     /** Weekly run for opted-in companies only. Monday midnight KL (00:06, staggered after Social/GSC/GBP). */
@@ -325,6 +433,9 @@ public class GeoAutoCheckService {
         for (Tenant tenant : tenantRepository.findByGeoAutoEnabledTrue()) {
             Instant last = tenant.getGeoLastAutoRunAt();
             if (last != null && Duration.between(last, Instant.now()).compareTo(WEEKLY_MIN_INTERVAL) < 0) {
+                continue;
+            }
+            if (isRunActive(tenant)) {
                 continue;
             }
             try {
