@@ -567,18 +567,19 @@ public class WalletConfigService {
                 String email = account.path("client_email").asText("");
                 if (googleClient != null) {
                     googleClient.accessToken();
+                    int classes = googleClient.probeIssuer(properties.getGoogle().getIssuerId());
                     checks.add(check("google", "Google Wallet service account", true,
                             "Google granted an access token for " + email
-                                    + ". Make sure this email is invited in the Wallet console for issuer "
-                                    + properties.getGoogle().getIssuerId() + "."));
+                                    + " and issuer " + properties.getGoogle().getIssuerId()
+                                    + " access verified (" + classes + " loyalty class(es) visible)."));
                 } else {
                     checks.add(check("google", "Google Wallet service account", true,
                             "JSON parses for " + email + " (token exchange not run)."));
                 }
             } catch (RuntimeException ex) {
                 checks.add(check("google", "Google Wallet service account", false,
-                        "Google rejected the service account or it could not be read. "
-                                + "Check the JSON key and that the email is invited in the Wallet console."));
+                        ex.getMessage() == null ? "Google rejected the service account."
+                                : ex.getMessage()));
             }
         } else {
             checks.add(check("google", "Google Wallet service account", false,

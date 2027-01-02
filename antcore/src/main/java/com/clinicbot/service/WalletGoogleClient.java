@@ -37,6 +37,12 @@ public class WalletGoogleClient {
     static final String SAVE_URL = "https://pay.google.com/gp/v/save/";
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Google API failure with sanitized admin diagnostic (no secrets/tokens). */
+    public static class GoogleApiException extends IllegalStateException {
+        public final String diagnostic;
+        GoogleApiException(String diagnostic) { super(diagnostic); this.diagnostic = diagnostic; }
+    }
+
     private final WalletProperties properties;
     private final RestTemplate restTemplate;
     private String cachedToken = "";
@@ -132,9 +138,14 @@ public class WalletGoogleClient {
         form.add("assertion", assertion);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                "https://oauth2.googleapis.com/token",
-                new HttpEntity<MultiValueMap<String, String>>(form, headers), String.class);
+        ResponseEntity<String> response;
+        try {
+            response = restTemplate.postForEntity(
+                    "https://oauth2.googleapis.com/token",
+                    new HttpEntity<MultiValueMap<String, String>>(form, headers), String.class);
+        } catch (HttpStatusCodeException ex) {
+            throw wrap("OAuth token exchange", ex);
+        }
         try {
             JsonNode node = JSON.readTree(response.getBody() == null ? "{}" : response.getBody());
             cachedToken = node.path("access_token").asText("");
@@ -154,8 +165,9 @@ public class WalletGoogleClient {
         try {
             call(HttpMethod.GET, WALLET_API + "/loyaltyClass/" + classId, null);
         } catch (HttpStatusCodeException ex) {
-            if (ex.getStatusCode().value() != 404) throw wrap(ex);
-            call(HttpMethod.POST, WALLET_API + "/loyaltyClass", loyaltyClass);
+            if (ex.getStatusCode().value() != 404) throw wrap("GET loyaltyClass", ex);
+            try { call(HttpMethod.POST, WALLET_API + "/loyaltyClass", loyaltyClass); }
+            catch (HttpStatusCodeException postEx) { throw wrap("POST loyaltyClass (create class)", postEx); }
         }
         patchObject(loyaltyObject, true);
     }
@@ -171,23 +183,73 @@ public class WalletGoogleClient {
             call(HttpMethod.PATCH, WALLET_API + "/loyaltyObject/" + objectId, loyaltyObject);
         } catch (HttpStatusCodeException ex) {
             if (createIfMissing && ex.getStatusCode().value() == 404) {
-                call(HttpMethod.POST, WALLET_API + "/loyaltyObject", loyaltyObject);
+                try { call(HttpMethod.POST, WALLET_API + "/loyaltyObject", loyaltyObject); }
+                catch (HttpStatusCodeException postEx) { throw wrap("POST loyaltyObject (create object)", postEx); }
                 return;
             }
-            throw wrap(ex);
+            throw wrap("PATCH loyaltyObject", ex);
         }
     }
 
+    /** Admin diagnostic: can this service account list classes for the issuer? */
+    public int probeIssuer(String issuerId) {
+        try {
+            ResponseEntity<String> r = exchange(HttpMethod.GET,
+                    WALLET_API + "/loyaltyClass?issuerId=" + issuerId.trim(), null);
+            JsonNode node = JSON.readTree(r.getBody() == null ? "{}" : r.getBody());
+            return node.path("resources").isArray() ? node.path("resources").size() : 0;
+        } catch (HttpStatusCodeException ex) {
+            throw wrap("GET loyaltyClass list for issuer", ex);
+        } catch (GoogleApiException ex) { throw ex; }
+        catch (Exception ex) { throw new GoogleApiException("Google Wallet issuer probe could not be read."); }
+    }
+
     private void call(HttpMethod method, String url, Map<String, Object> body) {
+        exchange(method, url, body);
+    }
+
+    private ResponseEntity<String> exchange(HttpMethod method, String url, Map<String, Object> body) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(accessToken());
         headers.setContentType(MediaType.APPLICATION_JSON);
-        restTemplate.exchange(url, method,
+        return restTemplate.exchange(url, method,
                 new HttpEntity<Map<String, Object>>(body, headers), String.class);
     }
 
-    private static IllegalStateException wrap(HttpStatusCodeException ex) {
-        return new IllegalStateException(
-                "Google Wallet API returned " + ex.getStatusCode().value() + ".");
+    static GoogleApiException wrap(String operation, HttpStatusCodeException ex) {
+        return new GoogleApiException(diagnostic(operation, ex.getStatusCode().value(),
+                ex.getResponseBodyAsString()));
+    }
+
+    /** Exact Google reason, sanitized: status/reason/message only, length-capped,
+     *  emails and long token-like strings redacted. Admin/log use only. */
+    static String diagnostic(String operation, int httpStatus, String body) {
+        String status = "", reason = "", message = "";
+        try {
+            JsonNode err = JSON.readTree(body == null ? "{}" : body).path("error");
+            if (err.isTextual()) { message = err.asText(""); }
+            status = err.path("status").asText("");
+            message = err.path("message").asText(message);
+            JsonNode errors = err.path("errors");
+            if (errors.isArray() && errors.size() > 0) reason = errors.get(0).path("reason").asText("");
+            if (reason.isEmpty()) reason = err.path("details").isArray() && err.path("details").size() > 0
+                    ? err.path("details").get(0).path("reason").asText("") : "";
+        } catch (Exception ignored) { }
+        StringBuilder out = new StringBuilder("Google Wallet ").append(operation)
+                .append(" failed HTTP ").append(httpStatus);
+        if (!status.isEmpty()) out.append(" ").append(sanitize(status));
+        if (!reason.isEmpty()) out.append(" reason=").append(sanitize(reason));
+        if (!message.isEmpty()) out.append(": ").append(sanitize(message));
+        if (httpStatus == 403) out.append(" Likely fix: invite the service-account email as Admin"
+                + " in Google Pay & Wallet console for this issuer, enable Google Wallet API"
+                + " in its Google Cloud project, and request publishing access (demo mode"
+                + " restricts passes to test users).");
+        return out.toString();
+    }
+
+    private static String sanitize(String value) {
+        String cleaned = value.replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", "[email]")
+                .replaceAll("[A-Za-z0-9_\-]{40,}", "[redacted]").trim();
+        return cleaned.length() > 300 ? cleaned.substring(0, 300) : cleaned;
     }
 }

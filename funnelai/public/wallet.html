@@ -33,9 +33,9 @@
   var lang = (new URLSearchParams(window.location.search).get("lang") || navigator.language || "en").slice(0,2).toLowerCase();
   if (["en","ms","zh"].indexOf(lang) < 0) lang = "en";
   var T = {
-    en:{title:"Your stamp card",apple:"Add to Apple Wallet",google:"Add to Google Wallet",reward:"Reward",status:"Status",manual:"Show this manual code to staff if they cannot scan your pass",off:"Wallet passes are not switched on for this business yet. Your balance and manual code below still work — show the code to staff.",bad:"This wallet link is not valid or has expired. Ask the team for a new link.",powered:"Powered by AntcoreAI",stamps:"stamps"},
-    ms:{title:"Kad setem anda",apple:"Tambah ke Apple Wallet",google:"Tambah ke Google Wallet",reward:"Ganjaran",status:"Status",manual:"Tunjuk kod manual ini kepada kakitangan jika mereka tidak dapat imbas pas anda",off:"Pas Wallet belum dihidupkan untuk perniagaan ini. Baki dan kod manual di bawah masih berfungsi — tunjuk kod kepada kakitangan.",bad:"Pautan wallet ini tidak sah atau telah tamat tempoh. Minta pautan baharu daripada pasukan.",powered:"Dikuasakan oleh AntcoreAI",stamps:"setem"},
-    zh:{title:"您的印章卡",apple:"加入 Apple Wallet",google:"加入 Google Wallet",reward:"奖励",status:"状态",manual:"如果员工无法扫描您的通行证，请出示此手动代码",off:"此商家尚未开通 Wallet 通行证。下方余额和手动代码仍然有效——请把代码出示给员工。",bad:"此 Wallet 链接无效或已过期。请向团队索取新链接。",powered:"由 AntcoreAI 提供",stamps:"个印章"}
+    en:{title:"Your stamp card",apple:"Add to Apple Wallet",google:"Add to Google Wallet",reward:"Reward",status:"Status",manual:"Show this manual code to staff if they cannot scan your pass",off:"Wallet passes are not switched on for this business yet. Your balance and manual code below still work — show the code to staff.",bad:"This wallet link is not valid or has expired. Ask the team for a new link.",powered:"Powered by AntcoreAI",stamps:"stamps",googleFail:"Google Wallet is temporarily unavailable. Your stamp card and manual code below still work — show the code to staff, or try again later.",adding:"Adding…"},
+    ms:{title:"Kad setem anda",apple:"Tambah ke Apple Wallet",google:"Tambah ke Google Wallet",reward:"Ganjaran",status:"Status",manual:"Tunjuk kod manual ini kepada kakitangan jika mereka tidak dapat imbas pas anda",off:"Pas Wallet belum dihidupkan untuk perniagaan ini. Baki dan kod manual di bawah masih berfungsi — tunjuk kod kepada kakitangan.",bad:"Pautan wallet ini tidak sah atau telah tamat tempoh. Minta pautan baharu daripada pasukan.",powered:"Dikuasakan oleh AntcoreAI",stamps:"setem",googleFail:"Google Wallet tidak tersedia buat masa ini. Kad setem dan kod manual di bawah masih berfungsi — tunjuk kod kepada kakitangan, atau cuba lagi kemudian.",adding:"Menambah…"},
+    zh:{title:"您的印章卡",apple:"加入 Apple Wallet",google:"加入 Google Wallet",reward:"奖励",status:"状态",manual:"如果员工无法扫描您的通行证，请出示此手动代码",off:"此商家尚未开通 Wallet 通行证。下方余额和手动代码仍然有效——请把代码出示给员工。",bad:"此 Wallet 链接无效或已过期。请向团队索取新链接。",powered:"由 AntcoreAI 提供",stamps:"个印章",googleFail:"Google Wallet 暂时不可用。下方印章卡和手动代码仍然有效——请把代码出示给员工，或稍后再试。",adding:"添加中…"}
   };
   var app = document.getElementById("app"), data = null;
   function esc(s){return String(s==null?"":s).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -55,7 +55,7 @@
     for(var i=0;i<goal;i++) dots+='<span class="dot'+(i<stamps?" on":"")+'"></span>';
     var buttons="";
     if(data.appleConfigured) buttons+='<a class="btn" href="'+esc(data.appleUrl)+'">'+esc(t.apple)+"</a>";
-    if(data.googleConfigured) buttons+='<a class="btn'+(data.appleConfigured?" ghost":"")+'" href="'+esc(data.googleUrl)+'">'+esc(t.google)+"</a>";
+    if(data.googleConfigured) buttons+='<a class="btn'+(data.appleConfigured?" ghost":"")+'" href="#" id="googleBtn">'+esc(t.google)+"</a>";
     app.innerHTML='<div class="card"><p class="muted">'+esc(data.tenantName||"")+'</p>'
       +"<h1>"+esc(c.event||c.name||t.title)+"</h1>"
       +(data.customerName?'<p class="muted">'+esc(data.customerName)+"</p>":"")
@@ -67,6 +67,20 @@
       +(!data.appleConfigured&&!data.googleConfigured?'<p class="warn">'+esc(t.off)+"</p>":"")
       +'</div><div class="card"><p class="muted" style="text-align:center">'+esc(t.manual)+'</p><div class="code">'+esc(data.manualCode||"")+"</div></div>"
       +'<p class="muted" style="text-align:center">'+esc(t.powered)+"</p>";
+    var gb=document.getElementById("googleBtn");
+    if(gb) gb.onclick=function(ev){
+      ev.preventDefault(); gb.textContent=t.adding;
+      var api=String(data.googleUrl||"").replace("?redirect=1","");
+      fetch(api).then(function(r){return r.json().catch(function(){return{}}).then(function(b){
+        if(r.ok&&b.url){window.location.href=b.url;return;}
+        throw new Error(b.message||"fail");
+      })}).catch(function(){
+        gb.textContent=t.google;
+        var old=document.getElementById("googleErr"); if(old)old.remove();
+        var e=document.createElement("p"); e.id="googleErr"; e.className="warn"; e.textContent=t.googleFail;
+        gb.parentNode.insertBefore(e,gb.nextSibling);
+      });
+    };
   }
   langBar();
   if(!token){render();return;}

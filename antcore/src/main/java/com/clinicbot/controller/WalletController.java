@@ -211,6 +211,11 @@ public class WalletController {
             return ResponseEntity.ok(out);
         } catch (WalletPassService.NotConfigured ex) {
             return notConfigured(ex);
+        } catch (IllegalStateException ex) {
+            // Admin diagnostic in logs only; customer gets plain wording.
+            log.warn("Google Wallet save failed: {}", ex.getMessage());
+            return error(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Google Wallet is temporarily unavailable. Your stamp card and manual code still work — show the code to staff, or try again later.");
         }
     }
 
