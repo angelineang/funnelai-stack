@@ -967,14 +967,14 @@ public class ConversationService {
         try {
             ChatLog row = chatLogRepository.findById(turn.getId()).orElse(turn);
             row.setDeliveryStatus(status);
-            row.setDeliveryError(error);
+            row.setDeliveryError(MetaWhatsAppService.ownerDeliveryError(error));
             if (outboundExternalId != null && !"mock".equals(outboundExternalId)) {
                 row.setOutboundExternalId(outboundExternalId);
                 turn.setOutboundExternalId(outboundExternalId);
             }
             chatLogRepository.save(row);
             turn.setDeliveryStatus(status);
-            turn.setDeliveryError(error);
+            turn.setDeliveryError(MetaWhatsAppService.ownerDeliveryError(error));
         } catch (RuntimeException e) {
             log.warn("Delivery status save failed: {}", e.getMessage());
         }
@@ -1067,7 +1067,7 @@ public class ConversationService {
                     ? "Mock Meta is enabled on the server (APP_MOCK_META=true); message was not delivered." : null);
         } catch (RuntimeException e) {
             row.setDeliveryStatus("failed");
-            row.setDeliveryError(e.getMessage());
+            row.setDeliveryError(MetaWhatsAppService.ownerDeliveryError(e.getMessage()));
             chatLogRepository.save(row);
             throw e;
         }

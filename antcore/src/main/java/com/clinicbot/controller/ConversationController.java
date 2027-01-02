@@ -1078,7 +1078,7 @@ public class ConversationController {
         row.put("cacheHit", Boolean.valueOf(log.isCacheHit()));
         row.put("tokens", Integer.valueOf(log.getTokensUsed()));
         row.put("deliveryStatus", log.getDeliveryStatus());
-        row.put("deliveryError", log.getDeliveryError());
+        row.put("deliveryError", com.clinicbot.service.MetaWhatsAppService.ownerDeliveryError(log.getDeliveryError()));
         String createdAt = log.getCreatedAt() == null ? null : log.getCreatedAt().toString();
         row.put("createdAt", createdAt);
         row.put("time", createdAt);

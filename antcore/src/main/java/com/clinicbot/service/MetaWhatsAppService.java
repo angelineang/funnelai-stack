@@ -228,7 +228,16 @@ public class MetaWhatsAppService {
      * number used (production numbers have no allowed list).
      */
     static String friendlySendError(String err, String toWaUser) {
-        if (err == null || !err.contains("131030")) return err;
+        if (err == null) return err;
+        String lower = err.toLowerCase();
+        if ((err.contains("(#100)") && (lower.contains("authorization")
+                || lower.contains("permission") || lower.contains("access token")))
+                || err.contains("(#190)") || err.contains("(#200)")) {
+            return "WhatsApp could not send this message because the WhatsApp connection "
+                    + "needs reconnecting or permission approval. Reconnect WhatsApp in "
+                    + "Dashboard, then Retry send. The customer did not receive this message.";
+        }
+        if (!err.contains("131030")) return err;
         boolean bsuid = com.clinicbot.util.WhatsAppIdentity.isBsuid(toWaUser);
         return "(#131030) Meta test-number restriction: this WhatsApp sender is Meta's "
                 + "test number, which can only message recipients added and verified in "
@@ -240,6 +249,31 @@ public class MetaWhatsAppService {
                                 + "production business number, then Retry send."
                         : "Add this recipient's phone number in API Setup and verify it, or switch "
                                 + "to a production business number, then Retry send.");
+    }
+
+    /**
+     * Owner-facing delivery error: raw Meta codes stay in logs, never on the
+     * portal bubble. Also cleans legacy rows stored before friendly wording.
+     */
+    public static String ownerDeliveryError(String err) {
+        if (err == null || err.trim().isEmpty()) {
+            return err;
+        }
+        String friendly = friendlySendError(err, null);
+        if (!err.equals(friendly)) {
+            return friendly;
+        }
+        if (err.startsWith("WhatsApp send failed: ")
+                || err.startsWith("WhatsApp template send failed: ")
+                || err.startsWith("WhatsApp voice send failed: ")) {
+            String detail = err.substring(err.indexOf(": ") + 2);
+            String cleaned = friendlySendError(detail, null);
+            return err.equals(cleaned) || detail.equals(cleaned)
+                    ? "WhatsApp could not send this message. The customer did not receive it. "
+                            + "Check the WhatsApp connection in Dashboard, then Retry send."
+                    : cleaned;
+        }
+        return err;
     }
 
     /** Digits-with-country-code form Meta expects; unchanged when unparseable. */

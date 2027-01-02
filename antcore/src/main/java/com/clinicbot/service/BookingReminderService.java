@@ -167,7 +167,7 @@ public class BookingReminderService {
         String text = row.getAnswer() == null ? "" : row.getAnswer().trim();
         Outcome outcome = deliver(tenant, lead, row.getWaUser(), text, slot, Instant.now());
         row.setDeliveryStatus(outcome.status);
-        row.setDeliveryError(outcome.error);
+        row.setDeliveryError(MetaWhatsAppService.ownerDeliveryError(outcome.error));
         if (outcome.externalId != null && !"mock".equals(outcome.externalId)) {
             row.setOutboundExternalId(outcome.externalId);
         }
@@ -332,7 +332,7 @@ public class BookingReminderService {
                 row.setTokensUsed(0);
             }
             row.setDeliveryStatus(outcome.status);
-            row.setDeliveryError(outcome.error);
+            row.setDeliveryError(MetaWhatsAppService.ownerDeliveryError(outcome.error));
             if (outcome.externalId != null && !"mock".equals(outcome.externalId)
                     && !outcome.externalId.startsWith("mock.")) {
                 row.setOutboundExternalId(outcome.externalId);

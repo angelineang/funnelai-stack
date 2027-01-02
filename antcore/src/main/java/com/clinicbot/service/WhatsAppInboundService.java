@@ -95,7 +95,7 @@ public class WhatsAppInboundService {
             }
             if ("failed".equals(state)) {
                 row.setDeliveryStatus("failed");
-                row.setDeliveryError(error);
+                row.setDeliveryError(MetaWhatsAppService.ownerDeliveryError(error));
                 chatLogRepository.save(row);
             } else if (("delivered".equals(state) || "read".equals(state))
                     && !"failed".equals(row.getDeliveryStatus())) {

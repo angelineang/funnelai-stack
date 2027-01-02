@@ -65,6 +65,14 @@ public class DeterministicReplyService {
             return null;
         }
         String intent = ReplyIntent.classify(text);
+        if (loyaltyService != null) {
+            // Stamp card / my reward / a stamp promo name is a stored-data
+            // command, never an LLM question. Null = not a stamp trigger.
+            String stamp = loyaltyService.customerStampReply(tenant, lead, text, locale);
+            if (stamp != null && !stamp.trim().isEmpty()) {
+                return new Reply(stamp.trim(), ReplyIntent.STAMP);
+            }
+        }
         if (catalogService != null) {
             // Menu / shop / cart / checkout by business type. Null means
             // not a catalog command; normal flow continues. A SERVICE

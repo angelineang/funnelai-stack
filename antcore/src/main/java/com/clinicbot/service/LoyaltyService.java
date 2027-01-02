@@ -6,6 +6,7 @@ import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LoyaltyCard;
 import com.clinicbot.domain.LoyaltyStamp;
 import com.clinicbot.domain.Promotion;
+import com.clinicbot.domain.PromotionCategory;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
 import com.clinicbot.repository.LoyaltyCardRepository;
@@ -778,6 +779,331 @@ public class LoyaltyService {
                     tenant == null ? "en" : tenant.getLocale());
         }
         return lines;
+    }
+
+    /**
+     * Deterministic stamp-card chat handler. Triggers: "stamp card",
+     * "my reward", a stamp promo name (e.g. "Aqua Shine promo"), and
+     * "join ..." for those. Returns null when the message is not a stamp
+     * trigger so normal bot flow continues. Shows active stamp promos with
+     * join instruction or the customer's progress, plus an Add-to-Wallet
+     * link only when Apple/Google Wallet is really configured.
+     */
+    public String customerStampReply(Tenant tenant, Lead lead, String text, String locale) {
+        if (tenant == null || text == null || wantsRedeem(text)) {
+            return null;
+        }
+        List<LoyaltyPrograms.Program> programs = activeStampPrograms(tenant);
+        List<LoyaltyPrograms.Program> matched = matchedStampPrograms(programs, text);
+        boolean generic = ReplyIntent.isStampAsk(text);
+        boolean join = isStampJoinAsk(text, generic, matched);
+        if (!generic && matched.isEmpty() && !join) {
+            // A named stamp promo that is expired/inactive gets a plain
+            // unavailable answer, not an LLM guess.
+            if (!matchedStampPrograms(LoyaltyPrograms.dedupe(savedPrograms(tenant)), text).isEmpty()) {
+                return stampPick(locale,
+                        "That stamp card promotion is not available right now.",
+                        "Promosi kad setem itu tidak tersedia buat masa ini.",
+                        "该印章卡活动目前不可用。");
+            }
+            return null;
+        }
+        if (programs.isEmpty()) {
+            return stampPick(locale,
+                    "No stamp card promotion is available right now. Our team can tell you when the next one starts.",
+                    "Tiada promosi kad setem buat masa ini. Pasukan kami boleh beritahu apabila promosi seterusnya bermula.",
+                    "目前没有进行中的印章卡活动。下一轮活动开始时，我们的团队可以通知您。");
+        }
+        List<LoyaltyPrograms.Program> selected = matched.isEmpty() ? programs : matched;
+        if (join) {
+            LoyaltyPrograms.Program target = selected.size() == 1 ? selected.get(0) : null;
+            if (target == null) {
+                return stampListReply(tenant, lead, selected, locale,
+                        stampPick(locale,
+                                "Which stamp card would you like to join? Reply join + the promo name.",
+                                "Kad setem yang mana anda mahu sertai? Balas join + nama promosi.",
+                                "您想加入哪一张印章卡？请回复 join + 活动名称。"));
+            }
+            Promotion promo = promotionFor(tenant, target);
+            LocalDate today = LocalDate.now(LoyaltyPrograms.ZONE);
+            if (promo != null && promo.getStartsOn() != null && promo.getStartsOn().isAfter(today)) {
+                return stampListReply(tenant, lead, selected, locale,
+                        stampPick(locale,
+                                "This stamp card starts on " + promo.getStartsOn() + ". You can join from that day.",
+                                "Kad setem ini bermula pada " + promo.getStartsOn() + ". Anda boleh sertai mulai hari itu.",
+                                "这张印章卡将于 " + promo.getStartsOn() + " 开始，届时即可加入。"));
+            }
+            if (lead == null || lead.getWaUser() == null || lead.getWaUser().trim().isEmpty()) {
+                return stampListReply(tenant, lead, selected, locale, null);
+            }
+            try {
+                Map<String, Object> out = apply(tenant, lead.getWaUser(), target.id);
+                boolean already = Boolean.TRUE.equals(out.get("alreadyActive"));
+                return stampListReply(tenant, lead, selected, locale,
+                        already
+                                ? stampPick(locale, "You are already on this stamp card.",
+                                        "Anda sudah menyertai kad setem ini.", "您已经加入这张印章卡了。")
+                                : stampPick(locale, "You have joined this stamp card.",
+                                        "Anda telah menyertai kad setem ini.", "您已加入这张印章卡。"));
+            } catch (RuntimeException ex) {
+                return stampPick(locale,
+                        "Sorry, this stamp card is not available to join right now. Our team can help you.",
+                        "Maaf, kad setem ini tidak boleh disertai buat masa ini. Pasukan kami boleh membantu.",
+                        "抱歉，这张印章卡目前无法加入。我们的团队可以协助您。");
+            }
+        }
+        return stampListReply(tenant, lead, selected, locale, null);
+    }
+
+    private String stampListReply(Tenant tenant, Lead lead,
+                                  List<LoyaltyPrograms.Program> programs, String locale, String intro) {
+        Map<String, Map<String, Object>> enrolled = new LinkedHashMap<String, Map<String, Object>>();
+        if (lead != null) {
+            List<Map<String, Object>> rows = cards(tenant, lead);
+            for (int i = 0; i < rows.size(); i++) {
+                Map<String, Object> row = rows.get(i);
+                if (!"active".equals(String.valueOf(row.get("status")))) {
+                    continue;
+                }
+                enrolled.put("id:" + baseProgramId(String.valueOf(row.get("id"))), row);
+                String promotionId = String.valueOf(row.get("promotionId"));
+                if (promotionId != null && !promotionId.trim().isEmpty() && !"null".equals(promotionId)) {
+                    enrolled.put("promo:" + promotionId.trim(), row);
+                }
+                enrolled.put("name:" + String.valueOf(row.get("event")).trim().toLowerCase(), row);
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        if (intro != null && !intro.trim().isEmpty()) {
+            text.append(intro.trim()).append("\n\n");
+        }
+        boolean anyEnrolled = false;
+        int limit = Math.min(programs.size(), 5);
+        for (int i = 0; i < limit; i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            Map<String, Object> row = enrolled.get("id:" + program.id);
+            if (row == null && program.promotionId != null && !program.promotionId.trim().isEmpty()) {
+                row = enrolled.get("promo:" + program.promotionId.trim());
+            }
+            if (row == null) {
+                row = enrolled.get("name:" + label(program).trim().toLowerCase());
+            }
+            if (i > 0) {
+                text.append("\n\n");
+            }
+            text.append(label(program));
+            Promotion promo = promotionFor(tenant, program);
+            if (row != null) {
+                anyEnrolled = true;
+                int stamps = number(row.get("stamps"));
+                int goal = number(row.get("goal")) > 0 ? number(row.get("goal")) : program.goal;
+                text.append("\n").append(chops(stamps, goal)).append("\n")
+                        .append(stamps).append(" of ").append(goal).append(".");
+                String reward = rewardText(program);
+                if (!reward.isEmpty()) {
+                    text.append(" ").append(stampPick(locale, "Reward: ", "Ganjaran: ", "奖励：")).append(reward).append(".");
+                }
+                if (stamps >= goal) {
+                    text.append("\n").append(stampPick(locale,
+                            "Your card is full. Reply redeem when you want to use it.",
+                            "Kad anda penuh. Balas tebus apabila anda mahu menggunakannya.",
+                            "您的卡已满。想使用时回复“兑换”即可。"));
+                } else {
+                    int left = goal - stamps;
+                    text.append("\n").append(stampPick(locale,
+                            left + " more stamp" + (left == 1 ? "" : "s") + " to go.",
+                            "Lagi " + left + " setem untuk penuh.",
+                            "还差 " + left + " 个印章就满了。"));
+                }
+                Long cardId = row.get("cardId") instanceof Number
+                        ? Long.valueOf(((Number) row.get("cardId")).longValue()) : null;
+                text.append(walletLine(tenant, lead, program.id, cardId, stampLocale(locale)));
+            } else {
+                String reward = rewardText(program);
+                text.append("\n").append(stampPick(locale,
+                        "Collect " + program.goal + " stamps" + (reward.isEmpty() ? "." : " to get " + reward + "."),
+                        "Kumpul " + program.goal + " setem" + (reward.isEmpty() ? "." : " untuk dapat " + reward + "."),
+                        "集满 " + program.goal + " 个印章" + (reward.isEmpty() ? "。" : "即可获得" + reward + "。")));
+                if (promo != null && promo.getDetails() != null && !promo.getDetails().trim().isEmpty()) {
+                    String details = promo.getDetails().trim();
+                    if (details.length() > 240) {
+                        details = details.substring(0, 240).trim() + "...";
+                    }
+                    text.append("\n").append(details);
+                }
+                if (promo != null && (promo.getStartsOn() != null || promo.getEndsOn() != null)) {
+                    text.append("\n").append(stampPick(locale, "Valid: ", "Sah: ", "有效期："))
+                            .append(promo.getStartsOn() == null ? "" : String.valueOf(promo.getStartsOn()))
+                            .append(promo.getStartsOn() != null && promo.getEndsOn() != null ? " to " : "")
+                            .append(promo.getEndsOn() == null ? "" : String.valueOf(promo.getEndsOn()))
+                            .append(".");
+                }
+                LocalDate today = LocalDate.now(LoyaltyPrograms.ZONE);
+                if (promo != null && promo.getStartsOn() != null && promo.getStartsOn().isAfter(today)) {
+                    text.append("\n").append(stampPick(locale,
+                            "Starts " + promo.getStartsOn() + " — you can join from that day.",
+                            "Bermula " + promo.getStartsOn() + " — anda boleh sertai mulai hari itu.",
+                            promo.getStartsOn() + " 开始，届时即可加入。"));
+                } else {
+                    text.append("\n").append(stampPick(locale,
+                            "Reply \"join " + label(program) + "\" to join.",
+                            "Balas \"join " + label(program) + "\" untuk sertai.",
+                            "回复“join " + label(program) + "”即可加入。"));
+                }
+            }
+        }
+        if (!walletAvailable(tenant)) {
+            text.append("\n\n").append(stampPick(locale,
+                    "Apple / Google Wallet pass is not available yet — your stamp card is saved here in chat.",
+                    "Pas Apple / Google Wallet belum tersedia — kad setem anda disimpan di sini dalam chat.",
+                    "Apple / Google Wallet 通行证尚未开通，您的印章卡会保存在这里的聊天中。"));
+        } else if (!anyEnrolled) {
+            text.append("\n\n").append(stampPick(locale,
+                    "After joining, you can add the card to Apple / Google Wallet.",
+                    "Selepas menyertai, anda boleh tambah kad ke Apple / Google Wallet.",
+                    "加入后即可把卡加入 Apple / Google Wallet。"));
+        }
+        return text.toString();
+    }
+
+    private boolean walletAvailable(Tenant tenant) {
+        if (tenant != null && tenant.getWalletSendEnabled() != null
+                && !tenant.getWalletSendEnabled().booleanValue()) {
+            return false;
+        }
+        return walletTokenService != null && walletProperties != null
+                && walletTokenService.configured() && walletProperties.anyConfigured();
+    }
+
+    /** Stamp programs a customer can see now: open month, promo active and not ended. */
+    private List<LoyaltyPrograms.Program> activeStampPrograms(Tenant tenant) {
+        String month = LoyaltyPrograms.thisMonth(Instant.now());
+        LocalDate today = LocalDate.now(LoyaltyPrograms.ZONE);
+        List<LoyaltyPrograms.Program> current = new ArrayList<LoyaltyPrograms.Program>();
+        List<LoyaltyPrograms.Program> upcoming = new ArrayList<LoyaltyPrograms.Program>();
+        List<LoyaltyPrograms.Program> programs = LoyaltyPrograms.dedupe(savedPrograms(tenant));
+        for (int i = 0; i < programs.size(); i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            if (!LoyaltyPrograms.openIn(program, month)) {
+                continue;
+            }
+            Promotion promo = promotionFor(tenant, program);
+            if (program.promotionId != null && !program.promotionId.trim().isEmpty()) {
+                if (promo == null || !promo.isActive()
+                        || !PromotionCategory.STAMP.equals(promo.getCategory())
+                        || (promo.getEndsOn() != null && promo.getEndsOn().isBefore(today))) {
+                    continue;
+                }
+                if (promo.getStartsOn() != null && promo.getStartsOn().isAfter(today)) {
+                    upcoming.add(program);
+                    continue;
+                }
+            }
+            current.add(program);
+        }
+        current.addAll(upcoming);
+        return current;
+    }
+
+    private Promotion promotionFor(Tenant tenant, LoyaltyPrograms.Program program) {
+        if (tenant == null || tenant.getId() == null || program == null
+                || program.promotionId == null || program.promotionId.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return promotionRepository.findByIdAndTenantId(
+                    Long.valueOf(program.promotionId.trim()), tenant.getId()).orElse(null);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static String rewardText(LoyaltyPrograms.Program program) {
+        String reward = program == null || program.reward == null ? "" : program.reward.trim();
+        return DEFAULT_REWARD.equals(reward) ? "" : reward;
+    }
+
+    private static boolean isStampJoinAsk(String text, boolean generic,
+                                          List<LoyaltyPrograms.Program> matched) {
+        String t = text == null ? "" : text.toLowerCase();
+        boolean joinWord = t.contains("join") || t.contains("daftar") || t.contains("sertai")
+                || t.contains("加入") || t.contains("参加");
+        return joinWord && (generic || !matched.isEmpty()
+                || t.contains("promo") || t.contains("reward") || t.contains("setem"));
+    }
+
+    /** Promo-name match: full name in the message, or its distinctive words ("Aqua Shine promo"). */
+    static List<LoyaltyPrograms.Program> matchedStampPrograms(
+            List<LoyaltyPrograms.Program> programs, String text) {
+        List<LoyaltyPrograms.Program> matched = new ArrayList<LoyaltyPrograms.Program>();
+        if (programs == null || text == null) {
+            return matched;
+        }
+        String normalized = normalizeStampText(text);
+        java.util.Set<String> textTokens = stampTokens(text);
+        for (int i = 0; i < programs.size(); i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            String[] names = new String[]{label(program), program.name, program.event};
+            boolean hit = false;
+            for (int n = 0; n < names.length && !hit; n++) {
+                String name = normalizeStampText(names[n]);
+                if (!name.isEmpty() && normalized.contains(name)) {
+                    hit = true;
+                }
+            }
+            if (!hit && !textTokens.isEmpty()) {
+                java.util.Set<String> programTokens = stampTokens(label(program) + " " + program.name);
+                if (programTokens.containsAll(textTokens)
+                        && (textTokens.size() >= 2 || textTokens.iterator().next().length() >= 4)) {
+                    hit = true;
+                }
+            }
+            if (hit) {
+                matched.add(program);
+            }
+        }
+        return matched;
+    }
+
+    private static String normalizeStampText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.toLowerCase().replaceAll("[^a-z0-9\\u4e00-\\u9fff]+", " ").trim()
+                .replaceAll(" +", " ");
+    }
+
+    private static java.util.Set<String> stampTokens(String text) {
+        java.util.Set<String> stop = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "stamp", "card", "kad", "setem", "loyalty", "reward", "rewards", "my", "promo",
+                "promotion", "offer", "join", "daftar", "sertai", "buy", "free", "get", "the",
+                "a", "an", "i", "want", "please", "pls", "for", "to", "of", "and", "facial",
+                "treatment", "clinic", "session", "saya", "nak", "mahu"));
+        java.util.Set<String> tokens = new java.util.HashSet<String>();
+        String[] parts = normalizeStampText(text).split(" ");
+        for (int i = 0; i < parts.length; i++) {
+            String token = parts[i].trim();
+            if (token.length() >= 2 && !stop.contains(token) && !token.matches("[0-9]+")) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    private static String stampLocale(String locale) {
+        String code = locale == null ? "" : locale.toLowerCase();
+        if (code.startsWith("ms") || code.startsWith("my") || code.startsWith("bm")) {
+            return "ms";
+        }
+        if (code.startsWith("zh") || code.startsWith("yue")) {
+            return "zh";
+        }
+        return "en";
+    }
+
+    private static String stampPick(String locale, String en, String ms, String zh) {
+        String code = stampLocale(locale);
+        return "ms".equals(code) ? ms : "zh".equals(code) ? zh : en;
     }
 
     public List<Map<String, Object>> history(Tenant tenant, Lead lead) {

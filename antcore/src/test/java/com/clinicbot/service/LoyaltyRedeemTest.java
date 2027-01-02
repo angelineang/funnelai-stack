@@ -163,6 +163,44 @@ class LoyaltyRedeemTest {
         assertTrue(reply.contains("already redeemed"), reply);
     }
 
+    @Test
+    void stampCardTriggerShowsProgressAndWalletUnavailable() {
+        card.setStamps(1);
+        String reply = service.customerStampReply(tenant, lead, "Stamp card", "en");
+        assertTrue(reply.contains("Kopi Card"), reply);
+        assertTrue(reply.contains("1 of 3"), reply);
+        assertTrue(reply.contains("2 more stamps"), reply);
+        assertTrue(reply.contains("Wallet pass is not available yet"), reply);
+        String reward = service.customerStampReply(tenant, lead, "my reward", "en");
+        assertTrue(reward.contains("1 of 3"), reward);
+    }
+
+    @Test
+    void promoNameTriggerAndJoinInstructionWhenNotEnrolled() {
+        when(cardRepository.findByTenantIdAndWaUserOrderByIdAsc(7L, "60123456789"))
+                .thenReturn(new ArrayList<LoyaltyCard>());
+        String reply = service.customerStampReply(tenant, lead, "Kopi promo", "en");
+        assertTrue(reply.contains("Collect 3 stamps"), reply);
+        assertTrue(reply.contains("join Kopi Card"), reply);
+    }
+
+    @Test
+    void joinStampCardReusesActiveCard() {
+        card.setStamps(1);
+        String reply = service.customerStampReply(tenant, lead, "join Kopi Card", "en");
+        assertTrue(reply.contains("already on this stamp card"), reply);
+        assertTrue(reply.contains("1 of 3"), reply);
+        verify(cardRepository, never()).save(any());
+    }
+
+    @Test
+    void stampTriggerWithNoActivePromoIsPlainUnavailable() {
+        tenant.setLoyaltyPrograms("[]");
+        String reply = service.customerStampReply(tenant, lead, "stamp card", "en");
+        assertTrue(reply.contains("No stamp card promotion is available"), reply);
+        assertEquals(null, service.customerStampReply(tenant, lead, "hello there", "en"));
+    }
+
     /** In-memory card store so apply() creating a new cycle row is visible to cards(). */
     private List<LoyaltyCard> useInMemoryCards() {
         final List<LoyaltyCard> rows = new ArrayList<LoyaltyCard>();

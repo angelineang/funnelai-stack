@@ -41,5 +41,8 @@ public class DeterministicReplyServiceTest {
         assertEquals(ReplyIntent.LOCATION, ReplyIntent.classify("Where are you located?"));
         assertEquals(ReplyIntent.BOOKING_STATUS, ReplyIntent.classify("Is my booking confirmed?"));
         assertTrue(ReplyIntent.isStampBalanceAsk("How many stamps do I have left?"));
+        assertEquals(ReplyIntent.STAMP, ReplyIntent.classify("Stamp card"));
+        assertEquals(ReplyIntent.STAMP, ReplyIntent.classify("my reward"));
+        assertTrue(ReplyIntent.isStampAsk("kad setem saya"));
     }
 }

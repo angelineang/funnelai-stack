@@ -29,8 +29,7 @@ public final class ReplyIntent {
         if (t.isEmpty()) {
             return GENERAL;
         }
-        if (containsAny(t, "stamp", "loyalty", "reward card", "kad setem", "印章", "盖章", "积分卡")
-                || LoyaltyService.wantsRedeem(question)) {
+        if (isStampAsk(question) || LoyaltyService.wantsRedeem(question)) {
             return STAMP;
         }
         if (isBookingStatusAsk(t)) {
@@ -100,12 +99,22 @@ public final class ReplyIntent {
         return LOCATION.equals(classify(question));
     }
 
+    /** Any stamp-card ask, including the bare trigger words customers actually send. */
+    public static boolean isStampAsk(String question) {
+        if (question == null) {
+            return false;
+        }
+        String t = question.toLowerCase(Locale.ROOT).trim();
+        return containsAny(t, "stamp", "loyalty", "reward card", "my reward", "my rewards",
+                "reward points", "kad setem", "ganjaran saya", "印章", "盖章", "积分卡", "我的奖励", "我的积分");
+    }
+
     public static boolean isStampBalanceAsk(String question) {
         if (question == null) {
             return false;
         }
         String t = question.toLowerCase(Locale.ROOT);
-        return containsAny(t, "stamp", "loyalty", "kad setem", "印章", "盖章", "积分")
+        return isStampAsk(question)
                 && containsAny(t, "how many", "balance", "left", "check", "status", "berapa", "多少", "还差", "查");
     }
 

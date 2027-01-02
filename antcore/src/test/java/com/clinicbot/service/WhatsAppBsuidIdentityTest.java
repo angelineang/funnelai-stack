@@ -68,4 +68,15 @@ class WhatsAppBsuidIdentityTest {
         assertTrue(msg.contains("production business number"));
         assertEquals("other", MetaWhatsAppService.friendlySendError("other", "MY.12345"));
     }
+
+    @Test
+    void error100AuthorizationIsPlainOwnerWording() {
+        String msg = MetaWhatsAppService.friendlySendError("(#100) Authorization Error", "60123456789");
+        assertTrue(msg.contains("Reconnect WhatsApp in Dashboard"), msg);
+        assertTrue(msg.contains("customer did not receive"), msg);
+        assertFalse(msg.contains("(#100)"), msg);
+        String legacy = MetaWhatsAppService.ownerDeliveryError(
+                "WhatsApp send failed: (#100) Authorization Error");
+        assertEquals(msg, legacy);
+    }
 }
