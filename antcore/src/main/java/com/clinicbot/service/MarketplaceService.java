@@ -419,6 +419,16 @@ public class MarketplaceService {
             }
             expert.setAvatarUrl(avatar.isEmpty() ? null : limit(avatar, 500));
         }
+        if (body.containsKey("linkedinUrl")) {
+            String linkedin = str(body.get("linkedinUrl")).trim();
+            if (!linkedin.isEmpty()) {
+                String lower = linkedin.toLowerCase(Locale.ROOT);
+                boolean valid = (lower.startsWith("https://linkedin.com/") || lower.startsWith("https://www.linkedin.com/")
+                        || lower.matches("https://[a-z]{2,3}\\.linkedin\\.com/.*"));
+                if (!valid) throw new IllegalArgumentException("LinkedIn must be a linkedin.com profile link (https://www.linkedin.com/in/…).");
+            }
+            expert.setLinkedinUrl(linkedin.isEmpty() ? null : limit(linkedin, 500));
+        }
         if (body.containsKey("phone")) expert.setPhone(limit(str(body.get("phone")), 32));
         if (body.containsKey("whatsapp")) expert.setWhatsapp(limit(str(body.get("whatsapp")), 32));
 
@@ -1423,6 +1433,7 @@ public class MarketplaceService {
         out.put("fixedRateSen", e.getFixedRateSen());
         out.put("portfolioUrls", splitLines(e.getPortfolioUrls()));
         out.put("avatarUrl", e.getAvatarUrl());
+        out.put("linkedinUrl", e.isSample() ? null : e.getLinkedinUrl());
         out.put("availability", e.getAvailability());
         out.put("availabilityNote", e.getAvailabilityNote());
         out.put("rating", Double.valueOf(Math.round(ratingAvg(e) * 10.0) / 10.0));

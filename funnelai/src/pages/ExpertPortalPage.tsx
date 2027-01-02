@@ -16,7 +16,7 @@ const emptyForm = {
   email: "", password: "", displayName: "", headline: "", bio: "",
   categories: [] as string[], skills: "", languages: ["en"] as string[],
   location: "", remote: true, hourlyRateRm: "", fixedRateRm: "",
-  portfolioUrls: "", avatarUrl: "", phone: "", whatsapp: "",
+  portfolioUrls: "", avatarUrl: "", linkedinUrl: "", phone: "", whatsapp: "",
   availability: "AVAILABLE", availabilityNote: "",
   kycDocType: "MYKAD", kycDocRef: "",
   payoutBank: "", payoutName: "", payoutAccount: "", termsAccepted: false
@@ -38,6 +38,7 @@ function formFromExpert(e: any) {
     fixedRateRm: e.fixedRateSen ? String(e.fixedRateSen / 100) : "",
     portfolioUrls: (e.portfolioUrls || []).join("\n"),
     avatarUrl: e.avatarUrl || "",
+    linkedinUrl: e.linkedinUrl || "",
     phone: e.phone || "",
     whatsapp: e.whatsapp || "",
     availability: e.availability || "AVAILABLE",
@@ -132,6 +133,7 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
       fixedRateRm: form.fixedRateRm,
       portfolioUrls: form.portfolioUrls.split("\n").map((s: string) => s.trim()).filter(Boolean),
       avatarUrl: form.avatarUrl,
+      linkedinUrl: form.linkedinUrl,
       phone: form.phone,
       whatsapp: form.whatsapp,
       availability: form.availability,
@@ -275,6 +277,10 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
         <label className={labelCls}>{copy.avatarUrl}</label>
         <input className={inputCls} value={form.avatarUrl}
           onChange={(e) => setForm({ ...form, avatarUrl: e.target.value })} />
+        <label className={labelCls + " mt-3"}>LinkedIn</label>
+        <input className={inputCls} value={form.linkedinUrl} placeholder="https://www.linkedin.com/in/your-name"
+          onChange={(e) => setForm({ ...form, linkedinUrl: e.target.value })} />
+        <p className="mt-1 text-xs text-slate-500">Optional. Shown publicly on your expert profile.</p>
       </div>
       <div>
         <label className={labelCls}>{copy.phone}</label>

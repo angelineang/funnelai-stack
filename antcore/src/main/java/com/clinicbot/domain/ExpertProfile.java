@@ -95,6 +95,10 @@ public class ExpertProfile {
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 
+    /** Owner-provided public LinkedIn profile. Nullable for old rows/samples. */
+    @Column(name = "linkedin_url", length = 500)
+    private String linkedinUrl;
+
     /** Private contact. Revealed to a tenant only after deposit paid. */
     @Column(length = 32)
     private String phone;
