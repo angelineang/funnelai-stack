@@ -4993,7 +4993,7 @@ export default function App() {
         }
       >
         {screen === "dashboard" && <Dashboard company={company} t={t} onNavigate={(target, waUser) => { if (target === "chat" && waUser) { sessionStorage.setItem("chatbotSession:" + company, waUser); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); } else if (target === "crm") { setCrmTab("requests"); setCrmInitialSource(""); setPage("crm"); } else setPage(target as Page); }} onOpenBookingRequests={() => { setCrmTab("requests"); setCrmInitialSource(""); setPage("crm"); }} onOpenFacebookLeads={() => { setCrmTab("requests"); setCrmInitialSource("facebook"); setPage("crm"); }} />}
-        {screen === "mobile" && <MobilePage company={company} lang={lang} />}
+        {screen === "mobile" && <MobilePage company={company} lang={lang} onNavigate={(target) => choosePage(target)} />}
         {screen === "onboarding" && <OnboardingPage company={company} lang={lang} t={t} onNavigate={(target) => setPage(target as Page)} />}
         {screen === "engine" && <EngineHub company={company} t={t} />}
         {screen === "funnel" && <FunnelBuilder company={company} t={t} lang={lang} onOpenSession={(leadKey) => { sessionStorage.setItem("chatbotSession:" + company, leadKey); sessionStorage.setItem("chatbotPanel", "conversation"); setPage("child"); }} />}

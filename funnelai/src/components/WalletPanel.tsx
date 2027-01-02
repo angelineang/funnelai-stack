@@ -20,7 +20,7 @@ function StatusChip({ ok, label }: { ok: boolean; label: string }) {
 }
 
 /** Wallet setup status + staff QR/manual scan, shown on the Promotions page. */
-export function WalletPanel({ company, lang }: { company: string; lang: Lang }) {
+export function WalletPanel({ company, lang, compact }: { company: string; lang: Lang; compact?: boolean }) {
   const s = walletCopy(lang);
   const [status, setStatus] = useState<any | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -148,16 +148,18 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
   const card = preview && preview.card ? preview.card : null;
 
   return (
-    <div className={panel + " mt-6"}>
+    <div className={panel + (compact ? " mt-0 p-3" : " mt-6")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
+        {!compact && (
         <div>
           <h2 className="text-lg font-bold text-[#f4eee2]">{s.title}</h2>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{s.sub}</p>
         </div>
+        )}
         {initialLoading && !status && (
           <div className="w-40 shrink-0"><SkeletonRows count={2} /></div>
         )}
-        {status && (
+        {status && !compact && (
           <div className="flex flex-col items-end gap-1.5">
             <span className="flex items-center gap-2 text-xs text-slate-300">{s.apple}
               <StatusChip ok={Boolean(apple.configured)} label={apple.configured ? s.ready : s.notReady} /></span>
@@ -174,7 +176,7 @@ export function WalletPanel({ company, lang }: { company: string; lang: Lang }) 
         </p>
       )}
 
-      <div className="mt-5 border-t border-[rgba(216,180,106,.18)] pt-4">
+      <div className={compact ? "" : "mt-5 border-t border-[rgba(216,180,106,.18)] pt-4"}>
         <h3 className="text-sm font-semibold text-[#f4eee2]">{s.scanTitle}</h3>
         <p className="mt-1 text-xs text-slate-400">{s.scanHint}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
