@@ -2,6 +2,23 @@ import type { Lang } from "./types";
 
 export const PROVIDER_IDS = ["google_sheets", "shopify", "woocommerce", "hubspot", "zapier", "make", "webhook", "meta_capi", "tiktok_events"] as const;
 
+export type IntegrationCategory = "productivity" | "commerce" | "crm" | "automation" | "payments" | "accounting" | "ads" | "developer";
+export const INTEGRATION_CATEGORIES: IntegrationCategory[] = ["productivity", "commerce", "crm", "automation", "payments", "accounting", "ads", "developer"];
+export const PROVIDER_CATEGORY: Record<string, IntegrationCategory> = {
+  google_sheets: "productivity", google_calendar: "productivity",
+  shopify: "commerce", woocommerce: "commerce", hubspot: "crm",
+  zapier: "automation", make: "automation", stripe: "payments",
+  xero: "accounting", quickbooks: "accounting",
+  meta_capi: "ads", tiktok_events: "ads", webhook: "developer"
+};
+/** Marketplace entries managed elsewhere in Antcore, or not built yet. Never shown Connected here. */
+export const MARKETPLACE_EXTRAS = [
+  { id: "google_calendar", name: "Google Calendar", category: "productivity" as IntegrationCategory, availability: "external" as const, href: "?page=dashboard" },
+  { id: "stripe", name: "Stripe", category: "payments" as IntegrationCategory, availability: "external" as const, href: "?page=payments" },
+  { id: "xero", name: "Xero", category: "accounting" as IntegrationCategory, availability: "coming_soon" as const, href: "" },
+  { id: "quickbooks", name: "QuickBooks", category: "accounting" as IntegrationCategory, availability: "coming_soon" as const, href: "" }
+];
+
 export function statusTone(status: string): string {
   if (status === "CONNECTED") return "border-emerald-500/40 bg-emerald-950/30 text-emerald-200";
   if (status === "ERROR") return "border-red-500/50 bg-red-950/30 text-red-200";
@@ -29,6 +46,11 @@ const en = {
   envNote: "Platform fallback (tenant config wins)", configured: "configured", notConfigured: "not configured",
   filterAll: "All", filterConnected: "Connected", filterNotConnected: "Not connected",
   connect: "Connect", manage: "Manage", detail: "Connection detail",
+  marketplace: "Integrations marketplace", reconnect: "Reconnect", disconnect: "Disconnect",
+  comingSoon: "Coming soon", setupNeeded: "Setup needed", setupElsewhere: "Set up in Antcore",
+  openSetup: "Open setup", close: "Close", allCategories: "All categories",
+  categories: { productivity: "Productivity", commerce: "Commerce", crm: "CRM", automation: "Automation", payments: "Payments", accounting: "Accounting", ads: "Ads & analytics", developer: "Developer" } as Record<string, string>,
+  disconnectConfirm: "Disconnect this integration? Saved secrets are deleted. Past logs stay.",
   searchProviders: "Search integrations…", noMatch: "No integrations match this filter.",
   testConfirm: "Send a real test event to this destination now? It will appear in the other system (Zapier/Make catch hook, Meta/TikTok test events if a test code is set).",
   removeConfirm: "Remove this connection? Its saved secrets are deleted. Past logs stay.",
@@ -63,7 +85,11 @@ const en = {
     make: "Paste a Make Custom webhook URL. Lead, booking, payment and handover events are POSTed signed; Make can also POST leads back to the inbound URL.",
     webhook: "Any https endpoint. Outbound events are HMAC-signed; inbound leads must be signed with the same secret. Failed deliveries auto-retry.",
     meta_capi: "Server events Lead / Schedule / Purchase / Contact to your Meta dataset. Token is encrypted per company. Add a test event code first and check Events Manager → Test Events.",
-    tiktok_events: "Server events SubmitForm / Schedule / CompletePayment / Contact to your TikTok pixel. Needs Events API access on the pixel; token is encrypted per company."
+    tiktok_events: "Server events SubmitForm / Schedule / CompletePayment / Contact to your TikTok pixel. Needs Events API access on the pixel; token is encrypted per company.",
+    google_calendar: "Booking calendar sync is connected from Dashboard → Google Calendar (one Google login, separate from Google Business + SEO).",
+    stripe: "Deposits and payments are connected from Payments with your own Stripe keys and webhook.",
+    xero: "Invoices and receipts from paid deposits. Not available yet — use Zapier/Make or webhooks meanwhile.",
+    quickbooks: "Invoices and receipts from paid deposits. Not available yet — use Zapier/Make or webhooks meanwhile."
   } as Record<string, string>,
   recipeNames: {
     lead_to_sheet: "New lead → Google Sheet row",
@@ -102,6 +128,11 @@ const ms: typeof en = {
   envNote: "Fallback platform (konfigurasi syarikat diutamakan)", configured: "dikonfigurasi", notConfigured: "belum dikonfigurasi",
   filterAll: "Semua", filterConnected: "Connected", filterNotConnected: "Belum sambung",
   connect: "Sambung", manage: "Urus", detail: "Butiran sambungan",
+  marketplace: "Pasaran integrasi", reconnect: "Sambung semula", disconnect: "Putuskan",
+  comingSoon: "Akan datang", setupNeeded: "Perlu setup", setupElsewhere: "Setup dalam Antcore",
+  openSetup: "Buka setup", close: "Tutup", allCategories: "Semua kategori",
+  categories: { productivity: "Produktiviti", commerce: "Perdagangan", crm: "CRM", automation: "Automasi", payments: "Pembayaran", accounting: "Perakaunan", ads: "Iklan & analitik", developer: "Pembangun" },
+  disconnectConfirm: "Putuskan integrasi ini? Rahsia yang disimpan akan dipadam. Log lama kekal.",
   searchProviders: "Cari integrasi…", noMatch: "Tiada integrasi sepadan penapis ini.",
   testConfirm: "Hantar event ujian sebenar ke destinasi ini sekarang? Ia akan muncul dalam sistem lain (catch hook Zapier/Make, Test Events Meta/TikTok jika kod ujian ditetapkan).",
   removeConfirm: "Buang sambungan ini? Rahsia yang disimpan akan dipadam. Log lama kekal.",
@@ -136,7 +167,11 @@ const ms: typeof en = {
     make: "Tampal URL Make Custom webhook. Event lead, booking, bayaran dan handover di-POST bertandatangan; Make juga boleh POST lead ke URL masuk.",
     webhook: "Mana-mana endpoint https. Event keluar ditandatangan HMAC; lead masuk mesti ditandatangan dengan rahsia sama. Penghantaran gagal cuba lagi automatik.",
     meta_capi: "Event server Lead / Schedule / Purchase / Contact ke dataset Meta anda. Token disulitkan ikut syarikat. Tambah kod event ujian dahulu dan semak Events Manager → Test Events.",
-    tiktok_events: "Event server SubmitForm / Schedule / CompletePayment / Contact ke pixel TikTok anda. Perlu akses Events API pada pixel; token disulitkan ikut syarikat."
+    tiktok_events: "Event server SubmitForm / Schedule / CompletePayment / Contact ke pixel TikTok anda. Perlu akses Events API pada pixel; token disulitkan ikut syarikat.",
+    google_calendar: "Sync kalendar booking disambung dari Dashboard → Google Calendar.",
+    stripe: "Deposit dan pembayaran disambung dari Payments dengan kunci Stripe anda sendiri.",
+    xero: "Invois dan resit dari deposit dibayar. Belum tersedia — guna Zapier/Make atau webhook buat masa ini.",
+    quickbooks: "Invois dan resit dari deposit dibayar. Belum tersedia — guna Zapier/Make atau webhook buat masa ini."
   },
   recipeNames: {
     lead_to_sheet: "Lead baharu → baris Google Sheet",
@@ -175,6 +210,11 @@ const zh: typeof en = {
   envNote: "平台备用配置（公司配置优先）", configured: "已配置", notConfigured: "未配置",
   filterAll: "全部", filterConnected: "已连接", filterNotConnected: "未连接",
   connect: "连接", manage: "管理", detail: "连接详情",
+  marketplace: "集成市场", reconnect: "重新连接", disconnect: "断开",
+  comingSoon: "即将推出", setupNeeded: "需要设置", setupElsewhere: "在 Antcore 内设置",
+  openSetup: "打开设置", close: "关闭", allCategories: "全部类别",
+  categories: { productivity: "效率", commerce: "电商", crm: "CRM", automation: "自动化", payments: "付款", accounting: "会计", ads: "广告与分析", developer: "开发者" },
+  disconnectConfirm: "断开此集成？已保存的密钥会被删除，旧日志保留。",
   searchProviders: "搜索集成…", noMatch: "没有符合此筛选的集成。",
   testConfirm: "现在向此目的地发送一个真实测试事件？它会出现在对方系统里（Zapier/Make catch hook；若设置了测试代码，则进 Meta/TikTok Test Events）。",
   removeConfirm: "移除此连接？已保存的密钥会被删除，旧日志保留。",
@@ -209,7 +249,11 @@ const zh: typeof en = {
     make: "粘贴 Make Custom webhook URL。线索、预约、付款与转人工事件会签名 POST；Make 也可把线索 POST 回入站 URL。",
     webhook: "任意 https 端点。出站事件 HMAC 签名；入站线索必须用同一密钥签名。失败自动重试。",
     meta_capi: "把 Lead / Schedule / Purchase / Contact 服务器事件发到你的 Meta 数据集。令牌按公司加密。先填测试事件代码，在 Events Manager → Test Events 检查。",
-    tiktok_events: "把 SubmitForm / Schedule / CompletePayment / Contact 服务器事件发到你的 TikTok 像素。像素需开通 Events API；令牌按公司加密。"
+    tiktok_events: "把 SubmitForm / Schedule / CompletePayment / Contact 服务器事件发到你的 TikTok 像素。像素需开通 Events API；令牌按公司加密。",
+    google_calendar: "预约日历同步在 Dashboard → Google Calendar 连接。",
+    stripe: "定金与付款在 Payments 用你自己的 Stripe 密钥连接。",
+    xero: "已付定金的发票与收据。尚未推出 — 可先用 Zapier/Make 或 Webhook。",
+    quickbooks: "已付定金的发票与收据。尚未推出 — 可先用 Zapier/Make 或 Webhook。"
   },
   recipeNames: {
     lead_to_sheet: "新线索 → Google Sheet 行",

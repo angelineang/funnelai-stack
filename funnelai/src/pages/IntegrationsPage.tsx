@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
-import { integrationsCopy, statusLabel, statusTone } from "../lib/integrations";
+import { INTEGRATION_CATEGORIES, MARKETPLACE_EXTRAS, PROVIDER_CATEGORY, integrationsCopy, statusLabel, statusTone } from "../lib/integrations";
 import type { Lang } from "../lib/types";
 import { IntegrationLogo } from "../components/IntegrationLogo";
 import { SkeletonCards } from "../components/Skeleton";
@@ -46,6 +46,16 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
   const [newProvider, setNewProvider] = useState("google_sheets");
   const [filter, setFilter] = useRememberedTab("integrationsFilter", "all", ["all", "connected", "not"] as const);
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useRememberedTab("integrationsCategory", "all", ["all", ...INTEGRATION_CATEGORIES] as const);
+  const [setupOpen, setSetupOpen] = useState(false);
+  useEffect(() => {
+    if (!setupOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSetupOpen(false); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [setupOpen]);
   const detailRef = useRef<HTMLDivElement>(null);
   const [onceSecret, setOnceSecret] = useState("");
   const [keyForm, setKeyForm] = useState<any>({ name: "", scopes: ["leads:read"], rateLimitPerMin: 60 });
@@ -180,7 +190,7 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
           )}
           <button type="button" className="text-xs font-semibold text-rose-300 disabled:opacity-50" disabled={!!busy}
             onClick={() => { if (window.confirm(s.removeConfirm)) act("del-" + key, () => api("/api/integrations/" + company + "/connections/" + conn.id, { method: "DELETE" })); }}>
-            {s.remove}</button>
+            {s.disconnect}</button>
         </div>
       </div>
     );
@@ -200,7 +210,7 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div>
-        <h1 className="font-display text-3xl text-ivory">{s.title}</h1>
+        <h1 className="font-display text-3xl text-ivory">{s.marketplace}</h1>
         <p className="mt-1 text-sm text-slate-400">{s.subtitle}</p>
         <p className="mt-1 text-xs text-slate-500">
           {s.envNote}: Google Sheets {data.env?.googleSheetsServiceAccount ? s.configured : s.notConfigured}
@@ -228,6 +238,11 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
             {label}
           </button>
         ))}
+        <select className={inputCls + " max-w-[190px]"} value={category} aria-label={s.allCategories}
+          onChange={(e) => setCategory(e.target.value as typeof category)}>
+          <option value="all">{s.allCategories}</option>
+          {INTEGRATION_CATEGORIES.map((c) => <option key={c} value={c}>{s.categories[c]}</option>)}
+        </select>
         <input className={inputCls + " ml-auto max-w-xs"} placeholder={s.searchProviders}
           value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
@@ -235,10 +250,13 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
       {(() => {
         const connsOf = (pid: string) => (data.connections || []).filter((c: any) => c.provider === pid);
         const isConnected = (pid: string) => connsOf(pid).some((c: any) => c.enabled && c.status === "CONNECTED");
-        const visible = providers.filter((p: any) => {
+        const catalog = [...providers, ...MARKETPLACE_EXTRAS];
+        const visible = catalog.filter((p: any) => {
+          const cat = p.category || PROVIDER_CATEGORY[p.id];
+          if (category !== "all" && cat !== category) return false;
           if (filter === "connected" && !isConnected(p.id)) return false;
           if (filter === "not" && isConnected(p.id)) return false;
-          if (search && (p.name + " " + (s.hints[p.id] || "")).toLowerCase().indexOf(search.toLowerCase()) < 0) return false;
+          if (search && (p.name + " " + (s.hints[p.id] || "") + " " + (s.categories[cat] || "")).toLowerCase().indexOf(search.toLowerCase()) < 0) return false;
           return true;
         });
         if (visible.length === 0) return <p className="text-sm text-slate-400">{s.noMatch}</p>;
@@ -249,17 +267,32 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
               const connected = isConnected(p.id);
               const hasError = conns.some((c: any) => c.enabled && c.status === "ERROR");
               const lastSync = conns.map((c: any) => c.lastSyncAt).filter(Boolean).sort().pop();
-              const selected = newProvider === p.id;
+              const selected = setupOpen && newProvider === p.id;
+              const cat = p.category || PROVIDER_CATEGORY[p.id];
+              const setupNeeded = conns.length > 0 && !connected;
+              const statusText = p.availability === "coming_soon" ? s.comingSoon
+                : p.availability === "external" ? s.setupElsewhere
+                : connected ? s.connected : hasError ? s.error : setupNeeded ? s.setupNeeded : s.notConnected;
+              const openSetup = () => {
+                setNewProvider(p.id);
+                const draft = draftOf(null, metaOf(p.id));
+                setDrafts({ ...drafts, new: draft });
+                setSnapshots({ ...snapshots, new: JSON.parse(JSON.stringify(draft)) });
+                setSetupOpen(true);
+              };
               return (
                 <div key={p.id} className={cardCls + (selected ? " border-[rgba(216,180,106,.7)]" : "")}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
                       <IntegrationLogo id={p.id} />
-                      <h3 className="font-display text-lg text-ivory">{p.name}</h3>
+                      <div>
+                        <h3 className="font-display text-lg text-ivory">{p.name}</h3>
+                        <p className="text-[11px] uppercase tracking-wide text-slate-500">{s.categories[cat] || cat}</p>
+                      </div>
                     </div>
                     <span className={"shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold "
                       + statusTone(connected ? "CONNECTED" : hasError ? "ERROR" : "NOT_CONNECTED")}>
-                      {connected ? s.connected : hasError ? s.error : s.notConnected}
+                      {statusText}
                     </span>
                   </div>
                   <p className="mt-1 min-h-[2.5rem] text-xs text-slate-400">{s.hints[p.id]}</p>
@@ -267,17 +300,30 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
                     {s.lastSync}: {fmt(lastSync, s.never)}
                     {conns.length > 1 ? " · " + conns.length + "×" : ""}
                   </p>
-                  <button type="button" className={(connected ? ghostBtn : goldBtn) + " mt-3"}
-                    onClick={() => {
-                      setNewProvider(p.id);
-                      const meta = metaOf(p.id);
-                      const draft = draftOf(null, meta);
-                      setDrafts({ ...drafts, new: draft });
-                      setSnapshots({ ...snapshots, new: JSON.parse(JSON.stringify(draft)) });
-                      window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-                    }}>
-                    {connected || conns.length > 0 ? s.manage : s.connect}
-                  </button>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {p.availability === "coming_soon" ? (
+                      <button type="button" className={ghostBtn} disabled>{s.comingSoon}</button>
+                    ) : p.availability === "external" ? (
+                      <a className={goldBtn} href={p.href}>{s.openSetup}</a>
+                    ) : (
+                      <>
+                        <button type="button" className={connected || conns.length > 0 ? ghostBtn : goldBtn} onClick={openSetup}>
+                          {connected ? s.reconnect : conns.length > 0 ? s.manage : s.connect}
+                        </button>
+                        {conns.length > 0 && (
+                          <button type="button" className="text-xs font-semibold text-rose-300 disabled:opacity-50" disabled={!!busy}
+                            onClick={() => {
+                              if (!window.confirm(s.disconnectConfirm)) return;
+                              act("disconnect-" + p.id, async () => {
+                                for (const c of conns) {
+                                  await api("/api/integrations/" + company + "/connections/" + c.id, { method: "DELETE" });
+                                }
+                              });
+                            }}>{s.disconnect}</button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -285,10 +331,18 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
         );
       })()}
 
-      <div ref={detailRef} className="space-y-5">
-        <h2 className="font-display text-xl text-ivory">
-          {s.detail}: {newMeta?.name || newProvider}
-        </h2>
+      {setupOpen && (
+      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+        role="dialog" aria-modal="true" aria-label={s.detail + ": " + (newMeta?.name || newProvider)}
+        onClick={() => setSetupOpen(false)}>
+      <div ref={detailRef} className="w-full max-w-3xl space-y-5 rounded-[24px] border border-[rgba(216,180,106,.35)] bg-[#0a1120] p-4 shadow-card sm:p-6"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="font-display text-xl text-ivory">
+            {s.detail}: {newMeta?.name || newProvider}
+          </h2>
+          <button type="button" className={ghostBtn} onClick={() => setSetupOpen(false)}>✕ {s.close}</button>
+        </div>
         {(data.connections || []).filter((c: any) => c.provider === newProvider).map(connectionCard)}
         <div className={cardCls}>
           <h3 className="font-display text-lg text-ivory">{s.add} — {newMeta?.name || newProvider}</h3>
@@ -316,6 +370,8 @@ export function IntegrationsPage({ company, lang }: { company: string; lang: Lan
             }), s.saved)}>{busy === "add" ? "…" : s.connect}</button>
         </div>
       </div>
+      </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div className={cardCls}>
