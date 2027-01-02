@@ -69,7 +69,7 @@ export function MessageThread({ copy, messages }: { copy: MarketCopy; messages: 
   );
 }
 
-type Tab = "browse" | "jobs" | "career";
+type Tab = "browse" | "jobs";
 
 /**
  * Tenant Human Marketplace — company-admin browse/hire only. Expert
@@ -79,7 +79,7 @@ type Tab = "browse" | "jobs" | "career";
 export function Marketplace({ company, lang }:
   { company: string; lang: Lang }) {
   const copy = marketCopy(lang);
-  const [tab, setTab] = useRememberedTab<Tab>("marketTab", "browse", ["browse", "jobs", "career"] as const);
+  const [tab, setTab] = useRememberedTab<Tab>("marketTab", "browse", ["browse", "jobs"] as const);
   const [data, setData] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [error, setError] = useState("");
@@ -362,17 +362,16 @@ export function Marketplace({ company, lang }:
       <h1 className="text-4xl leading-none text-[#f4eee2]">{copy.title}</h1>
       <p className="mt-2 max-w-3xl text-sm text-slate-400">{copy.sub}</p>
       <p className="mt-1 text-xs text-slate-500">
-        <a className="text-[#f1dba4] underline" href="/expert" target="_blank" rel="noreferrer">{copy.becomeExpert}</a>
-        {data ? " · " + copy.commission + " " + data.commissionPercent + "% · " + copy.deposit + " " + data.depositPercent + "%" : ""}
+        {data ? copy.commission + " " + data.commissionPercent + "% · " + copy.deposit + " " + data.depositPercent + "%" : ""}
       </p>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {(["browse", "jobs", "career"] as Tab[]).map((id) => (
+        {(["browse", "jobs"] as Tab[]).map((id) => (
           <button key={id} type="button" onClick={() => setTab(id)}
             className={"rounded-full px-4 py-2 text-sm font-semibold " + (tab === id
               ? "bg-gold-grad text-[#1a1206] shadow-gold"
               : "border border-slate-600 text-slate-200 " + hoverSlate)}>
-            {id === "browse" ? copy.tabBrowse : id === "career" ? "Career" : copy.tabJobs + (initialLoading && jobs.length === 0 ? "" : " (" + jobs.length + ")")}
+            {id === "browse" ? copy.tabBrowse : copy.tabJobs + (initialLoading && jobs.length === 0 ? "" : " (" + jobs.length + ")")}
           </button>
         ))}
       </div>
@@ -589,19 +588,6 @@ export function Marketplace({ company, lang }:
         </>
       )}
 
-      {tab === "career" && (
-        <div className={cardCls + " mt-4"}>
-          <h2 className="text-xl text-[#f4eee2]">Career</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-            Join as an expert, sign in, or update your expert profile, rates, LinkedIn and availability.
-            Experts are listed after approval. Public signup stays at /expert.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <a className={goldBtn} href="/expert" target="_blank" rel="noreferrer">Expert signup / sign-in</a>
-            <a className={ghostBtn} href="/expert" target="_blank" rel="noreferrer">My expert profile</a>
-          </div>
-        </div>
-      )}
 
       {tab === "jobs" && (
         <div className="mt-4 space-y-3">
