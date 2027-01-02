@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useRememberedTab } from "../lib/tabMemory";
 import { SkeletonRows } from "../components/Skeleton";
@@ -51,7 +51,10 @@ function loadColumns(): ColumnId[] {
 }
 
 function AdsManager({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<any>(() => {
+    try { const raw = localStorage.getItem("antcore:adsCache:" + company); return raw ? JSON.parse(raw) : null; } catch { return null; }
+  });
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useRememberedTab("adsTab", "campaigns", ["campaigns", "adsets", "ads"] as const);
@@ -94,16 +97,22 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       .catch((e: any) => setDetail({ item, daily: [], activity: [], error: String(e.message || e), loading: false }));
   };
   const base = "/api/analytics/" + company + "/ads";
-  const load = () => api(base + "?range=" + range + (accountId ? "&accountId=" + encodeURIComponent(accountId) : ""))
+  const load = () => {
+    setLoading(true);
+    const timeout = new Promise((_, reject) => window.setTimeout(() => reject(new Error("Ads are taking too long to load. Please retry.")), 25000));
+    return Promise.race([api(base + "?range=" + range + (accountId ? "&accountId=" + encodeURIComponent(accountId) : "")), timeout])
     .then((r: any) => {
-      setData(r);
+      setData(r); setError("");
+      try { localStorage.setItem("antcore:adsCache:" + company, JSON.stringify(r)); } catch { /* cache optional */ }
       // Remember the account actually shown (backend matched it to this
       // company), so refresh and Create ads stay on the same account.
       if (r && r.accountId && r.accountMatched) {
         try { localStorage.setItem("antcore:adsAccount:" + company, String(r.accountId)); } catch { /* ignore */ }
         if (!accountId) setAccountId(String(r.accountId));
       }
-    }).catch((e: any) => setError(String(e.message || e)));
+    }).catch((e: any) => setError(String(e.message || e)))
+    .finally(() => setLoading(false));
+  };
   useEffect(() => { void load(); }, [company, range, accountId]);
   useEffect(() => { setSelected([]); }, [tab]);
   const act = async (fn: () => Promise<any>) => {
@@ -289,13 +298,15 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
         <div className="min-w-0 flex-1">
           <h4 className="text-sm font-medium text-white">{t.analyticsAdsManageTitle || "Manage ads"}{data && data.accountName ? <span className="ml-2 text-xs font-normal text-slate-400">{String(data.accountName)}</span> : null}</h4>
           <p className="mt-1 text-xs leading-5 text-slate-400">
-            {connected
-              ? (t.analyticsAdsManageNote || "New ads start paused. Nothing spends until you confirm.")
-              : (t.adsConnectNote || "Connect Facebook to manage ads here.")}
+            {loading && !data
+              ? "Loading your ads…"
+              : connected
+                ? (t.analyticsAdsManageNote || "New ads start paused. Nothing spends until you confirm.")
+                : (t.adsConnectNote || "Connect Facebook to manage ads here.")}
           </p>
         </div>
-        {connected
-          ? <button type="button" disabled={busy} onClick={openWiz}
+        {connected || loading || !data
+          ? <button type="button" disabled={busy || loading || !connected} onClick={openWiz}
               className="shrink-0 rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206] disabled:opacity-40">+ {t.adsCreateButton || "Create ads"}</button>
           : data && <button type="button" onClick={() => {
                 window.history.pushState({}, "", window.location.pathname + "?page=dashboard#platform-connections");
@@ -304,11 +315,20 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
               }}
               className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206]">{t.adsConnectButton || "Connect Facebook"}</button>}
       </div>
-      {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
-      {!data && !error && <SkeletonRows count={3} />}
-      {data && <>
+      {error && <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-rose-300">{error}
+        <button type="button" className="rounded-full border border-rose-500/40 px-3 py-1 font-semibold text-rose-200" onClick={() => void load()}>Retry</button></p>}
+      {loading && data && <p className="mt-2 animate-pulse text-xs text-slate-400">Refreshing ads…</p>}
+      <>
         <div className="mt-4 flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          {Array.isArray(data.accounts) && data.accounts.length > 0 && (
+          {(!data || !Array.isArray(data.accounts) || data.accounts.length === 0) && (
+            <label className="flex max-w-full items-center gap-2 text-xs text-slate-400">
+              {t.adsAccountLabel || "Ad account"}
+              <select disabled aria-label={t.adsAccountLabel || "Ad account"} className="min-w-0 max-w-[260px] rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-slate-400">
+                <option>{loading ? "Loading…" : "—"}</option>
+              </select>
+            </label>
+          )}
+          {data && Array.isArray(data.accounts) && data.accounts.length > 0 && (
             <label className="flex max-w-full items-center gap-2 text-xs text-slate-400">
               {t.adsAccountLabel || "Ad account"}
               <select value={String(data.accountId || accountId || "")} aria-label={t.adsAccountLabel || "Ad account"}
@@ -333,7 +353,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             className="rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white">
             {RANGES.map((r) => <option key={r} value={r}>{rangeLabel[r]}</option>)}
           </select>
-          <span className="text-xs text-slate-400">{exactRange}{data.attribution ? " · " + data.attribution : ""}</span>
+          <span className="text-xs text-slate-400">{exactRange}{data?.attribution ? " · " + data.attribution : ""}</span>
           <div className="relative ml-auto shrink-0">
             <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen}
               className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200">{t.adsColumns || "Columns"} ▾</button>
@@ -387,6 +407,11 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
               </tr>
             </thead>
             <tbody>
+              {loading && items.length === 0 && [0,1,2,3,4].map((row) => (
+                <tr key={"sk" + row} className="border-t border-slate-800/80" aria-hidden="true">
+                  <td colSpan={columns.length + 1} className="px-3 py-3"><div className="h-4 animate-pulse rounded bg-slate-800/80" /></td>
+                </tr>
+              ))}
               {items.map((item: any) => (
                 <tr key={tab + item.id} onClick={() => openDetail(item)} className={"cursor-pointer border-t border-slate-800/80 hover:bg-white/[0.02] " + (selected.includes(String(item.id)) ? "bg-amber-500/[0.06]" : "")}>
                   <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
@@ -401,13 +426,13 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                   ))}
                 </tr>
               ))}
-              {items.length === 0 && (
+              {!loading && items.length === 0 && (
                 <tr className="border-t border-slate-800/80"><td colSpan={columns.length + 1} className="px-3 py-8 text-center text-slate-500">{search ? (t.adsNoMatch || "No ads match your search.") : (t.adsEmpty || "Nothing here yet.")}</td></tr>
               )}
             </tbody>
           </table>
         </div>
-      </>}
+      </>
       {creating && wiz && (() => {
         const objectives = [
           { id: "OUTCOME_AWARENESS", label: t.adsWizObjAwareness || "Awareness", desc: t.adsWizObjAwarenessDesc || "Show your ad to as many people as possible." },
