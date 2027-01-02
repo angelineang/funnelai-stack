@@ -71,6 +71,14 @@ you-com:
   base-url: ${YOU_COM_BASE_URL:https://ydc-index.io}
   cost-rm-per-call: ${YOU_COM_COST_RM_PER_CALL:0.022}
 
+# Speechmatics Melia 1 voice transcription: OFF by default, OpenAI stays
+# default/fallback until A/B evidence. Training opt-in must stay OFF.
+speechmatics:
+  api-key: ${SPEECHMATICS_API_KEY:}
+  enabled: ${SPEECHMATICS_ENABLED:false}
+  base-url: ${SPEECHMATICS_BASE_URL:https://eu1.asr.api.speechmatics.com}
+  model: ${SPEECHMATICS_MODEL:melia-1}
+
 # Perplexity: GEO auto checks only. Empty key = engine shows not-configured.
 perplexity:
   api-key: ${PERPLEXITY_API_KEY:}

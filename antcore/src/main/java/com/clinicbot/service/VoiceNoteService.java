@@ -24,12 +24,18 @@ public class VoiceNoteService {
     private final MetaWhatsAppService whatsApp;
     private final FacebookMessengerService messenger;
     private final ConversationService conversation;
+    private SpeechmaticsTranscriptionService speechmatics;
 
     public VoiceNoteService(TenantRepository tenants, ChatLogRepository chats, LeadRepository leads,
                             OpenAiClientService openAi, MetaWhatsAppService whatsApp,
                             FacebookMessengerService messenger, ConversationService conversation) {
         this.tenants = tenants; this.chats = chats; this.leads = leads; this.openAi = openAi;
         this.whatsApp = whatsApp; this.messenger = messenger; this.conversation = conversation;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSpeechmatics(SpeechmaticsTranscriptionService speechmatics) {
+        this.speechmatics = speechmatics;
     }
 
     public boolean transcriptionEnabled(Tenant tenant) {
@@ -49,6 +55,12 @@ public class VoiceNoteService {
         out.put("botVoiceEnabled", botVoiceEnabled(tenant));
         out.put("textFallback", textFallback(tenant));
         out.put("botVoiceLanguage", tenant.getBotVoiceLanguage() == null ? "match" : tenant.getBotVoiceLanguage());
+        out.put("transcriptionProvider", speechmatics != null && speechmatics.configured()
+                ? "speechmatics" : "openai");
+        if (speechmatics != null) {
+            out.put("speechmatics", speechmatics.status());
+            out.put("transcriptionUsage", speechmatics.usageFor(tenant.getId()));
+        }
         return out;
     }
 
@@ -63,8 +75,37 @@ public class VoiceNoteService {
     }
 
     public String transcribe(Tenant tenant, byte[] bytes, String mime) {
-        if (!transcriptionEnabled(tenant) || !openAi.voiceConfigured()) return "";
-        return openAi.transcribe(bytes, filename(mime));
+        if (!transcriptionEnabled(tenant)) return "";
+        // Speechmatics Melia only when explicitly enabled + keyed; OpenAI
+        // gpt-transcribe is the default and the fallback on any failure.
+        if (speechmatics != null && speechmatics.configured()) {
+            long started = System.currentTimeMillis();
+            try {
+                String heard = speechmatics.transcribe(bytes, filename(mime));
+                speechmatics.recordUsage(tenant.getId(), "speechmatics", true,
+                        bytes == null ? 0 : bytes.length, System.currentTimeMillis() - started);
+                return heard;
+            } catch (RuntimeException ex) {
+                speechmatics.recordUsage(tenant.getId(), "speechmatics", false,
+                        bytes == null ? 0 : bytes.length, System.currentTimeMillis() - started);
+            }
+        }
+        if (!openAi.voiceConfigured()) return "";
+        long started = System.currentTimeMillis();
+        try {
+            String heard = openAi.transcribe(bytes, filename(mime));
+            if (speechmatics != null) {
+                speechmatics.recordUsage(tenant.getId(), "openai", true,
+                        bytes == null ? 0 : bytes.length, System.currentTimeMillis() - started);
+            }
+            return heard;
+        } catch (RuntimeException ex) {
+            if (speechmatics != null) {
+                speechmatics.recordUsage(tenant.getId(), "openai", false,
+                        bytes == null ? 0 : bytes.length, System.currentTimeMillis() - started);
+            }
+            throw ex;
+        }
     }
 
     public static String filename(String mime) {
