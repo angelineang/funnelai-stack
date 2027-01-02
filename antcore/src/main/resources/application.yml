@@ -79,6 +79,19 @@ speechmatics:
   base-url: ${SPEECHMATICS_BASE_URL:https://eu1.asr.api.speechmatics.com}
   model: ${SPEECHMATICS_MODEL:melia-1}
 
+# Runware AI image studio Phase 1 (Social + ads): OFF by default, honest
+# not-configured until key + flag + allowlisted model are set in ECS .env.
+runware:
+  api-key: ${RUNWARE_API_KEY:}
+  enabled: ${RUNWARE_ENABLED:false}
+  base-url: ${RUNWARE_BASE_URL:https://api.runware.ai/v1}
+  models: ${RUNWARE_MODELS:}
+  model-generate: ${RUNWARE_MODEL_GENERATE:}
+  model-remove-background: ${RUNWARE_MODEL_REMOVE_BACKGROUND:}
+  model-upscale: ${RUNWARE_MODEL_UPSCALE:}
+  daily-quota: ${RUNWARE_DAILY_QUOTA:50}
+  cost-rm-per-image: ${RUNWARE_COST_RM_PER_IMAGE:0.30}
+
 # Perplexity: GEO auto checks only. Empty key = engine shows not-configured.
 perplexity:
   api-key: ${PERPLEXITY_API_KEY:}

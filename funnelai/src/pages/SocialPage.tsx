@@ -9,6 +9,7 @@ import { fieldKey } from "../lib/fieldKey";
 import { hoverSlate, hoverSlateMid, hoverTeal } from "../lib/hover";
 import { MediaJobs } from "./MediaJobs";
 import { SocialAutomation } from "./SocialAutomation";
+import { ImageStudio } from "../components/ImageStudio";
 import { platformLabel } from "../lib/platforms";
 import { showEnableInstagramFromFacebook } from "../lib/socialPlatforms";
 import type { Lang } from "../lib/types";
@@ -1645,6 +1646,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
                 <span className={labelClass}>{t.media}{platform === "INSTAGRAM" ? " *" : ""}</span>
                 <input className={fieldClass} placeholder="https://" value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} />
               </label>
+              <div className="sm:col-span-2">
+                <ImageStudio company={company} surface="SOCIAL" onApprove={(url) => setMediaUrl(url)} />
+              </div>
               <label className="block sm:col-span-2">
                 <span className={labelClass}>{t.campaign}</span>
                 <input className={fieldClass} value={campaign} onChange={(e) => setCampaign(e.target.value)} />

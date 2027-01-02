@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { useRememberedTab } from "../lib/tabMemory";
 import { SkeletonRows } from "../components/Skeleton";
+import { ImageStudio } from "../components/ImageStudio";
 
 export function AdsPage({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
   return (
@@ -609,6 +610,20 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                     .catch((err: any) => setError(String(err.message || err)))
                     .finally(() => setUploading(false)); }} />
               {uploading && <p className="mt-1 text-xs text-slate-400">{t.adsWizUploading || "Uploading image…"}</p>}
+              <div className="mt-2">
+                <ImageStudio company={company} surface="ADS" onApprove={async (url) => {
+                  setUploading(true); setError("");
+                  try {
+                    const blob = await (await fetch(url)).blob();
+                    const form = new FormData();
+                    form.append("file", new File([blob], "ai-image.jpg", { type: blob.type || "image/jpeg" }));
+                    if (accountId) form.append("accountId", accountId);
+                    const r: any = await api(base + "/creative-image", { method: "POST", body: form });
+                    set({ imageHash: r.imageHash || "", imagePreview: url });
+                  } finally { setUploading(false); }
+                }} />
+                <p className="mt-1 text-xs text-slate-400">Approved AI image attaches to this ad only. The ad stays paused — nothing spends until you confirm.</p>
+              </div>
               </>}
               <label className={labelCls}>{t.adsWizCta || "Button"}</label>
               <select value={wiz.cta} onChange={(e) => set({ cta: e.target.value })} className={"mt-1 " + inputCls}>
