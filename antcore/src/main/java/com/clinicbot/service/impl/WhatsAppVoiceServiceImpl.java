@@ -49,7 +49,7 @@ public class WhatsAppVoiceServiceImpl implements WhatsAppVoiceService {
         catch (RuntimeException ex) { log.warn("WhatsApp voice media download failed: {}", ex.getMessage()); return null; }
     }
 
-    /** Whisper accepts a filename. WhatsApp voice notes are usually ogg/opus. */
+    /** Transcription needs a filename. WhatsApp voice notes are usually ogg/opus. */
     public static String filename(String mime) {
         String value = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
         if (value.contains("mpeg") || value.contains("mp3")) {

@@ -76,6 +76,34 @@ class WhatsAppVoiceTest {
     }
 
     @Test
+    void deprecatedTranscriptionModelsMigrateToGptTranscribe() {
+        assertEquals("gpt-transcribe", OpenAiClientService.resolveTranscribeModel(null));
+        assertEquals("gpt-transcribe", OpenAiClientService.resolveTranscribeModel(""));
+        assertEquals("gpt-transcribe", OpenAiClientService.resolveTranscribeModel("whisper-1"));
+        assertEquals("gpt-transcribe", OpenAiClientService.resolveTranscribeModel("gpt-4o-mini-transcribe"));
+        assertEquals("gpt-transcribe", OpenAiClientService.resolveTranscribeModel("gpt-transcribe"));
+    }
+
+    @Test
+    void gptTranscribeBodyHintsMalaysianLanguagesAsJson() {
+        org.springframework.util.MultiValueMap<String, Object> body =
+                OpenAiClientService.transcriptionBody(new byte[] {1}, "voice.ogg", "gpt-transcribe");
+        assertEquals("gpt-transcribe", body.getFirst("model"));
+        assertEquals("json", body.getFirst("response_format"));
+        assertEquals(java.util.Arrays.asList("ms", "en", "zh"), body.get("languages[]"));
+        assertEquals(null, body.getFirst("language"));
+    }
+
+    @Test
+    void unsupportedAudioFormatIsRejectedPlainly() {
+        assertTrue(OpenAiClientService.supportedAudioFilename("voice.ogg"));
+        assertTrue(OpenAiClientService.supportedAudioFilename("voice.m4a"));
+        assertEquals(false, OpenAiClientService.supportedAudioFilename("voice.amr"));
+        assertEquals(false, OpenAiClientService.supportedAudioFilename("notes.txt"));
+        assertEquals(false, OpenAiClientService.supportedAudioFilename(null));
+    }
+
+    @Test
     void mediaLookupReadsTheUrlAndRejectsALongFile() {
         String[] located = MetaWhatsAppService.mediaLocator(
                 "{\"url\":\"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1\",\"mime_type\":\"audio/ogg\",\"file_size\":1200}");

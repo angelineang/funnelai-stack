@@ -296,16 +296,11 @@ public class OpenAiClientService {
             throw new IllegalArgumentException("A voice message needs the OpenAI key before it can be heard.");
         }
         final String name = filename == null || filename.trim().isEmpty() ? "voice.ogg" : filename.trim();
-        ByteArrayResource file = new ByteArrayResource(audio) {
-            @Override
-            public String getFilename() {
-                return name;
-            }
-        };
-        MultiValueMap<String, Object> body = new LinkedMultiValueMap<String, Object>();
-        body.add("file", file);
-        String model = openAiProperties.getTranscribeModel();
-        body.add("model", model == null || model.trim().isEmpty() ? "whisper-1" : model.trim());
+        if (!supportedAudioFilename(name)) {
+            throw new IllegalArgumentException("That voice message format is not supported. Please send it as a voice note or type the message.");
+        }
+        MultiValueMap<String, Object> body = transcriptionBody(audio, name,
+                resolveTranscribeModel(openAiProperties.getTranscribeModel()));
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
         headers.setBearerAuth(openAiProperties.getApiKey().trim());
@@ -324,6 +319,49 @@ public class OpenAiClientService {
             log.warn("transcribe failed: {}", ex.getMessage());
             throw new IllegalArgumentException("That voice message could not be heard.");
         }
+    }
+
+    /**
+     * whisper-1 shuts down 26 Feb 2027. A stale ECS .env still naming it (or
+     * the other deprecated transcription models) is migrated to
+     * gpt-transcribe instead of failing voice notes after shutdown.
+     */
+    static String resolveTranscribeModel(String configured) {
+        String model = configured == null ? "" : configured.trim();
+        if (model.isEmpty() || "whisper-1".equals(model) || model.startsWith("gpt-4o-transcribe")
+                || model.startsWith("gpt-4o-mini-transcribe")) {
+            return "gpt-transcribe";
+        }
+        return model;
+    }
+
+    static boolean supportedAudioFilename(String filename) {
+        String name = filename == null ? "" : filename.toLowerCase(java.util.Locale.ROOT);
+        return name.endsWith(".flac") || name.endsWith(".mp3") || name.endsWith(".mp4")
+                || name.endsWith(".mpeg") || name.endsWith(".mpga") || name.endsWith(".m4a")
+                || name.endsWith(".ogg") || name.endsWith(".wav") || name.endsWith(".webm");
+    }
+
+    static MultiValueMap<String, Object> transcriptionBody(byte[] audio, final String name, String model) {
+        ByteArrayResource file = new ByteArrayResource(audio) {
+            @Override
+            public String getFilename() {
+                return name;
+            }
+        };
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<String, Object>();
+        body.add("file", file);
+        body.add("model", model);
+        body.add("response_format", "json");
+        if ("gpt-transcribe".equals(model)) {
+            // Expected languages for Malaysian customers; the model still
+            // detects and returns the spoken language, so BM voice notes keep
+            // getting BM replies. Singular "language" must not be sent.
+            body.add("languages[]", "ms");
+            body.add("languages[]", "en");
+            body.add("languages[]", "zh");
+        }
+        return body;
     }
 
     public boolean voiceConfigured() {
