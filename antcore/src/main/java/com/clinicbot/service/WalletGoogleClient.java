@@ -249,7 +249,7 @@ public class WalletGoogleClient {
 
     private static String sanitize(String value) {
         String cleaned = value.replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", "[email]")
-                .replaceAll("[A-Za-z0-9_\-]{40,}", "[redacted]").trim();
+                .replaceAll("[-A-Za-z0-9_]{40,}", "[redacted]").trim();
         return cleaned.length() > 300 ? cleaned.substring(0, 300) : cleaned;
     }
 }
