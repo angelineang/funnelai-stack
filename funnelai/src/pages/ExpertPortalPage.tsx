@@ -72,6 +72,7 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
   const [quoteForm, setQuoteForm] = useState<any>({ quoteRm: "", quoteNote: "" });
   const [deliverForm, setDeliverForm] = useState<any>({ note: "", attachmentUrl: "" });
   const [msgText, setMsgText] = useState("");
+  const [signupResume, setSignupResume] = useState<File | null>(null);
 
   function run(key: string, fn: () => Promise<void>) {
     if (busyRef.current) return;
@@ -176,19 +177,19 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
         <>
           <div>
             <label className={labelCls}>{copy.email}</label>
-            <input className={inputCls} type="email" value={form.email}
+            <input className={inputCls} type="email" name="expert-email" autoComplete="email" value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </div>
           <div>
             <label className={labelCls}>{copy.password}</label>
-            <input className={inputCls} type="password" value={form.password}
+            <input className={inputCls} type="password" name="expert-password" autoComplete="new-password" value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })} />
           </div>
         </>
       )}
       <div>
         <label className={labelCls}>{copy.name}</label>
-        <input className={inputCls} value={form.displayName}
+        <input className={inputCls} name="expert-display-name" autoComplete="name" value={form.displayName}
           onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
       </div>
       <div>
@@ -284,17 +285,17 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
       </div>
       <div>
         <label className={labelCls}>{copy.phone}</label>
-        <input className={inputCls} value={form.phone}
+        <input className={inputCls} name="expert-phone" autoComplete="tel" value={form.phone}
           onChange={(e) => setForm({ ...form, phone: e.target.value })} />
       </div>
       <div>
         <label className={labelCls}>{copy.whatsapp}</label>
-        <input className={inputCls} value={form.whatsapp}
+        <input className={inputCls} name="expert-whatsapp" autoComplete="off" value={form.whatsapp}
           onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
       </div>
       <div>
         <label className={labelCls}>{copy.kycDocType}</label>
-        <select className={inputCls} value={form.kycDocType}
+        <select className={inputCls} name="expert-kyc-doc-type" autoComplete="off" value={form.kycDocType}
           onChange={(e) => setForm({ ...form, kycDocType: e.target.value })}>
           <option value="MYKAD">MyKad</option>
           <option value="PASSPORT">Passport</option>
@@ -304,18 +305,18 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
       </div>
       <div className="md:col-span-2">
         <label className={labelCls}>{copy.kycDocRef}</label>
-        <input className={inputCls} value={form.kycDocRef}
+        <input className={inputCls} name="expert-kyc-doc-ref" autoComplete="off" value={form.kycDocRef}
           onChange={(e) => setForm({ ...form, kycDocRef: e.target.value })} />
         <p className="mt-1 text-xs text-slate-500">{copy.kycHint}</p>
       </div>
       <div>
         <label className={labelCls}>{copy.payoutBank}</label>
-        <input className={inputCls} value={form.payoutBank}
+        <input className={inputCls} name="expert-payout-bank" autoComplete="off" value={form.payoutBank}
           onChange={(e) => setForm({ ...form, payoutBank: e.target.value })} />
       </div>
       <div>
         <label className={labelCls}>{copy.payoutName}</label>
-        <input className={inputCls} value={form.payoutName}
+        <input className={inputCls} name="expert-payout-account-name" autoComplete="off" placeholder="" value={form.payoutName}
           onChange={(e) => setForm({ ...form, payoutName: e.target.value })} />
       </div>
       <div className="md:col-span-2">
@@ -323,9 +324,21 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
           {copy.payoutAccount}
           {expert && expert.payoutAccountMasked ? " · " + expert.payoutAccountMasked : ""}
         </label>
-        <input className={inputCls} value={form.payoutAccount}
+        <input className={inputCls} name="expert-payout-account-number" autoComplete="off" inputMode="numeric" value={form.payoutAccount}
           onChange={(e) => setForm({ ...form, payoutAccount: e.target.value })} />
       </div>
+      {withAccount && (
+        <div className="md:col-span-2">
+          <label className={labelCls}>Resume (optional)</label>
+          <input className={inputCls} type="file" name="expert-resume" accept=".pdf,.doc,.docx"
+            onChange={(e) => setSignupResume(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
+          <p className="mt-1 text-xs text-slate-500">
+            PDF, DOC or DOCX, max 5 MB. Private: only you, Antcore admin approval, and a hiring
+            business after deposit/contact unlock can download it. Never public.
+            {signupResume ? " Selected: " + signupResume.name : ""}
+          </p>
+        </div>
+      )}
     </div>
   );
 
@@ -386,12 +399,12 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <label className={labelCls}>{copy.email}</label>
-                  <input className={inputCls} type="email" value={form.email}
+                  <input className={inputCls} type="email" name="expert-email" autoComplete="email" value={form.email}
                     onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </div>
                 <div>
                   <label className={labelCls}>{copy.password}</label>
-                  <input className={inputCls} type="password" value={form.password}
+                  <input className={inputCls} type="password" name="expert-password" autoComplete="current-password" value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })} />
                 </div>
                 <button type="button" className={goldBtn + " md:col-span-2"}
@@ -427,6 +440,19 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
                     });
                     sessionStorage.setItem("expertToken", res.token);
                     if (res.message) setNote(res.message);
+                    if (signupResume) {
+                      const body = new FormData();
+                      body.append("file", signupResume);
+                      const up = await fetch("/api/marketplace/expert/me/resume", {
+                        method: "POST", body, headers: { Authorization: "Bearer " + res.token }
+                      });
+                      if (!up.ok) {
+                        const err = await up.json().catch(() => ({}));
+                        setError("Account created, but resume upload failed: " + (err.message || "please upload it in your Career profile."));
+                      } else {
+                        setSignupResume(null);
+                      }
+                    }
                     await loadAll();
                   })}>{copy.signup}</button>
               </>
@@ -462,7 +488,7 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
                     : "border border-slate-600 text-slate-200")}>
                   {id === "dashboard" ? copy.dashboard
                     : id === "jobs" ? copy.myJobs + " (" + jobs.length + ")"
-                    : copy.profile}
+                    : "Career"}
                 </button>
               ))}
             </div>

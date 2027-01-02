@@ -458,8 +458,15 @@ public class MarketplaceService {
                 expert.setKycStatus(ExpertProfile.KYC_SUBMITTED);
             }
         }
-        if (body.containsKey("payoutBank")) expert.setPayoutBank(limit(str(body.get("payoutBank")), 128));
-        if (body.containsKey("payoutName")) expert.setPayoutName(limit(str(body.get("payoutName")), 128));
+        if (body.containsKey("payoutBank")) {
+            String bank = str(body.get("payoutBank")).trim();
+            expert.setPayoutBank(bank.isEmpty() ? null : limit(bank, 128));
+        }
+        if (body.containsKey("payoutName")) {
+            // Only the expert's own saved payout name — never default to display/owner name.
+            String payoutName = str(body.get("payoutName")).trim();
+            expert.setPayoutName(payoutName.isEmpty() ? null : limit(payoutName, 128));
+        }
         String account = str(body.get("payoutAccount")).trim();
         if (!account.isEmpty()) {
             expert.setPayoutAccountEnc(crypto.encrypt(account));

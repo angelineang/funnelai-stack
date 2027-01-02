@@ -15,7 +15,7 @@ for (const lang of ["en", "ms", "zh"] as const) {
   assert(copy.title.length > 0 && copy.tabBrowse.length > 0, lang + " copy");
   assert(copy.noExperts.length > 20, lang + " honest empty state");
   assert(copy.contactMasked.length > 0, lang + " contact masking copy");
-  assert(copy.portalTitle.length > 0 && copy.signup.length > 0, lang + " expert portal copy");
+  assert(copy.portalTitle === "Career" && copy.signup.length > 0, lang + " Career portal copy");
   for (const cat of MARKET_CATEGORIES) {
     assert(categoryLabel(copy, cat).length > 0, lang + " category " + cat);
   }
