@@ -27,7 +27,12 @@ export const PERSONALITIES = [
   { id: "chatty", emoji: "🌸" },
   { id: "expert", emoji: "🔬" },
   { id: "brief", emoji: "✂️" },
-  { id: "pleasing", emoji: "🤝" }
+  { id: "pleasing", emoji: "🤝" },
+  { id: "salesfriendly", emoji: "🛍️" },
+  { id: "salesconsultant", emoji: "🧭" },
+  { id: "salescloser", emoji: "🎯" },
+  { id: "friendly", emoji: "💬" },
+  { id: "malaysia", emoji: "🇲🇾" }
 ];
 
 const CREATE_LEAD = "Give your bot a name and a voice. Each bot gets its own Azure AI Search index and its own QA cache — fully isolated from any other clinic.";

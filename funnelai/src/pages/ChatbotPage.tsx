@@ -3,6 +3,7 @@ import { useRememberedTab } from "../lib/tabMemory";
 import { AwaitingBotBubble, SavingDots } from "../components/Busy";
 import { SkeletonBlock, SkeletonCards, SkeletonRows } from "../components/Skeleton";
 import { PERSONALITIES } from "../components/CreateChatbotDialog";
+import { tonePreview } from "../lib/botTone";
 import { api } from "../lib/api";
 import { colonyCode, colonyTokenQuota } from "../lib/colony";
 import { firstSessionKey, inboxMessages, mergeNewestFirst } from "../lib/inboxRefresh";
@@ -719,6 +720,8 @@ export function Child({
   const [savedCharacters, setSavedCharacters] = useState<string[]>([]);
   const [characterBusy, setCharacterBusy] = useState(false);
   const [characterNote, setCharacterNote] = useState("");
+  const [toneSample, setToneSample] = useState("How much is it? I need to think first.");
+  const [tonePreviewText, setTonePreviewText] = useState("");
   const [stampOpen, setStampOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileData, setProfileData] = useState<any>(null);
@@ -1832,6 +1835,31 @@ export function Child({
             })}
           </div>
           )}
+          <div className="mt-4 rounded-2xl border border-slate-800 bg-[#0c1222] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium text-white">{t.chatTonePreview || "Tone preview / test"}</h3>
+              <span className="text-xs text-slate-500">{t.chatTonePreviewNote || "Sample only — not sent to customers. Uses the modes selected above, even before saving."}</span>
+            </div>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                className="min-w-0 flex-1 rounded-full border border-slate-700 bg-[#0d1424] px-4 py-2.5 text-sm text-slate-100"
+                value={toneSample}
+                onChange={(e) => setToneSample(e.target.value)}
+                placeholder={t.chatToneSamplePlaceholder || "Type a sample customer message"}
+                aria-label={t.chatToneSamplePlaceholder || "Type a sample customer message"}
+              />
+              <button type="button" disabled={characters.length === 0}
+                className="rounded-full border border-[rgba(216,180,106,.45)] px-5 py-2.5 text-sm font-semibold text-amber-100 disabled:opacity-50"
+                onClick={() => setTonePreviewText(tonePreview(characters, toneSample))}>
+                {t.chatTonePreviewButton || "Preview reply"}
+              </button>
+            </div>
+            {tonePreviewText && (
+              <div className="mt-3 max-w-2xl rounded-2xl rounded-bl-md border border-[rgba(216,180,106,.3)] bg-[rgba(216,180,106,.08)] px-4 py-3 text-sm leading-relaxed text-slate-100">
+                {tonePreviewText}
+              </div>
+            )}
+          </div>
           <div className="mt-3 flex items-center gap-3">
             <button
               type="button"

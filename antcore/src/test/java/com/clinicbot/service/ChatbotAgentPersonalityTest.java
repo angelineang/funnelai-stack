@@ -22,6 +22,21 @@ class ChatbotAgentPersonalityTest {
     }
 
     @Test
+    void salesFriendlyAndMalaysiaModesCarryGuardrails() {
+        String line = ChatbotAgentService.personalityLine(
+                "salesfriendly,salesconsultant,salescloser,friendly,malaysia");
+        assertTrue(line.contains("Salesperson — Friendly"));
+        assertTrue(line.contains("Salesperson — Consultant"));
+        assertTrue(line.contains("Salesperson — Closer"));
+        assertTrue(line.contains("Malaysia style"));
+        assertTrue(line.contains("qualifying question"));
+        assertTrue(line.contains("Never invent discounts, scarcity, prices, slots or medical/health claims"));
+        assertTrue(line.contains("pending team confirmation"));
+        assertTrue(line.contains("only sparingly"));
+        assertTrue(line.contains("never caricature"));
+    }
+
+    @Test
     void leavesUnknownTextAlone() {
         assertEquals("Warm and helpful.", ChatbotAgentService.personalityLine(""));
         assertEquals("Custom voice", ChatbotAgentService.personalityLine("Custom voice"));
