@@ -1153,8 +1153,12 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
           {geo.note && <p className="text-xs text-slate-500">{String(geo.note)}</p>}
         </>
       )}
-      <div className="rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] p-4">
-        <h3 className="text-sm font-medium text-white">{t.analyticsGeoAddCheck || "Record a check"}</h3>
+      <details className="rounded-xl border border-[rgba(216,180,106,.25)] bg-[#0b1020] p-4">
+        <summary className="cursor-pointer text-sm font-medium text-slate-300">
+          {t.analyticsGeoAdvancedManual || "Advanced / manual checks"}
+          <span className="ml-2 text-xs font-normal text-slate-500">{t.analyticsGeoAdvancedHint || "Record a check yourself or import CSV"}</span>
+        </summary>
+        <h3 className="mt-4 text-sm font-medium text-white">{t.analyticsGeoAddCheck || "Record a check"}</h3>
         <div className="mt-3 flex flex-wrap gap-2">
           <select value={engine} onChange={(e) => setEngine(e.target.value)} className={inputCls} aria-label="AI engine">
             <option value="CHATGPT">ChatGPT</option>
@@ -1189,7 +1193,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
             {t.analyticsGeoImport || "Import CSV"}
           </button>
         </div>
-      </div>
+      </details>
     </div>
   );
 }
