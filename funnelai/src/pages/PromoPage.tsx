@@ -37,6 +37,7 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
   const [editingId, setEditingId] = useState<number | null>(null);
   const [initialForm, setInitialForm] = useState(emptyEvent);
   const [detailPromo, setDetailPromo] = useState<any | null>(null);
+  const [toggleConfirm, setToggleConfirm] = useState<{ promo: any; activate: boolean } | null>(null);
   const formChanged = JSON.stringify(eventForm) !== JSON.stringify(initialForm);
   const stampValid = eventForm.category !== "stamp" || (Number(eventForm.stampGoal) >= 2 && Number(eventForm.stampGoal) <= 24);
   const scheduleValid = !eventForm.schedule || (
@@ -281,13 +282,8 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
     }
   }
 
-  function requestDeactivate(id: number) {
-    if (action.held()) return;
-    confirmGate.ask({
-      ...confirmCopy(t, "deactivate", 1),
-      run: () => deactivate(id)
-    });
-  }
+  function requestDeactivate(promo: any) { if (!action.held()) setToggleConfirm({ promo, activate: false }); }
+  function requestActivate(promo: any) { if (!action.held()) setToggleConfirm({ promo, activate: true }); }
 
   async function deactivate(id: number) {
     if (!action.start("off:" + id)) return;
@@ -584,12 +580,12 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
             {t.promoEdit || "Edit"}
           </button>
           {detailPromo.active ? (
-            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={() => requestDeactivate(detailPromo.id)}>
+            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={() => requestDeactivate(detailPromo)}>
               {action.busy === "off:" + detailPromo.id && <BusySpinner onDark />}
               {action.busy === "off:" + detailPromo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
             </button>
           ) : (
-            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={() => { void activate(detailPromo.id).then((ok) => { if (ok) setDetailPromo({ ...detailPromo, active: true }); }); }}>
+            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={() => requestActivate(detailPromo)}>
               {action.busy === "on:" + detailPromo.id && <BusySpinner onDark />}
               {action.busy === "on:" + detailPromo.id ? t.actionWorking : (t.usersActivate || "Activate")}
             </button>
@@ -646,13 +642,13 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
                             {t.promoEdit || "Edit"}
                           </button>
                           {promo.active ? (
-                            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestDeactivate(promo.id); }}>
+                            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestDeactivate(promo); }}>
                               {action.busy === "off:" + promo.id && <BusySpinner onDark />}
                               {action.busy === "off:" + promo.id ? t.actionWorking : (t.deactivate || "Deactivate")}
                               {action.busy === "off:" + promo.id && <SavingDots />}
                             </button>
                           ) : (
-                            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); void activate(promo.id); }}>
+                            <button type="button" className={actToggle} disabled={action.busy !== ""} onClick={(e) => { e.stopPropagation(); requestActivate(promo); }}>
                               {action.busy === "on:" + promo.id && <BusySpinner onDark />}
                               {action.busy === "on:" + promo.id ? t.actionWorking : (t.usersActivate || "Activate")}
                               {action.busy === "on:" + promo.id && <SavingDots />}
@@ -675,6 +671,35 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
           </table>
         )}
       </div>
+            {toggleConfirm && (
+      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setToggleConfirm(null)}>
+      <div className="mt-16 w-full max-w-md rounded-[20px] border border-[rgba(216,180,106,.3)] bg-card-grad p-5 shadow-2xl" role="dialog" aria-modal="true"
+        aria-label={toggleConfirm.activate ? "Activate promo" : "Deactivate promo"} onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-base font-semibold text-white">{toggleConfirm.activate ? "Activate" : "Deactivate"}: {toggleConfirm.promo.title}</h2>
+        <dl className="mt-3 grid gap-2 text-sm">
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Category</dt><dd className="text-slate-200">{categoryLabel(toggleConfirm.promo.category)}{toggleConfirm.promo.category === "stamp" && toggleConfirm.promo.stampGoal ? " · " + toggleConfirm.promo.stampGoal + " stamps" : ""}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Dates</dt><dd className="text-slate-200">{toggleConfirm.promo.startsOn || "—"} → {toggleConfirm.promo.endsOn || "—"}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Audience</dt><dd className="text-slate-200">Opt-in customers only, when a campaign is created</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Schedule</dt><dd className="text-slate-200">{(() => { const linked = rows.filter((row) => String(row.promotionId) === String(toggleConfirm.promo.id) && row.enabled !== false); return linked.length ? linked.map((row) => modeLabel(row.mode) + " · " + periodText(row)).join(", ") : "None"; })()}</dd></div>
+        </dl>
+        <p className="mt-3 rounded-xl border border-[rgba(216,180,106,.25)] px-3 py-2 text-sm text-slate-300">
+          {toggleConfirm.activate
+            ? "Activating only makes this promo available. Nothing is sent to customers until you create and send a campaign."
+            : "Deactivating stops this promo and its schedule. Customers already joined keep their stamp card; nothing new is sent."}
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" className="rounded-full border border-slate-600 px-4 py-2 text-sm text-slate-200" onClick={() => setToggleConfirm(null)}>{t.usersCancel || "Cancel"}</button>
+          <button type="button" disabled={action.busy !== ""}
+            className="rounded-full bg-gold-grad px-4 py-2 text-sm font-bold text-[#1a1206] disabled:opacity-50"
+            onClick={() => { const c = toggleConfirm; setToggleConfirm(null);
+              if (c.activate) { void activate(c.promo.id).then((ok) => { if (ok && detailPromo && String(detailPromo.id) === String(c.promo.id)) setDetailPromo({ ...detailPromo, active: true }); }); }
+              else { void deactivate(c.promo.id); } }}>
+            Confirm {toggleConfirm.activate ? "activate" : "deactivate"}
+          </button>
+        </div>
+      </div>
+      </div>
+      )}
       {confirmGate.dialog}
     </section>
   );
