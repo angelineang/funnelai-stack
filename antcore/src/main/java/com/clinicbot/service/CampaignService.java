@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +57,46 @@ public class CampaignService {
 
     private static final Logger log = LoggerFactory.getLogger(CampaignService.class);
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Meta messaging tier: unique customers per rolling 24h. Default tier-1
+     *  250; raise WA_CAMPAIGN_DAILY_UNIQUE_CAP when Meta upgrades the tier. */
+    @Value("${WA_CAMPAIGN_DAILY_UNIQUE_CAP:250}")
+    private int dailyUniqueCap;
+    @Value("${WA_CAMPAIGN_BATCH_SIZE:50}")
+    private int batchSize;
+    @Value("${WA_CAMPAIGN_BATCH_DELAY_MS:1000}")
+    private long batchDelayMs;
+    /** Max campaigns one contact may receive in 7 days. */
+    @Value("${WA_CAMPAIGN_PER_CONTACT_7D_CAP:2}")
+    private int perContact7dCap;
+    /** Stop a broadcast when failures spike (block/report proxy). */
+    @Value("${WA_CAMPAIGN_FAILURE_STOP_RATE:0.2}")
+    private double failureStopRate;
+
+    public long sentUnique24h(Tenant tenant) {
+        return recipientRepo.countUniqueSentSince(tenant.getId(),
+                Instant.now().minus(24, ChronoUnit.HOURS));
+    }
+
+    public long remainingToday(Tenant tenant) {
+        return Math.max(0L, (long) dailyUniqueCap - sentUnique24h(tenant));
+    }
+
+    private void enforceSafeguards(Tenant tenant, WaTemplate template, int recipients) {
+        String status = template == null ? "" : String.valueOf(template.getStatus());
+        if (WaTemplate.PAUSED.equals(status) || WaTemplate.REJECTED.equals(status)
+                || WaTemplate.DISABLED.equals(status)) {
+            throw new IllegalArgumentException("Template \"" + template.getName() + "\" is " + status
+                    + " by Meta (quality protection). Sending is blocked until Meta approves it again.");
+        }
+        long remaining = remainingToday(tenant);
+        if (recipients > remaining) {
+            throw new IllegalArgumentException("Messaging tier cap: " + recipients
+                    + " recipients but only " + remaining + " of " + dailyUniqueCap
+                    + " unique customers left in the rolling 24h window. "
+                    + "Narrow the audience, wait, or raise the tier cap after a Meta tier upgrade.");
+        }
+    }
 
     private final WaCampaignRepository campaignRepo;
     private final WaCampaignRecipientRepository recipientRepo;
@@ -1352,6 +1393,19 @@ public class CampaignService {
         out.put("estimatedCostRm", round2(totalRate * audience.eligible.size()));
         out.put("templateApproved", template != null && template.isApproved());
         out.put("duplicateWarning", duplicateWarning(tenant, template));
+        out.put("templateStatus", template == null ? null : template.getStatus());
+        out.put("qualityWarning", template != null && (WaTemplate.PAUSED.equals(template.getStatus())
+                || WaTemplate.REJECTED.equals(template.getStatus())
+                || WaTemplate.DISABLED.equals(template.getStatus()))
+                ? "Template is " + template.getStatus() + " by Meta — sending blocked."
+                : template != null && !template.isApproved()
+                ? "Template is not Meta-approved yet — sending blocked." : null);
+        out.put("dailyUniqueCap", dailyUniqueCap);
+        out.put("sentUnique24h", sentUnique24h(tenant));
+        out.put("remainingToday", remainingToday(tenant));
+        out.put("willExceedTierCap", audience.eligible.size() > remainingToday(tenant));
+        out.put("perContact7dCap", perContact7dCap);
+        out.put("batchSize", batchSize);
         return out;
     }
 
@@ -1420,6 +1474,9 @@ public class CampaignService {
         List<DripStep> dripSteps = parseDripSteps(tenant, body.get("dripSteps"), sending);
         Map<String, Object> segment = mapOrEmpty(body.get("segment"));
         Audience audience = resolveAudience(tenant, segment);
+        if (sending) {
+            enforceSafeguards(tenant, template, audience.eligible.size());
+        }
         if (sending && audience.eligible.isEmpty()) {
             throw new IllegalArgumentException("No opted-in recipients match this audience. "
                     + "Mark consent in Audience & opt-in first — campaigns never send without opt-in.");
@@ -1532,6 +1589,8 @@ public class CampaignService {
         if (template == null || !template.isApproved()) {
             throw new IllegalArgumentException("Only Meta-approved templates can be broadcast.");
         }
+        enforceSafeguards(tenant, template,
+                resolveAudience(tenant, parseMap(campaign.getSegmentJson())).eligible.size());
         List<WaCampaign> children = campaignRepo.findByParentCampaignIdOrderByDripStepAsc(campaignId);
         for (WaCampaign child : children) {
             if (!WaCampaign.DRAFT.equals(child.getStatus())
@@ -1682,6 +1741,8 @@ public class CampaignService {
         int sent = 0;
         int failed = 0;
         int pending = 0;
+        int processed = 0;
+        boolean stoppedSpike = false;
         String lastError = null;
         for (WaCampaignRecipient recipient : recipientRepo.findByCampaignIdOrderByIdAsc(campaignId)) {
             if (!WaCampaignRecipient.QUEUED.equals(recipient.getStatus())) {
@@ -1702,8 +1763,23 @@ public class CampaignService {
                 continue;
             }
             recipient.setStatus(WaCampaignRecipient.SENDING);
+            if (stoppedSpike) {
+                recipient.setStatus("SKIPPED_STOPPED");
+                recipient.setError("Broadcast stopped: failure/block spike protection.");
+                recipientRepo.save(recipient);
+                continue;
+            }
             Lead lead = recipient.getLeadId() == null ? null
                     : leadRepo.findById(recipient.getLeadId()).orElse(null);
+            if (lead != null && perContact7dCap > 0
+                    && recipientRepo.countSentToContactSince(tenant.getId(), recipient.getWaUser(),
+                            Instant.now().minus(7, ChronoUnit.DAYS), campaignId) >= perContact7dCap) {
+                recipient.setStatus("SKIPPED_FREQUENCY");
+                recipient.setError("Frequency cap: already received " + perContact7dCap
+                        + " campaigns in 7 days.");
+                recipientRepo.save(recipient);
+                continue;
+            }
             if (lead == null || !Boolean.TRUE.equals(lead.getWaOptIn())) {
                 recipient.setStatus(WaCampaignRecipient.SKIPPED_OPTOUT);
                 recipient.setError("Not opted in at send time — excluded.");
@@ -1731,6 +1807,19 @@ public class CampaignService {
                 failed++;
             }
             recipientRepo.save(recipient);
+            processed++;
+            int attempted = sent + failed;
+            if (attempted >= 20 && failed > attempted * failureStopRate) {
+                stoppedSpike = true;
+                lastError = "Stopped: failure rate " + failed + "/" + attempted
+                        + " exceeded spike threshold (possible blocks/reports).";
+                log.warn("Campaign {} stopped on failure spike {}/{}", campaignId, failed, attempted);
+            }
+            if (batchSize > 0 && processed % batchSize == 0 && batchDelayMs > 0) {
+                try { Thread.sleep(batchDelayMs); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
 
         campaign = campaignRepo.findById(campaignId).orElse(campaign);
