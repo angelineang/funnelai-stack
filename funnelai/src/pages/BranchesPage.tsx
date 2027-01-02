@@ -45,6 +45,15 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
     }
   }
   useEffect(() => {
+    if (!formOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setForm(blank); setFormSaved(blank); setFormOpen(false); } };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prevOverflow; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formOpen]);
+  useEffect(() => {
     void reloadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, selected]);
@@ -127,14 +136,14 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
         </div>
       </section>
 
-      <div className={"grid gap-5 " + (formOpen ? "lg:grid-cols-2" : "lg:grid-cols-1")}>
+      <div>
         <section className={card}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg text-slate-100">Branches</h2>
               <p className="mt-1 text-xs text-slate-400">HQ plus outlets. Use “Add branch” for a new outlet, or “Edit” to change one.</p>
             </div>
-            {canManage && !formOpen && (
+            {canManage && (
               <button type="button" className={goldBtn} onClick={() => { setForm(blank); setFormSaved(blank); setFormOpen(true); }}>Add branch</button>
             )}
           </div>
@@ -164,7 +173,10 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
         </section>
 
         {formOpen && (
-        <section className={card}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-6" role="presentation"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) { setForm(blank); setFormSaved(blank); setFormOpen(false); } }}>
+        <section role="dialog" aria-modal="true" aria-label={form.id ? "Edit branch" : "Add branch"}
+          className={card + " max-h-[92vh] w-full max-w-2xl overflow-y-auto"}>
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-lg text-slate-100">{form.id ? "Edit branch — " + form.name : "Add branch"}</h2>
             <button type="button" aria-label="Close branch form" className={ghostBtn} onClick={() => { setForm(blank); setFormSaved(blank); setFormOpen(false); }}>×</button>
@@ -172,7 +184,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
           <p className="mt-1 text-xs text-slate-400">{canManage ? "Saving creates or updates the branch for this company." : "Only the company owner or admin can add or edit branches."}</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="text-sm text-slate-300">Branch name
-              <input className={inputCls + " mt-1"} placeholder="e.g. Bangsar" disabled={!canManage} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <input autoFocus className={inputCls + " mt-1"} placeholder="e.g. Bangsar" disabled={!canManage} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </label>
             <label className="text-sm text-slate-300">Area / city
               <input className={inputCls + " mt-1"} placeholder="e.g. Kuala Lumpur" disabled={!canManage} value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} />
@@ -184,6 +196,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
               <input className={inputCls + " mt-1"} placeholder="+60 1X-XXX XXXX" disabled={!canManage} value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
             </label>
           </div>
+          {canManage && !form.name.trim() && <p className="mt-2 text-xs text-amber-300">Branch name is required before saving.</p>}
           <div className="mt-4">
             <div className="text-sm text-slate-300">Assign staff to this branch</div>
             <p className="mt-1 text-xs text-slate-400">Tick staff who work at this branch. Staff can be assigned to more than one branch.</p>
@@ -207,7 +220,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
             Inherit company-wide knowledge &amp; pricing
           </label>
           {canManage && (
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" className={goldBtn}
                 disabled={submitDisabled({ busy, dirty: isDirty(formSaved, form), valid: !!form.name.trim() })}
                 onClick={() => run("save", async () => {
@@ -238,6 +251,7 @@ export function BranchesPage({ company, lang, onNavigate }: { company: string; l
             </div>
           )}
         </section>
+        </div>
         )}
       </div>
 
