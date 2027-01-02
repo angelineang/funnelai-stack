@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRememberedTab } from "../lib/tabMemory";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
-import { fileToBase64, sourceLabel, walletSetupCopy, type WalletSetupCopy } from "../lib/walletSetup";
+import { fileToBase64, isValidGoogleIssuerId, sanitizeGoogleIssuerId, sourceLabel, walletSetupCopy, type WalletSetupCopy } from "../lib/walletSetup";
 import type { Lang } from "../lib/types";
 import { SkeletonBlock, SkeletonRows } from "./Skeleton";
 
@@ -145,7 +145,10 @@ function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
       <div>
         <label className={labelCls}>{label}</label>
         <input className={inputCls} type={secret ? "password" : "text"}
-          autoComplete="off"
+          name={"antcore-wallet-" + platform + "-" + name}
+          id={"antcore-wallet-" + platform + "-" + name}
+          autoComplete={secret ? "new-password" : "off"}
+          data-lpignore="true" data-1p-ignore="true"
           placeholder={copy.keepExisting}
           value={form[name] || ""}
           onChange={(e) => setForm({ ...form, [name]: e.target.value })} />
@@ -208,7 +211,22 @@ function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
         <SkeletonRows count={4} className="mt-3" />
       ) : platform === "google" ? (
         <div className="mt-2 grid gap-3 md:grid-cols-2">
-          {textField("issuerId", copy.issuerId)}
+          <div>
+            <label className={labelCls} htmlFor="antcore-google-wallet-issuer-id">{copy.issuerId}</label>
+            <input className={inputCls} type="text" inputMode="numeric" pattern="[0-9]*"
+              name="antcore-google-wallet-issuer-id" id="antcore-google-wallet-issuer-id"
+              autoComplete="off" data-lpignore="true" data-1p-ignore="true"
+              placeholder={copy.keepExisting}
+              value={form.issuerId || ""}
+              onChange={(e) => setForm({ ...form, issuerId: sanitizeGoogleIssuerId(e.target.value) })} />
+            {!isValidGoogleIssuerId(form.issuerId || "") && (
+              <p className="mt-1 text-xs text-amber-300">{copy.issuerIdInvalid}</p>
+            )}
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>{fieldState("issuerId")}</span>
+              {clearButton("issuerId")}
+            </div>
+          </div>
           {fileField("googleServiceAccountJsonBase64", copy.googleJson, ".json")}
         </div>
       ) : (
@@ -225,8 +243,11 @@ function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
       )}
 
       <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" className={goldBtn} disabled={busy !== "" || !dirty}
+        <button type="button" className={goldBtn} disabled={busy !== "" || !dirty || (platform === "google" && !isValidGoogleIssuerId(form.issuerId || ""))}
           onClick={() => run("save", async () => {
+            if (platform === "google" && !isValidGoogleIssuerId(form.issuerId || "")) {
+              throw new Error(copy.issuerIdInvalid);
+            }
             const body: Record<string, string> = { platform };
             Object.keys(form).forEach((k) => {
               if ((form[k] || "").trim() !== "") body[k] = form[k];

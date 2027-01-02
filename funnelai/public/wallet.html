@@ -12,7 +12,7 @@
   .dots{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
   .dot{width:22px;height:22px;border-radius:50%;border:2px solid rgba(216,180,106,.5)}
   .dot.on{background:#d8b46a;border-color:#d8b46a}
-  .btn{display:block;text-align:center;text-decoration:none;border-radius:999px;background:linear-gradient(135deg,#f6e2ad,#d8b46a 45%,#9c7838);color:#1a1206;font-weight:800;padding:15px;font-size:16px;margin-top:14px}
+  .btn{display:block;width:100%;border:0;cursor:pointer;font:inherit;text-align:center;text-decoration:none;border-radius:999px;background:linear-gradient(135deg,#f6e2ad,#d8b46a 45%,#9c7838);color:#1a1206;font-weight:800;padding:15px;font-size:16px;margin-top:14px}
   .btn.ghost{background:transparent;border:1px solid rgba(216,180,106,.5);color:#f1dba4}
   .code{font-size:26px;letter-spacing:4px;font-weight:800;color:#f1dba4;text-align:center;margin:10px 0}
   .lang{display:flex;gap:6px;justify-content:flex-end}
@@ -55,7 +55,7 @@
     for(var i=0;i<goal;i++) dots+='<span class="dot'+(i<stamps?" on":"")+'"></span>';
     var buttons="";
     if(data.appleConfigured) buttons+='<a class="btn" href="'+esc(data.appleUrl)+'">'+esc(t.apple)+"</a>";
-    if(data.googleConfigured) buttons+='<a class="btn'+(data.appleConfigured?" ghost":"")+'" href="#" id="googleBtn">'+esc(t.google)+"</a>";
+    if(data.googleConfigured) buttons+='<button type="button" class="btn'+(data.appleConfigured?" ghost":"")+'" id="googleBtn">'+esc(t.google)+'</button><p class="warn" id="googleErr" role="alert" style="display:none"></p>';
     app.innerHTML='<div class="card"><p class="muted">'+esc(data.tenantName||"")+'</p>'
       +"<h1>"+esc(c.event||c.name||t.title)+"</h1>"
       +(data.customerName?'<p class="muted">'+esc(data.customerName)+"</p>":"")
@@ -69,16 +69,22 @@
       +'<p class="muted" style="text-align:center">'+esc(t.powered)+"</p>";
     var gb=document.getElementById("googleBtn");
     if(gb) gb.onclick=function(ev){
-      ev.preventDefault(); gb.textContent=t.adding;
-      var api=String(data.googleUrl||"").replace("?redirect=1","");
-      fetch(api).then(function(r){return r.json().catch(function(){return{}}).then(function(b){
-        if(r.ok&&b.url){window.location.href=b.url;return;}
-        throw new Error(b.message||"fail");
-      })}).catch(function(){
-        gb.textContent=t.google;
-        var old=document.getElementById("googleErr"); if(old)old.remove();
-        var e=document.createElement("p"); e.id="googleErr"; e.className="warn"; e.textContent=t.googleFail;
-        gb.parentNode.insertBefore(e,gb.nextSibling);
+      ev.preventDefault(); ev.stopPropagation();
+      if(gb.disabled) return;
+      gb.disabled=true; gb.textContent=t.adding;
+      var err=document.getElementById("googleErr");
+      if(err){err.style.display="none";err.textContent="";}
+      // Always call the JSON endpoint directly; never navigate to it.
+      // (A plain link to this URL is what showed customers raw JSON.)
+      var api="/api/wallet/add/"+encodeURIComponent(token)+"/google";
+      fetch(api,{headers:{"Accept":"application/json"},cache:"no-store"}).then(function(r){
+        return r.json().catch(function(){return{}}).then(function(b){
+          if(r.ok&&b.url){window.location.href=b.url;return;}
+          throw new Error("google-wallet-unavailable");
+        });
+      }).catch(function(){
+        gb.disabled=false; gb.textContent=t.google;
+        if(err){err.textContent=t.googleFail;err.style.display="block";}
       });
     };
   }

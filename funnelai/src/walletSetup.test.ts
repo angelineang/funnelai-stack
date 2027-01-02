@@ -1,4 +1,4 @@
-import { sourceLabel, walletSetupCopy } from "./lib/walletSetup";
+import { isValidGoogleIssuerId, sanitizeGoogleIssuerId, sourceLabel, walletSetupCopy } from "./lib/walletSetup";
 
 function assert(cond: boolean, message: string) {
   if (!cond) throw new Error(message);
@@ -14,4 +14,10 @@ for (const lang of ["en", "ms", "zh"] as const) {
   assert(copy.googleSetup !== copy.appleSetup, lang + " separate panels");
   assert(copy.saveGoogle !== copy.saveApple && copy.testGoogle !== copy.testApple, lang + " independent save/test");
 }
+assert(isValidGoogleIssuerId(""), "blank issuer keeps saved value");
+assert(isValidGoogleIssuerId("3388000000023262444"), "numeric issuer id valid");
+assert(!isValidGoogleIssuerId("angelineang"), "username is not an issuer id");
+assert(!isValidGoogleIssuerId("123"), "too-short issuer id invalid");
+assert(sanitizeGoogleIssuerId("angelineang") === "", "autofilled username stripped");
+assert(sanitizeGoogleIssuerId(" 3388-0000 ") === "33880000", "issuer digits kept");
 console.log("walletSetup.test.ts OK");

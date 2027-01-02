@@ -21,6 +21,7 @@ const en = {
   apnsKeyId: "APNs Key ID",
   apnsP8: "APNs auth key (.p8 file)",
   issuerId: "Google Issuer ID (numeric)",
+  issuerIdInvalid: "Google Issuer ID must be numbers only — leave blank to keep the saved value.",
   googleJson: "Google service account JSON file",
   upload: "Choose file",
   pasteOrUpload: "Upload the file, or paste its contents",
@@ -67,6 +68,7 @@ const ms: WalletSetupCopy = {
   apnsKeyId: "APNs Key ID",
   apnsP8: "Kunci auth APNs (fail .p8)",
   issuerId: "Google Issuer ID (nombor)",
+  issuerIdInvalid: "Google Issuer ID mesti nombor sahaja — biarkan kosong untuk kekalkan nilai disimpan.",
   googleJson: "Fail JSON akaun perkhidmatan Google",
   upload: "Pilih fail",
   pasteOrUpload: "Muat naik fail, atau tampal kandungannya",
@@ -111,6 +113,7 @@ const zh: WalletSetupCopy = {
   apnsKeyId: "APNs Key ID",
   apnsP8: "APNs 授权密钥（.p8 文件）",
   issuerId: "Google Issuer ID（数字）",
+  issuerIdInvalid: "Google Issuer ID 只能是数字——留空保留已保存的值。",
   googleJson: "Google 服务账户 JSON 文件",
   upload: "选择文件",
   pasteOrUpload: "上传文件，或粘贴其内容",
@@ -157,4 +160,15 @@ export function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Could not read that file."));
     reader.readAsDataURL(file);
   });
+}
+
+/** Google Issuer IDs are long numeric strings; blank means keep saved. */
+export function isValidGoogleIssuerId(value: string): boolean {
+  const v = String(value || "").trim();
+  return v === "" || /^[0-9]{10,}$/.test(v);
+}
+
+/** Strip anything non-numeric (also defeats username autofill). */
+export function sanitizeGoogleIssuerId(value: string): string {
+  return String(value || "").replace(/[^0-9]/g, "");
 }
