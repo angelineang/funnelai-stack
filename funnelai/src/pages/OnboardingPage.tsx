@@ -777,7 +777,7 @@ export function OnboardingPage({ company, lang, t, onNavigate }: {
                   {state.googleLastSyncAt ? " \u00b7 " + c.synced + " " + String(state.googleLastSyncAt).slice(0, 16).replace("T", " ") : ""}
                 </p>
                 {state.googleSyncError && (
-                  <p className="mt-1 text-sm text-red-200">\u2715 {c.googleCalendarError}</p>
+                  <p className="mt-1 text-sm text-red-200">✕ {c.googleCalendarError}</p>
                 )}
               </>
             )}

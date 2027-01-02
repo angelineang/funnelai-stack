@@ -3021,7 +3021,7 @@ export function Child({
               <h2 className="text-sm font-semibold text-white">{ml.title}</h2>
               <button type="button" aria-label={ml.cancel} disabled={mergeBusy}
                 className="rounded-full border border-slate-600 px-2 py-0.5 text-xs text-slate-300 disabled:opacity-60"
-                onClick={() => { setMergeTarget(null); setMergePreview(null); }}>\u2715</button>
+                onClick={() => { setMergeTarget(null); setMergePreview(null); }}>✕</button>
             </div>
             {mergePreviewBusy && <p className="mt-4 text-sm text-slate-300">{ml.loading}</p>}
             {!mergePreviewBusy && mergePreview && (
@@ -3038,7 +3038,7 @@ export function Child({
                       </span>
                       <span className="mt-1 block text-xs capitalize text-slate-300">{(person.channels || []).join(" + ")}{person.phone ? " \u00b7 " + shown(person.phone) : ""}</span>
                       <span className="mt-1 block text-xs text-slate-400">
-                        {person.accounts} {ml.accounts} \u00b7 {person.messages} {ml.messages} \u00b7 {person.bookings} {ml.bookings} \u00b7 {person.payments} {ml.payments} \u00b7 {person.loyaltyStamps} {ml.stamps}
+                        {person.accounts} {ml.accounts} · {person.messages} {ml.messages} · {person.bookings} {ml.bookings} · {person.payments} {ml.payments} · {person.loyaltyStamps} {ml.stamps}
                       </span>
                       <span className="mt-1 block text-[11px] font-semibold uppercase tracking-wide text-[#d8b46a]">{ml.keepPrimary}</span>
                     </label>
