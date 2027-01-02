@@ -145,24 +145,6 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
     );
   }
 
-  function platformCard(name: string, configured: boolean, missing: string[], extra?: string) {
-    return (
-      <div className={cardCls}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-lg text-ivory">{name}</h3>
-          <span className={"rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide "
-            + (configured ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-              : "border border-rose-400/40 bg-rose-500/10 text-rose-300")}>
-            {configured ? s.ready : s.notReady}
-          </span>
-        </div>
-        {extra && <p className="mt-2 text-xs text-slate-400">{extra}</p>}
-        {!configured && missing.length > 0 && (
-          <p className="mt-2 break-all font-mono text-[11px] text-amber-200/80">{s.missing}: {missing.join(", ")}</p>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -174,6 +156,10 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
       {error && <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{error}{" "}
         <button type="button" className="underline" onClick={() => void reloadInitial()}>{(s as any).retry || "Retry"}</button></div>}
       {note && <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{note}</div>}
+
+      <div id="wallet-scan" className="sticky top-2 z-20 scroll-mt-4">
+        <WalletPanel company={company} lang={lang} />
+      </div>
 
       {initialLoading && !data ? (
         <div className="space-y-5">
@@ -199,16 +185,20 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
 
       <p className="text-xs text-slate-500">{s.tally}: {kpi.issued ?? 0} = {kpi.active ?? 0} + {kpi.redeemed ?? 0} + {kpi.expired ?? 0} · {kpi.totalStamps ?? 0} {s.stamps}</p>
 
-      <div>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">{s.platformStatus}</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {platformCard(s.apple, Boolean(apple.configured), apple.missing || [],
-            apple.pushConfigured ? s.pushReady : s.pushNotReady)}
-          {platformCard(s.google, Boolean(google.configured), google.missing || [])}
-        </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <span className="font-semibold uppercase tracking-wide">{s.platformStatus}:</span>
+        <span>{s.apple} <b className={apple.configured ? "text-emerald-300" : "text-rose-300"}>{apple.configured ? s.ready : s.notReady}</b></span>
+        <span aria-hidden="true">·</span>
+        <span>{s.google} <b className={google.configured ? "text-emerald-300" : "text-rose-300"}>{google.configured ? s.ready : s.notReady}</b></span>
+        <span aria-hidden="true">·</span>
+        <span>{apple.pushConfigured ? s.pushReady : s.pushNotReady}</span>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-5">
+      <details className="group">
+        <summary className="cursor-pointer list-none rounded-[20px] border border-[rgba(216,180,106,.25)] bg-card-grad px-5 py-4 font-display text-lg text-ivory shadow-lift">
+          {s.rewardDesign} <span className="float-right text-sm text-[#d8b46a] group-open:hidden">▸</span><span className="float-right hidden text-sm text-[#d8b46a] group-open:inline">▾</span>
+        </summary>
+      <div className="mt-5 grid gap-5 lg:grid-cols-5">
         <section className={cardCls + " lg:col-span-3"}>
           <h2 className="font-display text-lg text-ivory">{s.rewardDesign}</h2>
           <p className="mt-1 text-xs text-slate-400">{s.syncedFromPromo}</p>
@@ -312,9 +302,13 @@ export function WalletPage({ company, lang }: { company: string; lang: Lang }) {
           <p className="mt-2 text-xs text-slate-500">{s.adminOnly}</p>
         </section>
       </div>
+      </details>
 
       </>)}
-      <WalletPanel company={company} lang={lang} />
+      <a href="#wallet-scan"
+        className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-gold-grad px-6 py-3 text-sm font-bold text-[#1a1206] shadow-gold lg:hidden">
+        {s.scanTitle}
+      </a>
     </div>
   );
 }
