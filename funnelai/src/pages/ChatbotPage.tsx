@@ -793,6 +793,16 @@ export function Child({
   const [replyText, setReplyText] = useState("");
   const [teamOverview, setTeamOverview] = useState<any>(null);
   const [assignFilter, setAssignFilter] = useState<string>("all");
+  const [assignMenuOpen, setAssignMenuOpen] = useState(false);
+  const assignMenuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!assignMenuOpen) return;
+    const onDown = (e: MouseEvent) => { if (assignMenuRef.current && !assignMenuRef.current.contains(e.target as Node)) setAssignMenuOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAssignMenuOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [assignMenuOpen]);
   const [presenceOthers, setPresenceOthers] = useState<any[]>([]);
   const [assignBusy, setAssignBusy] = useState(false);
   const [threadBusy, setThreadBusy] = useState<"" | "reply" | "handover" | "handback" | "suggest">("");
@@ -1930,15 +1940,31 @@ export function Child({
                   {chip.label}
                 </button>
               ))}
-              <select aria-label={team.assignedTo}
-                value={assignFilter.indexOf("user:") === 0 ? assignFilter : ""}
-                onChange={(e) => setAssignFilter(e.target.value || "all")}
-                className="min-w-0 flex-1 rounded-full border border-[rgba(216,180,106,.35)] bg-[#0f1a31] px-2.5 py-1 text-[11px] font-semibold text-slate-200">
-                <option value="">{team.assignedTo}…</option>
-                {(teamOverview && Array.isArray(teamOverview.staff) ? teamOverview.staff : []).map((staff: any) => (
-                  <option key={String(staff.id)} value={"user:" + staff.id}>{staff.name}</option>
-                ))}
-              </select>
+              <div ref={assignMenuRef} className="relative h-7 w-full shrink-0 sm:w-56">
+                <button type="button" aria-label={team.assignedTo} aria-expanded={assignMenuOpen}
+                  onClick={() => setAssignMenuOpen(!assignMenuOpen)}
+                  className="flex h-7 w-full items-center justify-between gap-2 rounded-full border border-[rgba(216,180,106,.35)] bg-[#0f1a31] px-2.5 text-[11px] font-semibold text-slate-200">
+                  <span className="min-w-0 truncate">
+                    {assignFilter.indexOf("user:") === 0
+                      ? ((teamOverview && Array.isArray(teamOverview.staff) ? teamOverview.staff : [])
+                          .find((staff: any) => "user:" + staff.id === assignFilter)?.name || team.assignedTo)
+                      : team.assignedTo + "…"}
+                  </span>
+                  <span aria-hidden="true">▾</span>
+                </button>
+                {assignMenuOpen && (
+                  <div className="absolute left-0 z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-[rgba(216,180,106,.35)] bg-[#0b1220] p-1 shadow-xl">
+                    <button type="button" className="block w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-200 hover:bg-[rgba(216,180,106,.12)]"
+                      onClick={() => { setAssignFilter("all"); setAssignMenuOpen(false); }}>{team.all}</button>
+                    {(teamOverview && Array.isArray(teamOverview.staff) ? teamOverview.staff : []).map((staff: any) => (
+                      <button key={String(staff.id)} type="button"
+                        className={"block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[rgba(216,180,106,.12)] "
+                          + (assignFilter === "user:" + staff.id ? "bg-[rgba(216,180,106,.16)] font-bold text-[#f1dba4]" : "text-slate-200")}
+                        onClick={() => { setAssignFilter("user:" + staff.id); setAssignMenuOpen(false); }}>{staff.name}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             {channelFilter === "Instagram" && socialCounts && !instagramConnected && (
               <div className="mt-3 rounded-2xl border border-pink-400/40 bg-pink-500/10 p-3 text-xs leading-5 text-pink-100">
