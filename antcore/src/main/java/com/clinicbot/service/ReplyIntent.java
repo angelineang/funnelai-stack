@@ -58,7 +58,7 @@ public final class ReplyIntent {
                 "多少钱", "价格", "收费", "价钱")) {
             return PRICE;
         }
-        if (containsAny(t, "promo", "promotion", "discount", "offer", "优惠", "促销", "折扣")) {
+        if (isPromoAsk(question)) {
             return PROMO;
         }
         if (containsAny(t, "book", "booking", "appointment", "reserve", "reservation", "slot",
@@ -99,14 +99,62 @@ public final class ReplyIntent {
         return LOCATION.equals(classify(question));
     }
 
-    /** Any stamp-card ask, including the bare trigger words customers actually send. */
+    /**
+     * Stamp/loyalty ask in EN/BM/ZH/Manglish, including bare trigger words
+     * customers actually send: stamp card, kad cop, mata ganjaran, 集点卡.
+     */
     public static boolean isStampAsk(String question) {
         if (question == null) {
             return false;
         }
         String t = question.toLowerCase(Locale.ROOT).trim();
-        return containsAny(t, "stamp", "loyalty", "reward card", "my reward", "my rewards",
-                "reward points", "kad setem", "ganjaran saya", "印章", "盖章", "积分卡", "我的奖励", "我的积分");
+        return containsAny(t, "stamp", "loyalty", "reward", "kad setem", "kad cop", "cop card",
+                "chop card", "collect chop", "kumpul cop", "mata ganjaran", "ganjaran",
+                "印章", "盖章", "集点", "集章", "积分", "奖励", "点数")
+                || containsWord(t, "points") || containsWord(t, "point")
+                || containsWord(t, "mata") || containsWord(t, "cop");
+    }
+
+    /**
+     * Promo ask in EN/BM/ZH/Manglish: promo, promosi, tawaran, voucher,
+     * baucar, B2F1 / buy2free1 / beli 2 percuma 1 / 买二送一, 优惠, 促销.
+     */
+    public static boolean isPromoAsk(String question) {
+        if (question == null) {
+            return false;
+        }
+        String t = question.toLowerCase(Locale.ROOT).trim();
+        if (containsAny(t, "promo", "promosi", "promotion", "offer", "tawaran", "discount",
+                "diskaun", "voucher", "baucar", "coupon", "kupon", "优惠", "促销", "折扣",
+                "优惠券", "礼券", "代金券")) {
+            return true;
+        }
+        return isBuyFreeAsk(t);
+    }
+
+    /** Buy-X-free-Y in any spelling customers use. */
+    public static boolean isBuyFreeAsk(String question) {
+        if (question == null) {
+            return false;
+        }
+        String compact = question.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\u4e00-\u9fff]+", "");
+        return compact.matches(".*b[0-9]f[0-9].*")
+                || compact.matches(".*buy[0-9](get)?free[0-9].*")
+                || compact.matches(".*buy(two|three)free(one|two).*")
+                || compact.matches(".*beli[0-9]percuma[0-9].*")
+                || compact.matches(".*beli(dua|tiga)percuma(satu|dua).*")
+                || containsAny(compact, "买二送一", "买2送1", "买三送一", "买3送1", "買二送一");
+    }
+
+    /** Stamp or promo intent: both route to the deterministic stamp-promo handler. */
+    public static boolean isStampPromoAsk(String question) {
+        return isStampAsk(question) || isPromoAsk(question);
+    }
+
+    static boolean containsWord(String text, String word) {
+        return text != null && java.util.regex.Pattern
+                .compile("(?<![a-z0-9])" + java.util.regex.Pattern.quote(word) + "(?![a-z0-9])")
+                .matcher(text).find();
     }
 
     public static boolean isStampBalanceAsk(String question) {

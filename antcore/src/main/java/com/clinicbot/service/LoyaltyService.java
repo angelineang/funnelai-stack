@@ -44,6 +44,7 @@ public class LoyaltyService {
     private WalletTokenService walletTokenService;
     private WalletProperties walletProperties;
     private AppProperties appProperties;
+    private StampPromoIntentService stampPromoIntentService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setWalletSyncService(WalletSyncService walletSyncService) {
@@ -63,6 +64,11 @@ public class LoyaltyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAppProperties(AppProperties appProperties) {
         this.appProperties = appProperties;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setStampPromoIntentService(StampPromoIntentService stampPromoIntentService) {
+        this.stampPromoIntentService = stampPromoIntentService;
     }
 
     /** Push the new balance to issued Apple/Google passes; never fails the stamp. */
@@ -793,20 +799,40 @@ public class LoyaltyService {
         if (tenant == null || text == null || wantsRedeem(text)) {
             return null;
         }
+        String classified = ReplyIntent.classify(text);
+        if (ReplyIntent.COMPLAINT.equals(classified) || ReplyIntent.HANDOVER.equals(classified)
+                || isBookingSlotAsk(text)) {
+            return null;
+        }
         List<LoyaltyPrograms.Program> programs = activeStampPrograms(tenant);
-        List<LoyaltyPrograms.Program> matched = matchedStampPrograms(programs, text);
-        boolean generic = ReplyIntent.isStampAsk(text);
+        List<LoyaltyPrograms.Program> matched = matchedStampPrograms(tenant, programs, text);
+        boolean generic = ReplyIntent.isStampPromoAsk(text);
         boolean join = isStampJoinAsk(text, generic, matched);
         if (!generic && matched.isEmpty() && !join) {
             // A named stamp promo that is expired/inactive gets a plain
             // unavailable answer, not an LLM guess.
-            if (!matchedStampPrograms(LoyaltyPrograms.dedupe(savedPrograms(tenant)), text).isEmpty()) {
+            if (!matchedStampPrograms(tenant,
+                    LoyaltyPrograms.dedupe(savedPrograms(tenant)), text).isEmpty()) {
                 return stampPick(locale,
                         "That stamp card promotion is not available right now.",
                         "Promosi kad setem itu tidak tersedia buat masa ini.",
                         "该印章卡活动目前不可用。");
             }
-            return null;
+            // Structured LLM fallback for paraphrases keyword/fuzzy missed.
+            // It only labels intent/action/promo; the action below stays
+            // deterministic and the model's words never reach the customer.
+            StampPromoIntentService.Result intent = llmStampIntent(programs, text);
+            if (intent == null || !intent.isStampPromo()) {
+                return null;
+            }
+            if (intent.promoName != null && !intent.promoName.trim().isEmpty()) {
+                matched = matchedStampPrograms(tenant, programs, intent.promoName);
+                if (matched.isEmpty()) {
+                    return null;
+                }
+            }
+            generic = true;
+            join = intent.isJoin();
         }
         if (programs.isEmpty()) {
             return stampPick(locale,
@@ -1027,42 +1053,190 @@ public class LoyaltyService {
                                           List<LoyaltyPrograms.Program> matched) {
         String t = text == null ? "" : text.toLowerCase();
         boolean joinWord = t.contains("join") || t.contains("daftar") || t.contains("sertai")
-                || t.contains("加入") || t.contains("参加");
+                || t.contains("sign up") || t.contains("signup") || t.contains("register")
+                || t.contains("enroll") || t.contains("enrol") || t.contains("nak masuk")
+                || t.contains("加入") || t.contains("参加") || t.contains("报名");
         return joinWord && (generic || !matched.isEmpty()
-                || t.contains("promo") || t.contains("reward") || t.contains("setem"));
+                || t.contains("promo") || t.contains("promosi") || t.contains("reward")
+                || t.contains("setem") || t.contains("cop") || t.contains("优惠"));
     }
 
-    /** Promo-name match: full name in the message, or its distinctive words ("Aqua Shine promo"). */
+    /** A slot booking ask wins over promo wording ("book Aqua promo tomorrow 2pm"). */
+    static boolean isBookingSlotAsk(String text) {
+        if (text == null) {
+            return false;
+        }
+        String t = text.toLowerCase();
+        boolean booking = t.contains("book") || t.contains("appointment") || t.contains("tempah")
+                || t.contains("预约") || t.contains("預訂");
+        boolean when = t.contains("tomorrow") || t.contains("today") || t.contains("esok")
+                || t.contains("hari ini") || t.contains("明天") || t.contains("今天")
+                || t.matches(".*\\b[0-9]{1,2}[:.][0-9]{2}\\s*(am|pm)?\\b.*")
+                || t.matches(".*\\b[0-9]{1,2}\\s*(am|pm)\\b.*");
+        return booking && when && !ReplyIntent.isStampAsk(text);
+    }
+
+    private StampPromoIntentService.Result llmStampIntent(
+            List<LoyaltyPrograms.Program> programs, String text) {
+        if (stampPromoIntentService == null || programs == null || programs.isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<String>();
+        for (int i = 0; i < programs.size(); i++) {
+            names.add(label(programs.get(i)));
+        }
+        try {
+            return stampPromoIntentService.detect(text, names);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** Promo-name match: full name, distinctive words, typo-fuzzy, or buy-free deal type. */
     static List<LoyaltyPrograms.Program> matchedStampPrograms(
             List<LoyaltyPrograms.Program> programs, String text) {
+        return matchedStampPrograms(null, null, programs, text);
+    }
+
+    List<LoyaltyPrograms.Program> matchedStampPrograms(Tenant tenant,
+            List<LoyaltyPrograms.Program> programs, String text) {
+        return matchedStampPrograms(this, tenant, programs, text);
+    }
+
+    private static List<LoyaltyPrograms.Program> matchedStampPrograms(LoyaltyService self,
+            Tenant tenant, List<LoyaltyPrograms.Program> programs, String text) {
         List<LoyaltyPrograms.Program> matched = new ArrayList<LoyaltyPrograms.Program>();
         if (programs == null || text == null) {
             return matched;
         }
         String normalized = normalizeStampText(text);
+        String compact = normalized.replace(" ", "");
         java.util.Set<String> textTokens = stampTokens(text);
+        boolean buyFree = ReplyIntent.isBuyFreeAsk(text);
+
+        // Searchable text per program: name/event plus promo title/details/reward,
+        // so a treatment named only in the promo details still matches.
+        List<String> searchable = new ArrayList<String>();
+        List<java.util.Set<String>> programTokens = new ArrayList<java.util.Set<String>>();
+        for (int i = 0; i < programs.size(); i++) {
+            LoyaltyPrograms.Program program = programs.get(i);
+            StringBuilder hay = new StringBuilder();
+            hay.append(label(program)).append(' ').append(program.name).append(' ')
+                    .append(program.event).append(' ').append(program.reward);
+            Promotion promo = self == null || tenant == null ? null : self.promotionFor(tenant, program);
+            if (promo != null) {
+                hay.append(' ').append(promo.getTitle()).append(' ').append(promo.getDetails())
+                        .append(' ').append(promo.getStampReward());
+            }
+            searchable.add(hay.toString());
+            programTokens.add(stampTokens(hay.toString()));
+        }
+
+        double best = 0;
+        double[] scores = new double[programs.size()];
         for (int i = 0; i < programs.size(); i++) {
             LoyaltyPrograms.Program program = programs.get(i);
             String[] names = new String[]{label(program), program.name, program.event};
-            boolean hit = false;
-            for (int n = 0; n < names.length && !hit; n++) {
+            double score = 0;
+            for (int n = 0; n < names.length; n++) {
                 String name = normalizeStampText(names[n]);
                 if (!name.isEmpty() && normalized.contains(name)) {
-                    hit = true;
+                    score = Math.max(score, 100);
+                } else if (!name.isEmpty() && compact.contains(name.replace(" ", ""))) {
+                    score = Math.max(score, 95);
                 }
             }
-            if (!hit && !textTokens.isEmpty()) {
-                java.util.Set<String> programTokens = stampTokens(label(program) + " " + program.name);
-                if (programTokens.containsAll(textTokens)
-                        && (textTokens.size() >= 2 || textTokens.iterator().next().length() >= 4)) {
-                    hit = true;
+            if (buyFree && ReplyIntent.isBuyFreeAsk(searchable.get(i))) {
+                score = Math.max(score, 90);
+            }
+            if (!textTokens.isEmpty()) {
+                int hits = 0;
+                for (String token : textTokens) {
+                    if (fuzzyTokenHit(token, programTokens.get(i), searchable.get(i))) {
+                        hits++;
+                    }
+                }
+                if (hits == textTokens.size()) {
+                    score = Math.max(score, 80 + hits);
+                } else if (hits >= 2 && hits * 2 >= textTokens.size()) {
+                    score = Math.max(score, 60 + hits);
+                } else if (hits == 1 && textTokens.size() == 1) {
+                    String only = textTokens.iterator().next();
+                    // One distinctive word ("Aqua", "Oligio") only when it
+                    // points at exactly one active promo.
+                    int owners = 0;
+                    for (int j = 0; j < programs.size(); j++) {
+                        if (fuzzyTokenHit(only, programTokens.get(j), searchable.get(j))) {
+                            owners++;
+                        }
+                    }
+                    if (owners == 1 && (only.length() >= 4 || isCjk(only))) {
+                        score = Math.max(score, 70);
+                    }
                 }
             }
-            if (hit) {
-                matched.add(program);
+            scores[i] = score;
+            best = Math.max(best, score);
+        }
+        if (best < 60) {
+            return matched;
+        }
+        for (int i = 0; i < programs.size(); i++) {
+            if (scores[i] >= best - 0.01) {
+                matched.add(programs.get(i));
             }
         }
         return matched;
+    }
+
+    private static boolean isCjk(String token) {
+        return token != null && token.matches(".*[\\u4e00-\\u9fff].*");
+    }
+
+    /** Exact, prefix, CJK substring, or small-typo token match. */
+    static boolean fuzzyTokenHit(String token, java.util.Set<String> programTokens, String searchable) {
+        if (token == null || programTokens == null) {
+            return false;
+        }
+        if (programTokens.contains(token)) {
+            return true;
+        }
+        if (isCjk(token) && searchable != null
+                && normalizeStampText(searchable).replace(" ", "").contains(token)) {
+            return true;
+        }
+        for (String candidate : programTokens) {
+            if (candidate.startsWith(token) || token.startsWith(candidate)) {
+                if (Math.min(candidate.length(), token.length()) >= 4) {
+                    return true;
+                }
+            }
+            int limit = token.length() >= 8 ? 2 : token.length() >= 5 ? 1 : 0;
+            if (limit > 0 && Math.abs(candidate.length() - token.length()) <= limit
+                    && editDistance(token, candidate) <= limit) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static int editDistance(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) {
+            prev[j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] swap = prev;
+            prev = cur;
+            cur = swap;
+        }
+        return prev[b.length()];
     }
 
     private static String normalizeStampText(String text) {
@@ -1075,10 +1249,14 @@ public class LoyaltyService {
 
     private static java.util.Set<String> stampTokens(String text) {
         java.util.Set<String> stop = new java.util.HashSet<String>(java.util.Arrays.asList(
-                "stamp", "card", "kad", "setem", "loyalty", "reward", "rewards", "my", "promo",
-                "promotion", "offer", "join", "daftar", "sertai", "buy", "free", "get", "the",
-                "a", "an", "i", "want", "please", "pls", "for", "to", "of", "and", "facial",
-                "treatment", "clinic", "session", "saya", "nak", "mahu"));
+                "stamp", "card", "kad", "setem", "cop", "loyalty", "reward", "rewards", "my",
+                "promo", "promosi", "promotion", "offer", "tawaran", "voucher", "baucar",
+                "coupon", "kupon", "discount", "diskaun", "points", "point", "mata", "ganjaran",
+                "join", "daftar", "sertai", "register", "signup", "buy", "beli", "free",
+                "percuma", "get", "the", "a", "an", "i", "want", "please", "pls", "for",
+                "to", "of", "and", "facial", "treatment", "clinic", "session", "saya", "nak",
+                "mahu", "ada", "got", "ah", "lah", "ya", "ke", "tak", "boleh", "still",
+                "valid", "each", "only", "customer", "same", "book", "weekday"));
         java.util.Set<String> tokens = new java.util.HashSet<String>();
         String[] parts = normalizeStampText(text).split(" ");
         for (int i = 0; i < parts.length; i++) {

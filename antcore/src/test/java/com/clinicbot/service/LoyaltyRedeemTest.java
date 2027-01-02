@@ -201,6 +201,48 @@ class LoyaltyRedeemTest {
         assertEquals(null, service.customerStampReply(tenant, lead, "hello there", "en"));
     }
 
+    @Test
+    void multilingualStampPromoTriggersShowProgress() {
+        card.setStamps(1);
+        String[] asks = {"loyalty card", "reward", "my points", "voucher", "promo",
+                "promotion", "offer", "B2F1", "buy2free1", "kad cop", "mata ganjaran",
+                "promosi", "tawaran", "印章卡", "集点卡", "积分", "优惠", "促销", "买二送一"};
+        for (String ask : asks) {
+            String reply = service.customerStampReply(tenant, lead, ask, "en");
+            assertTrue(reply != null && reply.contains("Kopi Card"), ask + " -> " + reply);
+            assertTrue(reply.contains("1 of 3"), ask + " -> " + reply);
+        }
+    }
+
+    @Test
+    void fuzzyPromoNameTypoMatches() {
+        card.setStamps(1);
+        String reply = service.customerStampReply(tenant, lead, "kopii promo", "en");
+        assertTrue(reply.contains("Kopi Card"), reply);
+        assertTrue(reply.contains("1 of 3"), reply);
+    }
+
+    @Test
+    void llmIntentFallbackRunsDeterministicAction() {
+        card.setStamps(1);
+        StampPromoIntentService intent = mock(StampPromoIntentService.class);
+        when(intent.detect(anyString(), any())).thenReturn(
+                new StampPromoIntentService.Result("stamp_promo", "view", "Kopi Card", 0.9));
+        service.setStampPromoIntentService(intent);
+        String reply = service.customerStampReply(
+                tenant, lead, "member benefit thing still got ah", "en");
+        assertTrue(reply.contains("Kopi Card"), reply);
+        assertTrue(reply.contains("1 of 3"), reply);
+    }
+
+    @Test
+    void bookingAndComplaintWinOverPromoWording() {
+        assertEquals(null, service.customerStampReply(
+                tenant, lead, "book Kopi promo tomorrow 2pm", "en"));
+        assertEquals(null, service.customerStampReply(
+                tenant, lead, "promo refund complaint", "en"));
+    }
+
     /** In-memory card store so apply() creating a new cycle row is visible to cards(). */
     private List<LoyaltyCard> useInMemoryCards() {
         final List<LoyaltyCard> rows = new ArrayList<LoyaltyCard>();

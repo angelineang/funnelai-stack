@@ -104,6 +104,28 @@ public class OpenAiClientService {
     }
 
     /**
+     * Structured intent classification on the cheap platform chat model.
+     * Caller supplies a JSON-only system prompt and validates every field;
+     * mock and API failures return an error result so callers fail open.
+     */
+    public LlmResult classifyJson(String systemPrompt, String userPrompt) {
+        if ("MOCK".equals(provider()) || !hasText(openAiProperties.getApiKey())) {
+            return new LlmResult("", 0, true);
+        }
+        try {
+            ObjectNode body = chatBody(systemPrompt, userPrompt);
+            body.put("model", openAiProperties.getChatModel());
+            body.put("max_tokens", 90);
+            body.put("temperature", 0);
+            String url = trimSlash(openAiProperties.getBaseUrl()) + "/chat/completions";
+            return readChat(url, body, openAiHeaders());
+        } catch (Exception e) {
+            log.warn("classifyJson failed via {}: {}", provider(), e.getMessage());
+            return new LlmResult("", 0, true);
+        }
+    }
+
+    /**
      * Short creative reply on the cheap platform chat model (higher temperature).
      * Used for greetings so each hello is freshly written — never a cached / canned line.
      */

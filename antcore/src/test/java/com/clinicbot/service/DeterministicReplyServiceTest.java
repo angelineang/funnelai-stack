@@ -44,5 +44,17 @@ public class DeterministicReplyServiceTest {
         assertEquals(ReplyIntent.STAMP, ReplyIntent.classify("Stamp card"));
         assertEquals(ReplyIntent.STAMP, ReplyIntent.classify("my reward"));
         assertTrue(ReplyIntent.isStampAsk("kad setem saya"));
+        String[] stampAsks = {"loyalty card", "reward", "my points", "kad cop",
+                "mata ganjaran", "印章卡", "集点卡", "我的积分"};
+        for (String ask : stampAsks) {
+            assertTrue(ReplyIntent.isStampAsk(ask), ask);
+        }
+        String[] promoAsks = {"promo", "promotion", "offer", "voucher", "B2F1",
+                "buy2free1", "buy 2 free 1", "promosi", "tawaran", "baucar",
+                "beli 2 percuma 1", "优惠", "促销", "买二送一", "got promo ah"};
+        for (String ask : promoAsks) {
+            assertTrue(ReplyIntent.isPromoAsk(ask), ask);
+            assertTrue(ReplyIntent.isStampPromoAsk(ask), ask);
+        }
     }
 }
