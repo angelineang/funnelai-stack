@@ -11,7 +11,9 @@ import java.time.Instant;
 @Entity
 @Table(name = "social_comment", indexes = {
         @Index(name = "idx_social_comment_tenant_created", columnList = "tenant_id,created_at"),
-        @Index(name = "idx_social_comment_status", columnList = "tenant_id,reply_status")
+        @Index(name = "idx_social_comment_status", columnList = "tenant_id,reply_status"),
+        @Index(name = "idx_social_comment_tenant_commented", columnList = "tenant_id,commented_at"),
+        @Index(name = "idx_social_comment_tenant_platform_status", columnList = "tenant_id,platform,reply_status,commented_at")
 }, uniqueConstraints = {
         @UniqueConstraint(name = "uk_social_comment_external", columnNames = "external_comment_id")
 })

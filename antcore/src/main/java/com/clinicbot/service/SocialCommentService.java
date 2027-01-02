@@ -424,7 +424,7 @@ public class SocialCommentService {
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             out.put("synced", Integer.valueOf(0));
             out.put("skipped", "already-running");
-            out.put("comments", listComments(tenant, 50));
+            out.put("comments", commentsPage(tenant, 0, 20, null).get("comments"));
             out.putAll(statusFor(tenant));
             return out;
         }
@@ -436,8 +436,16 @@ public class SocialCommentService {
                     tenant.getCode(), upserted, System.currentTimeMillis() - started);
             Map<String, Object> out = new LinkedHashMap<String, Object>();
             out.put("synced", Integer.valueOf(upserted));
-            out.put("comments", listComments(tenant, 50));
-            out.put("posts", socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId()));
+            Map<String, Object> firstComments = commentsPage(tenant, 0, 20, null);
+            out.put("comments", firstComments.get("comments"));
+            out.put("commentsTotal", firstComments.get("total"));
+            out.put("commentsHasMore", firstComments.get("hasMore"));
+            org.springframework.data.domain.Page<com.clinicbot.domain.SocialPost> firstPosts =
+                    socialPostRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId(),
+                            PageRequest.of(0, 20));
+            out.put("posts", firstPosts.getContent());
+            out.put("postsTotal", Long.valueOf(firstPosts.getTotalElements()));
+            out.put("postsHasMore", Boolean.valueOf(firstPosts.hasNext()));
             out.putAll(statusFor(tenant));
             return out;
         } finally {
@@ -605,12 +613,16 @@ public class SocialCommentService {
         // Pass URI (not String): toUriString() + getForEntity(String) double-encodes { } → %257B (Graph 2500).
         URI uri = feedCommentsUri(GRAPH, creds.pageId, creds.token);
         try {
-            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
-            JsonNode data = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody()).path("data");
-            if (!data.isArray()) {
-                return 0;
-            }
             int count = 0;
+            // Meta cursor paging: follow paging.next incrementally, bounded
+            // to 5 pages x 20 posts per sync so one tenant cannot stall sync.
+            for (int page = 0; page < 5 && uri != null; page++) {
+            ResponseEntity<String> resp = restTemplate.getForEntity(uri, String.class);
+            JsonNode root = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+            JsonNode data = root.path("data");
+            if (!data.isArray() || data.size() == 0) {
+                break;
+            }
             for (int i = 0; i < data.size(); i++) {
                 JsonNode post = data.get(i);
                 String postId = text(post, "id");
@@ -624,6 +636,9 @@ public class SocialCommentService {
                         count++;
                     }
                 }
+            }
+            String next = root.path("paging").path("next").asText("");
+            uri = next == null || next.trim().isEmpty() ? null : URI.create(next);
             }
             count += backfillBlankComments(tenant, creds);
             return count;

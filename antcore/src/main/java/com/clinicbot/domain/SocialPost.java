@@ -8,7 +8,9 @@ import javax.persistence.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "social_post")
+@Table(name = "social_post", indexes = {
+        @Index(name = "idx_social_post_tenant_created", columnList = "tenant_id,created_at"),
+        @Index(name = "idx_social_post_tenant_platform_created", columnList = "tenant_id,platform,created_at")})
 @Getter
 @Setter
 public class SocialPost {
