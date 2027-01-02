@@ -321,6 +321,7 @@ public class WalletPassService {
         Lead lead = requireLead(tenant, waUser);
         String program = resolveProgram(tenant, lead, programId);
         Map<String, Object> card = ensureEnrolled(tenant, lead, program);
+        requireUsableCard(card);
         Long cardId = cardIdOf(card);
         String token = tokens.sign(WalletTokenService.PURPOSE_ADD,
                 tenant.getId(), lead.getWaUser(), program, cardId, ADD_TOKEN_TTL_SECONDS);
@@ -349,11 +350,14 @@ public class WalletPassService {
         out.put("tenantName", tenant.getName());
         out.put("customerName", lead.getName() == null ? "" : lead.getName());
         out.put("card", card);
-        out.put("appleConfigured", Boolean.valueOf(properties.appleConfigured()));
-        out.put("googleConfigured", Boolean.valueOf(properties.googleConfigured()));
-        out.put("appleUrl", baseUrl() + "/api/wallet/add/" + token.trim() + "/apple.pkpass");
-        out.put("googleUrl", baseUrl() + "/api/wallet/add/" + token.trim() + "/google?redirect=1");
-        out.put("manualCode", manualCode(tenant, lead, claims.programId, cardIdOf(card)));
+        boolean usable = "active".equals(String.valueOf(card.get("status")));
+        out.put("usable", Boolean.valueOf(usable));
+        out.put("blockedReason", usable ? "" : blockedReason(card));
+        out.put("appleConfigured", Boolean.valueOf(usable && properties.appleConfigured()));
+        out.put("googleConfigured", Boolean.valueOf(usable && properties.googleConfigured()));
+        out.put("appleUrl", usable ? baseUrl() + "/api/wallet/add/" + token.trim() + "/apple.pkpass" : "");
+        out.put("googleUrl", usable ? baseUrl() + "/api/wallet/add/" + token.trim() + "/google?redirect=1" : "");
+        out.put("manualCode", usable ? manualCode(tenant, lead, claims.programId, cardIdOf(card)) : "");
         out.put("status", status());
         return out;
     }
@@ -369,6 +373,7 @@ public class WalletPassService {
         Tenant tenant = requireTenant(claims.tenantId);
         Lead lead = requireLead(tenant, claims.waUser);
         Map<String, Object> card = enrolledCardForClaims(tenant, lead, claims);
+        requireUsableCard(card);
         Long cardId = cardIdOf(card);
         String serial = tokens.serialNumber(tenant.getId(), lead.getWaUser(), claims.programId, cardId);
         WalletPassRegistration row = upsertRegistration(tenant, lead, claims.programId, cardId,
@@ -529,6 +534,7 @@ public class WalletPassService {
         Tenant tenant = requireTenant(claims.tenantId);
         Lead lead = requireLead(tenant, claims.waUser);
         Map<String, Object> cardView = enrolledCardForClaims(tenant, lead, claims);
+        requireUsableCard(cardView);
         Long cardId = cardIdOf(cardView);
         String issuerId = properties.getGoogle().getIssuerId().trim();
         String serial = tokens.serialNumber(tenant.getId(), lead.getWaUser(), claims.programId, cardId);
@@ -803,6 +809,7 @@ public class WalletPassService {
         out.put("card", card);
         out.put("canStamp", Boolean.valueOf(active && stamps < goal));
         out.put("canRedeem", Boolean.valueOf(active && goal > 0 && stamps >= goal));
+        out.put("blockedReason", active ? "" : blockedReason(card));
         out.put("source", resolved.manual ? "manual_code" : "qr");
         return out;
     }
@@ -876,6 +883,22 @@ public class WalletPassService {
         }
         loyaltyService.apply(tenant, lead.getWaUser(), programId);
         return loyaltyService.card(tenant, lead, programId);
+    }
+
+    /** Plain customer/staff reason a card cannot be added, stamped or redeemed. */
+    static String blockedReason(Map<String, Object> card) {
+        String status = card == null ? "" : String.valueOf(card.get("status"));
+        if ("expired".equals(status)) return "This stamp card has expired.";
+        if ("inactive".equals(status)) return "This stamp promotion is not active.";
+        if ("redeemed".equals(status)) return "This stamp card is already redeemed.";
+        if ("removed".equals(status)) return "This stamp card was removed.";
+        return "This stamp card is not active.";
+    }
+
+    static void requireUsableCard(Map<String, Object> card) {
+        if (card == null || !"active".equals(String.valueOf(card.get("status")))) {
+            throw new IllegalArgumentException(blockedReason(card));
+        }
     }
 
     static Long cardIdOf(Map<String, Object> card) {

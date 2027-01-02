@@ -661,6 +661,7 @@ public class ConversationController {
         Promotion saved = promotionRepository.save(p);
         if (loyaltyService != null) {
             loyaltyService.syncPromotionProgram(tenant, saved);
+            loyaltyService.syncPromotionCards(tenant, saved);
         }
         return LeadViews.promotion(saved);
     }

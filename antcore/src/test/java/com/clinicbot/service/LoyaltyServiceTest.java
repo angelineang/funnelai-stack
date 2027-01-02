@@ -1,6 +1,7 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.Lead;
+import com.clinicbot.domain.LoyaltyCard;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
@@ -136,5 +137,76 @@ class LoyaltyServiceTest {
         promo.setStartsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE));
         promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE));
         service.apply(tenant, "60123456789", programId);
+    }
+
+    @Test
+    void deactivatedAndEndedPromoCardsAreNotUsable() {
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(org.mockito.ArgumentMatchers.any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
+        LeadRepository leads = mock(LeadRepository.class);
+        LoyaltyCardRepository cards = mock(LoyaltyCardRepository.class);
+        PromotionRepository promos = mock(PromotionRepository.class);
+        LoyaltyService service = new LoyaltyService(leads,
+                mock(LoyaltyStampRepository.class), cards,
+                mock(TenantRepository.class), promos,
+                mock(ConversationService.class), txManager);
+        Tenant tenant = new Tenant();
+        tenant.setId(1L);
+        Promotion promo = new Promotion();
+        promo.setId(7L);
+        promo.setTenantId(1L);
+        promo.setTitle("Aqua Shine Facial Buy 2 Free 1");
+        promo.setCategory("stamp");
+        promo.setStampGoal(Integer.valueOf(2));
+        promo.setStampReward("Aqua Shine Facial");
+        promo.setStartsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).minusDays(10));
+        promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).plusDays(20));
+        service.syncPromotionProgram(tenant, promo);
+        String programId = LoyaltyPrograms.saved(tenant.getLoyaltyPrograms()).get(0).id;
+        Lead lead = new Lead();
+        lead.setTenantId(1L);
+        lead.setWaUser("60123456789");
+        when(leads.findByTenantIdAndWaUser(1L, "60123456789"))
+                .thenReturn(java.util.Optional.of(lead));
+        when(promos.findByIdAndTenantId(7L, 1L)).thenReturn(java.util.Optional.of(promo));
+        LoyaltyCard card = new LoyaltyCard();
+        card.setId(42L);
+        card.setTenantId(1L);
+        card.setWaUser("60123456789");
+        card.setProgramId(programId);
+        card.setYearMonth(LoyaltyPrograms.thisMonth(java.time.Instant.now()));
+        card.setStamps(2);
+        card.setStatus("active");
+        when(cards.findByTenantIdAndWaUserOrderByIdAsc(1L, "60123456789"))
+                .thenReturn(java.util.Collections.singletonList(card));
+        when(cards.findByTenantIdAndWaUserAndProgramIdAndYearMonth(
+                org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq("60123456789"),
+                org.mockito.ArgumentMatchers.eq(programId), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.Optional.of(card));
+
+        // Deactivated promo: card is inactive (not expired), stamp/redeem blocked.
+        promo.setActive(Boolean.FALSE);
+        assertEquals("inactive", service.card(tenant, lead, programId).get("status"));
+        assertEquals(Boolean.FALSE, service.card(tenant, lead, programId).get("open"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.stamp(tenant, "60123456789", programId, false))
+                .getMessage().contains("not active"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.redeem(tenant, "60123456789", programId, false))
+                .getMessage().contains("not active"));
+
+        // Ended promo: card is expired even if deactivated too, plain reason.
+        promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).minusDays(1));
+        assertEquals("expired", service.card(tenant, lead, programId).get("status"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.redeem(tenant, "60123456789", programId, false))
+                .getMessage().contains("expired"));
+
+        // Reactivated inside window: usable again, stamps preserved.
+        promo.setActive(Boolean.TRUE);
+        promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).plusDays(20));
+        assertEquals("active", service.card(tenant, lead, programId).get("status"));
+        assertEquals(Integer.valueOf(2), service.card(tenant, lead, programId).get("stamps"));
     }
 }

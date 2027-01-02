@@ -71,6 +71,45 @@ public class LoyaltyService {
         this.stampPromoIntentService = stampPromoIntentService;
     }
 
+    /**
+     * Promo activated/deactivated/edited: push the new status (active /
+     * inactive / expired) to every issued pass for that promotion so an
+     * existing Apple/Google pass does not keep looking usable. Best-effort.
+     */
+    public void syncPromotionCards(Tenant tenant, Promotion promo) {
+        if (tenant == null || tenant.getId() == null || promo == null || promo.getId() == null
+                || walletSyncService == null) {
+            return;
+        }
+        try {
+            java.util.Set<String> programIds = new java.util.HashSet<String>();
+            for (LoyaltyPrograms.Program program : savedPrograms(tenant)) {
+                if (String.valueOf(promo.getId()).equals(
+                        program.promotionId == null ? "" : program.promotionId.trim())) {
+                    programIds.add(program.id);
+                }
+            }
+            if (programIds.isEmpty()) {
+                return;
+            }
+            java.util.Set<String> seen = new java.util.HashSet<String>();
+            for (LoyaltyCard row : loyaltyCardRepository.findByTenantIdOrderByIdDesc(tenant.getId())) {
+                String programId = baseProgramId(row.getProgramId());
+                if (!programIds.contains(programId) || "removed".equals(row.getStatus())
+                        || !seen.add(row.getWaUser() + "|" + programId)) {
+                    continue;
+                }
+                Lead lead = leadRepository.findByTenantIdAndWaUser(tenant.getId(), row.getWaUser())
+                        .orElse(null);
+                if (lead != null) {
+                    syncWallet(tenant, lead, programId);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Pass sync is best-effort; the promo change is already saved.
+        }
+    }
+
     /** Push the new balance to issued Apple/Google passes; never fails the stamp. */
     private void syncWallet(Tenant tenant, Lead lead, String programId) {
         if (walletSyncService == null) {
@@ -437,8 +476,8 @@ public class LoyaltyService {
         out.put("color", program == null ? "navy" : LoyaltyPrograms.color(program.color));
         out.put("month", row.getYearMonth());
         String status = isRedeemedStatus(row.getStatus()) ? "redeemed"
-                : "active".equals(cardStatus(tenant, program, row, month)) ? "active" : "expired";
-        out.put("open", Boolean.FALSE);
+                : cardStatus(tenant, program, row, month);
+        out.put("open", Boolean.valueOf("active".equals(status)));
         out.put("stamps", Integer.valueOf(Math.max(0, row.getStamps())));
         out.put("status", status);
         out.put("full", Boolean.FALSE);
@@ -662,6 +701,9 @@ public class LoyaltyService {
             if ("expired".equals(cardState)) {
                 throw new IllegalArgumentException("This stamp card has expired.");
             }
+            if (!"active".equals(cardState)) {
+                throw new IllegalArgumentException("This stamp promotion is not active.");
+            }
             int updated = addStamp(card.getStamps(), program.goal);
             card.setStamps(updated);
             loyaltyCardRepository.save(card);
@@ -700,7 +742,14 @@ public class LoyaltyService {
                 already[0] = true;
                 return null;
             }
-            if (!"active".equals(cardStatus(tenant, program, card, month)) || card.getStamps() < program.goal) {
+            String redeemState = cardStatus(tenant, program, card, month);
+            if ("expired".equals(redeemState)) {
+                throw new IllegalArgumentException("This stamp card has expired.");
+            }
+            if (!"active".equals(redeemState)) {
+                throw new IllegalArgumentException("This stamp promotion is not active.");
+            }
+            if (card.getStamps() < program.goal) {
                 throw new IllegalArgumentException("The card is not full yet.");
             }
             card.setStatus("redeemed");
@@ -736,6 +785,7 @@ public class LoyaltyService {
         Map<String, Object> full = null;
         Map<String, Object> active = null;
         boolean redeemed = false;
+        boolean inactive = false;
         for (int i = 0; i < enrolled.size(); i++) {
             Map<String, Object> row = enrolled.get(i);
             if (Boolean.TRUE.equals(row.get("full")) && full == null) {
@@ -746,6 +796,9 @@ public class LoyaltyService {
             }
             if ("redeemed".equals(String.valueOf(row.get("status")))) {
                 redeemed = true;
+            }
+            if ("inactive".equals(String.valueOf(row.get("status")))) {
+                inactive = true;
             }
         }
         if (full != null) {
@@ -758,6 +811,9 @@ public class LoyaltyService {
         }
         if (active != null) {
             return notFullReply(locale, active);
+        }
+        if (inactive) {
+            return inactiveReply(locale);
         }
         if (redeemed) {
             return alreadyRedeemedReply(locale);
@@ -805,6 +861,16 @@ public class LoyaltyService {
             return "这张印章卡已经过期了。";
         }
         return "That stamp card has expired.";
+    }
+
+    static String inactiveReply(String locale) {
+        if ("ms".equals(locale)) {
+            return "Promosi setem itu tidak aktif buat masa ini.";
+        }
+        if ("zh".equals(locale)) {
+            return "这个印章优惠目前未启用。";
+        }
+        return "That stamp promotion is not active right now.";
     }
 
     static String notFullReply(String locale, Map<String, Object> active) {
@@ -1455,8 +1521,17 @@ public class LoyaltyService {
                 && program.month.trim().compareTo(month) < 0) {
             return "expired";
         }
-        if (promotionEnded(tenant, program)) {
-            return "expired";
+        Promotion promo = promotionFor(tenant, program);
+        if (program != null && program.promotionId != null && !program.promotionId.trim().isEmpty()) {
+            LocalDate today = LocalDate.now(LoyaltyPrograms.ZONE);
+            if (promo != null && promo.getEndsOn() != null && promo.getEndsOn().isBefore(today)) {
+                return "expired";
+            }
+            if (promo == null || !promo.isActive()
+                    || !PromotionCategory.STAMP.equals(promo.getCategory())
+                    || (promo.getStartsOn() != null && promo.getStartsOn().isAfter(today))) {
+                return "inactive";
+            }
         }
         return "active";
     }
@@ -1490,7 +1565,21 @@ public class LoyaltyService {
                 .findByTenantIdAndWaUserAndProgramIdAndYearMonth(
                         tenant.getId(), lead.getWaUser(), program.id, cardMonth(program, month))
                 .orElse(null);
-        return exact == null || "removed".equals(exact.getStatus()) ? null : exact;
+        if (exact != null && !"removed".equals(exact.getStatus())) {
+            return exact;
+        }
+        // Expired/inactive cards from an earlier month must still resolve so a
+        // wallet link shows the plain expired/not-active state for that exact
+        // card instead of silently enrolling or mismatching a different card.
+        LoyaltyCard latest = null;
+        for (LoyaltyCard row : loyaltyCardRepository
+                .findByTenantIdAndWaUserOrderByIdAsc(tenant.getId(), lead.getWaUser())) {
+            if (program.id.equals(baseProgramId(row.getProgramId()))
+                    && !"removed".equals(row.getStatus())) {
+                latest = row;
+            }
+        }
+        return latest;
     }
 
     /**

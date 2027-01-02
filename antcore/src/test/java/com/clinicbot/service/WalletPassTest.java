@@ -380,4 +380,24 @@ class WalletPassTest {
         }
         return entries;
     }
+
+    @Test
+    void expiredAndInactiveCardsCannotBeAddedToWallet() {
+        java.util.Map<String, Object> expired = new java.util.LinkedHashMap<String, Object>();
+        expired.put("status", "expired");
+        assertEquals("This stamp card has expired.", WalletPassService.blockedReason(expired));
+        assertThrows(IllegalArgumentException.class, () -> WalletPassService.requireUsableCard(expired));
+        java.util.Map<String, Object> inactive = new java.util.LinkedHashMap<String, Object>();
+        inactive.put("status", "inactive");
+        assertEquals("This stamp promotion is not active.", WalletPassService.blockedReason(inactive));
+        assertThrows(IllegalArgumentException.class, () -> WalletPassService.requireUsableCard(inactive));
+        java.util.Map<String, Object> active = new java.util.LinkedHashMap<String, Object>();
+        active.put("status", "active");
+        WalletPassService.requireUsableCard(active);
+        // Issued pass payloads void inactive/expired passes.
+        WalletPassPayloads.Card card = WalletPassPayloads.cardFrom(inactive, "Nuvo Clinic", "Angeline");
+        assertTrue(WalletPassPayloads.voided(card));
+        assertEquals("Not active", WalletPassPayloads.statusLabel(card));
+        assertEquals("INACTIVE", WalletPassPayloads.googleObject(card, "1.class", "1.object", "tok").get("state"));
+    }
 }

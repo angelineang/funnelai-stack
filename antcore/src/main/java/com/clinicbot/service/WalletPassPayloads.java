@@ -91,6 +91,7 @@ final class WalletPassPayloads {
     static String statusLabel(Card card) {
         if ("redeemed".equals(card.status)) return "Redeemed";
         if ("expired".equals(card.status)) return "Expired";
+        if ("inactive".equals(card.status)) return "Not active";
         if ("removed".equals(card.status)) return "Removed";
         return card.stamps >= card.goal ? "Ready to redeem" : "Active";
     }
