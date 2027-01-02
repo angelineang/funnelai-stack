@@ -30,6 +30,10 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   const [roster, setRoster] = useState<any>(null);
   const [shiftEdit, setShiftEdit] = useState<any>(null);
   const [capacityOverride, setCapacityOverride] = useState({ date: "", capacity: 1, branchId: "", serviceId: "", note: "" });
+  const [monthOpen, setMonthOpen] = useState(false);
+  const [monthCursor, setMonthCursor] = useState(() => isoDate(new Date()).slice(0, 7));
+  const [monthData, setMonthData] = useState<any>(null);
+  const [monthBusy, setMonthBusy] = useState(false);
   const [view, setView] = useRememberedTab("calendarView", "week", ["day", "week"] as const);
   const [anchor, setAnchor] = useState(isoDate(new Date()));
   const [error, setError] = useState("");
@@ -113,6 +117,23 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
   }
   useEffect(() => { load(); }, [company, anchor, view, slotService, slotResource, slotBranch]);
 
+  async function loadMonth(month: string) {
+    setMonthBusy(true);
+    try {
+      const data = await api("/api/calendar/" + company + "/month?month=" + month
+        + (slotService ? "&serviceId=" + slotService : "")
+        + (slotBranch ? "&branchId=" + slotBranch : ""));
+      setMonthData(data);
+    } catch (e: any) {
+      setError(e.message || "Failed to load month");
+    } finally {
+      setMonthBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (monthOpen) loadMonth(monthCursor);
+  }, [monthOpen, monthCursor, company, slotService, slotBranch]);
+
   function shiftPeriod(dir: 1 | -1) {
     const d = new Date(anchor + "T00:00:00");
     d.setDate(d.getDate() + dir * (view === "week" ? 7 : 1));
@@ -170,6 +191,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
         <div className="flex flex-wrap items-center gap-3">
           <button className={view === "day" ? goldBtn : ghostBtn} onClick={() => setView("day")}>Day</button>
           <button className={view === "week" ? goldBtn : ghostBtn} onClick={() => setView("week")}>Week</button>
+          <button className={ghostBtn} onClick={() => { setMonthCursor(anchor.slice(0, 7)); setMonthOpen(true); }}>Month</button>
           <input type="date" className={input} value={anchor} onChange={(e) => setAnchor(e.target.value)} />
           <button className={ghostBtn} onClick={() => setAnchor(isoDate(new Date()))}>Today</button>
           <span className="ml-auto flex items-center gap-2">
@@ -657,6 +679,66 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
               )}
               <button className={ghostBtn} onClick={() => setShiftEdit(null)}>Cancel</button>
             </div>
+          </div>
+        </div>
+      )}
+
+
+      {monthOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-4" onClick={() => setMonthOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Monthly booking calendar"
+            className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.35)] bg-card-grad p-4 shadow-lift sm:p-5"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className={ghostBtn + " px-3"} aria-label="Previous month" onClick={() => {
+                const d = new Date(monthCursor + "-01T00:00:00"); d.setMonth(d.getMonth() - 1);
+                setMonthCursor(isoDate(d).slice(0, 7));
+              }}>‹</button>
+              <h3 className="font-display text-xl text-ivory">
+                {new Date(monthCursor + "-01T00:00:00").toLocaleDateString("en-MY", { month: "long", year: "numeric" })}
+              </h3>
+              <button className={ghostBtn + " px-3"} aria-label="Next month" onClick={() => {
+                const d = new Date(monthCursor + "-01T00:00:00"); d.setMonth(d.getMonth() + 1);
+                setMonthCursor(isoDate(d).slice(0, 7));
+              }}>›</button>
+              <span className="text-xs text-slate-400">Tap a date to jump to Day view</span>
+              <button aria-label="Close month calendar" className="ml-auto flex h-8 w-8 items-center justify-center rounded-full border border-[rgba(216,180,106,.45)] text-amber-100"
+                onClick={() => setMonthOpen(false)}>×</button>
+            </div>
+            {monthBusy && !monthData ? <p className="mt-4 text-sm text-slate-400">Loading month…</p> : (
+              <div className="mt-4 overflow-x-auto">
+                <div className="grid min-w-[640px] grid-cols-7 gap-1.5">
+                  {DAYS.map((day) => <div key={day} className="px-1 text-center text-[11px] font-bold uppercase tracking-wide text-amber-200">{day}</div>)}
+                  {Array.from({ length: (new Date(monthCursor + "-01T00:00:00").getDay() + 6) % 7 }).map((_, i) => <div key={"blank-" + i} />)}
+                  {(monthData?.days || []).map((day: any) => {
+                    const isToday = day.date === isoDate(new Date());
+                    const isAnchor = day.date === anchor;
+                    return (
+                      <button key={day.date} type="button"
+                        className={"min-h-[92px] rounded-xl border p-2 text-left align-top " + (isAnchor
+                          ? "border-[#d8b46a] bg-[rgba(216,180,106,.12)]"
+                          : "border-slate-800 bg-[#0d1424] hover:border-[rgba(216,180,106,.45)]")}
+                        onClick={() => { setAnchor(day.date); setView("day"); setMonthOpen(false); }}>
+                        <span className={"text-sm font-bold " + (isToday ? "text-amber-200" : "text-slate-100")}>
+                          {Number(day.date.slice(8, 10))}{isToday ? " · today" : ""}
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-snug text-slate-300">
+                          {day.bookings ? day.confirmed + " confirmed" + (day.pending ? " · " + day.pending + " pending" : "") : "No bookings"}
+                        </span>
+                        <span className={"mt-1 inline-block rounded-full border px-1.5 py-0.5 text-[10px] " + (day.freeSlots
+                          ? "border-emerald-500/40 text-emerald-200"
+                          : "border-rose-500/40 text-rose-200")}>
+                          {monthData?.enabled
+                            ? day.freeSlots ? day.freeSlots + " free starts · up to " + day.maxRemaining + " left" : "Full / closed"
+                            : "Calendar off"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-slate-500">Free starts use the selected service/branch, treatment duration + buffer, roster and capacity settings.</p>
           </div>
         </div>
       )}

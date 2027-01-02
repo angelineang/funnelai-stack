@@ -499,6 +499,64 @@ public class CalendarController {
         return eventView(b, null, null);
     }
 
+    /** Month pop-out summary: bookings plus free-capacity indicators per date. */
+    @GetMapping("/{tenantCode}/month")
+    public Map<String, Object> month(@RequestHeader(value = "Authorization", required = false) String auth,
+                                     @PathVariable String tenantCode,
+                                     @RequestParam String month,
+                                     @RequestParam(required = false) Long serviceId,
+                                     @RequestParam(required = false) Long branchId) {
+        Tenant tenant = portalAuthService.requireTenant(auth, tenantCode);
+        java.time.YearMonth yearMonth = java.time.YearMonth.parse(month);
+        LocalDate first = yearMonth.atDay(1);
+        LocalDate next = yearMonth.plusMonths(1).atDay(1);
+        Instant from = first.atStartOfDay(BookingCalendarService.ZONE).toInstant();
+        Instant to = next.atStartOfDay(BookingCalendarService.ZONE).toInstant();
+        List<BookingRequest> rows = bookingRepo
+                .findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
+                        tenant.getId(),
+                        Arrays.asList(BookingRequest.CONFIRMED, BookingRequest.SENT_TO_RECEPTIONIST), from, to);
+        BookingCalendarService.DurationPlan plan = calendar.durationPlanForService(tenant, serviceId);
+        List<Map<String, Object>> days = new ArrayList<Map<String, Object>>();
+        for (int day = 1; day <= yearMonth.lengthOfMonth(); day++) {
+            LocalDate date = yearMonth.atDay(day);
+            int confirmed = 0;
+            int pending = 0;
+            for (BookingRequest row : rows) {
+                if (row.getSlotStart() == null) continue;
+                if (branchId != null && row.getBranchId() != null && !branchId.equals(row.getBranchId())) continue;
+                if (!date.equals(row.getSlotStart().atZone(BookingCalendarService.ZONE).toLocalDate())) continue;
+                if (BookingRequest.CONFIRMED.equals(row.getStatus())) confirmed++;
+                else pending++;
+            }
+            List<BookingCalendarService.SlotInfo> free = calendar.enabled(tenant) && plan.known
+                    ? calendar.availableSlotDetails(tenant, date, serviceId, null, branchId, plan)
+                    : new ArrayList<BookingCalendarService.SlotInfo>();
+            int maxRemaining = 0;
+            int capacity = 0;
+            for (BookingCalendarService.SlotInfo slot : free) {
+                maxRemaining = Math.max(maxRemaining, slot.remaining);
+                capacity = Math.max(capacity, slot.capacity);
+            }
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("date", date.toString());
+            row.put("confirmed", confirmed);
+            row.put("pending", pending);
+            row.put("bookings", confirmed + pending);
+            row.put("freeSlots", free.size());
+            row.put("capacity", capacity);
+            row.put("maxRemaining", maxRemaining);
+            row.put("full", calendar.enabled(tenant) && free.isEmpty());
+            days.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("month", yearMonth.toString());
+        out.put("enabled", calendar.enabled(tenant));
+        out.put("durationKnown", plan.known);
+        out.put("days", days);
+        return out;
+    }
+
     @PostMapping("/{tenantCode}/capacity-overrides")
     public Map<String, Object> saveCapacityOverride(
             @RequestHeader(value = "Authorization", required = false) String auth,
