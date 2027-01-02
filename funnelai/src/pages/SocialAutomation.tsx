@@ -198,7 +198,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
   const [simPostId, setSimPostId] = useState("");
   const [simOwn, setSimOwn] = useState(false);
   const [simResult, setSimResult] = useState<any>(null);
-  const [subTab, setSubTab] = useRememberedTab("automationSubTab", "comment", ["comment", "flows", "test"] as const);
+  const [subTab, setSubTab] = useRememberedTab("automationSubTab", "comment", ["comment", "flows"] as const);
   useEffect(() => {
     if (!form) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setForm(null); };
@@ -449,8 +449,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Automation">
         {([
           { id: "comment", text: s.tabComment, badge: pending.length },
-          { id: "flows", text: s.tabFlows, badge: 0 },
-          { id: "test", text: s.tabTest, badge: 0 }
+          { id: "flows", text: s.tabFlows, badge: 0 }
         ] as const).map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={subTab === item.id}
             className={"rounded-full px-4 py-2 text-sm font-semibold transition "
@@ -569,8 +568,11 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
       </section>
       )}
 
-      {subTab === "test" && (
-      <section className={card}>
+      {subTab === "comment" && (
+      <details className={card}>
+        <summary className="cursor-pointer text-base font-medium text-slate-100">{s.tabTest}</summary>
+        <div className="mt-4 space-y-6">
+      <section>
         <h3 className="text-base font-medium text-slate-100">{s.simulator}</h3>
         <p className="mt-1 text-sm text-slate-400">{s.simulatorIntro}</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -644,10 +646,8 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </div>
         )}
       </section>
-      )}
 
-      {subTab === "test" && (
-      <section className={card}>
+      <section>
         <h3 className="text-base font-medium text-slate-100">{s.history}</h3>
         {initialLoading && !data ? (
           <SkeletonRows count={3} className="mt-3" />
@@ -677,6 +677,8 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </ul>
         )}
       </section>
+        </div>
+      </details>
       )}
 
       {form && (
