@@ -781,6 +781,13 @@ export function Child({
   const [customerInfo, setCustomerInfo] = useState<any>(null);
   const [mergeBusy, setMergeBusy] = useState(false);
   const [mergeSearch, setMergeSearch] = useState("");
+  const [mergeOpen, setMergeOpen] = useState(false);
+  useEffect(() => {
+    if (!mergeOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMergeOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mergeOpen]);
   const [mergeResults, setMergeResults] = useState<any[]>([]);
   const [mergeNote, setMergeNote] = useState("");
   const [mergeTarget, setMergeTarget] = useState<any | null>(null);
@@ -2200,35 +2207,70 @@ export function Child({
                 ))}
               </div>
             )}
-            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-2">
-              <input value={mergeSearch} placeholder={ml.search}
-                className="min-w-0 flex-1 rounded-full border border-slate-700 bg-[rgba(6,11,22,.6)] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-[#d8b46a]"
-                onChange={(e) => {
-                  const q = e.target.value; setMergeSearch(q);
-                  if (q.trim().length < 2) { setMergeResults([]); return; }
-                  api("/api/customers/" + company + "/search?q=" + encodeURIComponent(q)
-                    + (selectedLeadId ? "&excludeLeadId=" + encodeURIComponent(String(selectedLeadId)) : ""))
-                    .then((body: any) => setMergeResults(Array.isArray(body.customers) ? body.customers : []))
-                    .catch(() => setMergeResults([]));
-                }} />
-              {customerInfo && customerInfo.merged && customerInfo.lastMergeAuditId && (
-                <button type="button" disabled={mergeBusy}
-                  className="rounded-full border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-300 disabled:opacity-60"
-                  onClick={() => customerAction("/unmerge", { auditId: customerInfo.lastMergeAuditId, leadId: selectedLeadId })}>{ml.unmerge}</button>
-              )}
-              {mergeNote && <span className="text-xs text-rose-300">{mergeNote}</span>}
-            </div>
-            {mergeResults.length > 0 && (
-              <div className="shrink-0 px-4 pt-1.5">
-                {mergeResults.map((r: any) => (
-                  <div key={String(r.leadId)} className="mb-1 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[rgba(6,11,22,.5)] px-3 py-2">
-                    <span className="text-sm text-slate-100">{shown(r.name) || shown(r.username) || shown(r.phone)}{r.phone ? <span className="ml-2 text-xs text-slate-400">{shown(r.phone)}</span> : null}</span>
-                    <ChannelBadge channel={r.channel === "facebook" ? "Facebook" : r.channel === "instagram" ? "Instagram" : r.channel === "website" ? "Website" : "WhatsApp"} />
-                    <button type="button" disabled={mergeBusy}
-                      className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
-                      onClick={() => { void openMergePreview(r); }}>{ml.select}{Number(r.count) > 1 ? " \u00d7" + r.count : ""}</button>
+            <div className="shrink-0 px-4 pt-2">
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-[rgba(6,11,22,.45)] px-3.5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-100">{ml.linked}: {selectedSiblings.length > 0
+                    ? selectedSiblings.map((sib) => sessionChannel(sib)).join(" + ")
+                    : sessionChannel(selected)}</div>
+                  <div className="text-[11px] leading-4 text-slate-400">
+                    Same customer on another channel? Merge accounts so chats, bookings and stamps stay together.
                   </div>
-                ))}
+                </div>
+                <button type="button" className="shrink-0 rounded-full border border-[rgba(216,180,106,.45)] px-3 py-1.5 text-xs font-semibold text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"
+                  onClick={() => setMergeOpen(true)}>Merge another account</button>
+                {customerInfo && customerInfo.merged && customerInfo.lastMergeAuditId && (
+                  <button type="button" disabled={mergeBusy}
+                    className="shrink-0 rounded-full border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-300 disabled:opacity-60"
+                    onClick={() => customerAction("/unmerge", { auditId: customerInfo.lastMergeAuditId, leadId: selectedLeadId })}>{ml.unmerge}</button>
+                )}
+              </div>
+              {mergeNote && !mergeOpen && <p className="mt-1 text-xs text-rose-300">{mergeNote}</p>}
+            </div>
+            {mergeOpen && (
+              <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-3 sm:p-6"
+                onClick={() => setMergeOpen(false)}>
+                <div role="dialog" aria-modal="true" aria-label="Merge another account"
+                  className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0f1a31] p-4 shadow-2xl sm:p-5"
+                  onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-bold text-[#f4eee2]">Merge another account</h3>
+                      <p className="mt-1 text-xs leading-5 text-slate-400">
+                        For the same customer who contacted you on a different channel
+                        (e.g. WhatsApp + Facebook). Search, select, then preview before merging.
+                      </p>
+                    </div>
+                    <button type="button" aria-label="Close" className="rounded-full border border-slate-600 px-2.5 py-1 text-xs text-slate-200"
+                      onClick={() => setMergeOpen(false)}>✕</button>
+                  </div>
+                  <label className="mt-4 block text-xs font-semibold text-[#f1dba4]">{ml.search}</label>
+                  <input value={mergeSearch} placeholder={ml.search} autoFocus
+                    className="mt-1 w-full rounded-full border border-slate-700 bg-[rgba(6,11,22,.6)] px-3 py-2 text-sm text-slate-100 outline-none focus:border-[#d8b46a]"
+                    onChange={(e) => {
+                      const q = e.target.value; setMergeSearch(q);
+                      if (q.trim().length < 2) { setMergeResults([]); return; }
+                      api("/api/customers/" + company + "/search?q=" + encodeURIComponent(q)
+                        + (selectedLeadId ? "&excludeLeadId=" + encodeURIComponent(String(selectedLeadId)) : ""))
+                        .then((body: any) => setMergeResults(Array.isArray(body.customers) ? body.customers : []))
+                        .catch(() => setMergeResults([]));
+                    }} />
+                  {mergeSearch.trim().length >= 2 && mergeResults.length === 0 && (
+                    <p className="mt-3 text-sm text-slate-500">No matching account found.</p>
+                  )}
+                  <div className="mt-3 space-y-1.5">
+                    {mergeResults.map((r: any) => (
+                      <div key={String(r.leadId)} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[rgba(6,11,22,.5)] px-3 py-2">
+                        <span className="min-w-0 flex-1 text-sm text-slate-100">{shown(r.name) || shown(r.username) || shown(r.phone)}{r.phone ? <span className="ml-2 text-xs text-slate-400">{shown(r.phone)}</span> : null}</span>
+                        <ChannelBadge channel={r.channel === "facebook" ? "Facebook" : r.channel === "instagram" ? "Instagram" : r.channel === "website" ? "Website" : "WhatsApp"} />
+                        <button type="button" disabled={mergeBusy}
+                          className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
+                          onClick={() => { setMergeOpen(false); void openMergePreview(r); }}>{ml.select}{Number(r.count) > 1 ? " ×" + r.count : ""}</button>
+                      </div>
+                    ))}
+                  </div>
+                  {mergeNote && <p className="mt-3 text-xs text-rose-300">{mergeNote}</p>}
+                </div>
               </div>
             )}
             {selected.facts?.bookingStatus === "CONFIRMED" && selected.facts?.bookedSlot && (
