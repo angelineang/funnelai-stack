@@ -783,6 +783,10 @@ export function Child({
   const [mergeSearch, setMergeSearch] = useState("");
   const [mergeResults, setMergeResults] = useState<any[]>([]);
   const [mergeNote, setMergeNote] = useState("");
+  const [mergeTarget, setMergeTarget] = useState<any | null>(null);
+  const [mergePreview, setMergePreview] = useState<any | null>(null);
+  const [mergePreviewBusy, setMergePreviewBusy] = useState(false);
+  const [mergePrimaryLeadId, setMergePrimaryLeadId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteNote, setDeleteNote] = useState("");
@@ -1317,10 +1321,37 @@ export function Child({
       setMergeNote(String((err && err.message) || err));
     } finally { setMergeBusy(false); }
   }
+  async function openMergePreview(row: any) {
+    if (!selectedLeadId || mergeBusy) return;
+    const otherIds = Array.isArray(row.leadIds) && row.leadIds.length > 0 ? row.leadIds : [row.leadId];
+    setMergeTarget({ ...row, leadIds: otherIds });
+    setMergePreview(null); setMergeNote("");
+    setMergePrimaryLeadId(Number(selectedLeadId));
+    setMergePreviewBusy(true);
+    try {
+      const body = await api("/api/customers/" + company + "/merge-preview?leadId="
+        + encodeURIComponent(String(selectedLeadId))
+        + "&otherLeadIds=" + encodeURIComponent(otherIds.join(",")));
+      setMergePreview(body);
+    } catch (err: any) {
+      setMergeNote(String((err && err.message) || err));
+      setMergeTarget(null);
+    } finally { setMergePreviewBusy(false); }
+  }
+  async function confirmMerge() {
+    if (!mergeTarget || !selectedLeadId || mergeBusy) return;
+    const otherIds = (mergeTarget.leadIds || [mergeTarget.leadId]).map(Number);
+    const primaryId = Number(mergePrimaryLeadId || selectedLeadId);
+    const body = primaryId === Number(selectedLeadId)
+      ? { leadId: selectedLeadId, otherLeadId: otherIds[0], otherLeadIds: otherIds }
+      : { leadId: primaryId, otherLeadId: selectedLeadId, otherLeadIds: [selectedLeadId, ...otherIds.filter((id: number) => id !== primaryId)] };
+    await customerAction("/merge", body);
+    setMergeTarget(null); setMergePreview(null);
+  }
   const mergeLabels: Record<string, Record<string, string>> = {
-    en: { same: "Possible same person?", merge: "Merge", mergeAll: "Merge all", notSame: "Not same", linked: "Linked channels", unmerge: "Unmerge", mergeWith: "Merge with\u2026", search: "Search name or phone", oneCard: "One stamp card, shared memory" },
-    ms: { same: "Mungkin orang yang sama?", merge: "Gabung", mergeAll: "Gabung semua", notSame: "Bukan orang sama", linked: "Saluran terhubung", unmerge: "Pisahkan", mergeWith: "Gabung dengan\u2026", search: "Cari nama atau telefon", oneCard: "Satu kad setem, memori dikongsi" },
-    zh: { same: "可能是同一个人？", merge: "合并", mergeAll: "全部合并", notSame: "不是同一人", linked: "已关联渠道", unmerge: "拆分", mergeWith: "合并到\u2026", search: "搜索姓名或电话", oneCard: "一张印章卡，共享记忆" }
+    en: { same: "Possible same person?", merge: "Merge", mergeAll: "Merge all", notSame: "Not same", linked: "Linked channels", unmerge: "Unmerge", mergeWith: "Merge with\u2026", search: "Search name or phone", oneCard: "One stamp card, shared memory", select: "Select", title: "Merge these accounts?", keepPrimary: "Keep as main account", accounts: "accounts", messages: "messages", bookings: "bookings", payments: "payments", stamps: "stamps", confirm: "Confirm merge", cancel: "Cancel", loading: "Loading preview\u2026", preserved: "Conversations, bookings, payments, stamps and memory are kept and shared. You can unmerge later.", already: "These accounts are already linked as one person." },
+    ms: { same: "Mungkin orang yang sama?", merge: "Gabung", mergeAll: "Gabung semua", notSame: "Bukan orang sama", linked: "Saluran terhubung", unmerge: "Pisahkan", mergeWith: "Gabung dengan\u2026", search: "Cari nama atau telefon", oneCard: "Satu kad setem, memori dikongsi", select: "Pilih", title: "Gabung akaun ini?", keepPrimary: "Kekal sebagai akaun utama", accounts: "akaun", messages: "mesej", bookings: "tempahan", payments: "bayaran", stamps: "setem", confirm: "Sahkan gabungan", cancel: "Batal", loading: "Memuat pratonton\u2026", preserved: "Perbualan, tempahan, bayaran, setem dan memori dikekalkan dan dikongsi. Boleh pisahkan kemudian.", already: "Akaun ini sudah terhubung sebagai seorang." },
+    zh: { same: "可能是同一个人？", merge: "合并", mergeAll: "全部合并", notSame: "不是同一人", linked: "已关联渠道", unmerge: "拆分", mergeWith: "合并到\u2026", search: "搜索姓名或电话", oneCard: "一张印章卡，共享记忆", select: "选择", title: "合并这些账号？", keepPrimary: "保留为主要账号", accounts: "个账号", messages: "条消息", bookings: "个预约", payments: "笔付款", stamps: "个印章", confirm: "确认合并", cancel: "取消", loading: "加载预览\u2026", preserved: "对话、预约、付款、印章和记忆都会保留并共享，之后可以拆分。", already: "这些账号已经关联为同一个人。" }
   };
   const ml = mergeLabels[String(lang || "en")] || mergeLabels.en;
   const deleteLabels: Record<string, Record<string, string>> = {
@@ -2134,7 +2165,7 @@ export function Child({
                     <span className="text-sm text-amber-100">{ml.same} <b>{shown(sug.name) || shown(sug.username) || ""}</b> ({Array.isArray(sug.channels) && sug.channels.length > 0 ? sug.channels.join(" + ") : shown(sug.channel)}{Number(sug.count) > 1 ? " \u00d7" + sug.count : ""})</span>
                     <button type="button" disabled={mergeBusy}
                       className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
-                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: sug.leadId, otherLeadIds: Array.isArray(sug.leadIds) ? sug.leadIds : [sug.leadId] })}>{Number(sug.count) > 1 ? ml.mergeAll : ml.merge}</button>
+                      onClick={() => { void openMergePreview(sug); }}>{Number(sug.count) > 1 ? ml.mergeAll : ml.merge}</button>
                     <button type="button" disabled={mergeBusy}
                       className="rounded-full border border-slate-600 px-3 py-1 text-xs font-semibold text-slate-300 disabled:opacity-60"
                       onClick={() => customerAction("/dismiss", { leadId: selectedLeadId, otherLeadId: sug.leadId, otherLeadIds: Array.isArray(sug.leadIds) ? sug.leadIds : [sug.leadId] })
@@ -2165,11 +2196,11 @@ export function Child({
               <div className="shrink-0 px-4 pt-1.5">
                 {mergeResults.map((r: any) => (
                   <div key={String(r.leadId)} className="mb-1 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[rgba(6,11,22,.5)] px-3 py-2">
-                    <span className="text-sm text-slate-100">{shown(r.name) || shown(r.username) || shown(r.phone)}</span>
+                    <span className="text-sm text-slate-100">{shown(r.name) || shown(r.username) || shown(r.phone)}{r.phone ? <span className="ml-2 text-xs text-slate-400">{shown(r.phone)}</span> : null}</span>
                     <ChannelBadge channel={r.channel === "facebook" ? "Facebook" : r.channel === "instagram" ? "Instagram" : r.channel === "website" ? "Website" : "WhatsApp"} />
                     <button type="button" disabled={mergeBusy}
                       className="rounded-full bg-gold-grad px-3 py-1 text-xs font-bold text-[#1a1206] disabled:opacity-60"
-                      onClick={() => customerAction("/merge", { leadId: selectedLeadId, otherLeadId: r.leadId, otherLeadIds: Array.isArray(r.leadIds) ? r.leadIds : [r.leadId] })}>{ml.mergeWith}{Number(r.count) > 1 ? " \u00d7" + r.count : ""}</button>
+                      onClick={() => { void openMergePreview(r); }}>{ml.select}{Number(r.count) > 1 ? " \u00d7" + r.count : ""}</button>
                   </div>
                 ))}
               </div>
@@ -2953,6 +2984,56 @@ export function Child({
       )}
       {traceFor != null && (
         <AnswerTraceModal company={company} chatLogId={traceFor} t={t} onClose={() => setTraceFor(null)} />
+      )}
+      {mergeTarget && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"
+          onClick={() => { if (!mergeBusy) { setMergeTarget(null); setMergePreview(null); } }}>
+          <div role="dialog" aria-modal="true" aria-label={ml.title}
+            className="w-full max-w-lg rounded-[20px] border border-[rgba(216,180,106,.4)] bg-card-grad p-5 shadow-lift"
+            onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-sm font-semibold text-white">{ml.title}</h2>
+              <button type="button" aria-label={ml.cancel} disabled={mergeBusy}
+                className="rounded-full border border-slate-600 px-2 py-0.5 text-xs text-slate-300 disabled:opacity-60"
+                onClick={() => { setMergeTarget(null); setMergePreview(null); }}>\u2715</button>
+            </div>
+            {mergePreviewBusy && <p className="mt-4 text-sm text-slate-300">{ml.loading}</p>}
+            {!mergePreviewBusy && mergePreview && (
+              <>
+                <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {[mergePreview.primary, ...((mergePreview.secondary || []) as any[])].filter(Boolean).map((person: any, idx: number) => (
+                    <label key={String(person.customerId) + "-" + idx}
+                      className={"cursor-pointer rounded-2xl border p-3 " + (Number(mergePrimaryLeadId) === Number(person.leadId)
+                        ? "border-[#d8b46a] bg-[rgba(216,180,106,.1)]" : "border-slate-700 bg-[rgba(6,11,22,.5)]")}>
+                      <span className="flex items-center gap-2 text-sm font-semibold text-white">
+                        <input type="radio" name="mergePrimary" checked={Number(mergePrimaryLeadId) === Number(person.leadId)}
+                          onChange={() => setMergePrimaryLeadId(Number(person.leadId))} />
+                        {shown(person.name) || shown(person.username) || shown(person.phone)}
+                      </span>
+                      <span className="mt-1 block text-xs capitalize text-slate-300">{(person.channels || []).join(" + ")}{person.phone ? " \u00b7 " + shown(person.phone) : ""}</span>
+                      <span className="mt-1 block text-xs text-slate-400">
+                        {person.accounts} {ml.accounts} \u00b7 {person.messages} {ml.messages} \u00b7 {person.bookings} {ml.bookings} \u00b7 {person.payments} {ml.payments} \u00b7 {person.loyaltyStamps} {ml.stamps}
+                      </span>
+                      <span className="mt-1 block text-[11px] font-semibold uppercase tracking-wide text-[#d8b46a]">{ml.keepPrimary}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-slate-400">{mergePreview.canMerge ? ml.preserved : (mergePreview.reason || ml.already)}</p>
+              </>
+            )}
+            {mergeNote && <p className="mt-2 text-xs text-rose-300">{mergeNote}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={mergeBusy}
+                className="rounded-full border border-[rgba(216,180,106,.35)] px-4 py-2 text-xs font-semibold text-[#f1dba4] disabled:opacity-60"
+                onClick={() => { setMergeTarget(null); setMergePreview(null); }}>{ml.cancel}</button>
+              <button type="button" disabled={mergeBusy || mergePreviewBusy || !mergePreview || !mergePreview.canMerge}
+                className="rounded-full bg-gold-grad px-5 py-2 text-xs font-bold text-[#1a1206] disabled:opacity-60"
+                onClick={() => { void confirmMerge(); }}>
+                {mergeBusy ? ml.loading : ml.confirm}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {deleteTarget && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 sm:p-8"

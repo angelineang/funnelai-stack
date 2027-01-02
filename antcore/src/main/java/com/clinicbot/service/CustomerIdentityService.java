@@ -7,7 +7,11 @@ import com.clinicbot.domain.CustomerMergeDismissal;
 import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.LoyaltyCard;
 import com.clinicbot.domain.Tenant;
+import com.clinicbot.domain.CustomerPayment;
+import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.ChatLogRepository;
 import com.clinicbot.repository.CustomerIdentityRepository;
+import com.clinicbot.repository.CustomerPaymentRepository;
 import com.clinicbot.repository.CustomerMemoryRepository;
 import com.clinicbot.repository.CustomerMergeAuditRepository;
 import com.clinicbot.repository.CustomerMergeDismissalRepository;
@@ -45,19 +49,28 @@ public class CustomerIdentityService {
     private final CustomerMergeDismissalRepository dismissalRepository;
     private final LoyaltyCardRepository loyaltyCardRepository;
     private final CustomerMemoryRepository memoryRepository;
+    private final BookingRequestRepository bookingRepository;
+    private final CustomerPaymentRepository paymentRepository;
+    private final ChatLogRepository chatLogRepository;
 
     public CustomerIdentityService(LeadRepository leadRepository,
                                    CustomerIdentityRepository customerRepository,
                                    CustomerMergeAuditRepository auditRepository,
                                    CustomerMergeDismissalRepository dismissalRepository,
                                    LoyaltyCardRepository loyaltyCardRepository,
-                                   CustomerMemoryRepository memoryRepository) {
+                                   CustomerMemoryRepository memoryRepository,
+                                   BookingRequestRepository bookingRepository,
+                                   CustomerPaymentRepository paymentRepository,
+                                   ChatLogRepository chatLogRepository) {
         this.leadRepository = leadRepository;
         this.customerRepository = customerRepository;
         this.auditRepository = auditRepository;
         this.dismissalRepository = dismissalRepository;
         this.loyaltyCardRepository = loyaltyCardRepository;
         this.memoryRepository = memoryRepository;
+        this.bookingRepository = bookingRepository;
+        this.paymentRepository = paymentRepository;
+        this.chatLogRepository = chatLogRepository;
     }
 
     // ---------- identity assignment / backfill ----------
@@ -193,6 +206,90 @@ public class CustomerIdentityService {
     }
 
     // ---------- merge / unmerge ----------
+
+
+    /** Read-only preview for the manual merge confirm pop-out. Tenant-scoped;
+     *  self / already-linked pairs report canMerge=false instead of merging. */
+    @Transactional
+    public Map<String, Object> mergePreview(Tenant tenant, Long leadId, List<Long> otherLeadIds) {
+        Lead primary = requireLead(tenant, leadId);
+        ensureCustomer(primary);
+        List<Lead> others = new ArrayList<Lead>();
+        Set<Long> seen = new HashSet<Long>();
+        if (otherLeadIds != null) {
+            for (Long id : otherLeadIds) {
+                if (id == null || id.equals(leadId) || !seen.add(id)) continue;
+                Lead other = requireLead(tenant, id);
+                ensureCustomer(other);
+                others.add(other);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("primary", customerSummary(tenant, primary));
+        List<Map<String, Object>> secondary = new ArrayList<Map<String, Object>>();
+        Set<Long> secondaryCustomers = new HashSet<Long>();
+        boolean alreadyLinked = false;
+        for (Lead other : others) {
+            if (primary.getCustomerId().equals(other.getCustomerId())) { alreadyLinked = true; continue; }
+            if (secondaryCustomers.add(other.getCustomerId())) {
+                secondary.add(customerSummary(tenant, other));
+            }
+        }
+        out.put("secondary", secondary);
+        out.put("alreadyLinked", Boolean.valueOf(alreadyLinked && secondary.isEmpty()));
+        out.put("canMerge", Boolean.valueOf(!secondary.isEmpty()));
+        if (others.isEmpty()) out.put("reason", "Choose a different customer to merge.");
+        else if (secondary.isEmpty()) out.put("reason", "These accounts are already linked as one person.");
+        return out;
+    }
+
+    private Map<String, Object> customerSummary(Tenant tenant, Lead anchor) {
+        ensureCustomer(anchor);
+        List<Lead> leads = leadRepository.findByTenantIdAndCustomerId(tenant.getId(), anchor.getCustomerId());
+        if (leads.isEmpty()) leads.add(anchor);
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        List<String> channels = new ArrayList<String>();
+        List<Long> leadIds = new ArrayList<Long>();
+        String phone = null;
+        int stamps = 0;
+        long messages = 0L;
+        long payments = 0L;
+        long paidSen = 0L;
+        Instant last = null;
+        for (Lead lead : leads) {
+            rows.add(leadRow(lead));
+            leadIds.add(lead.getId());
+            String channel = rowChannel(lead);
+            if (!channels.contains(channel)) channels.add(channel);
+            if (phone == null) phone = phoneOf(lead);
+            if (lead.getLoyaltyStamps() != null) stamps = Math.max(stamps, lead.getLoyaltyStamps().intValue());
+            if (lead.getWaUser() != null) messages += chatLogRepository.countByTenantIdAndWaUser(tenant.getId(), lead.getWaUser());
+            for (CustomerPayment payment : paymentRepository.findByTenantIdAndLeadIdOrderByCreatedAtDesc(tenant.getId(), lead.getId())) {
+                payments++;
+                if (CustomerPayment.PAID.equals(payment.getStatus())) paidSen += payment.getAmountSen();
+            }
+            if (lead.getLastMessageAt() != null && (last == null || lead.getLastMessageAt().isAfter(last))) last = lead.getLastMessageAt();
+        }
+        long bookings = leadIds.isEmpty() ? 0L
+                : bookingRepository.countByTenantIdAndLeadIdInAndStatusNotIn(
+                        tenant.getId(), leadIds, Collections.<String>emptyList());
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("leadId", anchor.getId());
+        out.put("customerId", anchor.getCustomerId());
+        out.put("name", anchor.getName());
+        out.put("username", anchor.getWaUsername());
+        out.put("phone", phone);
+        out.put("channels", channels);
+        out.put("accounts", Integer.valueOf(leads.size()));
+        out.put("leads", rows);
+        out.put("messages", Long.valueOf(messages));
+        out.put("bookings", Long.valueOf(bookings));
+        out.put("payments", Long.valueOf(payments));
+        out.put("paidSen", Long.valueOf(paidSen));
+        out.put("loyaltyStamps", Integer.valueOf(stamps));
+        out.put("lastMessageAt", last);
+        return out;
+    }
 
     @Transactional
     public Map<String, Object> mergeByLeadIds(Tenant tenant, Long leadId, Long otherLeadId, String kind) {
@@ -571,11 +668,21 @@ public class CustomerIdentityService {
     @Transactional
     public List<Map<String, Object>> search(Tenant tenant, String query, Long excludeLeadId) {
         String q = query == null ? "" : query.trim().toLowerCase();
+        Long excludeCustomerId = null;
+        if (excludeLeadId != null) {
+            Lead excluded = leadRepository.findById(excludeLeadId).orElse(null);
+            if (excluded != null && tenant.getId().equals(excluded.getTenantId())) {
+                ensureCustomer(excluded);
+                excludeCustomerId = excluded.getCustomerId();
+            }
+        }
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         Map<String, Map<String, Object>> byGroup = new LinkedHashMap<String, Map<String, Object>>();
         for (Lead lead : leadRepository.findByTenantIdOrderByLastMessageAtDesc(tenant.getId())) {
             if (excludeLeadId != null && excludeLeadId.equals(lead.getId())) continue;
             ensureCustomer(lead);
+            // Already linked to the selected person: not a merge candidate.
+            if (excludeCustomerId != null && excludeCustomerId.equals(lead.getCustomerId())) continue;
             String hay = ((lead.getName() == null ? "" : lead.getName()) + " "
                     + (lead.getPhone() == null ? "" : lead.getPhone()) + " "
                     + (lead.getWaUsername() == null ? "" : lead.getWaUsername())).toLowerCase();

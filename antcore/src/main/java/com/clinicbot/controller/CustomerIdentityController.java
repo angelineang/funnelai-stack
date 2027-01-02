@@ -47,6 +47,22 @@ public class CustomerIdentityController {
         return service.view(tenant, lead);
     }
 
+    @GetMapping("/{tenantCode}/merge-preview")
+    public Map<String, Object> mergePreview(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                            @PathVariable String tenantCode,
+                                            @RequestParam Long leadId,
+                                            @RequestParam(required = false) String otherLeadIds) {
+        Tenant tenant = portalAuthService.requireTenant(authorization, tenantCode);
+        List<Long> others = new ArrayList<Long>();
+        if (otherLeadIds != null) {
+            for (String part : otherLeadIds.split(",")) {
+                Long n = num(part);
+                if (n != null && !others.contains(n)) others.add(n);
+            }
+        }
+        return service.mergePreview(tenant, leadId, others);
+    }
+
     @PostMapping("/{tenantCode}/merge")
     public Map<String, Object> merge(@RequestHeader(value = "Authorization", required = false) String authorization,
                                      @PathVariable String tenantCode,
