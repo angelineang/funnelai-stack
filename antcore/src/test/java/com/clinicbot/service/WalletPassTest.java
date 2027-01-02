@@ -203,6 +203,20 @@ class WalletPassTest {
     }
 
     @Test
+    void landingAndGoogleRejectMismatchedCardClaim() throws Exception {
+        String matching = tokens.sign(WalletTokenService.PURPOSE_ADD, 7L, "60123456789", "kopi", 42L, 3600);
+        assertEquals("Kopi House", service.landing(matching).get("tenantName"));
+        String mismatched = tokens.sign(WalletTokenService.PURPOSE_ADD, 7L, "60123456789", "kopi", 99L, 3600);
+        IllegalArgumentException landingError = assertThrows(IllegalArgumentException.class,
+                () -> service.landing(mismatched));
+        assertTrue(landingError.getMessage().contains("older stamp card"));
+        configureGoogle();
+        IllegalArgumentException googleError = assertThrows(IllegalArgumentException.class,
+                () -> service.googleSaveUrl(mismatched));
+        assertTrue(googleError.getMessage().contains("older stamp card"));
+    }
+
+    @Test
     void scanQrPreviewAndRedeemBindsCard() {
         String qr = tokens.sign(WalletTokenService.PURPOSE_REDEEM, 7L, "60123456789", "kopi", 42L, 3600);
         Map<String, Object> preview = service.scanPreview(tenant, qr);

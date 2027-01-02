@@ -461,6 +461,7 @@ public class LoyaltyService {
             throw new IllegalArgumentException("Choose a stamp event.");
         }
         requireOpen(program, month);
+        requirePromotionJoinable(tenant, program);
         // One active card per customer per program, whatever the month: reuse it.
         LoyaltyCard existing = activeCardRow(tenant, lead, program, month);
         boolean alreadyActive = existing != null;
@@ -547,6 +548,54 @@ public class LoyaltyService {
         out.put("cards", cards(tenant, lead));
         out.put("events", events(tenant));
         return out;
+    }
+
+    /**
+     * Joining is only allowed while the linked stamp promotion is active and
+     * inside its start/end dates (Asia/Kuala_Lumpur). Programs with no linked
+     * promotion (legacy/default) keep their previous behaviour.
+     */
+    private void requirePromotionJoinable(Tenant tenant, LoyaltyPrograms.Program program) {
+        if (tenant == null || tenant.getId() == null || program == null) {
+            return;
+        }
+        Promotion promo = promotionFor(tenant, program);
+        if (promo == null && (program.promotionId == null || program.promotionId.trim().isEmpty())) {
+            // Legacy duplicate program rows may lack promotionId; the promo
+            // title is the single source, so an exact title match still guards.
+            String title = label(program) == null ? "" : label(program).trim();
+            if (!title.isEmpty()) {
+                List<Promotion> promos = promotionRepository
+                        .findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+                if (promos != null) {
+                    for (int i = 0; i < promos.size(); i++) {
+                        Promotion candidate = promos.get(i);
+                        if (candidate != null && candidate.getTitle() != null
+                                && title.equalsIgnoreCase(candidate.getTitle().trim())
+                                && PromotionCategory.STAMP.equals(candidate.getCategory())) {
+                            promo = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (promo == null) {
+            return;
+        }
+        LocalDate today = LocalDate.now(LoyaltyPrograms.ZONE);
+        if (!promo.isActive() || !PromotionCategory.STAMP.equals(promo.getCategory())) {
+            throw new IllegalArgumentException("This stamp promotion is not available.");
+        }
+        if (promo.getStartsOn() != null && today.isBefore(promo.getStartsOn())) {
+            throw new IllegalArgumentException(
+                    "This stamp promotion starts on " + promo.getStartsOn()
+                            + " — you can join from that day.");
+        }
+        if (promo.getEndsOn() != null && today.isAfter(promo.getEndsOn())) {
+            throw new IllegalArgumentException(
+                    "This stamp promotion ended on " + promo.getEndsOn() + ".");
+        }
     }
 
     private LoyaltyPrograms.Program savedProgram(Tenant tenant, String programId) {

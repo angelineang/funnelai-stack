@@ -1,5 +1,6 @@
 package com.clinicbot.service;
 
+import com.clinicbot.domain.Lead;
 import com.clinicbot.domain.Promotion;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.repository.LeadRepository;
@@ -91,5 +92,49 @@ class LoyaltyServiceTest {
         assertEquals(1, programs.size());
         assertEquals(2, programs.get(0).goal);
         assertEquals("Skin Booster B2F1", programs.get(0).name);
+    }
+
+    @Test
+    void applyBlockedBeforePromotionStartAndAfterEnd() {
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(org.mockito.ArgumentMatchers.any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
+        LeadRepository leads = mock(LeadRepository.class);
+        PromotionRepository promos = mock(PromotionRepository.class);
+        LoyaltyService service = new LoyaltyService(leads,
+                mock(LoyaltyStampRepository.class), mock(LoyaltyCardRepository.class),
+                mock(TenantRepository.class), promos,
+                mock(ConversationService.class), txManager);
+        Tenant tenant = new Tenant();
+        tenant.setId(1L);
+        Promotion promo = new Promotion();
+        promo.setId(7L);
+        promo.setTenantId(1L);
+        promo.setTitle("Aqua Shine Facial Buy 2 Free 1");
+        promo.setCategory("stamp");
+        promo.setStampGoal(Integer.valueOf(2));
+        promo.setStampReward("Aqua Shine Facial");
+        promo.setStartsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).plusDays(1));
+        promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).plusDays(30));
+        service.syncPromotionProgram(tenant, promo);
+        Lead lead = new Lead();
+        lead.setTenantId(1L);
+        lead.setWaUser("60123456789");
+        when(leads.findByTenantIdAndWaUser(1L, "60123456789"))
+                .thenReturn(java.util.Optional.of(lead));
+        when(promos.findByIdAndTenantId(7L, 1L)).thenReturn(java.util.Optional.of(promo));
+        String programId = LoyaltyPrograms.saved(tenant.getLoyaltyPrograms()).get(0).id;
+        IllegalArgumentException before = assertThrows(IllegalArgumentException.class,
+                () -> service.apply(tenant, "60123456789", programId));
+        assertTrue(before.getMessage().contains("starts on"));
+        promo.setStartsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).minusDays(30));
+        promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE).minusDays(1));
+        IllegalArgumentException after = assertThrows(IllegalArgumentException.class,
+                () -> service.apply(tenant, "60123456789", programId));
+        assertTrue(after.getMessage().contains("ended on"));
+        // Start date itself is joinable (guard passes; card creation is mocked).
+        promo.setStartsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE));
+        promo.setEndsOn(java.time.LocalDate.now(LoyaltyPrograms.ZONE));
+        service.apply(tenant, "60123456789", programId);
     }
 }

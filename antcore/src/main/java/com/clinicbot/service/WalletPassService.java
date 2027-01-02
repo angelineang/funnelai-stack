@@ -344,6 +344,7 @@ public class WalletPassService {
         Tenant tenant = requireTenant(claims.tenantId);
         Lead lead = requireLead(tenant, claims.waUser);
         Map<String, Object> card = loyaltyService.card(tenant, lead, claims.programId);
+        requireCardClaim(claims, card);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("tenantName", tenant.getName());
         out.put("customerName", lead.getName() == null ? "" : lead.getName());
@@ -367,7 +368,7 @@ public class WalletPassService {
         WalletTokenService.Claims claims = tokens.verify(token, WalletTokenService.PURPOSE_ADD);
         Tenant tenant = requireTenant(claims.tenantId);
         Lead lead = requireLead(tenant, claims.waUser);
-        Map<String, Object> card = ensureEnrolled(tenant, lead, claims.programId);
+        Map<String, Object> card = enrolledCardForClaims(tenant, lead, claims);
         Long cardId = cardIdOf(card);
         String serial = tokens.serialNumber(tenant.getId(), lead.getWaUser(), claims.programId, cardId);
         WalletPassRegistration row = upsertRegistration(tenant, lead, claims.programId, cardId,
@@ -527,7 +528,7 @@ public class WalletPassService {
         WalletTokenService.Claims claims = tokens.verify(token, WalletTokenService.PURPOSE_ADD);
         Tenant tenant = requireTenant(claims.tenantId);
         Lead lead = requireLead(tenant, claims.waUser);
-        Map<String, Object> cardView = ensureEnrolled(tenant, lead, claims.programId);
+        Map<String, Object> cardView = enrolledCardForClaims(tenant, lead, claims);
         Long cardId = cardIdOf(cardView);
         String issuerId = properties.getGoogle().getIssuerId().trim();
         String serial = tokens.serialNumber(tenant.getId(), lead.getWaUser(), claims.programId, cardId);
@@ -821,6 +822,27 @@ public class WalletPassService {
             return LoyaltyService.baseProgramId(String.valueOf(events.get(0).get("id")));
         }
         throw new IllegalArgumentException("Create a stamp card event first.");
+    }
+
+    /**
+     * A signed add link that names a card must resolve to that exact card.
+     * Never silently enrol/issue a different card for an old or mismatched link.
+     */
+    private Map<String, Object> enrolledCardForClaims(Tenant tenant, Lead lead,
+                                                      WalletTokenService.Claims claims) {
+        if (claims.cardId == null) {
+            return ensureEnrolled(tenant, lead, claims.programId);
+        }
+        Map<String, Object> card = loyaltyService.card(tenant, lead, claims.programId);
+        requireCardClaim(claims, card);
+        return card;
+    }
+
+    static void requireCardClaim(WalletTokenService.Claims claims, Map<String, Object> card) {
+        if (claims != null && claims.cardId != null && !claims.cardId.equals(cardIdOf(card))) {
+            throw new IllegalArgumentException(
+                    "This wallet link belongs to an older stamp card. Ask the business for a fresh link.");
+        }
     }
 
     private Map<String, Object> ensureEnrolled(Tenant tenant, Lead lead, String programId) {
