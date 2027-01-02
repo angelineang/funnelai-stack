@@ -114,6 +114,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
       const settings = { slotMinutes: overview.slotMinutes, bufferMinutes: overview.bufferMinutes,
         reminderHours: overview.reminderHours, holdHours: overview.holdHours,
         capacityPerSlot: overview.capacityPerSlot == null ? "" : overview.capacityPerSlot,
+        bookingFlowMode: overview.enabled ? (overview.bookingFlowMode || "AUTO_BOOK_IF_AVAILABLE") : "OFF",
         branchCapacities };
       setSettingsDraft(settings);
       setSettingsSaved(JSON.parse(JSON.stringify(settings)));
@@ -215,7 +216,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className={"rounded-full border px-2.5 py-1 font-semibold " + (data.enabled ? "border-emerald-500/40 text-emerald-200" : "border-slate-600 text-slate-300")}>{data.enabled ? "Calendar on" : "Calendar off"}</span>
-        <span className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-300">{data.bookingFlowMode === "TEAM_CONFIRM_FIRST" ? "Team confirm first" : "Auto-book if available"}</span>
+        <span className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-300">{!data.enabled ? "Off — collect preference only" : data.bookingFlowMode === "TEAM_CONFIRM_FIRST" ? "Team confirm first" : "Auto-book if available"}</span>
         <span className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-300">Google Calendar: {google.connected ? (google.needsReconnect ? "reconnect needed" : "connected") : "not connected"}</span>
         <span className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-300">{(data.services || []).length} service(s) · {(data.resources || []).length} staff/room(s)</span>
         {events.filter((e) => e.status !== "CONFIRMED").length > 0 && (
@@ -298,7 +299,7 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
             <h2 className="font-display text-xl text-ivory">Booking settings</h2>
             <p className="mt-2 text-sm text-slate-300">
               {data.enabled ? "Calendar is on — bot offers real slots." : "Calendar is off — bot collects preferred day/time."}
-              <span className="block text-slate-400">{data.bookingFlowMode === "TEAM_CONFIRM_FIRST" ? "Team confirm first" : "Auto-book if capacity is available"} · start every {data.slotMinutes} min · reminder {data.reminderHours}h before · hold {data.holdHours}h</span>
+              <span className="block text-slate-400">{!data.enabled ? "Off — collect preference only" : data.bookingFlowMode === "TEAM_CONFIRM_FIRST" ? "Team confirm first" : "Auto-book if capacity is available"} · start every {data.slotMinutes} min · reminder {data.reminderHours}h before · hold {data.holdHours}h</span>
             </p>
             <button className={goldBtn + " mt-3"} onClick={() => setPopout("settings")}>Edit settings</button>
           </div>
@@ -494,25 +495,18 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
       </>)}
 
       {popout === "settings" && (
-        <Popout title="Booking settings" onClose={() => setPopout(null)}>
-          <label className="mt-3 flex items-center gap-2 text-sm text-slate-200">
-            <input type="checkbox" checked={!!data.enabled}
-              onChange={(e) => run(() => api("/api/calendar/" + company + "/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) }), "Calendar " + (e.target.checked ? "on" : "off"))} />
-            Calendar enabled (bot offers real slots)
-          </label>
-          <div className="mt-4 rounded-xl border border-slate-800 bg-[#0d1424] p-3">
+        <Popout title="Booking settings" onClose={() => { setSettingsDraft(settingsSaved ? JSON.parse(JSON.stringify(settingsSaved)) : settingsDraft); setPopout(null); }}>
+          <div className="rounded-xl border border-slate-800 bg-[#0d1424] p-3">
             <div className="text-sm font-semibold text-amber-100">Booking flow</div>
             {([
+              ["OFF", "Off — collect preference only", "Bot does not offer real slots. It collects the customer's preferred day/time and your team confirms manually."],
               ["AUTO_BOOK_IF_AVAILABLE", "Auto-book if capacity is available", "Recommended: if Google Calendar + Antcore bookings leave capacity, the slot is booked straight away. If full/clash, your team confirms an alternative."],
-              ["TEAM_CONFIRM_FIRST", "Team confirm first", "The slot is held as a request. Nothing is confirmed until your team confirms."]
+              ["TEAM_CONFIRM_FIRST", "Team confirm first", "Bot offers real slots. A chosen slot is held as a request; nothing is confirmed until your team confirms."]
             ] as const).map(([mode, label, hint]) => (
               <label key={mode} className="mt-2 flex items-start gap-2 text-sm text-slate-200">
                 <input type="radio" name="bookingFlowMode" className="mt-1"
-                  checked={(data.bookingFlowMode || "AUTO_BOOK_IF_AVAILABLE") === mode}
-                  onChange={() => run(() => api("/api/calendar/" + company + "/settings", {
-                    method: "PUT", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ bookingFlowMode: mode })
-                  }), "Booking flow saved")} />
+                  checked={(settingsDraft?.bookingFlowMode || "OFF") === mode}
+                  onChange={() => setSettingsDraft({ ...settingsDraft, bookingFlowMode: mode })} />
                 <span><b>{label}</b><span className="block text-xs text-slate-400">{hint}</span></span>
               </label>
             ))}
@@ -547,13 +541,24 @@ export function CalendarPage({ company, t }: { company: string; t: Record<string
               </label>
             ))}
           </div>
-          <button className={goldBtn + " mt-3"} title={!isDirty(settingsSaved, settingsDraft) ? "No changes" : undefined}
-            disabled={submitDisabled({ busy, dirty: isDirty(settingsSaved, settingsDraft),
-              valid: !!settingsDraft && ["slotMinutes", "bufferMinutes", "reminderHours", "holdHours"]
-                .every((k) => settingsDraft[k] !== "" && Number(settingsDraft[k]) >= 0) })}
-            onClick={() => run(() => api("/api/calendar/" + company + "/settings", {
-              method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settingsDraft)
-            }), "Settings saved")}>Save settings</button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button className={goldBtn} title={!isDirty(settingsSaved, settingsDraft) ? "No changes" : undefined}
+              disabled={submitDisabled({ busy, dirty: isDirty(settingsSaved, settingsDraft),
+                valid: !!settingsDraft && ["slotMinutes", "bufferMinutes", "reminderHours", "holdHours"]
+                  .every((k) => settingsDraft[k] !== "" && Number(settingsDraft[k]) >= 0) })}
+              onClick={() => run(() => api("/api/calendar/" + company + "/settings", {
+                method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...settingsDraft,
+                  enabled: settingsDraft.bookingFlowMode !== "OFF",
+                  bookingFlowMode: settingsDraft.bookingFlowMode === "OFF"
+                    ? (data.bookingFlowMode || "AUTO_BOOK_IF_AVAILABLE") : settingsDraft.bookingFlowMode })
+              }), "Settings saved")}>Save settings</button>
+            <button className={ghostBtn} disabled={busy}
+              onClick={() => { setSettingsDraft(settingsSaved ? JSON.parse(JSON.stringify(settingsSaved)) : settingsDraft); setPopout(null); }}>Cancel</button>
+            {isDirty(settingsSaved, settingsDraft)
+              ? <span className="text-xs font-semibold text-amber-200">● Unsaved changes</span>
+              : <span className="text-xs text-slate-500">✓ Saved</span>}
+          </div>
         </Popout>
       )}
       {popout === "hours" && (
