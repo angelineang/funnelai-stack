@@ -65,6 +65,15 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   });
   const [columns, setColumns] = useState<ColumnId[]>(loadColumns);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const columnsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!columnsOpen) return;
+    const onDown = (e: MouseEvent) => { if (columnsRef.current && !columnsRef.current.contains(e.target as Node)) setColumnsOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setColumnsOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [columnsOpen]);
   const [selected, setSelected] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>(() => {
     try { const s = JSON.parse(localStorage.getItem("antcore:adsSort") || "null"); if (s && s.key) return s; } catch { /* default */ }
@@ -354,7 +363,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             {RANGES.map((r) => <option key={r} value={r}>{rangeLabel[r]}</option>)}
           </select>
           <span className="text-xs text-slate-400">{exactRange}{data?.attribution ? " · " + data.attribution : ""}</span>
-          <div className="relative ml-auto shrink-0">
+          <div ref={columnsRef} className="relative ml-auto shrink-0">
             <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen}
               className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200">{t.adsColumns || "Columns"} ▾</button>
             {columnsOpen && (

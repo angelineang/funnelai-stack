@@ -163,8 +163,10 @@ export function Dashboard({ company, t, onOpenBookingRequests, onOpenFacebookLea
       if (target instanceof Element && target.closest("[data-channel-menu]")) return;
       setOpenMenu("");
     }
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpenMenu(""); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", onKey); };
   }, [openMenu]);
 
   useEffect(() => {

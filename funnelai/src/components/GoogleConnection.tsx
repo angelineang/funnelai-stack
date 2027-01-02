@@ -128,8 +128,10 @@ export function GoogleConnectionCard({
       if (target instanceof Element && target.closest("[data-google-menu='" + group + "']")) return;
       setMenuOpen(false);
     }
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMenuOpen(false); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", onKey); };
   }, [menuOpen, group]);
 
   useEffect(() => {
