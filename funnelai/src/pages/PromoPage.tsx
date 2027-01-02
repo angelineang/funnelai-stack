@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BusyLine, BusySpinner, SavingDots } from "../components/Busy";
 import { confirmCopy, useConfirm } from "../components/ConfirmDialog";
 import { SkeletonRows } from "../components/Skeleton";
+import { WalletPanel } from "../components/WalletPanel";
 import { useActionLock } from "../lib/actionLock";
 import { api } from "../lib/api";
 import { hoverSlate } from "../lib/hover";
@@ -51,6 +52,32 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
   const [formError, setFormError] = useState("");
   const [note, setNote] = useState("");
   const action = useActionLock();
+  const [walletDesign, setWalletDesign] = useState({ cardColor: "navy", sendEnabled: true, pushEnabled: true, nearbyEnabled: false });
+  const [walletPrograms, setWalletPrograms] = useState<any[]>([]);
+  const deepLinkOpened = useState(() => ({ done: false }))[0];
+  const WALLET_COLORS: Record<string, string> = {
+    navy: "linear-gradient(150deg,#16294f,#0a1630)", emerald: "linear-gradient(150deg,#0a5c46,#063c2e)",
+    rose: "linear-gradient(150deg,#7a1f3d,#4a1224)", charcoal: "linear-gradient(150deg,#2c2c32,#18181c)"
+  };
+  async function loadWalletDesign() {
+    try {
+      const out = await api("/api/wallet/" + company + "/overview");
+      setWalletPrograms(Array.isArray(out.programs) ? out.programs : []);
+      const st = out.settings || {};
+      setWalletDesign({ cardColor: st.cardColor || "navy", sendEnabled: st.sendEnabled !== false,
+        pushEnabled: st.pushEnabled !== false, nearbyEnabled: st.nearbyEnabled === true });
+    } catch { /* Wallet design is optional in promo edit */ }
+  }
+  useEffect(() => { void loadWalletDesign(); /* eslint-disable-next-line */ }, [company]);
+  // Deep link ?page=promoSchedule&promo=<id> preselects that promo for editing.
+  useEffect(() => {
+    if (deepLinkOpened.done || promos.length === 0) return;
+    const wanted = new URLSearchParams(window.location.search).get("promo");
+    if (!wanted) { deepLinkOpened.done = true; return; }
+    const match = promos.find((row) => String(row.id) === wanted);
+    if (match) { deepLinkOpened.done = true; openEdit(match); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promos]);
   const confirmGate = useConfirm(t.usersCancel || "Cancel");
 
   async function load() {
@@ -226,6 +253,20 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
           await load();
           throw scheduleErr;
         }
+      }
+      if (eventForm.category === "stamp" && promotionId != null) {
+        try {
+          const out = await api("/api/wallet/" + company + "/overview");
+          const programs = Array.isArray(out.programs) ? out.programs : [];
+          const program = programs.find((row: any) => String(row.promotionId) === String(promotionId))
+            || programs.find((row: any) => String(row.name || row.event || "") === eventForm.title);
+          await api("/api/wallet/" + company + "/settings", {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...walletDesign, nearbyText: "", nearbyLat: null, nearbyLng: null,
+              programId: program ? String(program.id) : "", cardName: eventForm.title,
+              goal: Number(eventForm.stampGoal) || null, reward: eventForm.stampReward })
+          });
+        } catch { /* promo saved; wallet design can be retried from promo edit */ }
       }
       setEventForm(emptyEvent);
       setInitialForm(emptyEvent);
@@ -418,6 +459,46 @@ export function PromoSchedulePage({ company, t, lang, onCreateCampaign }: { comp
               {t.stampReward || "Reward when full"}
               <input className={field} value={eventForm.stampReward} placeholder={t.stampRewardPh || "e.g. 1 free Skin Booster session"} onChange={(e) => setEventForm({ ...eventForm, stampReward: e.target.value })} />
             </label>
+          )}
+          {eventForm.category === "stamp" && (
+            <div className="md:col-span-2 rounded-2xl border border-[rgba(216,180,106,.3)] p-3">
+              <div className="text-sm font-semibold text-slate-100">Wallet design</div>
+              <p className="mt-0.5 text-xs text-slate-500">Promo is the single source: card name, goal and reward above sync to Wallet. Colour and toggles save with this promo.</p>
+              <div className="mt-3 rounded-[20px] border border-[rgba(216,180,106,.35)] p-4" style={{ background: WALLET_COLORS[walletDesign.cardColor] || WALLET_COLORS.navy }}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="text-xs uppercase tracking-wide text-[#d8b46a]">{eventForm.title || "Stamp card"}</div>
+                  <div className="text-xl font-bold text-[#f4eee2]">0 / {Math.max(1, Number(eventForm.stampGoal) || 0)}</div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {Array.from({ length: Math.min(Math.max(1, Number(eventForm.stampGoal) || 1), 20) }).map((_, i) => (
+                    <span key={i} className="inline-block h-4 w-4 rounded-full border border-slate-500" />))}
+                </div>
+                {eventForm.stampReward && <div className="mt-3 text-sm text-[#f4eee2]">Reward: {eventForm.stampReward}</div>}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {Object.keys(WALLET_COLORS).map((color) => (
+                  <button key={color} type="button" aria-label={color} title={color}
+                    onClick={() => setWalletDesign({ ...walletDesign, cardColor: color })}
+                    className={"h-9 w-14 rounded-lg border-2 " + (walletDesign.cardColor === color ? "border-[#d8b46a]" : "border-slate-700")}
+                    style={{ background: WALLET_COLORS[color] }} />))}
+              </div>
+              {([["sendEnabled", "Send Add to Wallet link in chat"], ["pushEnabled", "Push pass balance updates"], ["nearbyEnabled", "Nearby reminder (Apple)"]] as const).map(([key, label]) => (
+                <label key={key} className="mt-2 flex items-center justify-between gap-3 text-sm text-slate-300">
+                  {label}
+                  <input type="checkbox" checked={walletDesign[key]}
+                    onChange={(e) => setWalletDesign({ ...walletDesign, [key]: e.target.checked })} />
+                </label>
+              ))}
+              {editingId != null ? (
+                <>
+                  <WalletPanel company={company} lang={lang} />
+                  <a className="mt-2 inline-block text-xs text-[#d8b46a] underline"
+                    href={"?page=wallet&promo=" + editingId}>Open Wallet tab (scan / status)</a>
+                </>
+              ) : (
+                <p className="mt-2 text-xs text-slate-500">Save this promo first, then scan / manual code appears here.</p>
+              )}
+            </div>
           )}
           <label className="block text-sm text-slate-300">
             {t.promoStarts || "Starts"}
