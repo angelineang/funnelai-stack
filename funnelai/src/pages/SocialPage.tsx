@@ -121,6 +121,9 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
   const [commentTab, setCommentTab] = useRememberedTab("socialCommentTab", "All", ["All", "FACEBOOK", "INSTAGRAM"] as const);
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
   const [tab, setTab] = useRememberedTab("socialTab", "posts", ["posts", "comments", "automation", "autopost", "video", "voice"] as const);
+  const [postPlatform, setPostPlatform] = useRememberedTab("socialPostPlatform", "ALL", ["ALL", "FACEBOOK", "INSTAGRAM", "TIKTOK", "XHS", "LINKEDIN", "X", "YOUTUBE_SHORTS", "YOUTUBE", "TELEGRAM", "GOOGLE_BUSINESS", "FACEBOOK_GROUPS", "THREADS"] as const);
+  const [postSearch, setPostSearch] = useState("");
+  const [postStatus, setPostStatus] = useState("ALL");
   const [automationPending, setAutomationPending] = useState(0);
   const [commandText, setCommandText] = useState("");
   const [commandNote, setCommandNote] = useState("");
@@ -944,6 +947,29 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
     setTab("comments");
   }
 
+  const postPlatformOrder = ["FACEBOOK", "INSTAGRAM", "TIKTOK", "XHS", "LINKEDIN", "X", "YOUTUBE_SHORTS", "YOUTUBE", "TELEGRAM", "GOOGLE_BUSINESS", "FACEBOOK_GROUPS", "THREADS"];
+  const postPlatformCodes = postPlatformOrder.filter((code) =>
+    platforms.some((row) => String(row.code || "").toUpperCase() === code)
+    || posts.some((post) => String(post.platform || "").toUpperCase() === code));
+  const postPlatformLabel = (code: string) => code === "ALL" ? "All"
+    : code === "YOUTUBE_SHORTS" || code === "YOUTUBE" ? "YouTube"
+    : code === "GOOGLE_BUSINESS" ? "Google"
+    : code === "XHS" ? "XHS"
+    : platformName(code);
+  const postPlatformColour: Record<string, string> = {
+    ALL: "#d8b46a", FACEBOOK: "#1877f2", INSTAGRAM: "#e1306c", TIKTOK: "#25f4ee",
+    XHS: "#ff2442", LINKEDIN: "#0a66c2", X: "#e7e9ea", YOUTUBE_SHORTS: "#ff0000",
+    YOUTUBE: "#ff0000", TELEGRAM: "#229ed9", GOOGLE_BUSINESS: "#4285f4",
+    FACEBOOK_GROUPS: "#1877f2", THREADS: "#e7e9ea"
+  };
+  const visiblePosts = posts.filter((post) => {
+    const code = String(post.platform || "").toUpperCase();
+    if (postPlatform !== "ALL" && code !== postPlatform) return false;
+    if (postStatus !== "ALL" && String(post.status || "").toUpperCase() !== postStatus) return false;
+    const q = postSearch.trim().toLowerCase();
+    if (q && !(String(post.caption || "") + " " + String(post.utmCampaign || "") + " " + platformName(code)).toLowerCase().includes(q)) return false;
+    return true;
+  });
   const loadError = error ? (
     <p className="flex flex-wrap items-center gap-2 text-sm text-red-300">
       {error}
@@ -1013,11 +1039,39 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
             ? <SkeletonBlock className="h-5 w-10" />
             : <span className="rounded-full border border-slate-700 px-2.5 py-0.5 text-xs text-slate-400">{posts.length}{postsTotal > posts.length ? " / " + postsTotal : ""}</span>}
         </div>
+        <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Post platform">
+          {["ALL", ...postPlatformCodes].map((code) => {
+            const count = code === "ALL" ? posts.length
+              : posts.filter((post) => String(post.platform || "").toUpperCase() === code).length;
+            const on = postPlatform === code;
+            return (
+              <button key={code} type="button" role="tab" aria-selected={on}
+                className={"rounded-full px-3 py-1.5 text-xs font-semibold transition "
+                  + (on ? "text-[#1a1206]" : "border border-slate-700 text-slate-300 hover:bg-slate-800")}
+                style={on ? { background: postPlatformColour[code] || "#d8b46a" } : { borderColor: (postPlatformColour[code] || "#475569") + "66" }}
+                onClick={() => setPostPlatform(code as typeof postPlatform)}>
+                <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: on ? "#1a1206" : (postPlatformColour[code] || "#d8b46a") }} />
+                {postPlatformLabel(code)} <span className="opacity-75">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input className={fieldClass + " min-w-48 flex-1"} value={postSearch} placeholder="Search posts"
+            onChange={(e) => setPostSearch(e.target.value)} />
+          <select className={fieldClass + " w-auto"} value={postStatus} onChange={(e) => setPostStatus(e.target.value)} aria-label="Post status">
+            <option value="ALL">All status</option>
+            <option value="POSTED">Posted</option>
+            <option value="SCHEDULED">Scheduled</option>
+            <option value="NOT_SENT">Not sent</option>
+            <option value="FAILED">Failed</option>
+          </select>
+        </div>
         {initialLoading && posts.length === 0 ? (
           <SkeletonRows count={4} className="mt-4" />
         ) : (
         <ul className="mt-4 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
-          {[...posts]
+          {[...visiblePosts]
             .sort((a, b) => actionTime(b.postedAt || b.scheduledAt || b.createdAt) - actionTime(a.postedAt || a.scheduledAt || a.createdAt))
             .map((post) => {
             const status = String(post.status || "");
@@ -1075,7 +1129,7 @@ export function Social({ company, t, lang }: { company: string; t: Record<string
               </li>
             );
           })}
-          {posts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">0</li>}
+          {visiblePosts.length === 0 && <li className="bg-[#0b1426] px-4 py-6 text-center text-sm text-slate-500">No {postPlatform === "ALL" ? "" : postPlatformLabel(postPlatform) + " "}posts{postSearch || postStatus !== "ALL" ? " match this search/status" : " yet"}.</li>}
         </ul>
         )}
         <div ref={postsSentinelRef} data-page={postsPage} className="py-3 text-center text-xs text-slate-500">
