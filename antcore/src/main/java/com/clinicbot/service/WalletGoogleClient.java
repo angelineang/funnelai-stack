@@ -159,15 +159,35 @@ public class WalletGoogleClient {
         return cachedToken;
     }
 
-    /** Insert the class if needed, then insert-or-patch the object. */
+    /** Insert the class if needed (patch it if present so required fields
+     *  like programLogo and design changes reach Google), then the object. */
     public void upsert(Map<String, Object> loyaltyClass, Map<String, Object> loyaltyObject) {
         String classId = String.valueOf(loyaltyClass.get("id"));
+        boolean exists;
         try {
             call(HttpMethod.GET, WALLET_API + "/loyaltyClass/" + classId, null);
+            exists = true;
         } catch (HttpStatusCodeException ex) {
             if (ex.getStatusCode().value() != 404) throw wrap("GET loyaltyClass", ex);
-            try { call(HttpMethod.POST, WALLET_API + "/loyaltyClass", loyaltyClass); }
-            catch (HttpStatusCodeException postEx) { throw wrap("POST loyaltyClass (create class)", postEx); }
+            exists = false;
+        }
+        try {
+            if (exists) {
+                call(HttpMethod.PATCH, WALLET_API + "/loyaltyClass/" + classId, loyaltyClass);
+            } else {
+                call(HttpMethod.POST, WALLET_API + "/loyaltyClass", loyaltyClass);
+            }
+        } catch (HttpStatusCodeException ex) {
+            // A concurrent first Add may have created it between GET and POST.
+            if (!exists && ex.getStatusCode().value() == 409) {
+                try { call(HttpMethod.PATCH, WALLET_API + "/loyaltyClass/" + classId, loyaltyClass); }
+                catch (HttpStatusCodeException patchEx) {
+                    throw wrap("PATCH loyaltyClass (update class)", patchEx);
+                }
+            } else {
+                throw wrap(exists ? "PATCH loyaltyClass (update class)"
+                        : "POST loyaltyClass (create class)", ex);
+            }
         }
         patchObject(loyaltyObject, true);
     }
@@ -224,7 +244,7 @@ public class WalletGoogleClient {
     /** Exact Google reason, sanitized: status/reason/message only, length-capped,
      *  emails and long token-like strings redacted. Admin/log use only. */
     static String diagnostic(String operation, int httpStatus, String body) {
-        String status = "", reason = "", message = "";
+        String status = "", reason = "", message = "", violations = "";
         try {
             JsonNode err = JSON.readTree(body == null ? "{}" : body).path("error");
             if (err.isTextual()) { message = err.asText(""); }
@@ -232,14 +252,34 @@ public class WalletGoogleClient {
             message = err.path("message").asText(message);
             JsonNode errors = err.path("errors");
             if (errors.isArray() && errors.size() > 0) reason = errors.get(0).path("reason").asText("");
-            if (reason.isEmpty()) reason = err.path("details").isArray() && err.path("details").size() > 0
-                    ? err.path("details").get(0).path("reason").asText("") : "";
+            JsonNode details = err.path("details");
+            if (details.isArray()) {
+                StringBuilder found = new StringBuilder();
+                for (JsonNode detail : details) {
+                    if (reason.isEmpty()) reason = detail.path("reason").asText("");
+                    JsonNode list = detail.path("violations");
+                    if (list.isArray()) {
+                        for (JsonNode violation : list) {
+                            String field = violation.path("field").asText("");
+                            String description = violation.path("description").asText("");
+                            if (field.isEmpty() && description.isEmpty()) continue;
+                            if (found.length() > 0) found.append("; ");
+                            found.append(field);
+                            if (!description.isEmpty()) {
+                                found.append(field.isEmpty() ? "" : ": ").append(description);
+                            }
+                        }
+                    }
+                }
+                violations = found.toString();
+            }
         } catch (Exception ignored) { }
         StringBuilder out = new StringBuilder("Google Wallet ").append(operation)
                 .append(" failed HTTP ").append(httpStatus);
         if (!status.isEmpty()) out.append(" ").append(sanitize(status));
         if (!reason.isEmpty()) out.append(" reason=").append(sanitize(reason));
         if (!message.isEmpty()) out.append(": ").append(sanitize(message));
+        if (!violations.isEmpty()) out.append(" Field violations: ").append(sanitize(violations));
         if (httpStatus == 403) out.append(" Likely fix: invite the service-account email as Admin"
                 + " in Google Pay & Wallet console for this issuer, enable Google Wallet API"
                 + " in its Google Cloud project, and request publishing access (demo mode"

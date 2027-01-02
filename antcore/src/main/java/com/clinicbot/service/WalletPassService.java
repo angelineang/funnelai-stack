@@ -539,13 +539,34 @@ public class WalletPassService {
         WalletPassPayloads.applyDesign(card, tenant);
         String redeemToken = tokens.sign(WalletTokenService.PURPOSE_REDEEM,
                 tenant.getId(), lead.getWaUser(), claims.programId, cardId, REDEEM_TOKEN_TTL_SECONDS);
-        Map<String, Object> loyaltyClass = WalletPassPayloads.googleClass(card, classId);
+        Map<String, Object> loyaltyClass = WalletPassPayloads.googleClass(
+                card, classId, googleProgramLogoUrl(tenant));
         Map<String, Object> loyaltyObject = WalletPassPayloads.googleObject(
                 card, classId, objectId, redeemToken);
         // Real upsert first: a broken issuer setup errors here, never a fake link.
         googleClient.upsert(loyaltyClass, loyaltyObject);
         upsertRegistration(tenant, lead, claims.programId, cardId, "google", serial, objectId);
         return googleClient.saveUrl(loyaltyClass, loyaltyObject, baseUrl());
+    }
+
+    /**
+     * Google requires a public https programLogo on the loyalty class.
+     * Prefer the company's own uploaded logo (served publicly by company
+     * code), then its widget logo URL, then the Antcore fallback mark.
+     */
+    String googleProgramLogoUrl(Tenant tenant) {
+        String mime = tenant.getLogoMime() == null ? "" : tenant.getLogoMime().trim().toLowerCase();
+        if (tenant.getLogoBase64() != null && !tenant.getLogoBase64().trim().isEmpty()
+                && ("image/png".equals(mime) || "image/jpeg".equals(mime))
+                && tenant.getCode() != null && !tenant.getCode().trim().isEmpty()) {
+            return WalletPassPayloads.programLogoUrl(
+                    baseUrl() + "/api/auth/logo/" + tenant.getCode().trim());
+        }
+        if (tenant.getWidgetLogoUrl() != null
+                && tenant.getWidgetLogoUrl().trim().startsWith("https://")) {
+            return WalletPassPayloads.programLogoUrl(tenant.getWidgetLogoUrl());
+        }
+        return WalletPassPayloads.programLogoUrl(baseUrl() + "/antcore-mark.png");
     }
 
     // ---------- Apple PassKit web service ----------

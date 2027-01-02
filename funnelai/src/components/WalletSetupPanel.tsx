@@ -71,16 +71,19 @@ export function WalletSetupPanel({ lang }: { lang: Lang }) {
       <div className="mt-4 flex flex-wrap gap-2">
         {tabBtn("google", copy.googleSetup, !!(status && status.googleConfigured))}
         {tabBtn("apple", copy.appleSetup, !!(status && status.appleConfigured))}
+      </div>
+      <details className="mt-3">
+        <summary className="cursor-pointer text-xs text-slate-400">{copy.advanced}</summary>
         {initialLoading && !status ? (
-          <SkeletonBlock className="h-9 w-44 rounded-full" />
+          <SkeletonBlock className="mt-2 h-9 w-44 rounded-full" />
         ) : (
-        <span className="rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-2 text-xs text-[#f1dba4]">
+        <span className="mt-2 inline-block rounded-full border border-[rgba(216,180,106,.35)] bg-slate-900 px-3 py-2 text-xs text-[#f1dba4]">
           {copy.token}: {status && status.tokenConfigured ? copy.set : copy.notSet}
           {status ? " · " + sourceLabel(copy, status.tokenSource) : ""}
         </span>
         )}
-      </div>
-      <p className="mt-1 text-xs text-slate-500">{copy.tokenAuto}</p>
+        <p className="mt-1 text-xs text-slate-500">{copy.tokenAuto}</p>
+      </details>
 
       {/* Both panels stay mounted so unsaved input survives tab switches. */}
       <div className={tab === "google" ? "" : "hidden"}>
@@ -200,12 +203,32 @@ function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
   const dirty = Object.keys(form).some((k) => (form[k] || "").trim() !== "");
   const steps = ((status && status.steps) || []).filter((step: any) =>
     String(step.id || "").indexOf(platform) === 0);
+  const connected = !!(status && (platform === "google" ? status.googleConfigured : status.appleConfigured));
+  const testOk = checks ? checks.every((check: any) => check.ok) : null;
 
   return (
     <div className="mt-4">
-      <h3 className="text-lg text-[#f4eee2]">{platform === "google" ? copy.googleSetup : copy.appleSetup}</h3>
-      {note && <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[rgba(216,180,106,.25)] bg-slate-900 p-4">
+        <div>
+          <h3 className="text-lg text-[#f4eee2]">{platform === "google" ? copy.googleSetup : copy.appleSetup}
+            {" · "}{loading ? "…" : connected ? copy.ready : copy.notReady}</h3>
+          <p className="mt-0.5 text-sm text-slate-400">{connected ? copy.connectedNote : copy.notConnectedNote}</p>
+          {testOk !== null && (
+            <p className={"mt-1 text-sm font-semibold " + (testOk ? "text-emerald-300" : "text-amber-300")}>
+              {testOk ? "✓ " + copy.testPassed : "✗ " + copy.testFailed}
+            </p>
+          )}
+        </div>
+        <button type="button" className={ghostBtn} disabled={busy !== ""}
+          onClick={() => run("test", async () => {
+            const res = await api("/api/wallet/admin/test?platform=" + platform, { method: "POST" });
+            setChecks(res.checks || []);
+            await reload();
+          })}>{busy === "test" ? copy.testing : copy.testGoogle}</button>
+      </div>
       {error && <p className="mt-3 rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
+      <details className="mt-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-300">{copy.advanced}</summary>
 
       {loading ? (
         <SkeletonRows count={4} className="mt-3" />
@@ -262,15 +285,9 @@ function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
             setFileNames({});
             setNote(res.message || copy.saved);
           })}>{platform === "google" ? copy.saveGoogle : copy.saveApple}</button>
-        <button type="button" className={ghostBtn} disabled={busy !== ""}
-          onClick={() => run("test", async () => {
-            const res = await api("/api/wallet/admin/test?platform=" + platform, { method: "POST" });
-            setChecks(res.checks || []);
-            setNote(res.message || "");
-            await reload();
-          })}>{busy === "test" ? copy.testing : (platform === "google" ? copy.testGoogle : copy.testApple)}</button>
       </div>
 
+      {note && <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-sm text-emerald-200">{note}</p>}
       {checks && (
         <div className="mt-4 space-y-2">
           {checks.map((check: any) => (
@@ -302,6 +319,7 @@ function PlatformPanel({ platform, copy, status, loading, onStatus, reload }: {
         ))}
       </ol>
       )}
+      </details>
     </div>
   );
 }

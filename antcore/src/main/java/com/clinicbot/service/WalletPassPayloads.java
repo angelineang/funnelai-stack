@@ -189,11 +189,43 @@ final class WalletPassPayloads {
         return out.isEmpty() ? "card" : out;
     }
 
+    /** Public fallback logo; Google requires programLogo on every loyalty class. */
+    static final String DEFAULT_PROGRAM_LOGO_URL = "https://antcore.ai/antcore-mark.png";
+
+    static String programLogoUrl(String candidate) {
+        String url = candidate == null ? "" : candidate.trim();
+        // Google fetches this server-side: it must be a public https image.
+        if (!url.startsWith("https://") || url.contains("localhost")
+                || url.contains("127.0.0.1")) {
+            return DEFAULT_PROGRAM_LOGO_URL;
+        }
+        return url;
+    }
+
     static Map<String, Object> googleClass(Card card, String classId) {
+        return googleClass(card, classId, null);
+    }
+
+    static Map<String, Object> googleClass(Card card, String classId, String logoUrl) {
         Map<String, Object> loyaltyClass = new LinkedHashMap<String, Object>();
         loyaltyClass.put("id", classId);
         loyaltyClass.put("issuerName", card.tenantName);
         loyaltyClass.put("programName", card.event);
+        // Required by the Google Wallet API: a class without programLogo is
+        // rejected on insert (the admin issuer-list probe still passes, which
+        // is why this only failed on the customer's first Add).
+        Map<String, Object> sourceUri = new LinkedHashMap<String, Object>();
+        sourceUri.put("uri", programLogoUrl(logoUrl));
+        Map<String, Object> defaultValue = new LinkedHashMap<String, Object>();
+        defaultValue.put("language", "en");
+        defaultValue.put("value", (card.tenantName.isEmpty() ? "Stamp card" : card.tenantName)
+                + " logo");
+        Map<String, Object> contentDescription = new LinkedHashMap<String, Object>();
+        contentDescription.put("defaultValue", defaultValue);
+        Map<String, Object> programLogo = new LinkedHashMap<String, Object>();
+        programLogo.put("sourceUri", sourceUri);
+        programLogo.put("contentDescription", contentDescription);
+        loyaltyClass.put("programLogo", programLogo);
         loyaltyClass.put("reviewStatus", "UNDER_REVIEW");
         loyaltyClass.put("hexBackgroundColor", backgroundHex(card.color));
         loyaltyClass.put("countryCode", "MY");
@@ -231,7 +263,8 @@ final class WalletPassPayloads {
         modules.add(textModule("how", "How to redeem",
                 "Show this pass to the team. They scan the QR code in the AntcoreAI portal to add a stamp or redeem a full card."));
         object.put("textModulesData", modules);
-        object.put("hexBackgroundColor", backgroundHex(card.color));
+        // No hexBackgroundColor here: it is a LoyaltyClass field, not a
+        // LoyaltyObject field, and unknown fields can reject the insert.
         return object;
     }
 

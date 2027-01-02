@@ -569,9 +569,18 @@ public class WalletConfigService {
                     googleClient.accessToken();
                     int classes = googleClient.probeIssuer(properties.getGoogle().getIssuerId());
                     checks.add(check("google", "Google Wallet service account", true,
-                            "Google granted an access token for " + email
-                                    + " and issuer " + properties.getGoogle().getIssuerId()
-                                    + " access verified (" + classes + " loyalty class(es) visible)."));
+                            "Operations verified: OAuth token exchange + GET loyaltyClass list"
+                                    + " for issuer " + properties.getGoogle().getIssuerId()
+                                    + " (" + classes + " loyalty class(es) visible, service account "
+                                    + email + "). Class/object creation runs on the first customer"
+                                    + " Add (POST/PATCH loyaltyClass, then loyaltyObject); if Google"
+                                    + " rejects it, the server log names the exact operation, HTTP"
+                                    + " status and field violations."));
+                    checks.add(check("google-class-payload", "Google loyalty class payload", true,
+                            "Required fields are sent on class create/update: issuerName,"
+                                    + " programName, programLogo (company logo, Antcore fallback"
+                                    + " " + WalletPassPayloads.DEFAULT_PROGRAM_LOGO_URL
+                                    + "), reviewStatus UNDER_REVIEW."));
                 } else {
                     checks.add(check("google", "Google Wallet service account", true,
                             "JSON parses for " + email + " (token exchange not run)."));

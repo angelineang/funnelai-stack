@@ -1,8 +1,8 @@
 import type { Lang } from "./types";
 
 const en = {
-  title: "Wallet setup (admin)",
-  sub: "Apple / Google Wallet credentials for stamp cards. Saved values are encrypted in the database; server env values always win. Secrets are never shown back. Apple/Google accounts cannot be created here — follow the steps and links.",
+  title: "Wallet",
+  sub: "Stamp cards customers can save to Apple Wallet or Google Wallet.",
   token: "Wallet token secret",
   tokenAuto: "Auto-generated and stored encrypted. Nothing to paste.",
   set: "Set",
@@ -33,17 +33,22 @@ const en = {
   clear: "Clear saved",
   steps: "Setup steps",
   openLink: "Open",
-  encryptionMissing: "Server encryption key is not configured (MODEL_KEY_ENCRYPTION_KEY). Secrets cannot be saved until it is set in the server .env.",
+  encryptionMissing: "Wallet setup cannot be saved yet. Open Advanced for details.",
   fileChosen: "File ready to save",
-  ready: "Configured",
-  notReady: "Not configured",
-  googleSetup: "Google Wallet setup",
-  appleSetup: "Apple Wallet setup",
-  saveGoogle: "Save Google Wallet setup",
-  saveApple: "Save Apple Wallet setup",
-  testGoogle: "Test Google config",
-  testApple: "Test Apple config",
-  independent: "Google and Apple are separate: saving or testing one never changes the other."
+  ready: "Connected",
+  notReady: "Not connected yet",
+  googleSetup: "Google Wallet",
+  appleSetup: "Apple Wallet",
+  saveGoogle: "Save",
+  saveApple: "Save",
+  testGoogle: "Test connection",
+  testApple: "Test connection",
+  independent: "Google and Apple are separate: changing one never changes the other.",
+  advanced: "Advanced",
+  testPassed: "Test passed",
+  testFailed: "Test failed — open Advanced for details",
+  connectedNote: "Customers can add their stamp card to this Wallet.",
+  notConnectedNote: "Not ready yet. Open Advanced to finish setup."
 };
 
 export type WalletSetupCopy = typeof en;
@@ -51,7 +56,7 @@ export type WalletSetupCopy = typeof en;
 const ms: WalletSetupCopy = {
   ...en,
   title: "Tetapan Wallet (admin)",
-  sub: "Kredensial Apple / Google Wallet untuk kad setem. Nilai disimpan disulitkan dalam pangkalan data; nilai env pelayan sentiasa menang. Rahsia tidak pernah ditunjuk semula. Akaun Apple/Google tidak boleh dibuat di sini — ikut langkah dan pautan.",
+  sub: "Kad setem yang pelanggan boleh simpan ke Apple Wallet atau Google Wallet.",
   token: "Rahsia token Wallet",
   tokenAuto: "Dijana automatik dan disimpan disulitkan. Tiada apa perlu ditampal.",
   set: "Diset",
@@ -80,23 +85,28 @@ const ms: WalletSetupCopy = {
   clear: "Padam disimpan",
   steps: "Langkah tetapan",
   openLink: "Buka",
-  encryptionMissing: "Kunci penyulitan pelayan belum diset (MODEL_KEY_ENCRYPTION_KEY). Rahsia tidak boleh disimpan sehingga diset dalam .env pelayan.",
+  encryptionMissing: "Tetapan Wallet belum boleh disimpan. Buka Lanjutan untuk butiran.",
   fileChosen: "Fail sedia disimpan",
-  ready: "Dikonfigurasi",
-  notReady: "Belum dikonfigurasi",
+  ready: "Disambungkan",
+  notReady: "Belum disambungkan",
   googleSetup: "Tetapan Google Wallet",
   appleSetup: "Tetapan Apple Wallet",
   saveGoogle: "Simpan tetapan Google Wallet",
   saveApple: "Simpan tetapan Apple Wallet",
   testGoogle: "Uji konfigurasi Google",
   testApple: "Uji konfigurasi Apple",
-  independent: "Google dan Apple berasingan: menyimpan atau menguji satu tidak mengubah yang lain."
+  independent: "Google dan Apple berasingan: mengubah satu tidak mengubah yang lain.",
+  advanced: "Lanjutan",
+  testPassed: "Ujian lulus",
+  testFailed: "Ujian gagal — buka Lanjutan untuk butiran",
+  connectedNote: "Pelanggan boleh tambah kad setem ke Wallet ini.",
+  notConnectedNote: "Belum sedia. Buka Lanjutan untuk selesaikan tetapan."
 };
 
 const zh: WalletSetupCopy = {
   ...en,
   title: "Wallet 设置（管理员）",
-  sub: "集点卡的 Apple / Google Wallet 凭据。保存的值加密存入数据库；服务器 env 值始终优先。密钥绝不回显。Apple/Google 账户无法在此创建——请按步骤和链接操作。",
+  sub: "顾客可以把集点卡保存到 Apple Wallet 或 Google Wallet。",
   token: "Wallet 令牌密钥",
   tokenAuto: "自动生成并加密存储，无需粘贴。",
   set: "已设置",
@@ -125,17 +135,22 @@ const zh: WalletSetupCopy = {
   clear: "清除已保存",
   steps: "设置步骤",
   openLink: "打开",
-  encryptionMissing: "服务器加密密钥未配置（MODEL_KEY_ENCRYPTION_KEY）。在服务器 .env 设置前无法保存密钥。",
+  encryptionMissing: "Wallet 设置尚无法保存。打开高级查看详情。",
   fileChosen: "文件已准备保存",
-  ready: "已配置",
-  notReady: "未配置",
+  ready: "已连接",
+  notReady: "尚未连接",
   googleSetup: "Google Wallet 设置",
   appleSetup: "Apple Wallet 设置",
   saveGoogle: "保存 Google Wallet 设置",
   saveApple: "保存 Apple Wallet 设置",
   testGoogle: "测试 Google 配置",
   testApple: "测试 Apple 配置",
-  independent: "Google 与 Apple 相互独立：保存或测试其中一个不会改变另一个。"
+  independent: "Google 与 Apple 相互独立：更改其中一个不会改变另一个。",
+  advanced: "高级",
+  testPassed: "测试通过",
+  testFailed: "测试失败——打开高级查看详情",
+  connectedNote: "顾客可以把集点卡加入此 Wallet。",
+  notConnectedNote: "尚未就绪。打开高级完成设置。"
 };
 
 export function walletSetupCopy(lang: Lang): WalletSetupCopy {

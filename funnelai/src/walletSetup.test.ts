@@ -12,7 +12,8 @@ for (const lang of ["en", "ms", "zh"] as const) {
   assert(sourceLabel(copy, "env") !== sourceLabel(copy, "db"), lang + " source labels");
   assert(sourceLabel(copy, "none").length > 0, lang + " missing label");
   assert(copy.googleSetup !== copy.appleSetup, lang + " separate panels");
-  assert(copy.saveGoogle !== copy.saveApple && copy.testGoogle !== copy.testApple, lang + " independent save/test");
+  assert(copy.advanced.length > 0 && copy.testPassed.length > 0, lang + " plain status + advanced");
+  assert(!copy.sub.includes("env") && !copy.encryptionMissing.includes("_KEY"), lang + " no env names up front");
 }
 assert(isValidGoogleIssuerId(""), "blank issuer keeps saved value");
 assert(isValidGoogleIssuerId("3388000000023262444"), "numeric issuer id valid");
