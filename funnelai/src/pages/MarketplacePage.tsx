@@ -692,7 +692,8 @@ export function Marketplace({ company, lang }:
                 ))}
               </>
             )}
-            <div className="mt-3 text-xs text-slate-500">{copy.contactMasked}</div>
+            <div className="mt-3 text-xs text-slate-500">{copy.contactMasked}
+              {detail.hasResume ? " Resume available after deposit/contact unlock." : ""}</div>
             <div className="mt-4 text-xs font-semibold text-[#f1dba4]">{copy.reviews}</div>
             {(detail.reviews || []).length === 0 && <p className="text-sm text-slate-500">{copy.noReviews}</p>}
             {(detail.reviews || []).map((r: any, i: number) => (
@@ -759,6 +760,20 @@ export function Marketplace({ company, lang }:
                 {copy.contact}: {openJob.contact.email}
                 {openJob.contact.phone ? " · " + openJob.contact.phone : ""}
                 {openJob.contact.whatsapp ? " · WhatsApp " + openJob.contact.whatsapp : ""}
+                {openJob.hasResume && (
+                  <button type="button" className={ghostBtn + " ml-3"} disabled={busy !== ""}
+                    onClick={() => run("resume", async () => {
+                      const token = sessionStorage.getItem("token");
+                      const res = await fetch("/api/marketplace/" + company + "/experts/" + openJob.expertId + "/resume", {
+                        headers: token ? { Authorization: "Bearer " + token } : undefined
+                      });
+                      if (!res.ok) throw new Error("Resume download failed");
+                      const url = URL.createObjectURL(await res.blob());
+                      const a = document.createElement("a");
+                      a.href = url; a.download = "expert-resume"; a.click();
+                      URL.revokeObjectURL(url);
+                    })}>Download resume</button>
+                )}
               </div>
             ) : (
               <div className="mt-3 text-xs text-slate-500">{copy.contactMasked}</div>

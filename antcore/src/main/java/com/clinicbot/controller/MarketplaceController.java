@@ -12,6 +12,9 @@ import com.clinicbot.service.PortalForbiddenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -83,6 +86,50 @@ public class MarketplaceController {
         return wrap(() -> marketplaceService.updateProfile(
                 marketplaceService.requireExpert(authorization),
                 body == null ? new HashMap<String, Object>() : body));
+    }
+
+    @PostMapping("/expert/me/resume")
+    public ResponseEntity<?> uploadResume(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @RequestParam("file") MultipartFile file) {
+        return wrap(() -> {
+            try {
+                return marketplaceService.uploadResume(marketplaceService.requireExpert(authorization),
+                        file.getOriginalFilename(), file.getContentType(), file.getBytes());
+            } catch (java.io.IOException e) {
+                throw new IllegalArgumentException("That resume could not be read.");
+            }
+        });
+    }
+
+    @DeleteMapping("/expert/me/resume")
+    public ResponseEntity<?> removeResume(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        return wrap(() -> marketplaceService.removeResume(marketplaceService.requireExpert(authorization)));
+    }
+
+    @GetMapping("/expert/me/resume")
+    public ResponseEntity<byte[]> myResume(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        return resumeResponse(marketplaceService.resumeFor(marketplaceService.requireExpert(authorization)));
+    }
+
+    @GetMapping("/{tenantCode}/experts/{id}/resume")
+    public ResponseEntity<byte[]> tenantResume(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                               @PathVariable String tenantCode, @PathVariable Long id) {
+        Tenant tenant = portalAuthService.requireMarketplaceAdmin(authorization, tenantCode);
+        return resumeResponse(marketplaceService.tenantResume(tenant, id));
+    }
+
+    @GetMapping("/admin/experts/{id}/resume")
+    public ResponseEntity<byte[]> adminResume(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                              @PathVariable Long id) {
+        requireSuperuser(authorization);
+        return resumeResponse(marketplaceService.adminResume(id));
+    }
+
+    private ResponseEntity<byte[]> resumeResponse(MarketplaceService.ResumeFile file) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.filename.replace("\"", "") + "\"")
+                .contentType(MediaType.parseMediaType(file.contentType))
+                .body(file.bytes);
     }
 
     @PostMapping("/expert/logout")

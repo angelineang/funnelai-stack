@@ -94,6 +94,9 @@ public class MarketplaceService {
     // falls back to a typeable datalist of expert locations.
     @org.springframework.beans.factory.annotation.Value("${GOOGLE_MAPS_API_KEY:}")
     private String googleMapsApiKey;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private KnowledgeFileStore fileStore;
+
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final SecureRandom random = new SecureRandom();
 
@@ -1414,6 +1417,78 @@ public class MarketplaceService {
         return out;
     }
 
+    // ---------- resume (private) ----------
+
+    public static class ResumeFile {
+        public final byte[] bytes; public final String filename; public final String contentType;
+        ResumeFile(byte[] b, String f, String c) { bytes = b; filename = f; contentType = c; }
+    }
+
+    @Transactional
+    public Map<String, Object> uploadResume(ExpertProfile expert, String filename, String contentType, byte[] bytes) {
+        if (fileStore == null) throw new IllegalArgumentException("Resume upload is not available right now.");
+        if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("Choose a resume file first.");
+        if (bytes.length > 5 * 1024 * 1024) throw new IllegalArgumentException("Resume must be 5 MB or smaller.");
+        String name = filename == null ? "" : filename.trim();
+        String lower = name.toLowerCase(Locale.ROOT);
+        boolean pdf = lower.endsWith(".pdf"), doc = lower.endsWith(".doc"), docx = lower.endsWith(".docx");
+        if (!pdf && !doc && !docx) throw new IllegalArgumentException("Resume must be PDF, DOC or DOCX.");
+        boolean magic = pdf ? startsWith(bytes, "%PDF")
+                : docx ? (bytes.length > 2 && bytes[0] == 'P' && bytes[1] == 'K')
+                : (bytes.length > 4 && (bytes[0] & 0xFF) == 0xD0 && (bytes[1] & 0xFF) == 0xCF);
+        if (!magic) throw new IllegalArgumentException("That file does not look like a valid " + (pdf ? "PDF" : docx ? "DOCX" : "DOC") + " resume.");
+        String key = fileStore.save(0L, "expert-resume-" + expert.getId() + "-" + java.util.UUID.randomUUID(), name, bytes);
+        if (expert.getResumeStorageKey() != null) fileStore.delete(expert.getResumeStorageKey());
+        expert.setResumeStorageKey(key);
+        expert.setResumeFilename(limit(name, 255));
+        expert.setResumeContentType(pdf ? "application/pdf" : docx
+                ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/msword");
+        expert.setResumeSize(Long.valueOf(bytes.length));
+        expert.setResumeUploadedAt(Instant.now());
+        experts.save(expert);
+        audit(null, null, expert.getEmail(), "marketplace.expert.resume", "expert:" + expert.getId(), "uploaded");
+        return expertSelfView(expert);
+    }
+
+    private boolean startsWith(byte[] bytes, String prefix) {
+        if (bytes.length < prefix.length()) return false;
+        for (int i = 0; i < prefix.length(); i++) if (bytes[i] != (byte) prefix.charAt(i)) return false;
+        return true;
+    }
+
+    @Transactional
+    public Map<String, Object> removeResume(ExpertProfile expert) {
+        if (fileStore != null && expert.getResumeStorageKey() != null) fileStore.delete(expert.getResumeStorageKey());
+        expert.setResumeStorageKey(null); expert.setResumeFilename(null);
+        expert.setResumeContentType(null); expert.setResumeSize(null); expert.setResumeUploadedAt(null);
+        experts.save(expert);
+        audit(null, null, expert.getEmail(), "marketplace.expert.resume", "expert:" + expert.getId(), "removed");
+        return expertSelfView(expert);
+    }
+
+    public ResumeFile resumeFor(ExpertProfile expert) {
+        if (expert == null || expert.getResumeStorageKey() == null || fileStore == null) {
+            throw new IllegalArgumentException("No resume uploaded.");
+        }
+        return new ResumeFile(fileStore.read(expert.getResumeStorageKey()),
+                expert.getResumeFilename() == null ? "resume" : expert.getResumeFilename(),
+                expert.getResumeContentType() == null ? "application/octet-stream" : expert.getResumeContentType());
+    }
+
+    public ResumeFile adminResume(Long expertId) {
+        return resumeFor(experts.findById(expertId)
+                .orElseThrow(() -> new IllegalArgumentException("Expert not found.")));
+    }
+
+    public ResumeFile tenantResume(Tenant tenant, Long expertId) {
+        boolean unlocked = false;
+        for (MarketplaceJob job : jobs.findByTenantIdOrderByCreatedAtDesc(tenant.getId())) {
+            if (expertId != null && expertId.equals(job.getExpertId()) && job.getDepositPaidAt() != null) unlocked = true;
+        }
+        if (!unlocked) throw new IllegalArgumentException("Resume unlocks after the hiring deposit is paid.");
+        return adminResume(expertId);
+    }
+
     // ---------- views ----------
 
     /** Public listing view: no email, phone, WhatsApp, KYC or payout data. */
@@ -1441,12 +1516,16 @@ public class MarketplaceService {
         out.put("completedJobs", Integer.valueOf(e.getCompletedJobs()));
         out.put("isSample", Boolean.valueOf(e.isSample()));
         out.put("kycVerified", Boolean.valueOf(ExpertProfile.KYC_VERIFIED.equals(e.getKycStatus())));
+        out.put("hasResume", Boolean.valueOf(e.getResumeStorageKey() != null && !e.isSample()));
         out.put("contactMasked", Boolean.TRUE);
         return out;
     }
 
     public Map<String, Object> expertSelfView(ExpertProfile e) {
         Map<String, Object> out = expertPublicView(e);
+        out.put("resumeFilename", e.getResumeFilename());
+        out.put("resumeSize", e.getResumeSize());
+        out.put("resumeUploadedAt", e.getResumeUploadedAt());
         out.put("email", e.getEmail());
         out.put("phone", e.getPhone());
         out.put("whatsapp", e.getWhatsapp());
@@ -1497,6 +1576,7 @@ public class MarketplaceService {
         out.put("expertId", job.getExpertId());
         out.put("expertName", expert == null ? "" : expert.getDisplayName());
         out.put("expertHeadline", expert == null ? "" : expert.getHeadline());
+        out.put("hasResume", Boolean.valueOf(expert != null && expert.getResumeStorageKey() != null));
         out.put("title", job.getTitle());
         out.put("brief", job.getBrief());
         out.put("budgetSen", job.getBudgetSen());

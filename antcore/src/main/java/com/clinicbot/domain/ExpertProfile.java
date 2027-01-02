@@ -99,6 +99,23 @@ public class ExpertProfile {
     @Column(name = "linkedin_url", length = 500)
     private String linkedinUrl;
 
+    /** Private resume file in platform storage. Never public; owner/admin/
+     *  hiring business after deposit only. Nullable for old rows. */
+    @Column(name = "resume_storage_key", length = 500)
+    private String resumeStorageKey;
+
+    @Column(name = "resume_filename", length = 255)
+    private String resumeFilename;
+
+    @Column(name = "resume_content_type", length = 128)
+    private String resumeContentType;
+
+    @Column(name = "resume_size")
+    private Long resumeSize;
+
+    @Column(name = "resume_uploaded_at")
+    private Instant resumeUploadedAt;
+
     /** Private contact. Revealed to a tenant only after deposit paid. */
     @Column(length = 32)
     private String phone;

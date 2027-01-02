@@ -556,6 +556,65 @@ export function ExpertPortal({ lang, setLang }: { lang: Lang; setLang: (l: Lang)
 
             {tab === "profile" && (
               <div className={cardCls + " mt-4"}>
+                <div className="mb-4 rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                  <div className="text-sm font-semibold text-[#f4eee2]">Resume (optional)</div>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">
+                    PDF, DOC or DOCX, max 5 MB. Private: only you, Antcore admin approval,
+                    and a hiring business after deposit/contact unlock can download it. Never public.
+                  </p>
+                  {expert?.resumeFilename
+                    ? <p className="mt-2 text-sm text-slate-200">{expert.resumeFilename}
+                        {expert.resumeSize ? " · " + Math.max(1, Math.round(expert.resumeSize / 1024)) + " KB" : ""}</p>
+                    : <p className="mt-2 text-sm text-slate-500">No resume uploaded yet.</p>}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <label className={ghostBtn + " cursor-pointer"}>
+                      {expert?.resumeFilename ? "Replace resume" : "Upload resume"}
+                      <input type="file" accept=".pdf,.doc,.docx" className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files && e.target.files[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          run("resume-upload", async () => {
+                            const body = new FormData();
+                            body.append("file", file);
+                            const token = sessionStorage.getItem("expertToken");
+                            const res = await fetch("/api/marketplace/expert/me/resume", {
+                              method: "POST", body,
+                              headers: token ? { Authorization: "Bearer " + token } : undefined
+                            });
+                            if (!res.ok) {
+                              const err = await res.json().catch(() => ({}));
+                              throw new Error(err.message || "Resume upload failed");
+                            }
+                            setNote("Resume uploaded.");
+                            await loadAll();
+                          });
+                        }} />
+                    </label>
+                    {expert?.resumeFilename && (
+                      <>
+                        <button type="button" className={ghostBtn} disabled={busy !== ""}
+                          onClick={() => run("resume-download", async () => {
+                            const token = sessionStorage.getItem("expertToken");
+                            const res = await fetch("/api/marketplace/expert/me/resume", {
+                              headers: token ? { Authorization: "Bearer " + token } : undefined
+                            });
+                            if (!res.ok) throw new Error("Resume download failed");
+                            const url = URL.createObjectURL(await res.blob());
+                            const a = document.createElement("a");
+                            a.href = url; a.download = expert.resumeFilename; a.click();
+                            URL.revokeObjectURL(url);
+                          })}>Download</button>
+                        <button type="button" className={ghostBtn + " text-red-300"} disabled={busy !== ""}
+                          onClick={() => run("resume-remove", async () => {
+                            await expertApi("/api/marketplace/expert/me/resume", { method: "DELETE" });
+                            setNote("Resume removed.");
+                            await loadAll();
+                          })}>Remove</button>
+                      </>
+                    )}
+                  </div>
+                </div>
                 {profileFields(false)}
                 <button type="button" className={goldBtn + " mt-4 w-full"} disabled={busy !== ""}
                   onClick={() => run("save-profile", async () => {

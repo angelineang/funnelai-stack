@@ -188,6 +188,20 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
                       : action === "suspend" ? copy.suspend : copy.reinstate}
                   </button>
                 ))}
+                {expert.hasResume && (
+                  <button type="button" className={ghostBtn} disabled={busy !== ""}
+                    onClick={() => run("resume:" + expert.id, async () => {
+                      const token = sessionStorage.getItem("token");
+                      const res = await fetch("/api/marketplace/admin/experts/" + expert.id + "/resume", {
+                        headers: token ? { Authorization: "Bearer " + token } : undefined
+                      });
+                      if (!res.ok) throw new Error("Resume download failed");
+                      const url = URL.createObjectURL(await res.blob());
+                      const a = document.createElement("a");
+                      a.href = url; a.download = expert.resumeFilename || "expert-resume"; a.click();
+                      URL.revokeObjectURL(url);
+                    })}>Download resume</button>
+                )}
                 <button type="button" className={ghostBtn} disabled={busy !== ""}
                   onClick={() => run("reveal:" + expert.id, async () => {
                     const res = await post("/api/marketplace/admin/experts/" + expert.id + "/reveal-payout", {});
