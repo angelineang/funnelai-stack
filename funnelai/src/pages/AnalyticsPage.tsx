@@ -944,7 +944,13 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       await load();
     } catch (err: any) { setGeoError(plainGeoError(err)); } finally { setBusy(false); }
   };
-  const engineLabel = (value: string) => value === "CHATGPT" ? "ChatGPT" : value === "GEMINI" ? "Gemini" : value === "PERPLEXITY" ? "Perplexity" : value === "YOUCOM" ? "You.com" : "Other";
+  const engineLabel = (value: string) => {
+    const v = String(value || "").toUpperCase().replace(/[^A-Z]/g, "");
+    return v.includes("CHATGPT") || v.includes("OPENAI") ? "ChatGPT"
+      : v.includes("GEMINI") || v.includes("GOOGLE") ? "Gemini"
+      : v.includes("PERPLEXITY") ? "Perplexity"
+      : v.includes("YOUCOM") || v === "YOU" ? "You.com" : "Other";
+  };
   const inputCls = "min-w-0 rounded-lg border border-slate-700 bg-[#0b1020] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500";
   return (
     <div className="mt-4 space-y-4">
@@ -980,7 +986,11 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
               <div className="rounded-xl bg-[#0b1020] px-4 py-3">
                 <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoQueries || "Tracked queries"}</div>
                 <div className="mt-1 text-3xl font-semibold tabular-nums text-white">{geo.trackedQueries ?? 0}</div>
-                <div className="text-xs text-slate-500">{geo.totalChecks ?? 0} checks</div>
+                <div className="text-xs text-slate-500">
+                  {geo.totalChecks ?? 0} checks
+                  {Number(geo.historicalQueries ?? geo.trackedQueries ?? 0) !== Number(geo.trackedQueries ?? 0)
+                    ? " · " + geo.historicalQueries + " historical queries" : ""}
+                </div>
               </div>
             </div>
           ) : (
@@ -989,7 +999,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
             </p>
           )}
           <ul className="space-y-2">
-            {(Array.isArray(geo.byEngine) ? geo.byEngine : []).map((row: any) => (
+            {(Array.isArray(geo.byEngine) ? geo.byEngine : []).filter((row: any) => Number(row.checks || 0) > 0).map((row: any) => (
               <li key={String(row.engine)} className="flex items-center justify-between gap-3 rounded-xl bg-[#0b1020] px-4 py-3 text-sm">
                 <span className="font-medium text-slate-100">{engineLabel(String(row.engine))}</span>
                 <span className="tabular-nums text-slate-400">{row.mentioned}/{row.checks} mentioned · {row.cited} cited</span>

@@ -65,10 +65,11 @@ public class GeoReportService {
         List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
         for (GeoCheck check : checks) {
             queries.add(check.getQuery());
-            int[] engineCounts = byEngine.get(check.getEngine());
+            String engine = normalizeEngine(check.getEngine());
+            int[] engineCounts = byEngine.get(engine);
             if (engineCounts == null) {
                 engineCounts = new int[]{0, 0, 0};
-                byEngine.put(check.getEngine(), engineCounts);
+                byEngine.put(engine, engineCounts);
             }
             engineCounts[0]++;
             int[] queryCounts = byQuery.get(check.getQuery());
@@ -99,7 +100,7 @@ public class GeoReportService {
                 java.time.LocalDate day = check.getCheckedAt()
                         .atZone(java.time.ZoneId.of("Asia/Kuala_Lumpur")).toLocalDate();
                 java.time.LocalDate week = day.minusDays(day.getDayOfWeek().getValue() - 1L);
-                String key = week + "|" + check.getEngine();
+                String key = week + "|" + normalizeEngine(check.getEngine());
                 int[] trend = trendByWeekEngine.get(key);
                 if (trend == null) {
                     trend = new int[]{0, 0};
@@ -131,10 +132,15 @@ public class GeoReportService {
         }
         out.put("mentioned", mentioned);
         out.put("cited", cited);
-        out.put("trackedQueries", queries.size());
+        int currentQueries = geoAutoCheckService != null
+                ? geoAutoCheckService.queries(tenant).size()
+                : GeoAutoCheckService.parseQueries(tenant.getGeoQueries()).size();
+        out.put("trackedQueries", currentQueries);
+        out.put("historicalQueries", queries.size());
 
         List<Map<String, Object>> engineRows = new ArrayList<Map<String, Object>>();
         for (Map.Entry<String, int[]> entry : byEngine.entrySet()) {
+            if (entry.getValue()[0] == 0) continue;
             Map<String, Object> row = new LinkedHashMap<String, Object>();
             row.put("engine", entry.getKey());
             row.put("checks", entry.getValue()[0]);
@@ -194,7 +200,7 @@ public class GeoReportService {
         double costRm = 0;
         Map<String, int[]> competitors = new LinkedHashMap<String, int[]>();
         for (GeoCheck check : checks) {
-            if (!"YOUCOM".equals(check.getEngine())) {
+            if (!"YOUCOM".equals(normalizeEngine(check.getEngine()))) {
                 continue;
             }
             total++;
@@ -422,7 +428,7 @@ public class GeoReportService {
     public Map<String, Object> row(GeoCheck check) {
         Map<String, Object> row = new LinkedHashMap<String, Object>();
         row.put("id", check.getId());
-        row.put("engine", check.getEngine());
+        row.put("engine", normalizeEngine(check.getEngine()));
         row.put("query", check.getQuery());
         row.put("mentioned", check.isMentioned());
         row.put("cited", check.isCited());
@@ -454,7 +460,7 @@ public class GeoReportService {
         if (value.contains("PERPLEXITY")) {
             return "PERPLEXITY";
         }
-        if (value.contains("YOUCOM") || value.contains("YOU")) {
+        if (value.contains("YOUCOM") || value.equals("YOU")) {
             return "YOUCOM";
         }
         return ENGINES.contains(value) ? value : "OTHER";
