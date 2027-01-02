@@ -803,6 +803,16 @@ export function Child({
   const [replyText, setReplyText] = useState("");
   const [teamOverview, setTeamOverview] = useState<any>(null);
   const [assignFilter, setAssignFilter] = useState<string>("all");
+  const [channelMenuOpen, setChannelMenuOpen] = useState(false);
+  const channelMenuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!channelMenuOpen) return;
+    const onDown = (e: MouseEvent) => { if (channelMenuRef.current && !channelMenuRef.current.contains(e.target as Node)) setChannelMenuOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setChannelMenuOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [channelMenuOpen]);
   const [assignMenuOpen, setAssignMenuOpen] = useState(false);
   const assignMenuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1940,22 +1950,48 @@ export function Child({
                   className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-[rgba(216,180,106,.15)] hover:text-[#f1dba4]">×</button>
               )}
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {channelChips.map((chip) => (
-                <button key={chip.id} type="button" aria-pressed={channelFilter === chip.id} onClick={() => setChannelFilter(chip.id as typeof channelFilter)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0b1220] ${channelFilter === chip.id ? channelBrand(chip.id).selected : channelBrand(chip.id).unselected}`}>
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${channelFilter === chip.id ? "bg-white" : channelBrand(chip.id).dot}`} aria-hidden="true" />
-                  {chip.label}{initialLoading ? "" : " " + chip.count}
-                  {chip.pending > 0 && (
+            <div ref={channelMenuRef} className="relative mt-2">
+              <button type="button" aria-label={t.allMessages || "Platform"} aria-haspopup="listbox" aria-expanded={channelMenuOpen}
+                onClick={() => setChannelMenuOpen(!channelMenuOpen)}
+                className={`flex h-9 w-full items-center justify-between gap-2 rounded-full border px-3 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0b1220] ${channelBrand(channelFilter).unselected}`}>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${channelBrand(channelFilter).dot}`} aria-hidden="true" />
+                  <span className="truncate">{activeChannelLabel}{initialLoading ? "" : " " + (channelChips.find((chip) => chip.id === channelFilter)?.count ?? 0)}</span>
+                  {(pendingCounts[channelFilter] || 0) > 0 && (
                     <span className="rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">
-                      {chip.pending > 9 ? "9+" : chip.pending}
+                      {pendingCounts[channelFilter] > 9 ? "9+" : pendingCounts[channelFilter]}
                     </span>
                   )}
-                </button>
-              ))}
+                </span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              {channelMenuOpen && (
+                <div role="listbox" className="absolute left-0 z-30 mt-1 w-full overflow-hidden rounded-xl border border-[rgba(216,180,106,.35)] bg-[#0b1220] p-1 shadow-xl">
+                  {channelChips.map((chip) => (
+                    <button key={chip.id} type="button" role="option" aria-selected={channelFilter === chip.id}
+                      onClick={() => { setChannelFilter(chip.id as typeof channelFilter); setChannelMenuOpen(false); }}
+                      className={"flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[rgba(216,180,106,.12)] "
+                        + (channelFilter === chip.id ? "bg-[rgba(216,180,106,.16)] font-bold text-[#f1dba4]" : "text-slate-200")}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${channelBrand(chip.id).dot}`} aria-hidden="true" />
+                        <span className="truncate">{chip.label}</span>
+                        {chip.pending > 0 && (
+                          <span className="rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">
+                            {chip.pending > 9 ? "9+" : chip.pending}
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-slate-400">
+                        {initialLoading ? "" : chip.count}
+                        {channelFilter === chip.id && <span aria-hidden="true" className="text-[#f1dba4]">✓</span>}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {(channelFilter !== "All" || sessionSearch) && (
                 <button type="button" onClick={() => { setChannelFilter("All"); setSessionSearch(""); }}
-                  className="rounded-full border border-transparent px-2.5 py-1 text-[11px] font-semibold text-slate-400 underline hover:text-[#f1dba4]">
+                  className="mt-1 rounded-full border border-transparent px-2.5 py-1 text-[11px] font-semibold text-slate-400 underline hover:text-[#f1dba4]">
                   {t.clearFilter || "Clear"}
                 </button>
               )}
