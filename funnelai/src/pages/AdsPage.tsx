@@ -6,7 +6,7 @@ import { ImageStudio } from "../components/ImageStudio";
 
 export function AdsPage({ company, t, onNavigate }: { company: string; t: Record<string, string>; onNavigate?: (target: string) => void }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-x-clip">
       <div>
         <h2 className="font-serif text-2xl text-white">{t.adsPageTitle || "Manage ads"}</h2>
         <p className="mt-1 text-sm leading-6 text-slate-400">{t.adsPageIntro || "Create, edit, pause and resume your Facebook and Instagram ads. New ads start paused — nothing spends until you confirm."}</p>
@@ -284,7 +284,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
   const numericCols: ColumnId[] = ["results", "reach", "frequency", "costPerResult", "amountSpent", "impressions", "cpm", "linkClicks", "shopClicks", "cpcLink", "ctrLink", "clicksAll", "costPerClick", "landingPageViews"];
   const sortKey: Partial<Record<ColumnId, string>> = { name: "name", results: "results", reach: "reach", frequency: "frequency", costPerResult: "costPerResult", amountSpent: "amountSpent", impressions: "impressions", cpm: "cpm", linkClicks: "linkClicks", shopClicks: "shopClicks", cpcLink: "cpcLink", ctrLink: "ctrLink", clicksAll: "clicksAll", costPerClick: "costPerClick", landingPageViews: "landingPageViews" };
   return (
-    <div className="rounded-xl bg-[#0f1a31] px-4 py-4">
+    <div className="min-w-0 max-w-full overflow-x-clip rounded-xl bg-[#0f1a31] px-4 py-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h4 className="text-sm font-medium text-white">{t.analyticsAdsManageTitle || "Manage ads"}{data && data.accountName ? <span className="ml-2 text-xs font-normal text-slate-400">{String(data.accountName)}</span> : null}</h4>
@@ -296,7 +296,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
         </div>
         {connected
           ? <button type="button" disabled={busy} onClick={openWiz}
-              className="rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206] disabled:opacity-40">+ {t.adsCreateButton || "Create ads"}</button>
+              className="shrink-0 rounded-full bg-gold-grad px-5 py-2 text-sm font-semibold text-[#1a1206] disabled:opacity-40">+ {t.adsCreateButton || "Create ads"}</button>
           : data && <button type="button" onClick={() => {
                 window.history.pushState({}, "", window.location.pathname + "?page=dashboard#platform-connections");
                 if (onNavigate) onNavigate("dashboard");
@@ -307,9 +307,9 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
       {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
       {!data && !error && <SkeletonRows count={3} />}
       {data && <>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-4 flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {Array.isArray(data.accounts) && data.accounts.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-slate-400">
+            <label className="flex max-w-full items-center gap-2 text-xs text-slate-400">
               {t.adsAccountLabel || "Ad account"}
               <select value={String(data.accountId || accountId || "")} aria-label={t.adsAccountLabel || "Ad account"}
                 onChange={(e) => {
@@ -317,7 +317,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
                   try { localStorage.setItem("antcore:adsAccount:" + company, next); } catch { /* ignore */ }
                   setSelected([]); setAccountId(next);
                 }}
-                className="max-w-[260px] rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white">
+                className="min-w-0 max-w-[260px] rounded-lg border border-slate-700 bg-[#0b1020] px-2 py-1.5 text-xs text-white">
                 {data.accounts.map((a: any) => (
                   <option key={String(a.id)} value={String(a.id)}>
                     {String(a.name || a.id)}{a.currency ? " (" + String(a.currency) + ")" : ""}
@@ -334,7 +334,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             {RANGES.map((r) => <option key={r} value={r}>{rangeLabel[r]}</option>)}
           </select>
           <span className="text-xs text-slate-400">{exactRange}{data.attribution ? " · " + data.attribution : ""}</span>
-          <div className="relative ml-auto">
+          <div className="relative ml-auto shrink-0">
             <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen}
               className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200">{t.adsColumns || "Columns"} ▾</button>
             {columnsOpen && (
@@ -369,7 +369,7 @@ function AdsManager({ company, t, onNavigate }: { company: string; t: Record<str
             <button type="button" className="ml-auto text-slate-400" onClick={() => setSelected([])}>✕</button>
           </div>
         )}
-        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-800">
+        <div className="mt-3 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-slate-800">
           <table className="w-full min-w-[1680px] text-left text-xs">
             <thead className="bg-[#0b1020] text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
