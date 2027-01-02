@@ -482,9 +482,19 @@ public class WidgetController {
         booking.setServiceId(service == null ? null : service.getId());
         booking.setPreferredDate(preferredDate.trim());
         booking.setPreferredTime(preferredTime == null ? null : preferredTime.trim());
-        booking.setSlotStart(slotStart);
-        if (slotStart != null) {
+        if (slotStart != null && calendar.enabled(tenant)) {
+            BookingCalendarService.DurationPlan plan = service != null
+                    ? calendar.durationPlanForService(tenant, service.getId())
+                    : calendar.durationPlan(tenant, booking.getTreatment());
+            if (!plan.known || !calendar.holdSlot(tenant, booking, slotStart,
+                    service == null ? null : service.getId(), null, booking.getBranchId(), plan, false)) {
+                return error(tenant, origin, request, HttpStatus.CONFLICT,
+                        "That time was just taken or duration needs team check. Pick another slot or contact the team.");
+            }
+        } else if (slotStart != null) {
+            booking.setSlotStart(slotStart);
             booking.setSlotEnd(slotStart.plusSeconds(60L * calendar.durationFor(tenant, service)));
+            booking.setDurationMinutes(Integer.valueOf(calendar.durationFor(tenant, service)));
             booking.setHoldExpiresAt(Instant.now().plusSeconds(3600L * calendar.holdHours(tenant)));
         }
         booking.setAnswers("[{\"field\":\"source\",\"question\":\"Source\",\"answer\":\"Website booking page\"}"

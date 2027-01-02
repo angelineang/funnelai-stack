@@ -17,4 +17,6 @@ public class WorkingHours {
  @Column(name="break_start_time", length=5) private String breakStartTime;
  @Column(name="break_end_time", length=5) private String breakEndTime;
  @Column(nullable=false) private boolean closed=false;
+ /** Weekday capacity for business rows. Null = tenant/roster capacity. */
+ @Column(name="capacity_per_slot") private Integer capacityPerSlot;
 }

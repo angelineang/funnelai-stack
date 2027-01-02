@@ -12,4 +12,6 @@ public class BookingResource {
  @Column(nullable=false, length=160) private String name;
  @Column(length=32) private String kind="staff";
  @Column(nullable=false) private boolean active=true;
+ /** CSV service ids this staff/room can handle. Null/empty = all services. */
+ @Column(name="service_ids", length=500) private String serviceIds;
 }

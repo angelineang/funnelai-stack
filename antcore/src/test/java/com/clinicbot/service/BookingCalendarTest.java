@@ -1,12 +1,17 @@
 package com.clinicbot.service;
 
 import com.clinicbot.domain.BookingRequest;
+import com.clinicbot.domain.BookingResource;
+import com.clinicbot.domain.CalendarCapacityOverride;
+import com.clinicbot.domain.StaffShiftOverride;
 import com.clinicbot.domain.BookingServiceItem;
 import com.clinicbot.domain.CalendarBlackout;
 import com.clinicbot.domain.GoogleBusyBlock;
 import com.clinicbot.domain.Tenant;
 import com.clinicbot.domain.WorkingHours;
 import com.clinicbot.repository.BookingRequestRepository;
+import com.clinicbot.repository.CalendarCapacityOverrideRepository;
+import com.clinicbot.repository.StaffShiftOverrideRepository;
 import com.clinicbot.repository.BookingResourceRepository;
 import com.clinicbot.repository.BookingServiceItemRepository;
 import com.clinicbot.repository.CalendarBlackoutRepository;
@@ -236,5 +241,161 @@ public class BookingCalendarTest {
         assertEquals(start.plusSeconds(3600), booking.getSlotEnd());
         assertNotNull(booking.getHoldExpiresAt());
         assertFalse(booking.getHoldExpiresAt().isBefore(Instant.now()));
+    }
+
+    private BookingRequest bookingAt(LocalDate date, int hour, String status, Long id) {
+        BookingRequest b = new BookingRequest();
+        b.setId(id);
+        b.setTenantId(7L);
+        b.setStatus(status);
+        b.setSlotStart(at(date, hour, 0));
+        b.setSlotEnd(at(date, hour, 30));
+        if (BookingRequest.SENT_TO_RECEPTIONIST.equals(status)) {
+            b.setHoldExpiresAt(Instant.now().plusSeconds(3600));
+        }
+        return b;
+    }
+
+    @Test
+    public void capacityTwoAllowsSecondButNotThirdAndGoogleCounts() {
+        stubHours();
+        LocalDate monday = nextMonday();
+        Tenant tenant = tenant(true);
+        tenant.setCalendarCapacityPerSlot(2);
+        when(bookingRepo.findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
+                eq(7L), any(), any(), any()))
+                .thenReturn(Collections.singletonList(
+                        bookingAt(monday, 10, BookingRequest.SENT_TO_RECEPTIONIST, 1L)));
+        assertTrue(calendar.availableSlots(tenant, monday, null, null).contains(at(monday, 10, 0)));
+
+        GoogleBusyBlock busy = new GoogleBusyBlock();
+        busy.setTenantId(7L);
+        busy.setStartAt(at(monday, 10, 0));
+        busy.setEndAt(at(monday, 10, 30));
+        when(busyRepo.findByTenantIdAndEndAtAfterAndStartAtBefore(eq(7L), any(), any()))
+                .thenReturn(Collections.singletonList(busy));
+        assertFalse(calendar.availableSlots(tenant, monday, null, null).contains(at(monday, 10, 0)));
+    }
+
+    @Test
+    public void googleIntervalForOwnConfirmedBookingIsNotDoubleCounted() {
+        stubHours();
+        LocalDate monday = nextMonday();
+        Tenant tenant = tenant(true);
+        tenant.setCalendarCapacityPerSlot(2);
+        BookingRequest confirmed = bookingAt(monday, 10, BookingRequest.CONFIRMED, 2L);
+        confirmed.setGoogleEventId("google-event-1");
+        when(bookingRepo.findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
+                eq(7L), any(), any(), any())).thenReturn(Collections.singletonList(confirmed));
+        GoogleBusyBlock busy = new GoogleBusyBlock();
+        busy.setTenantId(7L);
+        busy.setStartAt(at(monday, 10, 0));
+        busy.setEndAt(at(monday, 10, 30));
+        when(busyRepo.findByTenantIdAndEndAtAfterAndStartAtBefore(eq(7L), any(), any()))
+                .thenReturn(Collections.singletonList(busy));
+        assertTrue(calendar.availableSlots(tenant, monday, null, null).contains(at(monday, 10, 0)));
+    }
+
+    @Test
+    public void weekdayCapacityAndDateOverrideWinOverTenantDefault() {
+        stubHours();
+        LocalDate monday = nextMonday();
+        for (WorkingHours h : stubbedHours) if (h.getDayOfWeek() == 1) h.setCapacityPerSlot(2);
+        Tenant tenant = tenant(true);
+        tenant.setCalendarCapacityPerSlot(1);
+        when(bookingRepo.findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
+                eq(7L), any(), any(), any()))
+                .thenReturn(Collections.singletonList(bookingAt(monday, 10, BookingRequest.CONFIRMED, 3L)));
+        assertTrue(calendar.availableSlots(tenant, monday, null, null).contains(at(monday, 10, 0)));
+
+        CalendarCapacityOverrideRepository overrides = mock(CalendarCapacityOverrideRepository.class);
+        CalendarCapacityOverride override = new CalendarCapacityOverride();
+        override.setTenantId(7L);
+        override.setOverrideDate(monday);
+        override.setCapacity(1);
+        when(overrides.findByTenantIdAndOverrideDateOrderByIdAsc(7L, monday))
+                .thenReturn(Collections.singletonList(override));
+        BookingCalendarService withOverride = new BookingCalendarService(
+                serviceRepo, resourceRepo, hoursRepo, blackoutRepo, busyRepo, bookingRepo,
+                new BookingAvailabilityService(bookingRepo));
+        withOverride.setCapacityOverrideRepo(overrides);
+        assertFalse(withOverride.availableSlots(tenant, monday, null, null).contains(at(monday, 10, 0)));
+    }
+
+    @Test
+    public void multipleTreatmentsSumDurationAndBufferUnknownDoesNotAutoBook() {
+        stubHours();
+        BookingServiceItem facial = new BookingServiceItem();
+        facial.setId(3L); facial.setTenantId(7L); facial.setName("Facial");
+        facial.setDurationMinutes(60); facial.setBufferMinutes(10);
+        BookingServiceItem laser = new BookingServiceItem();
+        laser.setId(4L); laser.setTenantId(7L); laser.setName("Laser");
+        laser.setDurationMinutes(30); laser.setBufferMinutes(5);
+        when(serviceRepo.findByTenantIdOrderByNameAsc(7L))
+                .thenReturn(java.util.Arrays.asList(facial, laser));
+        BookingCalendarService.DurationPlan plan =
+                calendar.durationPlan(tenant(true), "Facial and Laser please");
+        assertTrue(plan.known);
+        assertEquals(90, plan.durationMinutes);
+        assertEquals(15, plan.bufferMinutes);
+        assertEquals("3,4", plan.serviceIdsCsv());
+        assertFalse(calendar.durationPlan(tenant(true), "Unknown treatment").known);
+        assertTrue(calendar.availableSlots(tenant(true), nextMonday(), null, null, null,
+                calendar.durationPlan(tenant(true), "Unknown treatment")).isEmpty());
+    }
+
+    @Test
+    public void rosterLeaveAndSkillsDeriveCapacity() {
+        stubHours();
+        LocalDate monday = nextMonday();
+        BookingServiceItem facial = new BookingServiceItem();
+        facial.setId(3L); facial.setTenantId(7L); facial.setName("Facial");
+        facial.setDurationMinutes(30);
+        when(serviceRepo.findByTenantIdOrderByNameAsc(7L)).thenReturn(Collections.singletonList(facial));
+        when(serviceRepo.findById(3L)).thenReturn(java.util.Optional.of(facial));
+        BookingResource skilled = new BookingResource();
+        skilled.setId(11L); skilled.setTenantId(7L); skilled.setName("Aina"); skilled.setServiceIds("3");
+        BookingResource unskilled = new BookingResource();
+        unskilled.setId(12L); unskilled.setTenantId(7L); unskilled.setName("Ben"); unskilled.setServiceIds("99");
+        BookingResource onLeave = new BookingResource();
+        onLeave.setId(13L); onLeave.setTenantId(7L); onLeave.setName("Chen"); onLeave.setServiceIds("3");
+        when(resourceRepo.findByTenantIdOrderByNameAsc(7L))
+                .thenReturn(java.util.Arrays.asList(skilled, unskilled, onLeave));
+        StaffShiftOverrideRepository shifts = mock(StaffShiftOverrideRepository.class);
+        StaffShiftOverride leave = new StaffShiftOverride();
+        leave.setTenantId(7L); leave.setResourceId(13L); leave.setShiftDate(monday); leave.setClosed(true);
+        when(shifts.findByTenantIdAndShiftDateOrderByResourceIdAsc(7L, monday))
+                .thenReturn(Collections.singletonList(leave));
+        BookingCalendarService rosterCalendar = new BookingCalendarService(
+                serviceRepo, resourceRepo, hoursRepo, blackoutRepo, busyRepo, bookingRepo,
+                new BookingAvailabilityService(bookingRepo));
+        rosterCalendar.setShiftOverrideRepo(shifts);
+        BookingCalendarService.DurationPlan plan = rosterCalendar.durationPlan(tenant(true), "Facial");
+        int capacity = rosterCalendar.capacityAt(tenant(true), monday, at(monday, 10, 0),
+                at(monday, 10, 30), plan, null, null);
+        assertEquals(1, capacity);
+    }
+
+    @Test
+    public void flowModeDefaultsAutoAndTeamSettingIsPreserved() {
+        Tenant tenant = tenant(true);
+        assertEquals(BookingCalendarService.FLOW_AUTO, calendar.flowMode(tenant));
+        assertTrue(calendar.autoBookIfAvailable(tenant));
+        tenant.setBookingFlowMode(BookingCalendarService.FLOW_TEAM);
+        assertFalse(calendar.autoBookIfAvailable(tenant));
+        tenant.setBookingFlowMode(null);
+        tenant.setBookingAutoConfirm(false);
+        assertEquals(BookingCalendarService.FLOW_TEAM, calendar.flowMode(tenant));
+    }
+
+    @Test
+    public void oldNullCapacityKeepsSingleSlotBehaviour() {
+        stubHours();
+        LocalDate monday = nextMonday();
+        when(bookingRepo.findByTenantIdAndStatusInAndSlotStartGreaterThanEqualAndSlotStartLessThanOrderBySlotStartAsc(
+                eq(7L), any(), any(), any()))
+                .thenReturn(Collections.singletonList(bookingAt(monday, 10, BookingRequest.CONFIRMED, 9L)));
+        assertFalse(calendar.availableSlots(tenant(true), monday, null, null).contains(at(monday, 10, 0)));
+        assertTrue(calendar.availableSlots(tenant(true), monday, null, null).contains(at(monday, 10, 30)));
     }
 }

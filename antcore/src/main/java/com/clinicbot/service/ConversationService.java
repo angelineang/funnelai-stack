@@ -1303,7 +1303,15 @@ public class ConversationService {
                                     + " is already taken. Reschedule explicitly to another time.");
                 }
                 booking.setSlotStart(exact);
-                booking.setSlotEnd(exact.plusSeconds(30L * 60L));
+                BookingCalendarService.DurationPlan repairPlan = bookingCalendarService == null ? null
+                        : bookingCalendarService.durationPlan(tenant, booking.getTreatment());
+                int repairMinutes = repairPlan != null && repairPlan.known ? repairPlan.durationMinutes : 30;
+                booking.setSlotEnd(exact.plusSeconds(repairMinutes * 60L));
+                booking.setDurationMinutes(Integer.valueOf(repairMinutes));
+                if (repairPlan != null) {
+                    booking.setServiceId(repairPlan.firstServiceId());
+                    booking.setServiceIds(repairPlan.serviceIdsCsv());
+                }
                 booking.setRemindedAt(null);
                 if (BookingRequest.CONFIRMED.equals(booking.getStatus())) {
                     booking = bookingRequestRepository.save(booking);
@@ -1318,14 +1326,16 @@ public class ConversationService {
         if (!BookingRequest.CONFIRMED.equals(booking.getStatus())) {
             if (booking.getSlotStart() == null) {
                 if (bookingCalendarService != null && bookingCalendarService.enabled(tenant)) {
-                    com.clinicbot.domain.BookingServiceItem svc =
-                            bookingCalendarService.matchService(tenant, booking.getTreatment());
+                    BookingCalendarService.DurationPlan plan =
+                            bookingCalendarService.durationPlan(tenant, booking.getTreatment());
                     Long serviceId = booking.getServiceId() != null ? booking.getServiceId()
-                            : svc == null ? null : svc.getId();
-                    Instant slot = bookingCalendarService.resolveRealSlot(tenant,
-                            booking.getPreferredDate(), booking.getPreferredTime(), serviceId, booking.getResourceId());
+                            : plan.firstServiceId();
+                    Instant slot = plan.known ? bookingCalendarService.resolveRealSlot(tenant,
+                            booking.getPreferredDate(), booking.getPreferredTime(), serviceId,
+                            booking.getResourceId(), booking.getBranchId(), plan) : null;
                     if (slot != null) {
-                        bookingCalendarService.holdSlot(tenant, booking, slot, serviceId, booking.getResourceId());
+                        bookingCalendarService.holdSlot(tenant, booking, slot, serviceId,
+                                booking.getResourceId(), booking.getBranchId(), plan, false);
                     }
                 } else {
                     Instant slot = bookingAvailabilityService.resolveSlot(
@@ -1518,23 +1528,32 @@ public class ConversationService {
             boolean ownNumber = !facebook(lead) && PhoneNumbers.same(booking.getPhone(), lead.getWaUser());
             Instant slot = null;
             boolean calendarOn = bookingCalendarService != null && bookingCalendarService.enabled(tenant);
-            if (calendarOn) {
-                // Real calendar: hold a genuinely free slot for the team to confirm.
-                // Auto-confirm only when the tenant's existing setting allows it.
-                com.clinicbot.domain.BookingServiceItem svc =
-                        bookingCalendarService.matchService(tenant, booking.getTreatment());
-                Long serviceId = svc == null ? null : svc.getId();
+            BookingCalendarService.DurationPlan durationPlan = calendarOn
+                    ? bookingCalendarService.durationPlan(tenant, booking.getTreatment()) : null;
+            boolean unknownDuration = calendarOn && (durationPlan == null || !durationPlan.known);
+            if (calendarOn && !unknownDuration) {
+                // Capacity available: reserve under lock. Full/clash or unknown
+                // duration: no promise, request goes to team for alternative.
+                Long serviceId = durationPlan.firstServiceId();
                 slot = bookingCalendarService.resolveRealSlot(tenant,
-                        booking.getPreferredDate(), booking.getPreferredTime(), serviceId, null);
-                if (slot != null && !bookingCalendarService.holdSlot(tenant, booking, slot, serviceId, null)) {
+                        booking.getPreferredDate(), booking.getPreferredTime(), serviceId, null,
+                        booking.getBranchId(), durationPlan);
+                if (slot != null && !bookingCalendarService.holdSlot(tenant, booking, slot, serviceId, null,
+                        booking.getBranchId(), durationPlan, false)) {
                     slot = null;
                     booking.setSlotStart(null);
                     booking.setSlotEnd(null);
                     booking.setHoldExpiresAt(null);
                 }
             }
-            boolean confirmed = calendarOn && slot != null
-                    && DirectBooking.confirmNow(awaitTeam, bookingAvailabilityService.autoConfirmEnabled(tenant));
+            if (unknownDuration) {
+                booking.setSlotStart(null);
+                booking.setSlotEnd(null);
+                booking.setHoldExpiresAt(null);
+                booking.setDurationMinutes(null);
+            }
+            boolean confirmed = calendarOn && slot != null && ready
+                    && bookingCalendarService.autoBookIfAvailable(tenant);
             if (confirmed) {
                 booking.setStatus(BookingRequest.CONFIRMED);
                 booking.setHoldExpiresAt(null);
@@ -1552,6 +1571,10 @@ public class ConversationService {
                     ? "CONFIRMED booking · " + bookingAvailabilityService.formatSlot(slot) + "\n"
                     : slot != null
                     ? "Booking request (slot held, not confirmed) · " + bookingAvailabilityService.formatSlot(slot) + "\n"
+                    : unknownDuration
+                    ? "Booking request (duration unknown — team to check service/duration and confirm; do not promise slot)\n"
+                    : calendarOn
+                    ? "Booking request (requested slot full/unavailable — team to confirm alternative or manual override; customer told team will confirm)\n"
                     : "Booking request (not confirmed)\n";
             String body = headline
                     + "Customer: " + lead.getWaUser() + "\n"
@@ -1695,12 +1718,17 @@ public class ConversationService {
         StringBuilder sb = new StringBuilder();
         sb.append("Real calendar availability (Asia/Kuala_Lumpur). Offer only these slots, never invent others: ");
         int shown = 0;
-        com.clinicbot.domain.BookingServiceItem svc = booking == null ? null
-                : bookingCalendarService.matchService(tenant, booking.getTreatment());
-        Long serviceId = svc == null ? null : svc.getId();
+        BookingCalendarService.DurationPlan plan = booking == null ? null
+                : bookingCalendarService.durationPlan(tenant, booking.getTreatment());
+        if (plan != null && !plan.known) {
+            return "Treatment duration is not in the booking service menu. Do not auto-book or promise a slot; "
+                    + "collect preferred day/time and tell the customer our team will check and confirm.\n";
+        }
+        Long serviceId = plan == null ? null : plan.firstServiceId();
+        Long branchId = booking == null ? null : booking.getBranchId();
         for (int d = 0; d < 7 && shown < 8; d++) {
             java.time.LocalDate date = java.time.LocalDate.now(BookingCalendarService.ZONE).plusDays(d);
-            for (Instant slot : bookingCalendarService.availableSlots(tenant, date, serviceId, null)) {
+            for (Instant slot : bookingCalendarService.availableSlots(tenant, date, serviceId, null, branchId, plan)) {
                 if (shown >= 8) break;
                 if (shown > 0) sb.append(", ");
                 sb.append(bookingAvailabilityService.formatSlot(slot));
@@ -1708,7 +1736,9 @@ public class ConversationService {
             }
         }
         if (shown == 0) sb.append("none in the next 7 days — ask for another day");
-        sb.append(". A chosen slot is held for the team to confirm; do not say confirmed until the system confirms.\n");
+        sb.append(bookingCalendarService.autoBookIfAvailable(tenant)
+                ? ". If capacity is still available the system auto-books; if full/clash it goes to the team for an alternative. Do not say confirmed until the system confirms.\n"
+                : ". A chosen slot is held for the team to confirm; do not say confirmed until the system confirms.\n");
         return sb.toString();
     }
 

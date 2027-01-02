@@ -444,6 +444,12 @@ public class Tenant {
     private Integer calendarReminderHours;
     @Column(name = "calendar_hold_hours")
     private Integer calendarHoldHours;
+    /** Default customers per slot. Null = staff roster count, else 1. */
+    @Column(name = "calendar_capacity_per_slot")
+    private Integer calendarCapacityPerSlot;
+    /** AUTO_BOOK_IF_AVAILABLE or TEAM_CONFIRM_FIRST. Null follows booking_auto_confirm. */
+    @Column(name = "booking_flow_mode", length = 32)
+    private String bookingFlowMode;
     /** Google Calendar OAuth tokens, AES-256-GCM encrypted (ModelKeyCrypto). */
     @Type(type = "text") @Column(name = "gcal_access_token")
     private String gcalAccessToken;

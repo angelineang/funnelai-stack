@@ -52,6 +52,24 @@ public class CustomerMessageService {
     private CatalogService catalogService;
     private TenantMemoryService tenantMemoryService;
     private AutomationFlowService automationFlowService;
+    private CustomerPaymentService customerPayments;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerPayments(CustomerPaymentService customerPayments) {
+        this.customerPayments = customerPayments;
+    }
+
+    private String withDeposit(Tenant tenant, BookingRequest booking, String message) {
+        if (customerPayments == null || booking == null
+                || !BookingRequest.CONFIRMED.equals(booking.getStatus())) return message;
+        try {
+            String deposit = customerPayments.onBookingConfirmed(tenant, booking);
+            return deposit == null || deposit.trim().isEmpty() ? message : message + "\n\n" + deposit;
+        } catch (RuntimeException e) {
+            log.warn("Deposit on auto-confirm failed booking {}: {}", booking.getId(), e.getMessage());
+            return message;
+        }
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAutomationFlowService(AutomationFlowService automationFlowService) {
@@ -487,9 +505,17 @@ public class CustomerMessageService {
                 return AskResult.fromLead(proposal.reply, emotion, false, 0, false, lead);
             }
             lead = intakeSettings.clearPending(lead);
-            conversationService.acceptDirectBooking(tenant, lead, text);
-            lead = conversationService.markHandover(tenant, lead, "booking");
-            String customerMsg = conversationService.bookingReceivedMessage(tenant, replyLocale);
+            BookingRequest directBooking = conversationService.acceptDirectBooking(tenant, lead, text);
+            boolean directConfirmed = directBooking != null
+                    && BookingRequest.CONFIRMED.equals(directBooking.getStatus())
+                    && directBooking.getSlotStart() != null;
+            if (!directConfirmed) {
+                lead = conversationService.markHandover(tenant, lead, "booking");
+            }
+            String customerMsg = directConfirmed
+                    ? conversationService.bookingConfirmedMessage(tenant, replyLocale, directBooking.getSlotStart())
+                    : conversationService.bookingReceivedMessage(tenant, replyLocale);
+            customerMsg = withDeposit(tenant, directBooking, customerMsg);
             ragService.closeTurnMeta(turn, customerMsg, emotion, false, 0, ReplyIntent.BOOKING, true, "deterministic");
             try {
                 deliver(turn, sender, customerMsg);
@@ -573,6 +599,7 @@ public class CustomerMessageService {
             } else if (!answer.toLowerCase().contains("booked")) {
                 answer = confirmed + "\n\n" + answer;
             }
+            answer = withDeposit(tenant, booking, answer);
         }
         boolean gating = appProperties.getIntelligence().isConfidenceGatingEnabled()
                 && result.getConfidence() >= 0.0d;

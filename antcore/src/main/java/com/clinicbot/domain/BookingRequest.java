@@ -109,6 +109,15 @@ public class BookingRequest {
     /** Pending request holds its slot until this time; team confirm makes it permanent. */
     @Column(name = "hold_expires_at")
     private Instant holdExpiresAt;
+    /** Sum of matched service durations. Null on old rows / unknown duration. */
+    @Column(name = "duration_minutes")
+    private Integer durationMinutes;
+    /** CSV of matched service ids when multiple treatments were requested. */
+    @Column(name = "service_ids", length = 255)
+    private String serviceIds;
+    /** Team manually booked over capacity/rest/Google busy. */
+    @Column(name = "team_override")
+    private Boolean teamOverride;
     @Column(name = "google_event_id", length = 255)
     private String googleEventId;
     @Column(name = "cancelled_at")

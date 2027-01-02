@@ -15,4 +15,6 @@ public class BookingServiceItem {
  @Column(nullable=false) private boolean active=true;
  /** Service price in sen; a %-of-price deposit rule computes from this. Null = not priced. */
  @Column(name="price_sen") private Long priceSen;
+ /** Max concurrent bookings for this service. Null = branch/weekday/tenant/roster capacity. */
+ @Column(name="capacity_per_slot") private Integer capacityPerSlot;
 }

@@ -17,22 +17,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
 /**
- * Guarded agent actions for booking requests.
- *
- * <p>Antcore is NOT integrated with the business's real booking system, so
- * Antcore availability data is not authoritative. The bot must therefore
- * never auto-confirm a booking, promise a slot, or tell a customer a time
- * is available/confirmed. It may only:
- * <ol>
- *   <li>collect the customer's preferred day/time/service,</li>
- *   <li>ask the customer to confirm that preference (YES/NO), and</li>
- *   <li>create a booking REQUEST in {@link BookingRequest#SENT_TO_RECEPTIONIST}
- *       state for the team to confirm or reject through the existing staff
- *       flow ({@code ConversationService.confirmByTeam/rejectByTeam}).</li>
- * </ol>
- * Only after the team confirms is the customer told the booking is
- * confirmed. The lead moves to BOOKING_REQUESTED (funnel BOOKING stage),
- * never BOOKED, until the team confirms.
+ * Guarded booking action. After YES, capacity/duration are checked under the
+ * calendar lock: auto-book only when tenant flow allows and capacity is
+ * available; full/clash/unknown duration goes to the team for an alternative.
  */
 @Service
 public class AgentActionService {
@@ -43,6 +30,19 @@ public class AgentActionService {
     private final FunnelTrackingService funnelTrackingService;
     private final AppProperties appProperties;
     private BookingAvailabilityService bookingAvailabilityService;
+    private BookingCalendarService bookingCalendarService;
+    private GoogleCalendarService googleCalendarService;
+    private CustomerPaymentService customerPayments;
+    private ConversationService conversationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBookingCalendarService(BookingCalendarService s) { this.bookingCalendarService = s; }
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGoogleCalendarService(GoogleCalendarService s) { this.googleCalendarService = s; }
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerPayments(CustomerPaymentService s) { this.customerPayments = s; }
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConversationService(ConversationService s) { this.conversationService = s; }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setBookingAvailabilityService(BookingAvailabilityService bookingAvailabilityService) {
@@ -150,12 +150,49 @@ public class AgentActionService {
         }
         booking.setVisitType(lead.getVisitType());
         booking.setSlotStart(null);
-        booking.setStatus(BookingRequest.SENT_TO_RECEPTIONIST);
+        booking.setSlotEnd(null);
+        booking.setHoldExpiresAt(null);
+        boolean confirmed = false;
+        boolean unknownDuration = false;
+        boolean calendarOn = bookingCalendarService != null && bookingCalendarService.enabled(tenant);
+        if (calendarOn) {
+            BookingCalendarService.DurationPlan plan =
+                    bookingCalendarService.durationPlan(tenant, booking.getTreatment());
+            unknownDuration = !plan.known;
+            if (plan.known) {
+                Instant slot = bookingCalendarService.resolveRealSlot(tenant,
+                        booking.getPreferredDate(), booking.getPreferredTime(),
+                        plan.firstServiceId(), null, booking.getBranchId(), plan);
+                if (slot != null && bookingCalendarService.holdSlot(tenant, booking, slot,
+                        plan.firstServiceId(), null, booking.getBranchId(), plan, false)) {
+                    confirmed = bookingCalendarService.autoBookIfAvailable(tenant);
+                } else {
+                    booking.setSlotStart(null);
+                    booking.setSlotEnd(null);
+                    booking.setHoldExpiresAt(null);
+                }
+            }
+        }
+        booking.setStatus(confirmed ? BookingRequest.CONFIRMED : BookingRequest.SENT_TO_RECEPTIONIST);
+        if (confirmed) booking.setHoldExpiresAt(null);
         booking.setNotifiedVia("dashboard");
         if (booking.getSentAt() == null) {
             booking.setSentAt(Instant.now());
         }
-        bookingRequestRepository.save(booking);
+        booking = bookingRequestRepository.save(booking);
+        if (confirmed && googleCalendarService != null) {
+            googleCalendarService.pushEvent(tenant, booking);
+            booking = bookingRequestRepository.save(booking);
+        }
+        if (conversationService != null) {
+            conversationService.notifyStaff(tenant, confirmed
+                    ? "CONFIRMED booking (auto-booked, capacity available) · " + booking.getTreatment()
+                    : unknownDuration
+                    ? "Booking request (duration unknown — team to check and confirm alternative)"
+                    : calendarOn && booking.getSlotStart() == null
+                    ? "Booking request (slot full/unavailable — team to confirm alternative or manual override)"
+                    : "Booking request (held/not confirmed — team to confirm)");
+        }
 
         pending.setStatus(PendingAction.STATUS_REQUEST_SENT);
         pendingActionRepository.save(pending);
@@ -168,7 +205,18 @@ public class AgentActionService {
         funnelTrackingService.trackBooking(tenant, lead.getWaUser(),
                 booking.getTreatment(), tenant.getLocale());
 
-        return new Outcome(requestReceivedMessage(locale, preferenceLabel(lead)), true);
+        String reply = confirmed
+                ? confirmedMessage(locale, preferenceLabel(lead))
+                : requestReceivedMessage(locale, preferenceLabel(lead));
+        if (confirmed && customerPayments != null) {
+            try {
+                String deposit = customerPayments.onBookingConfirmed(tenant, booking);
+                if (deposit != null && !deposit.trim().isEmpty()) reply = reply + "\n\n" + deposit;
+            } catch (RuntimeException ignored) {
+                // Deposit rule failure never un-confirms the booking.
+            }
+        }
+        return new Outcome(reply, true);
     }
 
     /**
@@ -209,7 +257,8 @@ public class AgentActionService {
         int ttl = Math.max(1, appProperties.getIntelligence().getPendingActionTtlMinutes());
         pending.setExpiresAt(Instant.now().plus(ttl, ChronoUnit.MINUTES));
         pendingActionRepository.save(pending);
-        return new Outcome(proposalMessage(locale, preferenceLabel(lead)), false);
+        return new Outcome(proposalMessage(locale, preferenceLabel(lead),
+                bookingCalendarService != null && bookingCalendarService.autoBookIfAvailable(tenant)), false);
     }
 
     static String tooSoonMessage(String locale) {
@@ -251,8 +300,24 @@ public class AgentActionService {
                 .replaceAll("[.!。！]+$", "").trim();
     }
 
-    static String proposalMessage(String locale, String preference) {
+    static String confirmedMessage(String locale, String preference) {
         String when = preference == null || preference.isEmpty() ? "" : " (" + preference + ")";
+        if ("ms".equals(locale)) return "Tempahan anda" + when + " telah disahkan. Jumpa nanti!";
+        if ("zh".equals(locale)) return "您的预约" + when + "已确认。到时见！";
+        return "Your booking" + when + " is confirmed. See you then!";
+    }
+
+    static String proposalMessage(String locale, String preference) {
+        return proposalMessage(locale, preference, false);
+    }
+
+    static String proposalMessage(String locale, String preference, boolean autoBook) {
+        String when = preference == null || preference.isEmpty() ? "" : " (" + preference + ")";
+        if (autoBook) {
+            if ("ms".equals(locale)) return "Anda mahu tempahan" + when + "? Balas YES — jika kapasiti masih ada, sistem akan sahkan terus; jika penuh, pasukan kami akan cadangkan masa lain. Balas NO untuk batalkan.";
+            if ("zh".equals(locale)) return "您希望预约" + when + "吗？回复 YES——如仍有容量，系统会直接确认；如已满，我们的团队会建议其他时间。回复 NO 取消。";
+            return "Would you like us to book" + when + " for you? Reply YES — if capacity is available, the system will confirm it straight away; if full, our team will suggest another time. Reply NO to cancel.";
+        }
         if ("ms".equals(locale)) {
             return "Anda mahu tempahan" + when + "? Balas YES dan saya akan hantar permintaan ini "
                     + "kepada pasukan kami untuk sahkan ketersediaan — ia belum disahkan lagi. "

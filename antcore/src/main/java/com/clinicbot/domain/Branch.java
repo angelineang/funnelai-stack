@@ -67,6 +67,10 @@ public class Branch {
     @Column(name = "is_default", nullable = false)
     private boolean defaultBranch;
 
+    /** Max concurrent bookings at this branch. Null = weekday/tenant/roster capacity. */
+    @Column(name = "booking_capacity_per_slot")
+    private Integer bookingCapacityPerSlot;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 }
