@@ -154,6 +154,14 @@ export function FlowAutomation({ company, lang }: { company: string; lang: Lang 
     }
   }
   useEffect(() => { load(); }, [company]);
+  useEffect(() => {
+    if (!form) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setForm(null); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = prevOverflow; window.removeEventListener("keydown", onKey); };
+  }, [!!form]);
 
   const flows: any[] = data?.flows || [];
   const runs: any[] = data?.flowRuns || [];
@@ -363,8 +371,15 @@ export function FlowAutomation({ company, lang }: { company: string; lang: Lang 
       )}
 
       {form && (
-        <form onSubmit={saveFlow} className="mt-5 rounded-xl border border-[rgba(216,180,106,.3)] bg-[#0b1426] p-4">
-          <h3 className="text-sm font-medium text-slate-100">{form.id == null ? s.newFlow : s.editFlow}</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true"
+          aria-label={form.id == null ? s.newFlow : s.editFlow} onClick={() => setForm(null)}>
+        <form onSubmit={saveFlow} onClick={(e) => e.stopPropagation()}
+          className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto overscroll-contain rounded-2xl border border-[rgba(216,180,106,.3)] bg-[#0b1426] p-4 shadow-2xl sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="text-sm font-medium text-slate-100">{form.id == null ? s.newFlow : s.editFlow}</h3>
+            <button type="button" aria-label={s.cancel} onClick={() => setForm(null)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-700 text-slate-300 hover:text-white">✕</button>
+          </div>
           <label className="mt-3 block max-w-md">
             <span className={label}>{s.name}</span>
             <input className={input} value={form.name} placeholder={s.nameHint}
@@ -478,6 +493,7 @@ export function FlowAutomation({ company, lang }: { company: string; lang: Lang 
             </button>
           </div>
         </form>
+        </div>
       )}
 
       <div className="mt-6 rounded-xl border border-slate-800 bg-[#0b1426] p-4">
