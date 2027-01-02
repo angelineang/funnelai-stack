@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { isDirty, submitDisabled } from "../lib/dirty";
 import type { Lang } from "../lib/types";
 import { FlowAutomation } from "./FlowAutomation";
+import { useRememberedTab } from "../lib/tabMemory";
 
 const card = "rounded-2xl border border-slate-800 bg-[#0f1a31] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]";
 const input = "w-full rounded-lg border border-slate-800 bg-[#0b1220] px-3 py-2.5 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-[#d8b46a]/60 [color-scheme:dark]";
@@ -56,7 +57,8 @@ const STR: Record<string, Record<string, string>> = {
     dm: "DM", publicCol: "Public reply", lead: "Lead", attempts: "attempts",
     deliverySent: "sent", deliveryFailed: "failed", deliverySkipped: "skipped", deliveryNone: "—",
     loading: "Loading automation…", loadFailed: "Automation failed to load",
-    allPostsLabel: "All posts", keywordCol: "keyword"
+    allPostsLabel: "All posts", keywordCol: "keyword",
+    tabComment: "Comment-to-DM", tabFlows: "Chat flows", tabTest: "Test & runs"
   },
   ms: {
     title: "Automasi Komen-ke-DM",
@@ -101,7 +103,8 @@ const STR: Record<string, Record<string, string>> = {
     dm: "DM", publicCol: "Balasan awam", lead: "Prospek", attempts: "percubaan",
     deliverySent: "dihantar", deliveryFailed: "gagal", deliverySkipped: "dilangkau", deliveryNone: "—",
     loading: "Memuatkan automasi…", loadFailed: "Automasi gagal dimuatkan",
-    allPostsLabel: "Semua siaran", keywordCol: "kata kunci"
+    allPostsLabel: "Semua siaran", keywordCol: "kata kunci",
+    tabComment: "Komen-ke-DM", tabFlows: "Aliran sembang", tabTest: "Ujian & larian"
   },
   zh: {
     title: "评论转私信自动化",
@@ -146,7 +149,8 @@ const STR: Record<string, Record<string, string>> = {
     dm: "私信", publicCol: "公开回复", lead: "线索", attempts: "次尝试",
     deliverySent: "已发送", deliveryFailed: "失败", deliverySkipped: "已跳过", deliveryNone: "—",
     loading: "正在加载自动化…", loadFailed: "自动化加载失败",
-    allPostsLabel: "所有帖子", keywordCol: "关键词"
+    allPostsLabel: "所有帖子", keywordCol: "关键词",
+    tabComment: "评论转私信", tabFlows: "聊天流程", tabTest: "测试与运行"
   }
 };
 
@@ -194,6 +198,13 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
   const [simPostId, setSimPostId] = useState("");
   const [simOwn, setSimOwn] = useState(false);
   const [simResult, setSimResult] = useState<any>(null);
+  const [subTab, setSubTab] = useRememberedTab("automationSubTab", "comment", ["comment", "flows", "test"] as const);
+  useEffect(() => {
+    if (!form) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setForm(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [form]);
 
   async function load() {
     try {
@@ -435,6 +446,22 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
         {note && <p className="mt-3 text-sm text-emerald-200">{note}</p>}
       </section>
 
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Automation">
+        {([
+          { id: "comment", text: s.tabComment, badge: pending.length },
+          { id: "flows", text: s.tabFlows, badge: 0 },
+          { id: "test", text: s.tabTest, badge: 0 }
+        ] as const).map((item) => (
+          <button key={item.id} type="button" role="tab" aria-selected={subTab === item.id}
+            className={"rounded-full px-4 py-2 text-sm font-semibold transition "
+              + (subTab === item.id ? "bg-gold-grad text-[#1a1206] shadow-gold" : "border border-slate-700 text-slate-300 hover:bg-slate-800")}
+            onClick={() => setSubTab(item.id)}>
+            {item.text}
+            {item.badge > 0 && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">{item.badge > 9 ? "9+" : item.badge}</span>}
+          </button>
+        ))}
+      </div>
+      {subTab === "comment" && pending.length > 0 && (
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-medium text-slate-100">
@@ -481,7 +508,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </ul>
         )}
       </section>
+      )}
 
+      {subTab === "comment" && (
       <section className={card}>
         <h3 className="text-base font-medium text-slate-100">{s.rules}</h3>
         {initialLoading && !data ? (
@@ -489,9 +518,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
         ) : rules.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">{s.noRules}</p>
         ) : (
-          <ul className="mt-3 space-y-3">
+          <ul className="mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800">
             {rules.map((rule) => (
-              <li key={rule.id} className="rounded-xl border border-slate-800 bg-[#0b1426] px-4 py-3">
+              <li key={rule.id} className="bg-[#0b1426] px-4 py-2.5">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="text-sm font-semibold text-slate-100">{rule.name}</span>
                   <span className="rounded-full bg-gold-grad px-2 py-0.5 text-[11px] font-bold text-[#1a1206]">“{rule.keyword}”</span>
@@ -538,7 +567,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </ul>
         )}
       </section>
+      )}
 
+      {subTab === "test" && (
       <section className={card}>
         <h3 className="text-base font-medium text-slate-100">{s.simulator}</h3>
         <p className="mt-1 text-sm text-slate-400">{s.simulatorIntro}</p>
@@ -613,7 +644,9 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </div>
         )}
       </section>
+      )}
 
+      {subTab === "test" && (
       <section className={card}>
         <h3 className="text-base font-medium text-slate-100">{s.history}</h3>
         {initialLoading && !data ? (
@@ -644,6 +677,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </ul>
         )}
       </section>
+      )}
 
       {form && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8"
@@ -824,7 +858,7 @@ export function SocialAutomation({ company, lang, posts, facebookConnected, inst
           </form>
         </div>
       )}
-      <FlowAutomation company={company} lang={lang} />
+      {subTab === "flows" && <FlowAutomation company={company} lang={lang} />}
     </div>
   );
 }
