@@ -1,4 +1,4 @@
-import { canShop, cartTotalRm, catalogCopy, menuOptions, rm, typeLabel } from "./lib/catalog";
+import { canShop, cartTotalRm, showServiceMenu, showShopSections, catalogCopy, menuOptions, rm, typeLabel } from "./lib/catalog";
 
 function assert(cond: boolean, message: string) {
   if (!cond) throw new Error(message);
@@ -20,3 +20,6 @@ for (const lang of ["en", "ms", "zh"] as const) {
   assert(!!s.status.PENDING_OWNER_CONFIRM && !!s.warnings.openCartsKept, "status/warnings " + lang);
 }
 console.log("catalog tests passed");
+
+assert(showServiceMenu("SERVICE") && showServiceMenu("HYBRID") && showServiceMenu(null) && !showServiceMenu("RETAIL"), "service menu visibility");
+assert(!showShopSections("SERVICE") && showShopSections("RETAIL") && showShopSections("HYBRID") && !showShopSections(null), "shop sections visibility");

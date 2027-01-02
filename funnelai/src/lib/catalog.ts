@@ -15,6 +15,16 @@ export function canShop(type: string | null | undefined): boolean {
   return type === "RETAIL" || type === "HYBRID";
 }
 
+/** Service menu / booking fields show for Service, Hybrid and unset. */
+export function showServiceMenu(type: string | null | undefined): boolean {
+  return type !== "RETAIL";
+}
+
+/** Products, delivery fee, cart recovery show only when shopping is on. */
+export function showShopSections(type: string | null | undefined): boolean {
+  return canShop(type);
+}
+
 export function cartTotalRm(items: { quantity: number; priceRm: number }[],
                             deliveryFeeRm: number, fulfilment: string): number {
   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.priceRm, 0);
@@ -34,6 +44,9 @@ const copy = {
     typeTitle: "Business type",
     typeNote: "Owner/admin only. Auto-detect only suggests — nothing changes until you save a type.",
     notChosen: "Not chosen yet — customers keep the current booking menu.",
+    hiddenService: "Products, delivery fee and abandoned-cart recovery are hidden because this is a Service business. Existing products and orders are kept, not deleted.",
+    hiddenRetail: "Service menu and booking fields are hidden because this is a Retail business. Existing services are kept, not deleted.",
+    previewOnly: "Preview only — save the business type to apply this menu on WhatsApp.",
     service: "Service",
     serviceDesc: "Bookings only, like a clinic. No retail cart in chat.",
     retail: "Retail",
@@ -118,6 +131,9 @@ const copy = {
     typeTitle: "Jenis perniagaan",
     typeNote: "Pemilik/admin sahaja. Pengesanan automatik hanya mencadang — tiada perubahan sehingga anda simpan jenis.",
     notChosen: "Belum dipilih — pelanggan kekal dengan menu tempahan semasa.",
+    hiddenService: "Produk, caj penghantaran dan pemulihan troli terbengkalai disembunyikan kerana ini perniagaan Servis. Produk dan pesanan sedia ada dikekalkan, tidak dipadam.",
+    hiddenRetail: "Menu servis dan medan tempahan disembunyikan kerana ini perniagaan Runcit. Servis sedia ada dikekalkan, tidak dipadam.",
+    previewOnly: "Pratonton sahaja — simpan jenis perniagaan untuk guna menu ini di WhatsApp.",
     service: "Servis",
     serviceDesc: "Tempahan sahaja, seperti klinik. Tiada troli runcit dalam chat.",
     retail: "Runcit",
@@ -202,6 +218,9 @@ const copy = {
     typeTitle: "业务类型",
     typeNote: "仅限店主/管理员。自动检测只提供建议——保存类型之前不会有任何改变。",
     notChosen: "尚未选择——客户继续使用目前的预约菜单。",
+    hiddenService: "因为这是服务型商家，产品、配送费和弃购物车恢复已隐藏。现有产品和订单会保留，不会删除。",
+    hiddenRetail: "因为这是零售型商家，服务菜单和预约字段已隐藏。现有服务会保留，不会删除。",
+    previewOnly: "仅预览 — 保存商家类型后才会应用到 WhatsApp 菜单。",
     service: "服务",
     serviceDesc: "只接受预约，像诊所一样。聊天中没有零售购物车。",
     retail: "零售",

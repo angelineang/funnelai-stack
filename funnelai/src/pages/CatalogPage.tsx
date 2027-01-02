@@ -4,7 +4,7 @@ import { isDirty, submitDisabled } from "../lib/dirty";
 import { SkeletonCards } from "../components/Skeleton";
 import { hoverSlate } from "../lib/hover";
 import {
-  BUSINESS_TYPES, canShop, catalogCopy, menuOptions, rm, typeLabel
+  BUSINESS_TYPES, canShop, catalogCopy, menuOptions, rm, showServiceMenu, showShopSections, typeLabel
 } from "../lib/catalog";
 import type { Lang } from "../lib/types";
 
@@ -53,6 +53,9 @@ export function CatalogPage({ company, lang, onNavigate }: {
   const suggestion = data?.suggestion || {};
   const evidence = suggestion.evidence || {};
   const previewType = typeForm.businessType || businessType;
+  const showService = showServiceMenu(previewType);
+  const showShop = showShopSections(previewType);
+  const hasCarts = (data?.carts || []).length > 0;
 
   async function load() {
     const out = await api("/api/catalog/" + company);
@@ -210,6 +213,7 @@ export function CatalogPage({ company, lang, onNavigate }: {
             </button>
           ))}
         </div>
+        {showShop ? (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="text-sm text-slate-300">{s.deliveryFee}
             <input className={inputCls + " mt-1"} type="number" min="0" step="0.01"
@@ -220,6 +224,12 @@ export function CatalogPage({ company, lang, onNavigate }: {
               disabled={!canManage} value={typeForm.recoveryHours}
               onChange={(e) => setTypeForm({ ...typeForm, recoveryHours: e.target.value })} /></label>
         </div>
+        ) : previewType === "SERVICE" ? (
+          <p className="mt-4 rounded-lg border border-slate-700 bg-[#0d1424] p-3 text-sm text-slate-300">{s.hiddenService}</p>
+        ) : null}
+        {previewType === "RETAIL" && (
+          <p className="mt-4 rounded-lg border border-slate-700 bg-[#0d1424] p-3 text-sm text-slate-300">{s.hiddenRetail}</p>
+        )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="button" className={goldBtn}
             disabled={submitDisabled({
@@ -229,6 +239,9 @@ export function CatalogPage({ company, lang, onNavigate }: {
             onClick={saveType}>{s.saveType}</button>
           <div className="text-sm text-slate-300">
             <span className="text-slate-500">{s.menuPreview}: </span>
+            {typeForm.businessType && typeForm.businessType !== businessType && (
+              <span className="mr-2 text-xs text-amber-200">{s.previewOnly}</span>
+            )}
             {menuOptions(previewType).map((option) => (
               <span key={option} className="mr-2 rounded-full border border-slate-600 px-3 py-1 text-xs">
                 {option === "book" ? s.book : option === "shop" ? s.shop : s.team}
@@ -238,6 +251,7 @@ export function CatalogPage({ company, lang, onNavigate }: {
         </div>
       </section>
 
+      {showService && (
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl text-ivory">{s.serviceMenu}</h2>
@@ -265,7 +279,9 @@ export function CatalogPage({ company, lang, onNavigate }: {
             </ul>
           )}
       </section>
+      )}
 
+      {showShop && (
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl text-ivory">{s.productsTitle}</h2>
@@ -361,6 +377,7 @@ export function CatalogPage({ company, lang, onNavigate }: {
           </div>
         )}
       </section>
+      )}
 
       <section className={cardCls}>
         <h2 className="font-display text-xl text-ivory">{s.paymentTitle}</h2>
@@ -376,6 +393,7 @@ export function CatalogPage({ company, lang, onNavigate }: {
         )}
       </section>
 
+      {(showShop || hasCarts) && (
       <section className={cardCls}>
         <h2 className="font-display text-xl text-ivory">{s.orders}</h2>
         {(data?.carts || []).length === 0
@@ -449,6 +467,7 @@ export function CatalogPage({ company, lang, onNavigate }: {
             </div>
           )}
       </section>
+      )}
     </div>
   );
 }
