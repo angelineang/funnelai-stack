@@ -62,6 +62,10 @@ gemini:
   api-key: ${GEMINI_API_KEY:}
   model: ${GEMINI_MODEL:gemini-3.8-flash}
   max-tokens: ${GEMINI_MAX_TOKENS:1024}
+  image-model: ${GEMINI_IMAGE_MODEL:gemini-2.5-flash-image}
+  image-enabled: ${GEMINI_IMAGE_ENABLED:true}
+  image-daily-quota: ${GEMINI_IMAGE_DAILY_QUOTA:50}
+  image-cost-rm-per-image: ${GEMINI_IMAGE_COST_RM_PER_IMAGE:0.18}
 
 # You.com Web Search: GEO evidence only. Empty key = engine shows not-configured.
 # Key lives in the server (ECS) .env only. Free credits expire 60-90 days after
@@ -79,8 +83,9 @@ speechmatics:
   base-url: ${SPEECHMATICS_BASE_URL:https://eu1.asr.api.speechmatics.com}
   model: ${SPEECHMATICS_MODEL:melia-1}
 
-# Runware AI image studio Phase 1 (Social + ads): OFF by default, honest
-# not-configured until key + flag + allowlisted model are set in ECS .env.
+# Image studio defaults to Gemini above (existing GEMINI_API_KEY).
+# Runware is an optional disabled fallback only: OFF by default until
+# key + flag + allowlisted model are set in ECS .env.
 runware:
   api-key: ${RUNWARE_API_KEY:}
   enabled: ${RUNWARE_ENABLED:false}

@@ -3,10 +3,11 @@ import { api } from "../lib/api";
 import { BusySpinner } from "./Busy";
 
 /**
- * AI image studio (Runware Phase 1) shared by Social Publisher and
- * Manage ads. Generate / remove background / upscale produce a preview;
- * nothing attaches until the owner taps Approve. When the provider is
- * not set up the panel says so plainly — no fake preview.
+ * AI image studio (Gemini) shared by Social Publisher and Manage ads.
+ * Generate / edit / resize produce a preview; nothing attaches until
+ * the owner taps Approve. Remove-background / upscale only appear when
+ * that optional provider is configured. Not set up = plain note, no
+ * fake preview.
  */
 export function ImageStudio({ company, surface, onApprove }: {
   company: string;
@@ -77,8 +78,10 @@ export function ImageStudio({ company, surface, onApprove }: {
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
           <select className={field} value={operation} onChange={(e) => setOperation(e.target.value)} aria-label="Image action">
             <option value="generate">Generate image</option>
-            <option value="removeBackground" disabled={!ops.removeBackground}>Remove background</option>
-            <option value="upscale" disabled={!ops.upscale}>Upscale</option>
+            {ops.edit && <option value="edit">Edit image</option>}
+            {ops.resize && <option value="resize">Resize image</option>}
+            {ops.removeBackground && <option value="removeBackground">Remove background</option>}
+            {ops.upscale && <option value="upscale">Upscale</option>}
           </select>
           <select className={field} value={size} onChange={(e) => setSize(e.target.value)} aria-label="Image size">
             <option value="1:1">Square 1:1</option>
@@ -90,12 +93,18 @@ export function ImageStudio({ company, surface, onApprove }: {
             Est. RM{Number(status.costRmPerImage || 0).toFixed(2)} / image · {status.usedToday || 0}/{status.dailyQuota || 0} today
           </span>
         </div>
-        {operation === "generate"
-          ? <textarea className={field + " mt-2 min-h-[4rem]"} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Describe the image, e.g. clean clinic promo, ivory and gold, no text" />
-          : <input className={field + " mt-2"} value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)}
-              placeholder="Paste the image link to work on (https://…)" />}
-        <button type="button" disabled={busy !== "" || (operation === "generate" ? !prompt.trim() : !sourceUrl.trim())}
+        {operation !== "generate" && (
+          <input className={field + " mt-2"} value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)}
+            placeholder="Paste the image link to work on (https://…)" />
+        )}
+        {(operation === "generate" || operation === "edit") && (
+          <textarea className={field + " mt-2 min-h-[4rem]"} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+            placeholder={operation === "edit"
+              ? "What should change? e.g. make the background ivory, keep the product"
+              : "Describe the image, e.g. clean clinic promo, ivory and gold, no text"} />
+        )}
+        <button type="button" disabled={busy !== "" || ((operation === "generate" || operation === "edit") && !prompt.trim())
+            || (operation !== "generate" && !sourceUrl.trim())}
           onClick={generate}
           className="mt-2 inline-flex items-center gap-2 rounded-full bg-gold-grad px-4 py-1.5 text-xs font-semibold text-[#1a1206] disabled:opacity-40">
           {busy === "generate" && <BusySpinner />}

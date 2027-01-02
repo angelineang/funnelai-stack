@@ -20,7 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * AI image studio (Runware Phase 1: Social + ads). Viewing needs a
+ * AI image studio (Gemini default, Social + ads). Viewing needs a
  * company session; generating/approving/discarding is owner/admin only.
  * Approving an image never publishes or spends — attaching it to a post
  * or a paused ad is a separate owner action.
@@ -94,12 +94,15 @@ public class ImageStudioController {
         }
     }
 
-    /** Approved image for Meta/social fetch; unguessable token, approved only. */
+    /** Preview/approved image by unguessable token (Meta fetch after approve). */
     @GetMapping("/public/{token}")
     public ResponseEntity<byte[]> publicImage(@PathVariable String token) {
         byte[] bytes = images.publicBytes(token);
         if (bytes == null) return ResponseEntity.notFound().build();
-        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).body(bytes);
+        MediaType type = MediaType.IMAGE_JPEG;
+        if (bytes.length > 4 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P') type = MediaType.IMAGE_PNG;
+        else if (bytes.length > 12 && bytes[0] == 'R' && bytes[8] == 'W') type = MediaType.parseMediaType("image/webp");
+        return ResponseEntity.ok().contentType(type).body(bytes);
     }
 
     private Map<String, Object> error(String message) {
