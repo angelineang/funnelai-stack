@@ -18,7 +18,7 @@ const STR: Record<string, Record<string, string>> = {
     distinction: "Promo event = the offer / stamp definition. Campaign = the WhatsApp broadcast that sends that promo to an audience. Create the offer once in Promo event, then broadcast it here.",
     sentMonth: "Sent · this month", campaigns: "campaigns", readRate: "Read rate", deliveredRead: "Delivered → read",
     replies: "Replies", botWindow: "Bot answers in the 24h window", revenue: "Revenue attributed", fromBookings: "From campaign conversions",
-    tabCampaigns: "Campaigns", tabTemplates: "Templates", tabAudience: "Audience & opt-in",
+    tabCampaigns: "Campaigns", tabAutomations: "Automations", tabTemplates: "Templates", tabAudience: "Audience & opt-in",
     newCampaign: "New campaign", builderSub: "Pick a promo (optional), an approved template and an opted-in audience — cost updates live.",
     name: "Campaign name", promo: "Linked promo event (offer)", noPromo: "No promo — plain broadcast",
     promoHint: "Selecting a promo pre-fills the name and template variables from the offer. The promo itself is managed in Promo event, not here.",
@@ -96,7 +96,7 @@ const STR: Record<string, Record<string, string>> = {
     distinction: "Acara promosi = definisi tawaran / setem. Kempen = siaran WhatsApp yang menghantar promosi itu kepada audiens. Cipta tawaran sekali di Acara promosi, kemudian siarkan di sini.",
     sentMonth: "Dihantar · bulan ini", campaigns: "kempen", readRate: "Kadar dibaca", deliveredRead: "Dihantar → dibaca",
     replies: "Balasan", botWindow: "Bot jawab dalam tetingkap 24 jam", revenue: "Hasil dikaitkan", fromBookings: "Daripada penukaran kempen",
-    tabCampaigns: "Kempen", tabTemplates: "Templat", tabAudience: "Audiens & opt-in",
+    tabCampaigns: "Kempen", tabAutomations: "Automasi", tabTemplates: "Templat", tabAudience: "Audiens & opt-in",
     newCampaign: "Kempen baharu", builderSub: "Pilih promosi (pilihan), templat diluluskan dan audiens opt-in — kos dikemas kini secara langsung.",
     name: "Nama kempen", promo: "Acara promosi berkaitan (tawaran)", noPromo: "Tiada promosi — siaran biasa",
     promoHint: "Memilih promosi mengisi nama dan pemboleh ubah templat daripada tawaran. Promosi itu sendiri diurus di Acara promosi, bukan di sini.",
@@ -174,7 +174,7 @@ const STR: Record<string, Record<string, string>> = {
     distinction: "促销活动 = 优惠 / 集章定义。活动（Campaign）= 把该促销广播给受众的 WhatsApp 发送。优惠在「促销活动」里创建一次，然后在这里广播。",
     sentMonth: "本月已发送", campaigns: "个活动", readRate: "已读率", deliveredRead: "送达 → 已读",
     replies: "回复", botWindow: "机器人在 24 小时窗口内回复", revenue: "归因收入", fromBookings: "来自活动转化",
-    tabCampaigns: "活动", tabTemplates: "模板", tabAudience: "受众与订阅",
+    tabCampaigns: "活动", tabAutomations: "自动化", tabTemplates: "模板", tabAudience: "受众与订阅",
     newCampaign: "新建活动", builderSub: "选择促销（可选）、已批准模板和已订阅受众 — 费用实时更新。",
     name: "活动名称", promo: "关联促销活动（优惠）", noPromo: "无促销 — 普通广播",
     promoHint: "选择促销会用优惠内容预填名称和模板变量。促销本身在「促销活动」里管理，不在这里。",
@@ -267,7 +267,7 @@ function statusPill(status: string) {
 export function CampaignsPage({ company, lang }: { company: string; lang: string }) {
   const s = STR[lang] || STR.en;
   const [data, setData] = useState<any>(null);
-  const [tab, setTab] = useRememberedTab("campaignsTab", "campaigns", ["campaigns", "templates", "audience"] as const);
+  const [tab, setTab] = useRememberedTab("campaignsTab", "campaigns", ["campaigns", "automations", "templates", "audience"] as const);
   const [error, setError] = useState("");
   const [initialLoading, setInitialLoading] = useState(true);
   const [audienceLoading, setAudienceLoading] = useState(false);
@@ -283,6 +283,8 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
   const [scheduleAt, setScheduleAt] = useState("");
   const [preview, setPreview] = useState<any>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [autoEdit, setAutoEdit] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
   const [manualRevenue, setManualRevenue] = useState("");
   const [requestId, setRequestId] = useState(() => "req-" + Math.random().toString(36).slice(2) + Date.now());
@@ -343,7 +345,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
       if (fromPromo) {
         sessionStorage.removeItem("campaignPromoId");
         const found = (overview.promos || []).find((p: any) => String(p.id) === fromPromo);
-        if (found) applyPromo(found, overview);
+        if (found) { applyPromo(found, overview); setBuilderOpen(true); }
       }
       const firstApproved = (overview.templates || []).find((t: any) => t.status === "APPROVED")
         || (overview.templates || [])[0];
@@ -450,6 +452,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
     }), sendMode === "draft" ? s.draftSaved : sendMode === "schedule" ? s.campaignScheduled : s.campaignSent);
     if (created) {
       setConfirmOpen(false);
+      setBuilderOpen(false);
       setOwnerTick(false);
       setRequestId("req-" + Math.random().toString(36).slice(2) + Date.now());
       setDetail(created);
@@ -522,7 +525,7 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
         )}
 
       <div className="flex flex-wrap gap-2">
-        {([["campaigns", s.tabCampaigns], ["templates", s.tabTemplates], ["audience", s.tabAudience]] as const).map(([key, text]) => (
+        {([["campaigns", s.tabCampaigns], ["automations", s.tabAutomations], ["templates", s.tabTemplates], ["audience", s.tabAudience]] as const).map(([key, text]) => (
           <button key={key} className={tab === key ? goldBtn : ghostBtn} onClick={() => setTab(key)}>{text}</button>
         ))}
       </div>
@@ -535,138 +538,44 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
       )}
       {data && tab === "campaigns" && (
         <>
-          <div className={card}>
-            <h2 className="text-lg font-bold text-ivory">{s.birthdayTitle}</h2>
-            <p className="mt-1 text-sm text-slate-400">{s.birthdaySub}</p>
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <label className="flex items-center gap-2 text-sm text-slate-200">
-                <input type="checkbox" checked={!!bday.enabled} onChange={(e) => setBday({ ...bday, enabled: e.target.checked })} /> {s.birthdayEnable}
-              </label>
-              <div><span className={label}>{s.birthdayTemplate}</span>
-                <select className={input} value={bday.templateName} onChange={(e) => setBday({ ...bday, templateName: e.target.value })}>
-                  <option value="birthday_treat">birthday_treat</option>
-                  {templates.filter((t: any) => t.name !== "birthday_treat").map((t: any) => (
-                    <option key={t.id} value={t.name}>{t.name} · {t.language} · {t.status}</option>
-                  ))}
-                </select></div>
-              <div><span className={label}>{s.birthdayTreat}</span>
-                <input className={input} value={bday.treat} placeholder={s.birthdayTreatPh}
-                  onChange={(e) => setBday({ ...bday, treat: e.target.value })} /></div>
-              <div><span className={label}>{s.birthdayDays}</span>
-                <input className={input} type="number" min={0} max={30} value={bday.daysBefore}
-                  onChange={(e) => setBday({ ...bday, daysBefore: Number(e.target.value) })} /></div>
-            </div>
-            <p className="mt-3 rounded-xl border border-slate-800 bg-[#0d1424] px-3 py-2 text-sm text-slate-300">
-              {s.birthdayPreview}: Happy birthday, Aisha! … {bday.treat || "a birthday treat"} · {data.birthday?.dueNextRun ?? 0} {s.birthdayDue} · {data.birthday?.contactsWithBirthday ?? 0} {s.birthdayWith}
-              {data.birthday?.lastRunAt ? " · " + s.birthdayLast + " " + fmtDate(data.birthday.lastRunAt) + " · " + (data.birthday.lastSentCount ?? 0) + " " + s.birthdaySent : ""}
-            </p>
-            {data.birthday && !data.birthday.templateApproved && (
-              <p className="mt-2 text-sm text-amber-200">{s.birthdayNotApproved}{data.birthday.templateStatus ? " (" + data.birthday.templateStatus + ")" : ""}</p>
-            )}
-            {data.birthday?.lastError && <p className="mt-1 text-sm text-rose-300">{data.birthday.lastError}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty(bdaySaved, bday), valid: true })}
-                onClick={() => run(() => api("/api/campaigns/" + company + "/birthday", {
-                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bday)
-                }), s.birthdaySaved)}>{s.save}</button>
-              <button className={ghostBtn} disabled={busy}
-                onClick={async () => {
-                  const result = await run(() => api("/api/campaigns/" + company + "/birthday/run", { method: "POST" }), s.birthdayTitle);
-                  if (result) setNote(s.birthdaySent + ": " + (result.sent ?? 0) + (result.error ? " · " + result.error : ""));
-                }}>{s.birthdayRunNow}</button>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-ivory">{s.recent}</h2>
+            <button type="button" className={goldBtn} onClick={() => setBuilderOpen(true)}>+ {s.newCampaign}</button>
           </div>
-
           <div className={card}>
-            <h2 className="text-lg font-bold text-ivory">{s.recoveryTitle}</h2>
-            <p className="mt-1 text-sm text-slate-400">{s.recoverySub}</p>
-            <div className="mt-3 grid gap-3 lg:grid-cols-3">
-              {([["no_show", s.recNoShow, s.recNoShowSub], ["abandoned", s.recAbandoned, s.recAbandonedSub],
-                 ["review", s.recReview, s.recReviewSub]] as const).map(([kind, title, sub]) => (
-                <div key={kind} className="rounded-xl border border-slate-800 bg-[#0d1424] p-3">
-                  <b className="text-sm text-ivory">{title}</b>
-                  <p className="mt-1 text-xs text-slate-400">{sub}</p>
-                  <label className="mt-2 flex items-center gap-2 text-sm text-slate-200">
-                    <input type="checkbox" checked={!!rec[kind].enabled}
-                      onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], enabled: e.target.checked } })} /> {s.recEnable}
-                  </label>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <div><span className={label}>{s.recDelay}</span>
-                      <input className={input} type="number" min={0} max={720} value={rec[kind].delayHours}
-                        onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], delayHours: Number(e.target.value) } })} /></div>
-                    <div><span className={label}>{s.recCap}</span>
-                      <input className={input} type="number" min={1} max={500} value={rec[kind].dailyCap}
-                        onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], dailyCap: Number(e.target.value) } })} /></div>
-                  </div>
-                  <div className="mt-2"><span className={label}>{s.recTemplate}</span>
-                    <select className={input} value={rec[kind].templateName}
-                      onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], templateName: e.target.value } })}>
-                      <option value={recDefault[kind].templateName}>{recDefault[kind].templateName}</option>
-                      {templates.filter((t: any) => t.name !== recDefault[kind].templateName).map((t: any) => (
-                        <option key={t.id} value={t.name}>{t.name} · {t.language} · {t.status}</option>
-                      ))}
-                    </select></div>
-                  {data.recovery?.[kind] && !data.recovery[kind].templateApproved && (
-                    <p className="mt-2 text-xs text-amber-200">{s.recNotApproved}
-                      {data.recovery[kind].templateStatus ? " (" + data.recovery[kind].templateStatus + ")" : ""}</p>
-                  )}
-                  <p className="mt-2 text-xs text-slate-400">{s.recResults}: {data.recovery?.results?.[kind]?.sent ?? 0} {s.recSent}
-                    {" · "}{data.recovery?.results?.[kind]?.replied ?? 0} {s.recReplied}
-                    {" · "}{data.recovery?.results?.[kind]?.booked ?? 0} {s.recBooked}
-                    {" · "}{data.recovery?.results?.[kind]?.completed ?? 0} {s.recCompleted}
-                    {" · "}{data.recovery?.results?.[kind]?.stopped ?? 0} {s.recStopped}
-                    {" · "}{data.recovery?.results?.[kind]?.failed ?? 0} {s.recFailed}</p>
-                </div>
+            <h2 className="text-lg font-bold text-ivory">{s.recent}</h2>
+            {(data.campaigns || []).length === 0 && <p className="mt-2 text-sm text-slate-500">{s.noCampaigns}</p>}
+            <div className="mt-2 divide-y divide-slate-800">
+              {(data.campaigns || []).map((c: any) => (
+                <button key={c.id} onClick={() => openDetail(c.id)} className="grid w-full gap-2 py-3 text-left md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(70px,.6fr))_auto] md:items-center">
+                  <span>
+                    <b className="text-sm text-ivory">{c.name}</b>
+                    <span className="block text-xs text-slate-500">
+                      {c.dripStep > 1 ? s.dripStep + " " + c.dripStep + " · " : ""}{c.promo ? c.promo.title + " · " : ""}{c.templateName} · {c.category}
+                      {c.scheduledAt && c.status === "SCHEDULED" ? " · " + s.scheduledFor + " " + fmtDate(c.scheduledAt) : ""}
+                      {c.sentAt ? " · " + fmtDate(c.sentAt) : ""}
+                    </span>
+                    <span className="mt-1 block h-1.5 max-w-[260px] overflow-hidden rounded-full bg-slate-800">
+                      <span className="block h-full rounded-full bg-gold-grad" style={{ width: (c.stats?.readRate || 0) + "%" }} />
+                    </span>
+                  </span>
+                  <span><b className="block text-ivory">{c.stats?.sent ?? c.recipientCount ?? 0}</b><span className="text-[11px] uppercase text-slate-500">{s.sent}</span></span>
+                  <span><b className="block text-ivory">{c.stats?.readRate ?? 0}%</b><span className="text-[11px] uppercase text-slate-500">{s.read}</span></span>
+                  <span><b className="block text-ivory">{c.stats?.replied ?? 0}</b><span className="text-[11px] uppercase text-slate-500">{s.replies}</span></span>
+                  <span><b className="block text-ivory">{rm(c.stats?.revenueRm)}</b><span className="text-[11px] uppercase text-slate-500">{s.revenue}</span></span>
+                  <span className={statusPill(c.status)}>{c.status}</span>
+                </button>
               ))}
             </div>
-            <div className="mt-3"><span className={label}>{s.recReviewUrl}</span>
-              <input className={input} value={rec.reviewUrl} placeholder="https://g.page/r/…/review"
-                onChange={(e) => setRec({ ...rec, reviewUrl: e.target.value })} /></div>
-            {data.recovery?.lastRunAt && (
-              <p className="mt-2 text-xs text-slate-400">{s.recLastRun}: {fmtDate(data.recovery.lastRunAt)}</p>
-            )}
-            {data.recovery?.lastError && <p className="mt-1 text-sm text-rose-300">{data.recovery.lastError}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty(recSavedState, rec), valid: true })}
-                onClick={() => run(() => api("/api/campaigns/" + company + "/recovery", {
-                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec)
-                }), s.recSaved)}>{s.save}</button>
-              <button className={ghostBtn} disabled={busy}
-                onClick={async () => {
-                  const result = await run(() => api("/api/campaigns/" + company + "/recovery/run", { method: "POST" }), s.recoveryTitle);
-                  if (result) setNote(s.recSent + ": " + (result.sent ?? 0)
-                    + " · " + s.recStopped + ": " + (result.stopped ?? 0)
-                    + (result.error ? " · " + result.error : ""));
-                }}>{s.recRunNow}</button>
-            </div>
-            <h3 className="mt-4 text-sm font-bold text-ivory">{s.recHistory}</h3>
-            {(!data.recovery?.history || data.recovery.history.length === 0) ? (
-              <p className="mt-1 text-sm text-slate-400">{s.recNoHistory}</p>
-            ) : (
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full text-left text-sm text-slate-300">
-                  <thead><tr className="text-xs uppercase tracking-wide text-amber-200/80">
-                    <th className="px-3 py-2">{s.recCustomer}</th><th className="px-3 py-2">{s.recKind}</th>
-                    <th className="px-3 py-2">{s.recStatus}</th><th className="px-3 py-2">{s.recResult}</th>
-                    <th className="px-3 py-2">{s.recWhen}</th>
-                  </tr></thead>
-                  <tbody>
-                    {data.recovery.history.map((h: any) => (
-                      <tr key={h.id} className="border-t border-slate-800">
-                        <td className="px-3 py-2">{h.customerName || "—"}</td>
-                        <td className="px-3 py-2">{h.kind === "no_show" ? s.recNoShow : h.kind === "abandoned" ? s.recAbandoned : s.recReview}</td>
-                        <td className="px-3 py-2"><span className={statusPill(h.status)}>{h.status}</span>
-                          {h.error ? <span className="block text-xs text-rose-300">{h.error}</span> : null}</td>
-                        <td className="px-3 py-2">{h.result || "—"}</td>
-                        <td className="px-3 py-2">{fmtDate(h.sentAt || h.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </div>
-
+        </>
+      )}
+      {data && builderOpen && (
+        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => { if (!busy) setBuilderOpen(false); }}>
+          <div className="mt-4 w-full max-w-6xl" role="dialog" aria-modal="true" aria-label={s.newCampaign} onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex justify-end">
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200" aria-label={s.close} disabled={busy} onClick={() => setBuilderOpen(false)}>×</button>
+            </div>
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
             <div className={card}>
               <h2 className="text-lg font-bold text-ivory">{s.newCampaign}</h2>
@@ -855,34 +764,179 @@ export function CampaignsPage({ company, lang }: { company: string; lang: string
               </div>
             </div>
           </div>
-
-          <div className={card}>
-            <h2 className="text-lg font-bold text-ivory">{s.recent}</h2>
-            {(data.campaigns || []).length === 0 && <p className="mt-2 text-sm text-slate-500">{s.noCampaigns}</p>}
-            <div className="mt-2 divide-y divide-slate-800">
-              {(data.campaigns || []).map((c: any) => (
-                <button key={c.id} onClick={() => openDetail(c.id)} className="grid w-full gap-2 py-3 text-left md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(70px,.6fr))_auto] md:items-center">
-                  <span>
-                    <b className="text-sm text-ivory">{c.name}</b>
-                    <span className="block text-xs text-slate-500">
-                      {c.dripStep > 1 ? s.dripStep + " " + c.dripStep + " · " : ""}{c.promo ? c.promo.title + " · " : ""}{c.templateName} · {c.category}
-                      {c.scheduledAt && c.status === "SCHEDULED" ? " · " + s.scheduledFor + " " + fmtDate(c.scheduledAt) : ""}
-                      {c.sentAt ? " · " + fmtDate(c.sentAt) : ""}
-                    </span>
-                    <span className="mt-1 block h-1.5 max-w-[260px] overflow-hidden rounded-full bg-slate-800">
-                      <span className="block h-full rounded-full bg-gold-grad" style={{ width: (c.stats?.readRate || 0) + "%" }} />
-                    </span>
-                  </span>
-                  <span><b className="block text-ivory">{c.stats?.sent ?? c.recipientCount ?? 0}</b><span className="text-[11px] uppercase text-slate-500">{s.sent}</span></span>
-                  <span><b className="block text-ivory">{c.stats?.readRate ?? 0}%</b><span className="text-[11px] uppercase text-slate-500">{s.read}</span></span>
-                  <span><b className="block text-ivory">{c.stats?.replied ?? 0}</b><span className="text-[11px] uppercase text-slate-500">{s.replies}</span></span>
-                  <span><b className="block text-ivory">{rm(c.stats?.revenueRm)}</b><span className="text-[11px] uppercase text-slate-500">{s.revenue}</span></span>
-                  <span className={statusPill(c.status)}>{c.status}</span>
-                </button>
-              ))}
+          </div>
+        </div>
+      )}
+      {data && tab === "automations" && (
+        <>
+          {((data.birthday && !data.birthday.templateApproved)
+            || ["no_show", "abandoned", "review"].some((k) => data.recovery?.[k] && !data.recovery[k].templateApproved)) && (
+            <p className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">{s.recNotApproved}</p>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className={card}>
+              <div className="flex items-start justify-between gap-2">
+                <b className="text-ivory">{s.birthdayTitle}</b>
+                <span className={statusPill(bday.enabled ? "APPROVED" : "DRAFT")}>{bday.enabled ? s.recEnable : "Off"}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">{bday.templateName} · {data.birthday?.dueNextRun ?? 0} {s.birthdayDue} · {data.birthday?.contactsWithBirthday ?? 0} {s.birthdayWith}</p>
+              <button type="button" className={ghostBtn + " mt-3"} onClick={() => setAutoEdit("birthday")}>{(s as any).edit || "Edit"}</button>
             </div>
+            {([["no_show", s.recNoShow], ["abandoned", s.recAbandoned], ["review", s.recReview]] as const).map(([kind, title]) => (
+              <div key={kind} className={card}>
+                <div className="flex items-start justify-between gap-2">
+                  <b className="text-ivory">{title}</b>
+                  <span className={statusPill(rec[kind].enabled ? "APPROVED" : "DRAFT")}>{rec[kind].enabled ? s.recEnable : "Off"}</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">{rec[kind].templateName} · {rec[kind].delayHours}h · {s.recResults}: {data.recovery?.results?.[kind]?.sent ?? 0} {s.recSent} · {data.recovery?.results?.[kind]?.booked ?? 0} {s.recBooked}</p>
+                <button type="button" className={ghostBtn + " mt-3"} onClick={() => setAutoEdit(kind)}>{(s as any).edit || "Edit"}</button>
+              </div>
+            ))}
+          </div>
+          <div className={card}>
+            <h3 className="mt-4 text-sm font-bold text-ivory">{s.recHistory}</h3>
+            {(!data.recovery?.history || data.recovery.history.length === 0) ? (
+              <p className="mt-1 text-sm text-slate-400">{s.recNoHistory}</p>
+            ) : (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-300">
+                  <thead><tr className="text-xs uppercase tracking-wide text-amber-200/80">
+                    <th className="px-3 py-2">{s.recCustomer}</th><th className="px-3 py-2">{s.recKind}</th>
+                    <th className="px-3 py-2">{s.recStatus}</th><th className="px-3 py-2">{s.recResult}</th>
+                    <th className="px-3 py-2">{s.recWhen}</th>
+                  </tr></thead>
+                  <tbody>
+                    {data.recovery.history.map((h: any) => (
+                      <tr key={h.id} className="border-t border-slate-800">
+                        <td className="px-3 py-2">{h.customerName || "—"}</td>
+                        <td className="px-3 py-2">{h.kind === "no_show" ? s.recNoShow : h.kind === "abandoned" ? s.recAbandoned : s.recReview}</td>
+                        <td className="px-3 py-2"><span className={statusPill(h.status)}>{h.status}</span>
+                          {h.error ? <span className="block text-xs text-rose-300">{h.error}</span> : null}</td>
+                        <td className="px-3 py-2">{h.result || "—"}</td>
+                        <td className="px-3 py-2">{fmtDate(h.sentAt || h.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </>
+      )}
+      {data && tab === "automations" && autoEdit === "birthday" && (
+        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setAutoEdit(null)}>
+          <div className="mt-8 w-full max-w-2xl" role="dialog" aria-modal="true" aria-label={s.birthdayTitle} onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex justify-end">
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200" aria-label={s.close} onClick={() => setAutoEdit(null)}>×</button>
+            </div>
+          <div className={card}>
+            <h2 className="text-lg font-bold text-ivory">{s.birthdayTitle}</h2>
+            <p className="mt-1 text-sm text-slate-400">{s.birthdaySub}</p>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <label className="flex items-center gap-2 text-sm text-slate-200">
+                <input type="checkbox" checked={!!bday.enabled} onChange={(e) => setBday({ ...bday, enabled: e.target.checked })} /> {s.birthdayEnable}
+              </label>
+              <div><span className={label}>{s.birthdayTemplate}</span>
+                <select className={input} value={bday.templateName} onChange={(e) => setBday({ ...bday, templateName: e.target.value })}>
+                  <option value="birthday_treat">birthday_treat</option>
+                  {templates.filter((t: any) => t.name !== "birthday_treat").map((t: any) => (
+                    <option key={t.id} value={t.name}>{t.name} · {t.language} · {t.status}</option>
+                  ))}
+                </select></div>
+              <div><span className={label}>{s.birthdayTreat}</span>
+                <input className={input} value={bday.treat} placeholder={s.birthdayTreatPh}
+                  onChange={(e) => setBday({ ...bday, treat: e.target.value })} /></div>
+              <div><span className={label}>{s.birthdayDays}</span>
+                <input className={input} type="number" min={0} max={30} value={bday.daysBefore}
+                  onChange={(e) => setBday({ ...bday, daysBefore: Number(e.target.value) })} /></div>
+            </div>
+            <p className="mt-3 rounded-xl border border-slate-800 bg-[#0d1424] px-3 py-2 text-sm text-slate-300">
+              {s.birthdayPreview}: Happy birthday, Aisha! … {bday.treat || "a birthday treat"} · {data.birthday?.dueNextRun ?? 0} {s.birthdayDue} · {data.birthday?.contactsWithBirthday ?? 0} {s.birthdayWith}
+              {data.birthday?.lastRunAt ? " · " + s.birthdayLast + " " + fmtDate(data.birthday.lastRunAt) + " · " + (data.birthday.lastSentCount ?? 0) + " " + s.birthdaySent : ""}
+            </p>
+            {data.birthday?.lastError && <p className="mt-1 text-sm text-rose-300">{data.birthday.lastError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty(bdaySaved, bday), valid: true })}
+                onClick={() => run(() => api("/api/campaigns/" + company + "/birthday", {
+                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bday)
+                }), s.birthdaySaved).then((r: any) => { if (r) setAutoEdit(null); })}>{s.save}</button>
+              <button className={ghostBtn} disabled={busy}
+                onClick={async () => {
+                  const result = await run(() => api("/api/campaigns/" + company + "/birthday/run", { method: "POST" }), s.birthdayTitle);
+                  if (result) setNote(s.birthdaySent + ": " + (result.sent ?? 0) + (result.error ? " · " + result.error : ""));
+                }}>{s.birthdayRunNow}</button>
+            </div>
+          </div>
+          </div>
+        </div>
+      )}
+      {data && tab === "automations" && autoEdit && autoEdit !== "birthday" && (
+        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setAutoEdit(null)}>
+          <div className="mt-8 w-full max-w-2xl" role="dialog" aria-modal="true" aria-label={s.recoveryTitle} onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex justify-end">
+              <button type="button" className="rounded bg-slate-800 px-2 py-1 text-sm text-slate-200" aria-label={s.close} onClick={() => setAutoEdit(null)}>×</button>
+            </div>
+          <div className={card}>
+            <h2 className="text-lg font-bold text-ivory">{s.recoveryTitle}</h2>
+            <p className="mt-1 text-sm text-slate-400">{s.recoverySub}</p>
+            <div className="mt-3 grid gap-3">
+              {([["no_show", s.recNoShow, s.recNoShowSub], ["abandoned", s.recAbandoned, s.recAbandonedSub],
+                 ["review", s.recReview, s.recReviewSub]] as const).filter(([kind]) => kind === autoEdit).map(([kind, title, sub]) => (
+                <div key={kind} className="rounded-xl border border-slate-800 bg-[#0d1424] p-3">
+                  <b className="text-sm text-ivory">{title}</b>
+                  <p className="mt-1 text-xs text-slate-400">{sub}</p>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-slate-200">
+                    <input type="checkbox" checked={!!rec[kind].enabled}
+                      onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], enabled: e.target.checked } })} /> {s.recEnable}
+                  </label>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div><span className={label}>{s.recDelay}</span>
+                      <input className={input} type="number" min={0} max={720} value={rec[kind].delayHours}
+                        onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], delayHours: Number(e.target.value) } })} /></div>
+                    <div><span className={label}>{s.recCap}</span>
+                      <input className={input} type="number" min={1} max={500} value={rec[kind].dailyCap}
+                        onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], dailyCap: Number(e.target.value) } })} /></div>
+                  </div>
+                  <div className="mt-2"><span className={label}>{s.recTemplate}</span>
+                    <select className={input} value={rec[kind].templateName}
+                      onChange={(e) => setRec({ ...rec, [kind]: { ...rec[kind], templateName: e.target.value } })}>
+                      <option value={recDefault[kind].templateName}>{recDefault[kind].templateName}</option>
+                      {templates.filter((t: any) => t.name !== recDefault[kind].templateName).map((t: any) => (
+                        <option key={t.id} value={t.name}>{t.name} · {t.language} · {t.status}</option>
+                      ))}
+                    </select></div>
+                  <p className="mt-2 text-xs text-slate-400">{s.recResults}: {data.recovery?.results?.[kind]?.sent ?? 0} {s.recSent}
+                    {" · "}{data.recovery?.results?.[kind]?.replied ?? 0} {s.recReplied}
+                    {" · "}{data.recovery?.results?.[kind]?.booked ?? 0} {s.recBooked}
+                    {" · "}{data.recovery?.results?.[kind]?.completed ?? 0} {s.recCompleted}
+                    {" · "}{data.recovery?.results?.[kind]?.stopped ?? 0} {s.recStopped}
+                    {" · "}{data.recovery?.results?.[kind]?.failed ?? 0} {s.recFailed}</p>
+                </div>
+              ))}
+            </div>
+            {autoEdit === "review" && (<div className="mt-3"><span className={label}>{s.recReviewUrl}</span>
+              <input className={input} value={rec.reviewUrl} placeholder="https://g.page/r/…/review"
+                onChange={(e) => setRec({ ...rec, reviewUrl: e.target.value })} /></div>)}
+            {data.recovery?.lastRunAt && (
+              <p className="mt-2 text-xs text-slate-400">{s.recLastRun}: {fmtDate(data.recovery.lastRunAt)}</p>
+            )}
+            {data.recovery?.lastError && <p className="mt-1 text-sm text-rose-300">{data.recovery.lastError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className={goldBtn} disabled={submitDisabled({ busy, dirty: isDirty(recSavedState, rec), valid: true })}
+                onClick={() => run(() => api("/api/campaigns/" + company + "/recovery", {
+                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec)
+                }), s.recSaved).then((r: any) => { if (r) setAutoEdit(null); })}>{s.save}</button>
+              <button className={ghostBtn} disabled={busy}
+                onClick={async () => {
+                  const result = await run(() => api("/api/campaigns/" + company + "/recovery/run", { method: "POST" }), s.recoveryTitle);
+                  if (result) setNote(s.recSent + ": " + (result.sent ?? 0)
+                    + " · " + s.recStopped + ": " + (result.stopped ?? 0)
+                    + (result.error ? " · " + result.error : ""));
+                }}>{s.recRunNow}</button>
+            </div>
+          </div>
+          </div>
+        </div>
       )}
 
       {data && tab === "templates" && (
