@@ -29,6 +29,9 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
   const [payoutRefs, setPayoutRefs] = useState<Record<string, string>>({});
   const [revealed, setRevealed] = useState<Record<string, any>>({});
   const [disputeForms, setDisputeForms] = useState<Record<string, any>>({});
+  const [queueSearch, setQueueSearch] = useState("");
+  const [statusTab, setStatusTab] = useState("ALL");
+  const [selectedExpertId, setSelectedExpertId] = useState<any>(null);
 
   function run(key: string, fn: () => Promise<void>) {
     if (busyRef.current) return;
@@ -64,6 +67,11 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
     }
   }
   useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape") setSelectedExpertId(null); }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
     void reloadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -81,6 +89,43 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
     || Number(configForm.depositPercent) !== Number(configSavedForm.depositPercent);
   const experts = (admin && admin.experts) || [];
   const jobs = (admin && admin.jobs) || [];
+  const visibleExperts = experts.filter((expert: any) => {
+    if (statusTab !== "ALL" && expert.status !== statusTab) return false;
+    const q = queueSearch.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [expert.name, expert.headline, expert.email, expert.location,
+      (expert.categories || []).join(" "), (expert.skills || []).join(" ")]
+      .join(" ").toLowerCase();
+    return hay.indexOf(q) >= 0;
+  });
+  const selectedExpert = experts.find((e: any) => e.id === selectedExpertId) || null;
+
+  // Only the actions that make sense for the expert's current state.
+  function actionsFor(expert: any): string[] {
+    if (expert.isSample) return [];
+    if (expert.status === "APPROVED") return ["suspend", "request-info", "reject"];
+    if (expert.status === "SUSPENDED") return ["reinstate", "reject"];
+    if (expert.status === "REJECTED") return ["approve"];
+    return ["approve", "request-info", "reject"]; // PENDING / INFO_REQUESTED
+  }
+
+  function actionButtons(expert: any) {
+    return actionsFor(expert).map((action) => (
+      <button key={action} type="button"
+        className={action === "approve" || action === "reinstate" ? goldBtn : ghostBtn}
+        disabled={busy !== ""}
+        onClick={() => run("admin:" + action + ":" + expert.id, async () => {
+          await post("/api/marketplace/admin/experts/" + expert.id + "/" + action,
+            { note: adminNotes[expert.id] || "" });
+          await loadAdmin();
+        })}>
+        {action === "approve" ? copy.approve
+          : action === "reject" ? copy.reject
+          : action === "request-info" ? copy.requestInfo
+          : action === "suspend" ? copy.suspend : copy.reinstate}
+      </button>
+    ));
+  }
 
   return (
     <section>
@@ -136,80 +181,142 @@ export function ExpertApprovals({ lang }: { lang: Lang }) {
           </div>
 
           <h2 className="text-xl text-[#f4eee2]">{copy.adminQueue}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {["ALL", "PENDING", "INFO_REQUESTED", "APPROVED", "SUSPENDED", "REJECTED"].map((tab) => (
+              <button key={tab} type="button"
+                className={statusTab === tab ? goldBtn : ghostBtn}
+                onClick={() => setStatusTab(tab)}>
+                {tab === "ALL" ? copy.queueAll : expertStatusLabel(copy, tab)}
+                {" (" + (tab === "ALL" ? experts.length
+                  : experts.filter((e: any) => e.status === tab).length) + ")"}
+              </button>
+            ))}
+            <input className={inputCls + " max-w-xs"} placeholder={copy.queueSearch}
+              value={queueSearch} onChange={(e) => setQueueSearch(e.target.value)} />
+          </div>
           {experts.length === 0 && (
             <div className={cardCls + " text-sm text-slate-300"}>{copy.adminNoExperts}</div>
           )}
-          {experts.map((expert: any) => (
-            <article key={expert.id} className={cardCls}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-lg text-[#f4eee2]">{expert.name} · {expert.headline}</div>
-                  <div className="text-xs text-slate-400">
-                    {expert.email} · {expert.emailVerified ? copy.emailVerified : copy.emailNotVerified}
-                    {" · "}{copy.kyc}: {expert.kycStatus}
-                    {expert.kycDocType ? " (" + expert.kycDocType + ")" : ""}
-                    {expert.kycDocRef ? " · " + expert.kycDocRef : ""}
+          {experts.length > 0 && visibleExperts.length === 0 && (
+            <div className={cardCls + " text-sm text-slate-300"}>{copy.queueNoMatch}</div>
+          )}
+          {visibleExperts.length > 0 && (
+            <div className={cardCls + " overflow-x-auto p-0"}>
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-700 text-xs uppercase tracking-wide text-[#f1dba4]">
+                    <th className="px-4 py-3">{copy.queueExpert}</th>
+                    <th className="px-4 py-3">{copy.queueCategory}</th>
+                    <th className="px-4 py-3">{copy.queueLocation}</th>
+                    <th className="px-4 py-3">{copy.queueRate}</th>
+                    <th className="px-4 py-3">{copy.kyc}</th>
+                    <th className="px-4 py-3">{copy.queueStatus}</th>
+                    <th className="px-4 py-3">{copy.queueActions}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleExperts.map((expert: any) => (
+                    <tr key={expert.id}
+                      className="cursor-pointer border-b border-slate-800 text-slate-200 hover:bg-slate-900"
+                      onClick={() => setSelectedExpertId(expert.id)}>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[#f4eee2]">{expert.name}
+                          {expert.isSample && <> <Chip>{copy.sample}</Chip></>}
+                        </div>
+                        <div className="text-xs text-slate-400">{expert.headline}</div>
+                      </td>
+                      <td className="px-4 py-3">{(expert.categories || []).map((c: string) => categoryLabel(copy, c)).join(" · ") || "—"}</td>
+                      <td className="px-4 py-3">{expert.location || "—"}</td>
+                      <td className="px-4 py-3">{rateText(copy, expert)}</td>
+                      <td className="px-4 py-3">{expert.kycStatus || "—"}</td>
+                      <td className="px-4 py-3"><Chip>{expertStatusLabel(copy, expert.status)}</Chip></td>
+                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                        {expert.isSample
+                          ? <span className="text-xs text-slate-500">{copy.sampleNote}</span>
+                          : <div className="flex flex-wrap gap-1">{actionButtons(expert)}</div>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {selectedExpert && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+              role="dialog" aria-modal="true" onClick={() => setSelectedExpertId(null)}>
+              <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0d1830] p-5 shadow-lift"
+                onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xl text-[#f4eee2]">{selectedExpert.name} · {selectedExpert.headline}
+                      {selectedExpert.isSample && <> <Chip>{copy.sample}</Chip></>}
+                    </div>
+                    <div className="mt-1 text-xs text-slate-400">
+                      {selectedExpert.email} · {selectedExpert.emailVerified ? copy.emailVerified : copy.emailNotVerified}
+                      {" · "}{copy.kyc}: {selectedExpert.kycStatus}
+                      {selectedExpert.kycDocType ? " (" + selectedExpert.kycDocType + ")" : ""}
+                      {selectedExpert.kycDocRef ? " · " + selectedExpert.kycDocRef : ""}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-400">
-                    {(expert.categories || []).map((c: string) => categoryLabel(copy, c)).join(" · ")}
-                    {" · "}{(expert.skills || []).join(", ")}
-                    {" · "}{rateText(copy, expert)}
+                  <div className="flex items-center gap-2">
+                    <Chip>{expertStatusLabel(copy, selectedExpert.status)}</Chip>
+                    <button type="button" className={ghostBtn} aria-label={copy.queueClose}
+                      onClick={() => setSelectedExpertId(null)}>✕</button>
                   </div>
-                  {expert.bio && <p className="mt-1 text-sm text-slate-300">{expert.bio}</p>}
+                </div>
+                <div className="mt-3 space-y-1 text-sm text-slate-300">
+                  <div>{(selectedExpert.categories || []).map((c: string) => categoryLabel(copy, c)).join(" · ")}
+                    {" · "}{(selectedExpert.skills || []).join(", ")}
+                    {" · "}{selectedExpert.location || "—"} · {rateText(copy, selectedExpert)}</div>
+                  {selectedExpert.bio && <p>{selectedExpert.bio}</p>}
                   <div className="text-xs text-slate-500">
-                    {(expert.portfolioUrls || []).map((u: string) => (
+                    {(selectedExpert.portfolioUrls || []).map((u: string) => (
                       <a key={u} className="mr-2 text-[#f1dba4] underline" href={u} target="_blank" rel="noreferrer">{u}</a>
                     ))}
+                    {selectedExpert.linkedinUrl && (
+                      <a className="text-[#f1dba4] underline" href={selectedExpert.linkedinUrl} target="_blank" rel="noreferrer">LinkedIn</a>
+                    )}
                   </div>
                   <div className="text-xs text-slate-400">
-                    {expert.payoutBank || "—"} · {expert.payoutName || "—"} · {expert.payoutAccountMasked || "—"}
-                    {revealed[expert.id] ? " · " + revealed[expert.id].payoutAccount : ""}
+                    {selectedExpert.payoutBank || "—"} · {selectedExpert.payoutName || "—"} · {selectedExpert.payoutAccountMasked || "—"}
+                    {revealed[selectedExpert.id] ? " · " + revealed[selectedExpert.id].payoutAccount : ""}
                   </div>
-                  {expert.adminNote && <div className="text-xs text-amber-200">{expert.adminNote}</div>}
+                  {selectedExpert.adminNote && <div className="text-xs text-amber-200">{selectedExpert.adminNote}</div>}
                 </div>
-                <Chip>{expertStatusLabel(copy, expert.status)}</Chip>
-              </div>
-              <input className={inputCls + " mt-3"} placeholder={copy.adminNote}
-                value={adminNotes[expert.id] || ""}
-                onChange={(e) => setAdminNotes({ ...adminNotes, [expert.id]: e.target.value })} />
-              <div className="mt-2 flex flex-wrap gap-2">
-                {["approve", "request-info", "reject", "suspend", "reinstate"].map((action) => (
-                  <button key={action} type="button"
-                    className={action === "approve" ? goldBtn : ghostBtn}
-                    disabled={busy !== ""}
-                    onClick={() => run("admin:" + action + ":" + expert.id, async () => {
-                      await post("/api/marketplace/admin/experts/" + expert.id + "/" + action,
-                        { note: adminNotes[expert.id] || "" });
-                      await loadAdmin();
-                    })}>
-                    {action === "approve" ? copy.approve
-                      : action === "reject" ? copy.reject
-                      : action === "request-info" ? copy.requestInfo
-                      : action === "suspend" ? copy.suspend : copy.reinstate}
-                  </button>
-                ))}
-                {expert.hasResume && (
-                  <button type="button" className={ghostBtn} disabled={busy !== ""}
-                    onClick={() => run("resume:" + expert.id, async () => {
-                      const token = sessionStorage.getItem("token");
-                      const res = await fetch("/api/marketplace/admin/experts/" + expert.id + "/resume", {
-                        headers: token ? { Authorization: "Bearer " + token } : undefined
-                      });
-                      if (!res.ok) throw new Error("Resume download failed");
-                      const url = URL.createObjectURL(await res.blob());
-                      const a = document.createElement("a");
-                      a.href = url; a.download = expert.resumeFilename || "expert-resume"; a.click();
-                      URL.revokeObjectURL(url);
-                    })}>Download resume</button>
+                {selectedExpert.isSample ? (
+                  <p className="mt-4 text-sm text-amber-200">{copy.sampleNote}</p>
+                ) : (
+                  <>
+                    <input className={inputCls + " mt-4"} placeholder={copy.adminNote}
+                      value={adminNotes[selectedExpert.id] || ""}
+                      onChange={(e) => setAdminNotes({ ...adminNotes, [selectedExpert.id]: e.target.value })} />
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {actionButtons(selectedExpert)}
+                      {selectedExpert.hasResume && (
+                        <button type="button" className={ghostBtn} disabled={busy !== ""}
+                          onClick={() => run("resume:" + selectedExpert.id, async () => {
+                            const token = sessionStorage.getItem("token");
+                            const res = await fetch("/api/marketplace/admin/experts/" + selectedExpert.id + "/resume", {
+                              headers: token ? { Authorization: "Bearer " + token } : undefined
+                            });
+                            if (!res.ok) throw new Error("Resume download failed");
+                            const url = URL.createObjectURL(await res.blob());
+                            const a = document.createElement("a");
+                            a.href = url; a.download = selectedExpert.resumeFilename || "expert-resume"; a.click();
+                            URL.revokeObjectURL(url);
+                          })}>Download resume</button>
+                      )}
+                      <button type="button" className={ghostBtn} disabled={busy !== ""}
+                        onClick={() => run("reveal:" + selectedExpert.id, async () => {
+                          const res = await post("/api/marketplace/admin/experts/" + selectedExpert.id + "/reveal-payout", {});
+                          setRevealed({ ...revealed, [selectedExpert.id]: res });
+                        })}>{copy.revealPayout}</button>
+                    </div>
+                  </>
                 )}
-                <button type="button" className={ghostBtn} disabled={busy !== ""}
-                  onClick={() => run("reveal:" + expert.id, async () => {
-                    const res = await post("/api/marketplace/admin/experts/" + expert.id + "/reveal-payout", {});
-                    setRevealed({ ...revealed, [expert.id]: res });
-                  })}>{copy.revealPayout}</button>
               </div>
-            </article>
-          ))}
+            </div>
+          )}
 
           <h2 className="text-xl text-[#f4eee2]">{copy.adminJobs}</h2>
           {jobs.length === 0 && (
