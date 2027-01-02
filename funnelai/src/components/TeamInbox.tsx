@@ -316,6 +316,13 @@ export function TeamInboxPanel({ company, lang, overview, refresh, selectedWaUse
     return () => { stopped = true; };
   }, [open, company, selectedWaUser, overview]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   async function saveCanned() {
     if (!editing || busy) return;
     setBusy("canned"); setNote("");
@@ -370,7 +377,7 @@ export function TeamInboxPanel({ company, lang, overview, refresh, selectedWaUse
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
           className={chip + " border-[rgba(216,180,106,.45)] text-[#f1dba4] hover:bg-[rgba(216,180,106,.12)]"}>
-          {c.teamInbox} {open ? "▾" : "▸"}
+          {c.teamInbox}
         </button>
         <span className={chip + " border-slate-700 text-slate-300"}>{c.mine}: {Number(counts.mine || 0)}</span>
         <span className={chip + " border-slate-700 text-slate-300"}>{c.unassigned}: {Number(counts.unassigned || 0)}</span>
@@ -382,7 +389,16 @@ export function TeamInboxPanel({ company, lang, overview, refresh, selectedWaUse
         )}
       </div>
       {open && (
-        <div className="mt-3 grid max-h-[46vh] gap-4 overflow-y-auto pb-2 lg:grid-cols-2">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-3 sm:p-6"
+          onClick={() => setOpen(false)}>
+        <div role="dialog" aria-modal="true" aria-label={c.teamInbox}
+          className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-[20px] border border-[rgba(216,180,106,.35)] bg-[#0f1a31] p-4 shadow-2xl sm:p-5"
+          onClick={(e) => e.stopPropagation()}>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h3 className="text-base font-bold text-[#f4eee2]">{c.teamInbox}</h3>
+            <button type="button" aria-label="Close" className={ghostBtn} onClick={() => setOpen(false)}>✕</button>
+          </div>
+        <div className="grid gap-4 lg:grid-cols-2">
           <div>
             <h4 className="text-sm font-bold text-[#f4eee2]">{c.report}</h4>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-300">
@@ -490,6 +506,8 @@ export function TeamInboxPanel({ company, lang, overview, refresh, selectedWaUse
             <PushOptIn company={company} lang={lang} />
           </div>
           {note && <p className="text-xs text-slate-300 lg:col-span-2">{note}</p>}
+        </div>
+        </div>
         </div>
       )}
     </div>
