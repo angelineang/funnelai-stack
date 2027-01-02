@@ -518,6 +518,9 @@ public class Tenant {
     /** Weekly GEO auto-check opt-in. Null/false = off (never spend without opt-in). */
     @Column(name = "geo_auto_enabled")
     private Boolean geoAutoEnabled;
+    /** When tracked queries / weekly setting were last saved. Null on old rows. */
+    @Column(name = "geo_queries_saved_at")
+    private Instant geoQueriesSavedAt;
     @Column(name = "geo_last_auto_run_at")
     private Instant geoLastAutoRunAt;
     @Column(name = "geo_last_auto_error", length = 500)

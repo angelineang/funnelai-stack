@@ -272,6 +272,28 @@ public class GeoAutoCheckServiceTest {
     }
 
     @Test
+    void saveQueriesStampsSavedAtAndCapsAtTen() {
+        Tenant t = tenant();
+        java.util.List<String> raw = new java.util.ArrayList<String>();
+        for (int i = 0; i < 15; i++) raw.add("query " + i);
+        List<String> saved = service().saveQueries(t, raw);
+        assertEquals(GeoAutoCheckService.MAX_QUERIES, saved.size());
+        assertEquals(10, service().queries(t).size());
+        assertTrue(t.getGeoQueriesSavedAt() != null, "savedAt must be stamped");
+        verify(tenantRepo).save(t);
+    }
+
+    @Test
+    void weeklyTogglePersistsAndStampsSavedAt() {
+        Tenant t = tenant();
+        service().setAutoEnabled(t, true);
+        assertTrue(Boolean.TRUE.equals(t.getGeoAutoEnabled()));
+        assertTrue(t.getGeoQueriesSavedAt() != null);
+        service().setAutoEnabled(t, false);
+        assertTrue(Boolean.FALSE.equals(t.getGeoAutoEnabled()));
+    }
+
+    @Test
     void saveQueriesRejectsEmpty() {
         assertThrows(IllegalArgumentException.class,
                 () -> service().saveQueries(tenant(), Arrays.asList(" ", "")));

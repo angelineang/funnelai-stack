@@ -215,12 +215,14 @@ public class GeoAutoCheckService {
             throw new IllegalArgumentException("Add at least one tracked query (one per line, max " + MAX_QUERIES + ").");
         }
         tenant.setGeoQueries(String.join("\n", cleaned));
+        tenant.setGeoQueriesSavedAt(java.time.Instant.now());
         tenantRepository.save(tenant);
         return cleaned;
     }
 
     public void setAutoEnabled(Tenant tenant, boolean enabled) {
         tenant.setGeoAutoEnabled(enabled);
+        tenant.setGeoQueriesSavedAt(java.time.Instant.now());
         tenantRepository.save(tenant);
     }
 

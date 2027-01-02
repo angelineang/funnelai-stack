@@ -787,6 +787,9 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
   const [busy, setBusy] = useState(false);
   const [busyAction, setBusyAction] = useState("");
   const [queriesText, setQueriesText] = useState("");
+  const [savedQueriesText, setSavedQueriesText] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [failedSave, setFailedSave] = useState("");
   const [runMsg, setRunMsg] = useState("");
   const pollToken = useRef(0);
   // Plain owner wording only — never surface raw gateway/provider text.
@@ -796,10 +799,17 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
     if (/owner\/admin/i.test(raw)) return raw;
     return "Something went wrong loading GEO checks. Please tap Retry.";
   };
-  const applyGeo = (data: any) => {
+  const applyGeo = (data: any, forceQueries = true) => {
     setGeo(data);
-    if (data?.auto?.queries) setQueriesText((data.auto.queries as string[]).join("\n"));
+    if (data?.auto?.queries) {
+      const saved = (data.auto.queries as string[]).join("\n");
+      setSavedQueriesText(saved);
+      if (forceQueries) setQueriesText(saved);
+    }
   };
+  const queryLines = queriesText.split("\n").map((q) => q.trim()).filter(Boolean);
+  const queriesDirty = queryLines.join("\n") !== savedQueriesText.split("\n").map((q) => q.trim()).filter(Boolean).join("\n");
+  const queriesOverMax = queryLines.length > 10;
   const load = () => api("/api/analytics/" + company + "/geo").then((data: any) => {
     applyGeo(data);
     // A run started earlier (or in another tab) is still going: resume
@@ -809,7 +819,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
     .finally(() => setInitialLoading(false));
   useEffect(() => {
     pollToken.current += 1;
-    setGeo(null); setGeoError(""); setRunMsg(""); setBusy(false); setBusyAction("");
+    setGeo(null); setGeoError(""); setSaveError(""); setFailedSave(""); setRunMsg(""); setBusy(false); setBusyAction("");
     setInitialLoading(true); load();
     return () => { pollToken.current += 1; };
   }, [company]);
@@ -820,7 +830,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
       setRunMsg("Checks finished. Recorded " + (r.recorded ?? 0) + " checks · " + (r.mentioned ?? 0)
         + " mentioned · " + (r.cited ?? 0) + " cited"
         + (r.cached ? " · " + r.cached + " from weekly cache" : "") + ".");
-      try { applyGeo(await api("/api/analytics/" + company + "/geo")); }
+      try { applyGeo(await api("/api/analytics/" + company + "/geo"), false); }
       catch { setGeoError("Checks finished, but the latest results could not load. Please tap Retry."); }
     } else {
       setGeoError(state?.message || "The checks could not finish. Your previous results are unchanged — please try again.");
@@ -850,15 +860,36 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
     setGeoError("We could not confirm whether the checks finished. Your previous results are still shown — tap Retry to refresh, or run the checks again.");
   };
   const postGeo = async (path: string, body?: any, action = "") => {
-    if (busy) return;
-    setBusy(true); setBusyAction(action); setGeoError(""); setRunMsg("");
+    if (busy) return false;
+    setBusy(true); setBusyAction(action); setGeoError(""); setSaveError(""); setFailedSave(""); setRunMsg("");
     try {
       const data = await api("/api/analytics/" + company + "/geo" + path, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body || {})
       });
-      applyGeo(data);
-    } catch (err: any) { setGeoError(plainGeoError(err)); } finally { setBusy(false); setBusyAction(""); }
+      applyGeo(data, action === "queries");
+      return true;
+    } catch (err: any) {
+      const raw = String(err?.message || err || "");
+      if (action === "queries" || action === "auto") {
+        setFailedSave(action);
+        setSaveError(/at least one/i.test(raw) ? raw
+          : /owner\/admin/i.test(raw) ? raw
+          : "Could not save. Your changes are still here — please tap Retry.");
+      } else setGeoError(plainGeoError(err));
+      return false;
+    } finally { setBusy(false); setBusyAction(""); }
+  };
+  const saveQueries = () => {
+    if (queriesOverMax) {
+      setFailedSave(""); setSaveError("Too many queries — keep max 10 lines, then save again.");
+      return;
+    }
+    void postGeo("/queries", { queries: queryLines }, "queries");
+  };
+  const retrySave = () => {
+    if (failedSave === "queries") saveQueries();
+    else if (failedSave === "auto") void postGeo("/auto", { enabled: !Boolean(geo?.auto?.autoEnabled) }, "auto");
   };
   const runChecks = () => {
     if (busy) return;
@@ -880,7 +911,7 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ force })
       });
-      applyGeo(data);
+      applyGeo(data, false);
       if (data?.run?.alreadyRunning) setRunMsg("Checks are already running — showing progress for that run.");
       if (data?.run?.status === "running") { void pollRun(); return; }
       await finishRun(data?.run);
@@ -1031,20 +1062,46 @@ function GeoCard({ company, t }: { company: string; t: Record<string, string> })
               <label className="mt-3 block text-xs font-medium uppercase tracking-wider text-slate-400">
                 {t.analyticsGeoTrackedQueries || "Tracked queries (one per line, max 10)"}
               </label>
-              <textarea value={queriesText} onChange={(e) => setQueriesText(e.target.value)} rows={5}
+              <textarea value={queriesText} onChange={(e) => { setQueriesText(e.target.value); setSaveError(""); setFailedSave(""); }} rows={5}
                 className={inputCls + " mt-1 w-full"} />
               <div className="mt-2 flex flex-wrap items-center gap-4">
-                <button type="button" disabled={busy || !queriesText.trim()} aria-busy={busyAction === "queries"}
-                  onClick={() => postGeo("/queries", { queries: queriesText.split("\n") }, "queries")}
+                <button type="button" disabled={busy || !queriesText.trim() || !queriesDirty} aria-busy={busyAction === "queries"}
+                  onClick={saveQueries}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/50 px-3 py-1.5 text-xs font-medium text-gold-200 disabled:opacity-40">
                   {busyAction === "queries" && <BusySpinner onDark />}{busyAction === "queries" ? (t.analyticsGeoSavingQueries || "Saving…") : (t.analyticsGeoSaveQueries || "Save queries")}
                 </button>
+                <span className="text-xs tabular-nums text-slate-500">{queryLines.length}/10</span>
+                {busyAction === "queries" || busyAction === "auto" ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-400"><BusySpinner onDark />{t.analyticsGeoSavingQueries || "Saving…"}</span>
+                ) : queriesDirty ? (
+                  <span className="text-xs font-medium text-amber-300">{t.analyticsGeoUnsaved || "Unsaved changes"}</span>
+                ) : geo.auto.queriesCustomised ? (
+                  <span className="text-xs font-medium text-emerald-300">
+                    ✓ {t.analyticsGeoSaved || "Saved"}
+                    {geo.auto.queriesSavedAt ? " · " + new Date(geo.auto.queriesSavedAt).toLocaleString() : ""}
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-500">{t.analyticsGeoSuggested || "Suggested queries — edit and Save to customise"}</span>
+                )}
                 <label className="inline-flex items-center gap-2 text-sm text-slate-300">
-                  <input type="checkbox" checked={Boolean(geo.auto.autoEnabled)} disabled={busy}
-                    onChange={(e) => postGeo("/auto", { enabled: e.target.checked })} />
+                  <input type="checkbox" checked={Boolean(geo.auto.autoEnabled)} disabled={busy} aria-busy={busyAction === "auto"}
+                    onChange={(e) => void postGeo("/auto", { enabled: e.target.checked }, "auto")} />
                   {t.analyticsGeoWeekly || "Run weekly automatically (Mon 12am)"}
+                  {busyAction === "auto" && <BusySpinner onDark />}
                 </label>
               </div>
+              {queriesOverMax && !saveError && (
+                <p className="mt-2 text-sm text-amber-300">Too many queries — keep max 10 lines, then save again.</p>
+              )}
+              {saveError && (
+                <p className="mt-2 flex flex-wrap items-center gap-3 text-sm text-rose-300">
+                  <span>{saveError}</span>
+                  {failedSave && (
+                    <button type="button" disabled={busy} onClick={retrySave}
+                      className="rounded border border-slate-700 px-3 py-1 text-xs text-slate-200">{t.retry || "Retry"}</button>
+                  )}
+                </p>
+              )}
               {Array.isArray(geo.trend) && geo.trend.length > 0 && (
                 <div className="mt-4">
                   <h4 className="text-xs font-medium uppercase tracking-wider text-slate-400">{t.analyticsGeoTrend || "Mention trend (by week)"}</h4>

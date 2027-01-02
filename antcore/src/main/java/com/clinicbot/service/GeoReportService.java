@@ -274,6 +274,8 @@ public class GeoReportService {
         auto.put("engines", geoAutoCheckService.engineStatus(tenant));
         auto.put("estimate", geoAutoCheckService.estimate(tenant));
         auto.put("autoEnabled", Boolean.TRUE.equals(tenant.getGeoAutoEnabled()));
+        auto.put("queriesSavedAt", tenant.getGeoQueriesSavedAt() == null ? null
+                : tenant.getGeoQueriesSavedAt().toString());
         auto.put("lastAutoRunAt", tenant.getGeoLastAutoRunAt() == null ? null : tenant.getGeoLastAutoRunAt().toString());
         auto.put("lastAutoError", tenant.getGeoLastAutoError());
         auto.put("run", geoAutoCheckService.runStatus(tenant));
