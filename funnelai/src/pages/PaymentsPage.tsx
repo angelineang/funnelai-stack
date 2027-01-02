@@ -48,6 +48,9 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState("");
   const [openRow, setOpenRow] = useState<any>(null);
+  const [showSetup, setShowSetup] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showDeposit, setShowDeposit] = useState(false);
   const createRef = useRef<HTMLDivElement>(null);
   // setup form (write-only secrets)
   const [secretKey, setSecretKey] = useState("");
@@ -239,6 +242,18 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
               + " · " + s.billplzNot}
         </p>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={goldBtn} onClick={() => setShowCreate(true)}>{s.newPaymentLink}</button>
+        <span className={"rounded-full px-3 py-1.5 text-xs font-semibold " + (config.configured ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300")}>
+          Stripe: {config.configured ? s.configured : s.notConfigured}
+        </span>
+        <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} onClick={() => setShowSetup(true)}>
+          {s.setupTitle}
+        </button>
+        <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} onClick={() => setShowDeposit(true)}>
+          {s.depositRule}
+        </button>
+      </div>
       {paidBanner && <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{s.paidBanner}</p>}
       {cancelledBanner && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{s.cancelledBanner}</p>}
       {config.mockPayment && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">{s.mockBanner}</p>}
@@ -265,8 +280,8 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
       </div>
       <p className="-mt-2 text-xs text-slate-500">{s.netNote}</p>
 
-      <div className="grid gap-5 lg:grid-cols-5">
-        <section className={cardCls + " lg:col-span-3"}>
+      <div className="grid gap-5">
+        <section className={cardCls}>
           <h2 className="text-lg text-slate-100">{s.transactions}</h2>
           <p className="mt-1 text-xs text-slate-400">{s.transactionsSub}</p>
           {payments.length === 0 ? (
@@ -377,7 +392,7 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className={goldBtn}
-              onClick={() => createRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              onClick={() => setShowCreate(true)}>
               {s.newPaymentLink}
             </button>
             <button type="button" className={ghostBtn + " px-4 py-2 text-sm"} disabled={payments.length === 0} onClick={exportCsv}>
@@ -386,8 +401,13 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
           </div>
         </section>
 
-        <section className={cardCls + " lg:col-span-2"}>
-          <h2 className="text-lg text-slate-100">{s.depositRule}</h2>
+        {showDeposit && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setShowDeposit(false)}>
+        <section className={cardCls + " mt-10 w-full max-w-2xl"} role="dialog" aria-modal="true" aria-label={s.depositRule} onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg text-slate-100">{s.depositRule}</h2>
+            <button type="button" className="ml-auto rounded bg-slate-800 px-2 py-1 text-sm text-slate-200" aria-label="Close" onClick={() => setShowDeposit(false)}>×</button>
+          </div>
           <p className="mt-1 text-xs text-slate-400">{s.depositRuleSub}</p>
           <div className="mt-4 text-xs uppercase tracking-wide text-slate-400">{s.kind}</div>
           <div className="mt-2 grid grid-cols-3 gap-2">
@@ -511,6 +531,8 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
             </button>
           )}
         </section>
+        </div>
+        )}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -570,9 +592,12 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
         </section>
       </div>
 
-      <section className={cardCls}>
+      {showSetup && (
+      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setShowSetup(false)}>
+      <section className={cardCls + " mt-10 w-full max-w-2xl"} role="dialog" aria-modal="true" aria-label={s.setupTitle} onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg text-slate-100">{s.setupTitle}</h2>
+          <button type="button" className="ml-auto rounded bg-slate-800 px-2 py-1 text-sm text-slate-200" aria-label="Close" onClick={() => setShowSetup(false)}>×</button>
           <span className={"rounded-full px-2.5 py-1 text-xs font-semibold " + (config.configured ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300")}>
             {config.configured ? s.configured : s.notConfigured}
           </span>
@@ -649,10 +674,17 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
           </div>
         )}
       </section>
+      </div>
+      )}
 
       </>)}
-      <section className={cardCls} ref={createRef}>
-        <h2 className="text-lg text-slate-100">{s.createTitle}</h2>
+      {showCreate && (
+      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setShowCreate(false)}>
+      <section className={cardCls + " mt-10 w-full max-w-2xl"} role="dialog" aria-modal="true" aria-label={s.createTitle} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3">
+          <h2 className="text-lg text-slate-100">{s.createTitle}</h2>
+          <button type="button" className="ml-auto rounded bg-slate-800 px-2 py-1 text-sm text-slate-200" aria-label="Close" onClick={() => setShowCreate(false)}>×</button>
+        </div>
         {(initialLoading || createLoading) && leads.length === 0 && bookings.length === 0 && promos.length === 0 && campaigns.length === 0 ? (
           <SkeletonRows count={3} className="mt-3" />
         ) : (<>
@@ -726,6 +758,8 @@ export function PaymentsPage({ company, lang }: { company: string; lang: Lang })
         </button>
         </>)}
       </section>
+      </div>
+      )}
     </div>
   );
 }
